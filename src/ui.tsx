@@ -1191,7 +1191,10 @@ function App({ boot }: { boot: Boot }) {
             if (e.detail > 0 && active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur()
             if (dragged.current && e.detail) e.stopPropagation()
           }}
-          onPointerEnter={() => {
+          // A refresh image can disappear directly under the pointer.
+          // Chromium then sends pointerover without a matching pointerout
+          // on the removed node, so React may skip a synthetic pointerenter.
+          onPointerOver={() => {
             if (!offline) command(c.id, 'header-enter')
           }}
           onPointerLeave={() => {
@@ -1500,7 +1503,7 @@ function App({ boot }: { boot: Boot }) {
               aria-label={t('サイドバーを開く', 'Open sidebar')}
               aria-expanded={drawer}
               aria-controls="navigation"
-              onPointerEnter={(e) => {
+              onPointerOver={(e) => {
                 if (e.pointerType !== 'touch' && !drag) setPreview(true)
               }}
               onClick={toggleSidebar}

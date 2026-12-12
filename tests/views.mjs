@@ -665,10 +665,6 @@ try {
     'No reload countdown',
   )
   await showTitleBar(page.locator('.column').first())
-  await page
-    .locator('.col-head')
-    .first()
-    .hover({ position: { x: 90, y: 20 } })
   await until(
     async () => (await progress.getAttribute('data-paused')) === 'true',
     'Header hover did not pause reload',
