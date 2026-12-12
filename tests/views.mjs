@@ -306,31 +306,76 @@ try {
   )
   await wait(250)
   console.log('In-flight insertion preserved the post and allowed manual scrolling')
-  const menu = async (selected) => {
-    await app.evaluate(async ({ webContents }, select) => {
-      globalThis.testMenu = undefined
-      const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
-      const pos = await wc.executeJavaScript(`(() => {
-        const span = document.querySelector("[data-testid=tweetText] span")
+  const menu = async (selected, selector = '[data-testid=tweetText] span', expectMenu = true) => {
+    await app.evaluate(
+      async ({ webContents }, [select, target]) => {
+        globalThis.testMenu = undefined
+        const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
+        const pos = await wc.executeJavaScript(`(() => {
+        const span = document.querySelector(${JSON.stringify(target)})
         window.getSelection().removeAllRanges()
         if (${select}) window.getSelection().selectAllChildren(span)
         const r = span.getBoundingClientRect()
         return {x:Math.round(r.left+5),y:Math.round(r.top+r.height/2)}
       })()`)
-      for (const type of ['mouseDown', 'mouseUp'])
-        wc.sendInputEvent({ type, ...pos, button: 'right', clickCount: 1 })
-    }, selected)
-    await until(() => app.evaluate(() => !!globalThis.testMenu), 'Post menu was not shown', 4000)
+        for (const type of ['mouseDown', 'mouseUp'])
+          wc.sendInputEvent({ type, ...pos, button: 'right', clickCount: 1 })
+      },
+      [selected, selector],
+    )
+    if (!expectMenu) {
+      await wait(250)
+      assert.equal(await app.evaluate(() => !!globalThis.testMenu), false, selector)
+      return
+    }
+    await until(() => app.evaluate(() => !!globalThis.testMenu), 'Post menu was not shown on ' + selector, 4000)
     return app.evaluate(() => globalThis.testMenu.items.map((i) => i.label))
   }
   const menuClick = (index) =>
     app.evaluate((_, i) => {
       globalThis.testMenu.items[i].click()
     }, index)
-  assert.deepEqual(await menu(false), ['コピー', 'Xで検索', 'Webで検索'])
+  const textItems = ['コピー', 'Xで検索', 'Webで検索']
+  const openPost = 'ポストをブラウザで開く'
+  const openLink = 'リンクをブラウザで開く'
+  const openImage = '画像をブラウザで開く'
+  const permalink = await guest('home', 'document.querySelector("article time").closest("a").href')
+  const opened = async (index, expected) => {
+    await app.evaluate(() => {
+      globalThis.opened = undefined
+    })
+    await menuClick(index)
+    assert.equal(await app.evaluate(() => globalThis.opened), expected)
+  }
+  assert.deepEqual(await menu(false), [...textItems, openPost])
   await menuClick(0)
   assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
-  await menu(true)
+  await opened(3, permalink)
+  assert.deepEqual(await menu(false, 'article time'), [openPost])
+  await opened(0, permalink)
+  await guest(
+    'home',
+    `(() => {
+    const box=document.createElement('div')
+    box.id='menu-fixture'
+    box.innerHTML='<a href="/sample?q=one&amp;f=live"><span id="nested-link">link</span></a> '+
+      '<img id="unlinked" width="42" height="26" src="https://pbs.twimg.com/media/photo?format=jpg&amp;name=large">'+
+      '<a href="/sample/photo/1"><img id="linked" width="42" height="26" src="https://pbs.twimg.com/media/another"></a>'+
+      '<a href="javascript:void(0)" id="no-web">invalid</a>'
+    document.querySelector("article").prepend(box)
+  })()`,
+  )
+  assert.deepEqual(await menu(false, '#nested-link'), [openLink])
+  await opened(0, 'https://x.com/sample?q=one&f=live')
+  assert.deepEqual(await menu(false, '#unlinked'), [openImage])
+  await opened(0, 'https://pbs.twimg.com/media/photo?format=jpg&name=large')
+  assert.deepEqual(await menu(false, '#linked'), [openLink, openImage])
+  await opened(0, 'https://x.com/sample/photo/1')
+  await opened(1, 'https://pbs.twimg.com/media/another')
+  await menu(false, '#no-web', false)
+  await menu(false, '[data-testid=like]', false)
+  await guest('home', 'document.querySelector("#menu-fixture").remove()')
+  assert.deepEqual(await menu(true), textItems)
   await menuClick(2)
   const web = new URL(await app.evaluate(() => globalThis.opened))
   assert.equal(web.origin, 'https://www.google.com')
@@ -349,7 +394,7 @@ try {
     'home',
     'window.getSelection().removeAllRanges();document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))',
   )
-  console.log('Native post menu, body copy and selected-text X and Web searches passed')
+  console.log('Native post, link, image and selected-text menus opened only the intended destinations')
   const toggle = (name, on) => panelSwitch(app, name, on)
   const visible = (path, selector, shown) =>
     until(

@@ -6,6 +6,7 @@ import {
   session,
   View,
   WebContentsView,
+  type MenuItemConstructorOptions,
   type WebContents,
 } from 'electron'
 import path from 'node:path'
@@ -13,6 +14,8 @@ import {
   atBase,
   followsTimeline,
   isHandle,
+  postUrl,
+  type PostMenuTarget,
   listId,
   validId,
   webUrl,
@@ -95,7 +98,7 @@ export class Views {
       },
       test,
     )
-    ipcMain.on('guest', (e, type: string, value: string) => {
+    ipcMain.on('guest', (e, type: string, value: string | PostMenuTarget) => {
       if (type === 'rendered' && e.senderFrame === e.sender.mainFrame && isXPage(e.sender.getURL())) {
         const incoming = [...this.pending.values()].find((p) => p.view.webContents === e.sender)
         if (incoming) {
@@ -105,14 +108,19 @@ export class Views {
         return
       }
       const pane = this.find(e.sender)
-      if (
-        !pane ||
-        e.senderFrame !== e.sender.mainFrame ||
-        !isXPage(e.sender.getURL()) ||
-        typeof value !== 'string' ||
-        value.length > (type === 'post-menu' ? 65536 : 8192)
-      )
+      if (!pane || e.senderFrame !== e.sender.mainFrame || !isXPage(e.sender.getURL())) return
+      if (type === 'post-menu') {
+        if (
+          value &&
+          typeof value === 'object' &&
+          pane.spec.box &&
+          pane.host.getVisible() &&
+          ['column', 'search'].includes(pane.spec.mode)
+        )
+          this.postMenu(value, pane)
         return
+      }
+      if (typeof value !== 'string' || value.length > 8192) return
       if (type === 'refresh-tick') this.refreshTick(pane, value)
       else if (type === 'incremental') {
         if (value === 'home' && this.canRefresh(pane)) {
@@ -134,8 +142,7 @@ export class Views {
         pane.editing = value === '1'
         if (pane.editing) this.cancelReload(pane.spec.key)
         this.configure()
-      } else if (type === 'post-menu' && pane.spec.box && pane.host.getVisible()) this.postMenu(value, '', pane)
-      else if (type === 'auth-options' && pane.spec.mode === 'login') this.report(pane, type, value)
+      } else if (type === 'auth-options' && pane.spec.mode === 'login') this.report(pane, type, value)
       else if (type === 'identity' && isHandle(value)) this.report(pane, type, value)
       else if (type === 'listName' && listId(e.sender.getURL()) && value.length <= 160)
         this.report(pane, type, value)
@@ -171,9 +178,10 @@ export class Views {
   private find(wc: WebContents) {
     return [...this.panes.values()].find((p) => p.view.webContents === wc)
   }
-  postMenu(text: string, author: string, pane?: Pane) {
-    if (typeof text !== 'string' || !text.trim() || text.length > 65536 || this.paused) return
+  postMenu(target: PostMenuTarget, pane?: Pane) {
+    if (this.paused && !(this.coveredOnly && pane && pane.owner !== this.win && pane.owner.isVisible())) return
     const en = this.layout?.en
+    const { text, author } = target
     const search = (value: string) => {
       if (!this.win.isDestroyed())
         this.win.webContents.send('signal', {
@@ -183,27 +191,35 @@ export class Views {
           value,
         } satisfies Signal)
     }
-    const menu = Menu.buildFromTemplate([
-      { label: en ? 'Copy' : 'コピー', click: () => clipboard.writeText(text) },
-      { label: en ? 'Search X' : 'Xで検索', click: () => search(text) },
-      {
-        label: en ? 'Search the web' : 'Webで検索',
-        click: () => {
-          const url = new URL('https://www.google.com/search')
-          url.searchParams.set('q', text)
-          void this.open(url.href)
+    const items: MenuItemConstructorOptions[] = []
+    if (typeof text === 'string' && text.trim() && text.length <= 65536)
+      items.push(
+        { label: en ? 'Copy' : 'コピー', click: () => clipboard.writeText(text) },
+        { label: en ? 'Search X' : 'Xで検索', click: () => search(text) },
+        {
+          label: en ? 'Search the web' : 'Webで検索',
+          click: () => {
+            const url = new URL('https://www.google.com/search')
+            url.searchParams.set('q', text)
+            void this.open(url.href)
+          },
         },
-      },
-      ...(typeof author === 'string' && isHandle(author)
-        ? [
-            {
-              label: en ? 'Search @' + author : '@' + author + ' を検索',
-              click: () => search('@' + author),
-            },
-          ]
-        : []),
-    ])
-    menu.popup({ window: this.win })
+      )
+    if (typeof author === 'string' && isHandle(author))
+      items.push({
+        label: en ? 'Search @' + author : '@' + author + ' を検索',
+        click: () => search('@' + author),
+      })
+    const openItem = (label: string, raw: unknown) => {
+      if (typeof raw !== 'string' || raw.length > 8192) return
+      const url = webUrl(raw)
+      if (url) items.push({ label, click: () => void this.open(url.href) })
+    }
+    if (typeof target.post === 'string')
+      openItem(en ? 'Open post in browser' : 'ポストをブラウザで開く', postUrl(target.post))
+    openItem(en ? 'Open link in browser' : 'リンクをブラウザで開く', target.link)
+    openItem(en ? 'Open image in browser' : '画像をブラウザで開く', target.image)
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: pane?.owner ?? this.win })
   }
   private report(p: Pane, type: string, value = '') {
     if (!this.win.isDestroyed() && this.panes.get(p.spec.key) === p)

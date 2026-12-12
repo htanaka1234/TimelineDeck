@@ -361,6 +361,12 @@ export function reloadStatus(
   return hovering ? 'hover' : 'running'
 }
 
+export type PostMenuTarget = { text?: string; author?: string; post?: string; link?: string; image?: string }
+export function postUrl(raw: string) {
+  const url = webUrl(xUrl(raw))
+  const path = url?.pathname.match(/^\/(?:[\w]{1,15}|i\/web)\/status\/\d+(?=\/|$)/)?.[0]
+  return path ? x + path : ''
+}
 export function selectedPostText(post: Element) {
   const selection = window.getSelection()
   return selection &&

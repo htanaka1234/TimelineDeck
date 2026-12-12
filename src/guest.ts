@@ -8,14 +8,17 @@ import {
   keyAction,
   kindOf,
   listId,
+  postUrl,
   priorQuery,
   queryUrl,
   reloadStatus,
   selectedPostText,
   shortcut,
+  webUrl,
   xUrl,
   type Mount,
   type Preferences,
+  type PostMenuTarget,
 } from './model'
 import { scanMedia, closeMedia } from './media'
 import { overlayScrollbar } from './scrollbar'
@@ -552,20 +555,48 @@ function navigate(step: number) {
   target.setAttribute('data-deck-active', '')
   target.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
-function postMenu(e: MouseEvent) {
-  if (!e.isTrusted || !(e.target instanceof Element) || !config || !['column', 'search'].includes(config.mode))
+function menuTarget(target: Element): PostMenuTarget | undefined {
+  if (
+    target.closest(
+      'input, textarea, [contenteditable=true], [role=textbox], video, [data-testid=videoPlayer], [data-testid=videoComponent], .deck-enlarge, .deck-prior',
+    )
+  )
     return
-  if (e.target.closest('input, textarea, [contenteditable=true]')) return
-  const post = e.target.closest('article[data-testid=tweet]')
-  if (!post) return
+  const post = target.closest('article[data-testid=tweet]')
+  const selected = window.getSelection()?.containsNode(target, true) ? selectedPostText(post ?? target) : ''
+  if (selected) return { text: selected }
+
+  const anchor = target.closest<HTMLAnchorElement>('a[href]')
+  const stamp = post?.querySelector('time')?.closest('a')
+  const permalink = stamp && stamp.closest('article') === post ? postUrl(stamp.href) : ''
+  const photo = target.closest('[data-testid=tweetPhoto], [role=img]')
+  const image = target instanceof HTMLImageElement ? target : photo?.querySelector('img')
+  // X overlays the actual photo with a positioned element. Inline emoji are text.
+  const emoji =
+    image?.closest('[data-testid=tweetText]') && image.alt && !image.closest('[data-testid=tweetPhoto]')
+  if (anchor || (image && !emoji)) {
+    const src = image && !emoji ? image.currentSrc || image.src : ''
+    const link = webUrl(anchor?.href || '')?.href
+    if (permalink && anchor === stamp && !src) return { post: permalink }
+    const imageUrl = webUrl(src)?.href
+    if (link || imageUrl) return { link, image: imageUrl }
+    return
+  }
+  if (!post || target.closest('button,[role=button],[role=menuitem]')) return
   const body = get('[data-testid=tweetText]', post)?.cloneNode(true) as HTMLElement | undefined
   for (const img of body?.querySelectorAll('img') || []) img.replaceWith(img.alt)
   for (const br of body?.querySelectorAll('br') || []) br.replaceWith('\n')
-  const text = selectedPostText(post) || body?.textContent?.trim() || get('time', post)?.closest('a')?.href
-  if (!text) return
+  const text = body?.textContent?.trim()
+  if (text || permalink) return { text, post: permalink }
+}
+function postMenu(e: MouseEvent) {
+  if (!e.isTrusted || !(e.target instanceof Element) || !config || !['column', 'search'].includes(config.mode))
+    return
+  const target = menuTarget(e.target)
+  if (!target) return
   e.preventDefault()
   e.stopImmediatePropagation()
-  send('post-menu', text)
+  ipc.send('guest', 'post-menu', target)
 }
 function action(key: string) {
   if (key === 'refresh-timeline') {

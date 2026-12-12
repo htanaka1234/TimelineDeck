@@ -256,7 +256,14 @@ function Tweet({ p, actions, selected }: { p: Post; actions: Interact; selected?
   function menu(e: React.MouseEvent) {
     e.stopPropagation()
     e.preventDefault()
-    window.deck.postMenu(selectedPostText(e.currentTarget.closest('article')!) || p.body, p.handle)
+    if (
+      e.type === 'contextmenu' &&
+      e.target instanceof Element &&
+      e.target.closest('.post-picture,.avatar,.post-actions,button:not(.inline)')
+    )
+      return
+    const text = selectedPostText(e.currentTarget.closest('article')!)
+    window.deck.postMenu(text || p.body, text ? '' : p.handle)
   }
   return (
     <article

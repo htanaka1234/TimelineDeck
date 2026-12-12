@@ -12,6 +12,7 @@ import {
   keyAction,
   makeColumn,
   move,
+  postUrl,
   queryUrl,
   register,
   reloadStatus,
@@ -59,6 +60,18 @@ test('home can follow from startup without a periodic timer, lists and latest se
     'https://x.com/search?q=x&f=media',
   ])
     assert.equal(incrementalTimeline(url), false, url)
+})
+test('post menu opens the canonical status page, without media suffixes or tracking', () => {
+  assert.equal(postUrl('https://twitter.com/demo_1/status/123/photo/1?s=20'), 'https://x.com/demo_1/status/123')
+  assert.equal(postUrl('https://x.com/i/web/status/999#test'), 'https://x.com/i/web/status/999')
+  for (const invalid of [
+    'https://x.com/demo/status/no-id',
+    'https://example.org/a/status/123',
+    'https://x.com/search?q=/demo/status/33',
+    'file:///a/status/123',
+    'https://x.com/name',
+  ])
+    assert.equal(postUrl(invalid), '')
 })
 test('search history keeps order, UTF-8 and ordering filters, ignoring tracking', () => {
   const text = '桜 #景色 & 海+空'

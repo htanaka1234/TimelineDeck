@@ -332,7 +332,7 @@ async function launch() {
     if (local(e)) views.command(key, action)
   })
   ipcMain.on('post-menu', (e, text, author) => {
-    if (local(e)) views.postMenu(text, author)
+    if (local(e)) views.postMenu({ text, author })
   })
   handle('open', open)
   handle('extensions', async (cmd: AddonCommand) => {
