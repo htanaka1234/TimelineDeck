@@ -6,6 +6,12 @@ import { validState, type State, type StoragePaths } from './model.ts'
 // The location of deck.json is independent of both Electron paths.
 export function readSettings(file: string, fallback: StoragePaths) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+  if (raw?.prefs && typeof raw.prefs === 'object') {
+    const { zoomImage, zoomVideo, overlay, ...prefs } = raw.prefs
+    if (!('mediaViewer' in prefs) && [zoomImage, zoomVideo, overlay].every((v) => typeof v === 'boolean'))
+      prefs.mediaViewer = zoomImage || zoomVideo || overlay || prefs.download
+    raw.prefs = { alwaysOnTop: false, ...prefs }
+  }
   if (!validState(raw)) throw Error('Invalid My TweetDeck settings')
   const { storage, ...state } = raw
   if (storage !== undefined && (typeof storage?.profile !== 'string' || typeof storage?.session !== 'string'))

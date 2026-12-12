@@ -45,8 +45,14 @@ function pointerChanged() {
   // The column header and the X page belong to separate native views.
   // Crossing their boundary must not briefly release a pending refresh.
   clearTimeout(leaveTimer)
-  if (hovering || overHeader) changed('pointed', '1')
-  else leaveTimer = window.setTimeout(() => changed('pointed', '0'), 120)
+  if (hovering || overHeader) {
+    changed('pointed', '1')
+    if (!held) rememberPost()
+  } else
+    leaveTimer = window.setTimeout(() => {
+      held = undefined
+      changed('pointed', '0')
+    }, 120)
 }
 let sheet: HTMLStyleElement
 let scheduled = false
@@ -59,6 +65,7 @@ function readingPosition(target?: Element) {
   return {
     article,
     link: article?.querySelector('time')?.closest('a')?.href,
+    url: location.href,
     top: article?.getBoundingClientRect().top,
     y: scrollY,
     time: Date.now(),
@@ -66,16 +73,38 @@ function readingPosition(target?: Element) {
 }
 let position: ReturnType<typeof readingPosition> | undefined
 let clicked: typeof position
+let held: typeof position
+let anchoredTop = 0
+// X can finish an earlier request after the pointer enters. Anchor the
+// visible post, not the page's scroll offset, across insertions and reflow.
+function rememberPost(target?: Element) {
+  if ((!hovering && !overHeader) || position || config?.mode !== 'column' || config.expanded) return
+  held = readingPosition(target)
+}
+function postFor(saved: NonNullable<typeof held>) {
+  const link = (el: Element) => el.querySelector('time')?.closest('a')?.href
+  if (saved.article?.isConnected && (!saved.link || link(saved.article) === saved.link)) return saved.article
+  if (saved.link) return Array.from(document.querySelectorAll('article')).find((el) => link(el) === saved.link)
+}
+function keepPostInPlace() {
+  if (position || config?.expanded || (!hovering && !overHeader)) return
+  if (held?.top === undefined || held.url !== location.href) return rememberPost()
+  const el = postFor(held)
+  if (!el) return
+  const delta = el.getBoundingClientRect().top - held.top
+  // A change in scrollY alone is intentional scrolling. Do not undo it.
+  if (Math.abs(delta + scrollY - held.y) < 1) return
+  if (Math.abs(delta) >= 1) window.scrollTo({ top: scrollY + delta, behavior: 'instant' })
+  // Compensation at the top of Home is not a request to read older posts.
+  if (held.y <= 5 || held.y === anchoredTop) anchoredTop = scrollY
+  held = readingPosition(el)
+}
 function restorePosition() {
   const saved = position
   if (!saved) return
   const restore = () => {
     if (position !== saved || config?.expanded) return
-    let article = saved.article
-    if (!article?.isConnected && saved.link)
-      article = Array.from(document.querySelectorAll('article')).find(
-        (el) => el.querySelector('time')?.closest('a')?.href === saved.link,
-      )
+    const article = postFor(saved)
     const top =
       article?.isConnected && saved.top !== undefined
         ? scrollY + article.getBoundingClientRect().top - saved.top
@@ -94,6 +123,7 @@ function restorePosition() {
   window.setTimeout(finish, 200)
 }
 function expandMedia(open: boolean, target: HTMLElement) {
+  held = undefined
   if (open) position = readingPosition(target)
   send('expand', open ? '1' : '0')
   if (!open && !config?.expanded) restorePosition()
@@ -232,7 +262,7 @@ function applyDisplay() {
       : '',
     '.deck-prior{margin-left:5px;padding:0 4px;border:none;cursor:pointer;color:inherit;background:transparent;font-size:15px;opacity:.6}.deck-prior:hover{color:#1d9bf0;opacity:1}',
     !prefs.prior ? '.deck-prior{display:none}' : '',
-    !prefs.overlay ? '.deck-enlarge{display:none!important}' : '',
+    !prefs.mediaViewer ? '.deck-enlarge{display:none!important}' : '',
   ].join('\n')
   if (!sheet?.isConnected) {
     sheet = document.createElement('style')
@@ -355,7 +385,7 @@ function scan() {
       }
       anchor.after(button)
     }
-  if (prefs.overlay) scanMedia(en, prefs.download, expandMedia)
+  if (prefs.mediaViewer) scanMedia(en, prefs.download, expandMedia)
 }
 function schedule() {
   if (!scheduled) {
@@ -383,6 +413,7 @@ function homeScroll(button: HTMLElement | null) {
     readingOlder = false
     return scrollY
   }
+  if (!readingOlder && scrollY === anchoredTop) return 0
   // X can anchor the first post in place by scrolling down by the newly inserted row's height.
   // Do not count this offset as scrolling back through the timeline.
   if (!readingOlder && button) {
@@ -421,8 +452,8 @@ function tick() {
   // X can still poll while the pointer is here. Keep an overdue refresh pending until the reader leaves.
   if (status === 'running' && due) {
     next = Date.now() + prefs.interval * 1000
+    if (scrollY > 5) window.scrollTo({ top: 0, behavior: 'instant' })
     if (newPosts) {
-      if (scrollY > 5) window.scrollTo({ top: 0, behavior: 'instant' })
       newPosts.click()
     } else get('a[data-testid=AppTabBar_Home_Link]')?.click()
   }
@@ -518,17 +549,25 @@ function action(key: string) {
   return true
 }
 function start() {
-  new MutationObserver(schedule).observe(document.documentElement, {
+  new MutationObserver(() => {
+    schedule()
+    keepPostInPlace()
+  }).observe(document.documentElement, {
     childList: true,
     characterData: true,
     subtree: true,
   })
   applyDisplay()
   scan()
+  const reflow = new ResizeObserver(keepPostInPlace)
+  reflow.observe(document.body)
+  document.addEventListener('load', keepPostInPlace, true)
   setInterval(tick, 1000)
   window.addEventListener(
     'scroll',
     () => {
+      if (scrollY !== anchoredTop) anchoredTop = 0
+      rememberPost()
       if (scrollY <= 5) readingOlder = false
     },
     { passive: true },
@@ -547,10 +586,11 @@ function start() {
     },
     true,
   )
-  document.documentElement.addEventListener('mouseenter', () => {
+  document.documentElement.addEventListener('mouseenter', (event) => {
     hovering = true
     overHeader = false
     pointerChanged()
+    rememberPost(document.elementFromPoint(event.clientX, event.clientY) || undefined)
   })
   document.documentElement.addEventListener('mouseleave', () => {
     hovering = false
@@ -596,12 +636,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     'click',
     (e) => {
       if (!e.isTrusted || !(e.target instanceof Element)) return
-      if (
-        config?.mode === 'column' &&
-        !position &&
-        (config.prefs.zoomImage || config.prefs.zoomVideo) &&
-        e.target.closest('article')
-      )
+      if (config?.mode === 'column' && !position && config.prefs.mediaViewer && e.target.closest('article'))
         clicked = readingPosition(e.target)
       const a = e.target.closest('a')
       if (config?.prefs.outsideTime && a?.querySelector('time') && xUrl(a.href)) {

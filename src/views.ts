@@ -15,6 +15,7 @@ import { watchVisibility } from './visibility'
 
 type Pane = {
   spec: Mount
+  owner: BrowserWindow
   host: View
   view: WebContentsView
   ready: boolean
@@ -23,6 +24,8 @@ type Pane = {
   previous?: string
   composerSeen: boolean
   pointed?: boolean
+  nativeHover?: boolean
+  swap?: NodeJS.Timeout
   viewer?: boolean
   rendered?: boolean
   timeout?: NodeJS.Timeout
@@ -47,9 +50,11 @@ export class Views {
   private layout?: Layout
   private sequence = 0
   private paused = false
+  private coveredOnly = false
 
   constructor(
     private win: BrowserWindow,
+    private panels: Map<string, BrowserWindow>,
     private extensions: Extensions,
     private open: (url: string) => Promise<boolean>,
     private saveMedia: (format: string, data: unknown) => Promise<string>,
@@ -57,11 +62,15 @@ export class Views {
   ) {
     watchVisibility(
       win,
-      (paused) => {
+      (paused, coveredOnly) => {
         this.paused = paused
-        if (paused) for (const key of this.pending.keys()) this.cancelReload(key)
+        this.coveredOnly = coveredOnly
+        if (paused) {
+          this.sequence++
+          for (const key of this.pending.keys()) this.cancelReload(key)
+        }
         this.configure()
-        if (!paused && this.layout)
+        if ((!paused || coveredOnly) && this.layout)
           void this.sync(this.layout).catch((err) => console.error('Layout:', err.message))
       },
       test,
@@ -86,7 +95,10 @@ export class Views {
         return
       if (type === 'pointed') {
         pane.pointed = value === '1'
-        if (!pane.pointed) this.finishReload(pane.spec.key)
+        if (!pane.pointed) {
+          pane.nativeHover = false
+          this.finishReload(pane.spec.key)
+        }
       } else if (type === 'editing') {
         pane.editing = value === '1'
         if (pane.editing) this.cancelReload(pane.spec.key)
@@ -194,7 +206,14 @@ export class Views {
             [...this.panes.values()].some(
               (p) => (p.viewer || p.spec.expanded) && p.view.webContents.id === request.webContentsId,
             )
-          respond({ cancel: timeline && (this.paused || viewing) })
+          const inPanel =
+            timeline &&
+            this.coveredOnly &&
+            [...this.panes.values()].some(
+              (p) =>
+                p.owner !== this.win && p.owner.isVisible() && p.view.webContents.id === request.webContentsId,
+            )
+          respond({ cancel: timeline && ((this.paused && !inPanel) || viewing) })
         },
       )
       ses.on('will-download', (e) => e.preventDefault())
@@ -230,7 +249,16 @@ export class Views {
     this.win.contentView.addChildView(host)
     view.setBackgroundColor('#10151c')
     const wc = view.webContents
-    const pane: Pane = { spec, host, view, editing: false, failed: false, ready: false, composerSeen: false }
+    const pane: Pane = {
+      spec,
+      host,
+      view,
+      owner: this.win,
+      editing: false,
+      failed: false,
+      ready: false,
+      composerSeen: false,
+    }
     if (current) {
       this.pending.set(spec.key, pane)
       wc.setBackgroundThrottling(false)
@@ -273,6 +301,8 @@ export class Views {
         if (!box || !host.getVisible() || pane.viewer || pane.spec.expanded || fullscreen) return
         if (type === 'mouseLeave') {
           previous = ''
+          pane.nativeHover = false
+          this.finishReload(spec.key)
           this.report(pane, 'edge', 'leave')
           return
         }
@@ -280,8 +310,8 @@ export class Views {
         // Clipping a native view under a title or scrollbar can itself send a
         // move. Only the exposed part of the timeline owns pointer movement.
         if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
-        const edge =
-          y < 30 ? (y < 14 ? 'top:' : 'title:') + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
+        if (this.pending.has(spec.key)) pane.nativeHover = true
+        const edge = y < 30 ? 'title:' + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
         const now = Date.now()
         if (edge === previous && now - lastSent < 150) return
         previous = edge
@@ -342,7 +372,7 @@ export class Views {
     })
     wc.on('enter-html-full-screen', () => {
       fullscreen = true
-      if (this.layout?.prefs.zoomVideo) this.report(pane, 'expand', '1')
+      if (this.layout?.prefs.mediaViewer) this.report(pane, 'expand', '1')
     })
     wc.on('leave-html-full-screen', () => {
       fullscreen = false
@@ -361,7 +391,7 @@ export class Views {
     return pane
   }
   // Keep the current page interactive until both the navigation and X's asynchronous render have finished.
-  private finishReload(key: string) {
+  private finishReload(key: string, settled = false) {
     const next = this.pending.get(key)
     const old = this.panes.get(key)
     if (
@@ -375,7 +405,16 @@ export class Views {
     )
       return
     clearTimeout(next.timeout)
-    if (old.pointed && webUrl(old.view.webContents.getURL())?.pathname === '/home') return
+    if (old.pointed || old.nativeHover) return
+    // The guest's mouseenter IPC can arrive just after its replacement
+    // reports ready. Recheck after that handoff before swapping any column.
+    if (!settled) {
+      next.swap ??= setTimeout(() => {
+        next.swap = undefined
+        if (this.pending.get(key) === next) this.finishReload(key, true)
+      }, 120)
+      return
+    }
     const focused = old.view.webContents.isFocused()
     this.pending.delete(key)
     this.panes.set(key, next)
@@ -418,13 +457,30 @@ export class Views {
       }
     }
   }
+  private attach(p: Pane, owner: BrowserWindow) {
+    if (p.owner === owner) return
+    p.host.setVisible(false)
+    if (!p.owner.isDestroyed()) p.owner.contentView.removeChildView(p.host)
+    owner.contentView.addChildView(p.host)
+    p.owner = owner
+  }
+  // Detach before the dialog's native view tree is destroyed. The preloaded
+  // composer stays alive, but a stale layout must never cover the deck.
+  detach(owner: BrowserWindow) {
+    if (this.win.isDestroyed()) return
+    for (const pane of this.panes.values()) {
+      if (pane.owner === owner) this.attach(pane, this.win)
+    }
+  }
   private position(p: Pane) {
     const b = p.spec.box
-    if (!b || p.failed) {
+    const owner = p.spec.mode === 'column' || p.spec.key === 'quick' ? this.win : this.panels.get(p.spec.key)
+    if (!b || p.failed || !owner || owner.isDestroyed()) {
       p.host.setVisible(false)
       return
     }
-    const [width, height] = this.win.getContentSize()
+    this.attach(p, owner)
+    const [width, height] = owner.getContentSize()
     // Only clip the host. X keeps its viewport and scroll position as overlays come and go.
     const clip = b.clip ?? b
     const left = Math.max(p.spec.mode === 'column' ? this.layout!.left : 0, clip.x)
@@ -442,15 +498,17 @@ export class Views {
   async sync(data: Layout) {
     const ticket = ++this.sequence
     this.layout = data
-    if (this.paused) return
+    if (this.paused && !this.coveredOnly) return
     const mounts = data.mounts.filter((m) => validId(m.profile) && isXPage(m.url))
-    await Promise.all(mounts.map((m) => this.prepare(m.profile, m.mode === 'login')))
-    if (ticket !== this.sequence || this.win.isDestroyed() || this.paused) return
+    // A child may cover the entire timeline while its own contents are still in use.
+    const active = this.paused ? mounts.filter((m) => this.panels.get(m.key)?.isVisible()) : mounts
+    await Promise.all(active.map((m) => this.prepare(m.profile, m.mode === 'login')))
+    if (ticket !== this.sequence || this.win.isDestroyed()) return
     for (const [key, p] of this.panes) {
       if (!mounts.some((m) => key === m.key && p.spec.url === m.url && p.spec.profile === m.profile))
         this.remove(key)
     }
-    for (const spec of mounts) {
+    for (const spec of active) {
       const existing = this.panes.get(spec.key)
       const pane = existing || this.create(spec)
       const show = !pane.spec.box && !!spec.box
@@ -482,7 +540,8 @@ export class Views {
   }
   private dispose(p: Pane) {
     clearTimeout(p.timeout)
-    this.win.contentView.removeChildView(p.host)
+    clearTimeout(p.swap)
+    if (!p.owner.isDestroyed()) p.owner.contentView.removeChildView(p.host)
     if (!p.view.webContents.isDestroyed()) p.view.webContents.close()
   }
   clear() {
@@ -499,7 +558,8 @@ export class Views {
     await ses.clearCache()
   }
   command(key: string, action: string) {
-    if (this.paused && action !== 'header-leave') return
+    if (this.paused && action !== 'header-leave' && !(this.coveredOnly && this.panels.get(key)?.isVisible()))
+      return
     const pane = this.panes.get(key)
     if (!pane) return
     const wc = pane.view.webContents

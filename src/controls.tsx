@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef } from 'react'
+import React, { createContext, useContext } from 'react'
 import {
   AtSign,
   Bell,
@@ -111,29 +111,9 @@ export function Modal({
   footer?: React.ReactNode
   className?: string
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const t = useText()
-  useEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
   return (
-    <dialog
-      ref={dialog}
-      aria-label={typeof title === 'string' ? title : undefined}
-      className={className}
-      onCancel={(e) => {
-        e.preventDefault()
-        close()
-      }}
-      onMouseDown={(e) => {
-        if (e.target === dialog.current && !className.includes('native')) {
-          const b = dialog.current.getBoundingClientRect()
-          if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) close()
-        }
-      }}
-    >
+    <dialog open aria-label={typeof title === 'string' ? title : undefined} className={className}>
       <header className="modal-head">
         <h2>{title}</h2>
         <IconButton icon={X} label={t('閉じる', 'Close')} onClick={close} />

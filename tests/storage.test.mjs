@@ -5,6 +5,33 @@ import fs from 'node:fs'
 import { initialState } from '../src/model.ts'
 import { prepareStorage, readSettings, writeSettings } from '../src/storage.ts'
 
+test('legacy media options migrate without turning on always-on-top or losing save buttons', () => {
+  const dir = fs.mkdtempSync(path.resolve('.test-legacy-'))
+  const file = path.join(dir, 'deck.json')
+  const paths = { profile: dir, session: dir }
+  const state = initialState()
+  const { mediaViewer, alwaysOnTop, ...defaults } = state.prefs
+  const flags = { zoomImage: false, zoomVideo: false, overlay: false, download: false }
+  try {
+    for (const key of ['', ...Object.keys(flags)]) {
+      const prefs = { ...defaults, ...flags }
+      if (key) prefs[key] = true
+      fs.writeFileSync(file, JSON.stringify({ ...state, prefs }))
+      assert.deepEqual(readSettings(file, paths).state.prefs, {
+        ...state.prefs,
+        alwaysOnTop: false,
+        mediaViewer: !!key,
+        download: key === 'download',
+      })
+    }
+    fs.writeFileSync(file, JSON.stringify({ ...state, prefs: { ...defaults, ...flags, zoomVideo: 'false' } }))
+    assert.throws(() => readSettings(file, paths), /Invalid/)
+  } finally {
+    fs.unlinkSync(file)
+    fs.rmdirSync(dir)
+  }
+})
+
 test('old exports use the selected folders and a bad restore cannot overwrite settings', () => {
   const dir = fs.mkdtempSync(path.resolve('.test-config-'))
   const file = path.join(dir, 'deck.json')

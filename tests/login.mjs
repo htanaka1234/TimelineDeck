@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
+import { panelWindow } from './windows.mjs'
 import { capturePicker } from './auth-picker.mjs'
 const dir = await mkdtemp(path.resolve('.test-login-'))
 console.log('Profile:', dir)
@@ -36,9 +37,10 @@ try {
   page.on('pageerror', (err) => errors.push(err.message))
   await page.keyboard.press('F10')
   await page.getByRole('button', { name: 'X にログイン' }).click()
-  await page.waitForSelector('#web-login')
+  const login = await panelWindow(app, 'login')
+  await login.waitForSelector('#web-login')
   const visible = await app.evaluate(async ({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows()[0]
+    const win = BrowserWindow.getAllWindows().find((w) => w.getParentWindow())
     for (let i = 0; i < 60; ++i) {
       const child = win.contentView.children.find((c) => c.children.length)
       const wc = child?.children[0].webContents
@@ -67,17 +69,18 @@ try {
   if (image) await writeFile(path.join(dir, 'login.png'), Buffer.from(image.split(',')[1], 'base64'))
   console.log(info, errors)
   assert.deepEqual(errors, [])
-  assert.ok(info.visible, await page.locator('#web-login').innerText())
+  assert.ok(info.visible, await login.locator('#web-login').innerText())
   assert.match(info.text, /Sign in|ログイン|メールアドレスまたはユーザー名|email or username/i)
-  await page.getByRole('button', { name: '別の認証方法' }).click()
-  const methods = page.locator('.auth-methods [data-auth]')
+  await login.getByRole('button', { name: '別の認証方法' }).click()
+  const methods = login.locator('.auth-methods [data-auth]')
   await methods.first().waitFor()
   console.log('X sign-in choices:', await methods.allTextContents())
-  await capturePicker(app, page, path.join(dir, 'auth-options.png'))
-  await page.locator('button[data-auth=email]').click()
-  await page.waitForSelector('#web-login')
+  await capturePicker(app, login, path.join(dir, 'auth-options.png'))
+  await login.locator('button[data-auth=email]').click()
+  await login.waitForSelector('#web-login')
   const focused = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].contentView.children[0].children[0].webContents
+    const wc = BrowserWindow.getAllWindows().find((w) => w.getParentWindow()).contentView.children[0].children[0]
+      .webContents
     for (let i = 0; i < 20; i++) {
       if (await wc.executeJavaScript('document.activeElement instanceof HTMLInputElement')) return true
       await new Promise((resolve) => setTimeout(resolve, 100))
@@ -86,7 +89,8 @@ try {
   })
   assert.equal(focused, true, 'X input not focused')
   await app.evaluate(({ BrowserWindow, app }) => {
-    const session = BrowserWindow.getAllWindows()[0].contentView.children[0].children[0].webContents.session
+    const session = BrowserWindow.getAllWindows().find((w) => w.getParentWindow()).contentView.children[0]
+      .children[0].webContents.session
     const clear = session.clearCache.bind(session)
     let done = false
     session.clearCache = async () => {
@@ -96,8 +100,8 @@ try {
     }
     app.once('will-quit', () => console.error('shutdown:', done ? 'cleared before quit' : 'cleanup incomplete'))
   })
-  await page.getByRole('button', { name: '閉じる', exact: true }).click()
-  await page.waitForSelector('#web-login', { state: 'detached' })
+  await login.getByRole('button', { name: '閉じる', exact: true }).click()
+  if (!login.isClosed()) await login.waitForEvent('close')
   console.log('Login form opened and closed')
 } finally {
   const timer = setTimeout(() => {
@@ -107,7 +111,13 @@ try {
   }, 25000)
   try {
     const closing = app.waitForEvent('close', { timeout: 30000 })
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close()).catch(() => {})
+    await app
+      .evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((w) => !w.getParentWindow())
+          ?.close(),
+      )
+      .catch(() => {})
     await closing
   } finally {
     clearTimeout(timer)

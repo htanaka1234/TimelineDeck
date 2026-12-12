@@ -2,15 +2,21 @@ import type { BrowserWindow } from 'electron'
 import path from 'node:path'
 
 // Keep independent causes: restoring the window cannot undo a screen lock or a sleeping display.
-export function watchVisibility(win: BrowserWindow, change: (paused: boolean) => void, test: boolean) {
+export function watchVisibility(
+  win: BrowserWindow,
+  change: (paused: boolean, coveredOnly: boolean) => void,
+  test: boolean,
+) {
   const { app, powerMonitor, screen }: typeof import('electron') = require('electron')
   const reasons = new Set<string>()
+  const coveredOnly = () => reasons.size === 1 && reasons.has('covered')
   function set(reason: string, blocked: boolean) {
     const before = reasons.size > 0
+    const wasCovered = coveredOnly()
     if (blocked) reasons.add(reason)
     else reasons.delete(reason)
     const paused = reasons.size > 0
-    if (before !== paused) change(paused)
+    if (before !== paused || wasCovered !== coveredOnly()) change(paused, coveredOnly())
   }
   const lock = () => set('lock', true)
   const unlock = () => set('lock', false)

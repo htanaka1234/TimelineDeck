@@ -15,6 +15,7 @@ import {
 import { readSettings, prepareStorage, writeSettings } from './storage'
 import { Extensions } from './extensions'
 import { Views } from './views'
+import { PanelWindows, watchCaption } from './windows'
 import { fetchBytes, githubRepo, portableAsset, unpackPortable } from './archive'
 
 const index = path.join(__dirname, 'index.html')
@@ -47,6 +48,7 @@ const winget = !!(
 const test = process.argv.includes('--test-deck')
 let state: State
 let win: BrowserWindow
+let panels: PanelWindows | undefined
 let warning = ''
 let checking = false
 let updateReady = false
@@ -159,7 +161,7 @@ async function portableUpdate(install: boolean) {
       return nextPortable ? 'zip ' + nextPortable.tag : 'current'
     }
     const { url, tag, digest } = nextPortable
-    const result = await dialog.showMessageBox(win, {
+    const result = await dialog.showMessageBox(panels?.settings || win, {
       message: english() ? 'Download and restart with ' + tag + '?' : tag + ' をダウンロードして再起動しますか？',
       detail:
         url +
@@ -197,6 +199,7 @@ async function launch() {
     minWidth: setup ? 510 : 780,
     minHeight: 560,
     show: !test,
+    alwaysOnTop: !setup && state.prefs.alwaysOnTop,
     backgroundColor: dark() ? '#0e1218' : '#f4f6f9',
     icon: path.join(__dirname, 'app.ico'),
     title: 'My TweetDeck',
@@ -253,7 +256,7 @@ async function launch() {
   }))
   let pending: { id: string; state: State } | undefined
   handle('pick-settings', async (): Promise<RestorePreview | 'invalid' | null> => {
-    const selected = await dialog.showOpenDialog(win, {
+    const selected = await dialog.showOpenDialog(panels?.settings || win, {
       properties: ['openFile'],
       filters: [{ name: 'My TweetDeck', extensions: ['json'] }],
     })
@@ -276,7 +279,9 @@ async function launch() {
     }
   })
   handle('pick-directory', async () => {
-    const selected = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })
+    const selected = await dialog.showOpenDialog(panels?.settings || win, {
+      properties: ['openDirectory', 'createDirectory'],
+    })
     return selected.canceled ? null : selected.filePaths[0]
   })
   handle('apply-storage', (paths: StoragePaths, restore?: string) => {
@@ -295,8 +300,11 @@ async function launch() {
     await win.loadFile(index)
     return
   }
-  const extensions = new Extensions(path.join(storage.profile, 'extensions'), win)
-  const views = new Views(win, extensions, open, saveMedia, test)
+  const windows = new PanelWindows(win, test, (child) => views.detach(child))
+  panels = windows
+  watchCaption(win)
+  const extensions = new Extensions(path.join(storage.profile, 'extensions'), () => windows.settings)
+  const views = new Views(win, windows.children, extensions, open, saveMedia, test)
   const updateMaximized = () =>
     wc.send('signal', { type: 'maximized', key: '', value: win.isMaximized() ? '1' : '0' })
   win.on('maximize', updateMaximized).on('unmaximize', updateMaximized)
@@ -307,6 +315,7 @@ async function launch() {
     hasStorage = true
     state = value
     if (value.prefs.theme !== before.prefs.theme) theme()
+    if (value.prefs.alwaysOnTop !== before.prefs.alwaysOnTop) windows.setOnTop(value.prefs.alwaysOnTop)
     for (const p of before.profiles)
       if (!value.profiles.some((a) => a.id === p.id)) {
         void clearSession(views.forget(p.id)).catch(() => {
@@ -341,7 +350,7 @@ async function launch() {
     if (action === 'cancel-login') await clearSession(views.cancelLogin(state.profiles.map((p) => p.id)))
     if (action === 'folder') return shell.openPath(configDir)
     if (action === 'export') {
-      const file = await dialog.showSaveDialog(win, {
+      const file = await dialog.showSaveDialog(windows.settings, {
         defaultPath: 'my-tweet-deck.json',
         filters: [{ name: 'JSON', extensions: ['json'] }],
       })
@@ -380,7 +389,7 @@ async function launch() {
     }
     if (action === 'restart' && updateReady) autoUpdater.quitAndInstall()
     if (action === 'winget' && winget) {
-      const choice = await dialog.showMessageBox(win, {
+      const choice = await dialog.showMessageBox(windows.settings, {
         message: english() ? 'Exit and update via WinGet?' : 'アプリを終了し、WinGet で更新しますか？',
         detail: metadata.wingetId,
         buttons: english() ? ['Cancel', 'Update'] : ['キャンセル', '更新'],

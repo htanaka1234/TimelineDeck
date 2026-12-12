@@ -10,7 +10,8 @@ const { name, version, description, productName, devDependencies, repository, up
 const release = /^(\d+\.\d+\.\d+)(?:-alpha\.([1-9]\d*)(?:\.([1-9]\d?))?)?$/.exec(version)
 if (!release) throw Error('Expected a release or alpha version.')
 const [, core, alpha, patch] = release
-const revision = Number(alpha || 0) * 100 + Number(patch || 0)
+// α2.3 follows α2.21. Reserve the last digit for hotfixes (230, 231, ...).
+const revision = Number(alpha || 0) * 100 + Number(patch?.padEnd(2, '0') || 0)
 if (revision > 65535) throw Error('Alpha revision exceeds the Windows version range.')
 await writeFile(
   'dist/package.json',

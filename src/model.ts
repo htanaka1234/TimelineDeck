@@ -48,6 +48,7 @@ export interface Deck {
 export interface Preferences {
   theme: Theme
   pinToolbar?: boolean
+  alwaysOnTop: boolean
   fontSize?: number
   language: Language
   defaults: Display
@@ -58,9 +59,7 @@ export interface Preferences {
   edge: string
   warm: boolean
   reset: boolean
-  zoomImage: boolean
-  zoomVideo: boolean
-  overlay: boolean
+  mediaViewer: boolean
   download: boolean
   prior: boolean
 }
@@ -77,6 +76,7 @@ export const demo: Profile = { id: 'demo', name: 'Haruto', handle: 'haru_note', 
 export const defaults: Display = { width: 0, sidebar: false, composer: false, header: true, minutes: 0 }
 export const initialPrefs: Preferences = {
   theme: 'dark',
+  alwaysOnTop: false,
   language: 'ja',
   defaults,
   auto: true,
@@ -86,9 +86,7 @@ export const initialPrefs: Preferences = {
   edge: '',
   warm: false,
   reset: false,
-  zoomImage: false,
-  zoomVideo: false,
-  overlay: false,
+  mediaViewer: false,
   download: false,
   prior: false,
 }

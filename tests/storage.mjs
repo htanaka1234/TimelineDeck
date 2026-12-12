@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { panelClick, panelWindow } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
@@ -103,20 +104,21 @@ await run(false, async ({ app, page, click, snapshot }) => {
   assert.equal(path.dirname(path.dirname(paths[2])), sessionDir)
   await page.keyboard.press('F9')
   await click('設定')
-  await click('データ管理')
-  assert.equal(await page.locator('.settings .path').textContent(), file)
+  const settings = await panelWindow(app, 'settings')
+  await panelClick(app, 'データ管理', 'settings')
+  assert.equal(await settings.locator('.settings .path').textContent(), file)
   await app.evaluate(({ dialog }, output) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: output })
   }, exported)
-  await click('エクスポート')
-  await page.getByText('設定を保存しました').waitFor()
-  await click('保存先と設定の復元')
-  await page.locator('#profile').waitFor()
+  await panelClick(app, 'エクスポート')
+  await settings.getByText('設定を保存しました').waitFor()
+  await panelClick(app, '保存先と設定の復元')
+  await (await panelWindow(app, 'storage')).locator('#profile').waitFor()
   await snapshot('storage')
-  await click('キャンセル')
-  await click('表示')
-  await page.locator('dialog select').first().selectOption('light')
-  await click('閉じる')
+  await panelClick(app, 'キャンセル')
+  await panelClick(app, '表示')
+  await settings.locator('dialog select').first().selectOption('light')
+  await panelClick(app, '閉じる')
 })
 assert.deepEqual((await load(exported)).storage, { profile, session: sessionDir })
 assert.equal((await load(file)).prefs.theme, 'light')

@@ -3,7 +3,6 @@ import {
   UserRound,
   Globe,
   PanelsTopLeft,
-  FlaskConical,
   Puzzle,
   Database,
   Info as InfoIcon,
@@ -15,7 +14,6 @@ import {
   Pencil,
 } from 'lucide-react'
 import { Badge, DisplayFields, IconButton, Modal, ProfileFields, Switch, useText } from './controls'
-import { StorageForm } from './storage-form'
 import {
   validDisplay,
   removeProfile,
@@ -147,6 +145,7 @@ export function Settings({
   info,
   close,
   login,
+  storage,
   first,
   notify,
 }: {
@@ -155,12 +154,12 @@ export function Settings({
   info: Info
   close: () => void
   login: () => void
+  storage: () => void
   first: number
   notify: (m: string) => void
 }) {
   const t = useText()
   const [page, setPage] = useState(first)
-  const [storageOpen, setStorageOpen] = useState(false)
   const [edit, setEdit] = useState<Profile>()
   const [deleting, setDeleting] = useState(false)
   const [display, setDisplay] = useState(state.prefs.defaults)
@@ -172,7 +171,6 @@ export function Settings({
     [Globe, t('全般', 'General')],
     [PanelsTopLeft, t('表示', 'Appearance')],
     [UserRound, t('アカウント', 'Accounts')],
-    [FlaskConical, t('試験機能', 'Experimental')],
     [Puzzle, t('拡張機能', 'Extensions')],
     [Database, t('データ管理', 'Data')],
     [InfoIcon, t('バージョン情報', 'About')],
@@ -197,25 +195,11 @@ export function Settings({
       notify(t('操作に失敗しました', 'Operation failed'))
     }
   }
-  const flags = [
-    ['warm', '投稿画面を事前に読み込む', 'Preload composer'],
-    ['reset', '投稿後はメインアカウントに戻す', 'Return to primary after posting'],
-    ['zoomImage', '画像を開いたカラムを一時的に拡大', 'Expand column when viewing images'],
-    ['zoomVideo', '動画の全画面表示に合わせてカラムを拡大', 'Expand column for fullscreen video'],
-    ['overlay', '画像と動画の拡大ボタン', 'Media viewer button'],
-    ['download', '拡大時の保存ボタン（画像、動画、フレーム）', 'Save buttons in the media viewer'],
-    ['prior', '投稿時刻の横の検索ボタン（直前のポストとリポスト）', 'Earlier posts and reposts button'],
-  ] as const
-  if (storageOpen)
-    return (
-      <Modal
-        title={t('保存先と設定の復元', 'Storage and restore')}
-        close={() => setStorageOpen(false)}
-        className="storage-dialog"
-      >
-        <StorageForm info={info} cancel={() => setStorageOpen(false)} />
-      </Modal>
-    )
+  useEffect(() => {
+    setPage(first)
+    setEdit(undefined)
+    setDeleting(false)
+  }, [first])
   return (
     <Modal title={t('設定', 'Settings')} close={close} className="settings">
       <nav>
@@ -238,6 +222,13 @@ export function Settings({
         <h2>{tabs[page][1]}</h2>
         {page === 0 && (
           <>
+            <Switch
+              label={t('常に手前に表示', 'Always on top')}
+              detail={t('タイムラインをほかのアプリの手前に表示します。', 'Keep the timeline above other apps.')}
+              checked={p.alwaysOnTop}
+              change={(alwaysOnTop) => pref({ alwaysOnTop })}
+            />
+            <h3>{t('ホーム', 'Home')}</h3>
             <Switch
               label={t('ホームの新着を自動で表示', 'Load new home posts automatically')}
               checked={p.auto}
@@ -262,6 +253,17 @@ export function Settings({
                 onBlur={() => setInterval(String(p.interval))}
               />
             </label>
+            <h3>{t('投稿', 'Posting')}</h3>
+            <Switch
+              label={t('投稿画面を事前に読み込む', 'Preload composer')}
+              checked={p.warm}
+              change={(warm) => pref({ warm })}
+            />
+            <Switch
+              label={t('投稿後はメインアカウントに戻す', 'Return to primary after posting')}
+              checked={p.reset}
+              change={(reset) => pref({ reset })}
+            />
             <h3>{t('外部ブラウザー', 'External browser')}</h3>
             <Switch
               label={t('新規投稿をブラウザーで開く', 'Open composer externally')}
@@ -345,6 +347,31 @@ export function Settings({
               )}
               checked={!!p.pinToolbar}
               change={(pinToolbar) => pref({ pinToolbar })}
+            />
+            <h3>{t('ポスト', 'Posts')}</h3>
+            <Switch
+              visibility
+              label={t('画像と動画の拡大', 'Enlarge photos and videos')}
+              detail={t(
+                '拡大ボタンを表示し、X で画像や全画面動画を開くとカラムを広げます。',
+                'Show the enlarge button and expand the column for photos and fullscreen video on X.',
+              )}
+              checked={p.mediaViewer}
+              change={(mediaViewer) => pref({ mediaViewer, download: mediaViewer && p.download })}
+            />
+            {p.mediaViewer && (
+              <Switch
+                visibility
+                label={t('拡大時の保存ボタン（画像、動画、フレーム）', 'Save buttons in the media viewer')}
+                checked={p.download}
+                change={(download) => pref({ download })}
+              />
+            )}
+            <Switch
+              visibility
+              label={t('投稿時刻の横の検索ボタン（直前のポストとリポスト）', 'Earlier posts and reposts button')}
+              checked={p.prior}
+              change={(prior) => pref({ prior })}
             />
             <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
             <DisplayFields
@@ -447,36 +474,8 @@ export function Settings({
               </p>
             </>
           ))}
-        {page === 3 && (
-          <>
-            {flags.map(([k, ja, en]) => (
-              <Switch
-                key={k}
-                visibility={k === 'overlay' || k === 'prior' || k === 'download'}
-                label={t(ja, en)}
-                checked={p[k]}
-                change={(v) =>
-                  pref({
-                    [k]: v,
-                    ...(k === 'download' && v
-                      ? { overlay: true }
-                      : k === 'overlay' && !v
-                        ? { download: false }
-                        : {}),
-                  })
-                }
-              />
-            ))}
-            <p className="hint">
-              {t(
-                'X のページ構成や動画の形式によって利用できないことがあります。',
-                'Availability depends on the X page layout and video format.',
-              )}
-            </p>
-          </>
-        )}
-        {page === 4 && <Addons profiles={state.profiles} />}
-        {page === 5 && (
+        {page === 3 && <Addons profiles={state.profiles} />}
+        {page === 4 && (
           <>
             <h3>{t('設定ファイル', 'Settings')}</h3>
             <p className="hint path">{info.settingsFile}</p>
@@ -488,7 +487,7 @@ export function Settings({
               <button className="secondary" onClick={() => tool('export')}>
                 {t('エクスポート', 'Export')}
               </button>
-              <button className="secondary" onClick={() => setStorageOpen(true)}>
+              <button className="secondary" onClick={storage}>
                 {t('保存先と設定の復元', 'Storage and restore')}
               </button>
             </div>
@@ -510,7 +509,7 @@ export function Settings({
             ))}
           </>
         )}
-        {page === 6 && (
+        {page === 5 && (
           <>
             <div className="row about">
               <img src="mark-64.png" alt="" width={48} />

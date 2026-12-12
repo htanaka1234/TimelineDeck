@@ -7,8 +7,8 @@ export async function capturePicker(app, page, file) {
     width: el.offsetWidth,
     height: el.offsetHeight,
   }))
-  const png = await app.evaluate(async ({ BrowserWindow }, bounds) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
+  const login = await app.browserWindow(page)
+  const png = await login.evaluate(async ({ webContents: wc }, bounds) => {
     // Let the host paint after the native login view has been hidden.
     wc.setBackgroundThrottling(false)
     wc.invalidate()

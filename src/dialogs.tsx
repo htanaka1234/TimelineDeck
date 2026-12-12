@@ -20,7 +20,6 @@ import {
 } from 'lucide-react'
 import { DisplayFields, IconButton, kinds, Modal, Profiles, ProfileFields, useText } from './controls'
 import {
-  demo,
   queryUrl,
   xUrl,
   kindOf,
@@ -103,7 +102,7 @@ export function AddColumn({
   const [input, setInput] = useState('')
   const [latest, setLatest] = useState(true)
   const [error, setError] = useState('')
-  const selected = state.profiles.find((p) => p.id === profile) || demo
+  const selected = state.profiles.find((p) => p.id === profile) || current
   function choose(k: Kind) {
     setKind(k)
     setInput('')
@@ -126,7 +125,7 @@ export function AddColumn({
     <Modal title={t('カラムを追加', 'Add column')} close={close} className="add-modal">
       <div className="line">
         <span>{t('アカウント', 'Account')}</span>
-        <Profiles items={state.profiles} value={profile} change={setProfile} />
+        <Profiles items={state.profiles} value={selected.id} change={setProfile} />
       </div>
       <div className="choice-grid">
         {(Object.keys(kinds) as Kind[]).map((k) => {
@@ -214,7 +213,7 @@ export function EditColumn({
   const [v, set] = useState(column)
   const [confirm, setConfirm] = useState(false)
   const url = xUrl(v.url)
-  const valid = !!url && validDisplay(v)
+  const valid = !!url && validDisplay(v) && (!profiles.length || profiles.some((p) => p.id === v.profile))
   const result = () => ({ ...v, url, kind: v.self ? v.kind : kindOf(url) })
   const changeUrl = (value: string) => set({ ...v, self: false, url: value })
   return (

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
 import { capturePicker } from './auth-picker.mjs'
+import { panelClick, panelSwitch, panelWindow } from './windows.mjs'
 import { showTitleBar } from './titlebar.mjs'
 import { testMedia } from './media.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -23,7 +24,9 @@ try {
   const page = await app.firstWindow()
   // The test window stays hidden. Allow Chromium to draw frames for the sign-in picker screenshot.
   await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false),
+    BrowserWindow.getAllWindows()
+      .find((w) => !w.getParentWindow())
+      .webContents.setBackgroundThrottling(false),
   )
   page.setDefaultTimeout(7000)
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir)
@@ -101,7 +104,20 @@ try {
   })
   const click = async (name) => {
     if (name === 'カラム設定' || name === '再読み込み') await showTitleBar(page.locator('.column').first())
-    await page.getByRole('button', { name, exact: true }).first().click()
+    if (
+      [
+        'カラム設定',
+        '再読み込み',
+        'X にログイン',
+        '設定',
+        'サイドバーを固定',
+        'アカウント',
+        'カラムに追加',
+      ].includes(name)
+    )
+      return page.getByRole('button', { name, exact: true }).first().click()
+    if (name === 'ホームを追加して開始') return panelClick(app, name, 'login')
+    return panelClick(app, name)
   }
   async function guest(part, code, n = 0) {
     return app.evaluate(
@@ -123,15 +139,20 @@ try {
   await page.waitForSelector('.app')
   if (process.platform === 'win32') {
     assert.ok(
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isWindowMessageHooked(0x218)),
+      await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((w) => !w.getParentWindow())
+          .isWindowMessageHooked(0x218),
+      ),
     )
   }
   await page.keyboard.press('F10')
   await click('X にログイン')
+  const login = await panelWindow(app, 'login')
   await click('X で他の認証方法を表示')
-  await page.locator('button[data-auth=app]').waitFor()
-  await capturePicker(app, page, path.join(dir, 'auth-options.png'))
-  assert.deepEqual(await page.locator('[data-auth]').allTextContents(), [
+  await login.locator('button[data-auth=app]').waitFor()
+  await capturePicker(app, login, path.join(dir, 'auth-options.png'))
+  assert.deepEqual(await login.locator('[data-auth]').allTextContents(), [
     '認証アプリ',
     'ショートメール（SMS）',
     'バックアップコード',
@@ -151,7 +172,9 @@ try {
   assert.equal(await guest('home', 'document.documentElement.dataset.extension'), 'ok')
   const viewport = () =>
     app.evaluate(({ BrowserWindow }) => {
-      const host = BrowserWindow.getAllWindows()[0].contentView.children.find((h) => h.getVisible())
+      const host = BrowserWindow.getAllWindows()
+        .find((w) => !w.getParentWindow())
+        .contentView.children.find((h) => h.getVisible())
       if (!host) return null
       const box = host.children[0].getBounds()
       return { width: box.width, height: box.height, clip: -box.y, top: host.getBounds().y + box.y }
@@ -161,7 +184,9 @@ try {
   const normal = await viewport()
   const moveInView = (...positions) =>
     app.evaluate(({ BrowserWindow }, ys) => {
-      const hosts = BrowserWindow.getAllWindows()[0].contentView.children.filter((h) => h.getVisible())
+      const hosts = BrowserWindow.getAllWindows()
+        .find((w) => !w.getParentWindow())
+        .contentView.children.filter((h) => h.getVisible())
       const wc = hosts.sort((a, b) => a.getBounds().x - b.getBounds().x)[0].children[0].webContents
       for (const y of ys) wc.sendInputEvent({ type: 'mouseMove', x: 120, y })
     }, positions)
@@ -174,7 +199,7 @@ try {
     await until(
       () =>
         app.evaluate(async ({ BrowserWindow }, rect) => {
-          const win = BrowserWindow.getAllWindows()[0]
+          const win = BrowserWindow.getAllWindows().find((w) => !w.getParentWindow())
           const image = await win.capturePage({
             x: Math.round(rect.x) + 8,
             y: Math.round(rect.y),
@@ -194,31 +219,31 @@ try {
   await visibleProgress()
   // A native view can receive the mouse even when the page consumes the DOM event.
   await guest('home', 'window.addEventListener("pointermove", e => e.stopImmediatePropagation(), true)')
-  // Resizing X under the toolbar can deliver more moves at the same position.
-  // The old 160 ms timer hid and reopened the toolbar on every such move.
-  await moveInView(9, 90)
+  // Only the strip outside the columns reveals the application toolbar.
+  await page.mouse.move(150, 10)
+  await page.mouse.move(180, 200)
   await wait(380)
-  assert.equal(await page.locator('.topbar').isVisible(), false, 'Toolbar opened after a flyover')
-  await moveInView(9)
+  assert.equal(await page.locator('.topbar').isVisible(), false)
+  await page.mouse.move(150, 10)
   await page.waitForSelector('.app.tools-open', { timeout: 1600 })
-  for (let i = 0; i < 2; i++) {
-    await moveInView(9)
-    await wait(270)
-    assert.ok(await page.locator('.topbar').isVisible(), 'Stationary pointer lost the toolbar')
-    assert.equal(await page.locator('.show-head').count(), 0)
-  }
+  await wait(450)
+  assert.deepEqual(await viewport(), normal)
+  assert.equal(await page.locator('.topbar').isVisible(), true)
   await moveInView(110)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
-  await until(async () => (await viewport())?.top === normal.top, 'Toolbar did not retract')
+  assert.deepEqual(await viewport(), normal)
   await moveInView(20, 90)
   await wait(380)
   assert.deepEqual(await viewport(), normal)
   await moveInView(20)
   await until(async () => (await viewport())?.clip === 44, 'Native view covered the title bar')
   assert.deepEqual(await viewport(), { ...normal, clip: 44 })
-  await page.mouse.move(80, 22)
+  await page.mouse.move(80, normal.top + 22)
   // The native/renderer handoff may report a leave inside the same title.
-  await page.locator('.col-head').first().dispatchEvent('pointerout', { clientX: 80, clientY: 22 })
+  await page
+    .locator('.col-head')
+    .first()
+    .dispatchEvent('pointerout', { clientX: 80, clientY: normal.top + 22 })
   await moveInView(9)
   await wait(350)
   assert.deepEqual(await viewport(), { ...normal, clip: 44 })
@@ -246,6 +271,41 @@ try {
     'Scroll overlay stuck',
   )
   console.log('Native column: stable viewport, countdown, transient title and scrollbar')
+  // The response can mutate the live timeline in the very task that receives the pointer.
+  await guest(
+    'home',
+    `(() => {
+    const post = document.querySelector('article')
+    document.documentElement.style.overflowAnchor = 'none'
+    window.beforeAnchor = post.getBoundingClientRect().top
+    document.documentElement.dispatchEvent(new MouseEvent('mouseenter'))
+    const row = document.createElement('div')
+    row.id = 'incoming'
+    row.style.height = '130px'
+    post.before(row)
+    post.replaceWith(post.cloneNode(true))
+  })()`,
+  )
+  await until(
+    () =>
+      guest(
+        'home',
+        'scrollY===130 && Math.abs(document.querySelector("article").getBoundingClientRect().top-window.beforeAnchor)<1',
+      ),
+    'Incoming posts displaced the post under the pointer',
+  )
+  await guest('home', 'window.scrollBy(0,25)')
+  await wait(180)
+  assert.equal(await guest('home', 'scrollY'), 155)
+  await guest(
+    'home',
+    `document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))
+    document.getElementById("incoming").remove()
+    document.documentElement.style.overflowAnchor = ''
+    window.scrollTo(0,0)`,
+  )
+  await wait(250)
+  console.log('In-flight insertion preserved the post and allowed manual scrolling')
   const menu = async (selected) => {
     await app.evaluate(async ({ webContents }, select) => {
       globalThis.testMenu = undefined
@@ -276,8 +336,10 @@ try {
   assert.equal(web.origin, 'https://www.google.com')
   assert.equal(web.searchParams.get('q'), '東京 & 海')
   await menuClick(1)
-  await page.waitForSelector('.search-form input')
-  assert.equal(await page.locator('.search-form input').inputValue(), '東京 & 海')
+  const searchPanel = await panelWindow(app, 'search')
+  await searchPanel.waitForSelector('.search-form input')
+  assert.deepEqual(await viewport(), normal)
+  assert.equal(await searchPanel.locator('.search-form input').inputValue(), '東京 & 海')
   await until(
     () => guest('search', 'new URL(location.href).searchParams.get("q")==="東京 & 海"'),
     'Search URL missing',
@@ -288,7 +350,7 @@ try {
     'window.getSelection().removeAllRanges();document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))',
   )
   console.log('Native post menu, body copy and selected-text X and Web searches passed')
-  const toggle = (name, on) => page.getByRole('switch', { name }).setChecked(on)
+  const toggle = (name, on) => panelSwitch(app, name, on)
   const visible = (path, selector, shown) =>
     until(
       () => guest(path, `document.querySelector("${selector}")?.checkVisibility() === ${shown}`),
@@ -346,7 +408,10 @@ try {
   const event = async (name) =>
     app.evaluate(({ BrowserWindow, powerMonitor }, name) => {
       if (['lock-screen', 'unlock-screen', 'suspend', 'resume'].includes(name)) powerMonitor.emit(name)
-      else BrowserWindow.getAllWindows()[0].emit(name)
+      else
+        BrowserWindow.getAllWindows()
+          .find((w) => !w.getParentWindow())
+          .emit(name)
     }, name)
   assert.equal(await fetchTimeline(), 'ok')
   await event('minimize')
@@ -381,7 +446,7 @@ try {
   await guest('home', 'localStorage.setItem("fixture","1")')
   await click('設定')
   await click('表示')
-  await page.locator('#post-size').fill('19')
+  await (await panelWindow(app, 'settings')).locator('#post-size').fill('19')
   await click('閉じる')
   await until(
     () =>
@@ -389,11 +454,11 @@ try {
     'X text size did not change',
   )
   await click('設定')
-  await click('試験機能')
-  await toggle('画像と動画の拡大ボタン', true)
+  await click('表示')
+  await toggle('画像と動画の拡大', true)
   await toggle('投稿時刻の横の検索ボタン', true)
   await click('全般')
-  await page.locator('input[type=number]').fill('5')
+  await (await panelWindow(app, 'settings')).locator('input[type=number]').fill('5')
   await toggle('ホームの新着を自動で表示', false)
   await click('閉じる')
   const auto = page.locator('.auto-status').first()
@@ -419,8 +484,8 @@ try {
   await click('カラムを削除')
   await click('削除')
   await click('設定')
-  await click('試験機能')
-  await toggle('画像と動画の拡大ボタン', false)
+  await click('表示')
+  await toggle('画像と動画の拡大', false)
   await toggle('投稿時刻の横の検索ボタン', false)
   await click('閉じる')
   await visible('home', '.deck-prior', false)
@@ -474,7 +539,7 @@ try {
   await page.waitForSelector('.auto-status[data-state=running]')
   console.log('Home consumes the new-post notice after hover without interrupting readers farther down')
   await click('カラム設定')
-  await page.locator('dialog input[type=number]').last().fill('1')
+  await (await panelWindow(app, 'edit')).locator('dialog input[type=number]').last().fill('1')
   await click('適用')
   await page.mouse.move(500, 400)
   await until(
@@ -495,8 +560,9 @@ try {
   const visibleId = () =>
     app.evaluate(
       ({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()[0].contentView.children.find((host) => host.getVisible())?.children[0]
-          .webContents.id,
+        BrowserWindow.getAllWindows()
+          .find((w) => !w.getParentWindow())
+          .contentView.children.find((host) => host.getVisible())?.children[0].webContents.id,
     )
   const beforeReload = await visibleId()
   assert.ok(beforeReload)
@@ -572,6 +638,7 @@ try {
   await click('アカウント')
   await click('X アカウントを追加')
   await click('ホームを追加して開始')
+  await panelClick(app, '閉じる', 'settings')
   await until(() => guest('home', '!!document.body', 1), 'No second home timeline')
   assert.equal(await page.locator('.column').count(), 2)
   assert.deepEqual(
@@ -584,13 +651,14 @@ try {
   console.log('Isolated profiles, auto refresh, post shortcuts, installed extension and injected controls passed')
   await page.keyboard.press('Control+n')
   await until(() => guest('compose', '!!document.body'), 'Composer missing')
-  await page.keyboard.press('Control+p')
+  const composer = await panelWindow(app, 'compose')
+  await composer.keyboard.press('Control+p')
   await until(
     () => guest('compose', 'document.querySelector("header a").pathname==="/demo_2"'),
     'Account switch failed',
   )
   await click('ポストする')
-  await page.waitForSelector('dialog', { state: 'detached' })
+  await until(() => composer.isClosed(), 'Composer did not close')
   await page.keyboard.press('Control+k')
   const quick = page.locator('.searchbox input')
   await quick.fill('test #deck')
@@ -604,7 +672,9 @@ try {
   await until(
     () =>
       app.evaluate(({ BrowserWindow }, right) => {
-        const views = BrowserWindow.getAllWindows()[0].contentView.children.filter((h) => h.getVisible())
+        const views = BrowserWindow.getAllWindows()
+          .find((w) => !w.getParentWindow())
+          .contentView.children.filter((h) => h.getVisible())
         return (
           views.length >= 2 &&
           views.every((h) => {
@@ -642,17 +712,58 @@ try {
   await until(async () => (await title()) === '鉄道ニュース', 'List title fallback missing')
   await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
-  await page.locator('dialog input').first().fill('手動名')
+  await (await panelWindow(app, 'edit')).locator('dialog input').first().fill('手動名')
   await click('適用')
   await guest(list, 'document.title="新しい名前 / X"')
   await wait(500)
   assert.equal(await title(), '手動名')
   console.log('List title discovery, title fallback and custom name priority passed')
+  // Enter a non-home timeline in the very IPC callback that declares the new page ready.
+  // This makes the native mouse event race the swap without relying on network timing.
+  const oldList = await app.evaluate(({ webContents, ipcMain }, part) => {
+    const old = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/' + part)
+    const onRender = (e, kind) => {
+      if (kind !== 'rendered' || e.sender.id === old.id || e.sender.getURL() !== old.getURL()) return
+      ipcMain.removeListener('guest', onRender)
+      globalThis.nextList = e.sender.id
+      old.sendInputEvent({ type: 'mouseMove', x: 120, y: 125 })
+    }
+    ipcMain.on('guest', onRender)
+    return old.id
+  }, list)
+  await page
+    .locator('.column')
+    .last()
+    .evaluate((el) => window.deck.command(el.id.slice(4), 'reload'))
+  await until(() => app.evaluate(() => !!globalThis.nextList), 'List reload did not render')
+  await wait(550)
+  assert.ok(
+    await app.evaluate(({ webContents }, id) => !!webContents.fromId(id), oldList),
+    'List replaced under pointer',
+  )
+  await app.evaluate(({ webContents }, id) => {
+    const wc = webContents.fromId(id)
+    wc.sendInputEvent({ type: 'mouseLeave', x: 0, y: 0 })
+    return wc.executeJavaScript('document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
+  }, oldList)
+  await until(
+    () =>
+      app.evaluate(
+        ({ webContents }, id) => !webContents.fromId(id) && !!webContents.fromId(globalThis.nextList),
+        oldList,
+      ),
+    'List not replaced on leave',
+  )
+  console.log('List reload waited for a pointer entering at render completion')
   await page.keyboard.press('F9')
   await page.waitForSelector('.drawer-edge')
   // The last dialog's Apply button can land on the bottom edge after resizing.
   await page.mouse.move(300, 200)
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(810, 660))
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((w) => !w.getParentWindow())
+      .setContentSize(810, 660),
+  )
   await page.waitForFunction(() => {
     const surface = document.querySelector('.surface')
     return innerWidth <= 811 && surface.scrollWidth > surface.clientWidth + 65
@@ -662,7 +773,9 @@ try {
   })
   const firstNativeView = () =>
     app.evaluate(({ BrowserWindow }) => {
-      const hosts = BrowserWindow.getAllWindows()[0].contentView.children.filter((host) => host.getVisible())
+      const hosts = BrowserWindow.getAllWindows()
+        .find((w) => !w.getParentWindow())
+        .contentView.children.filter((host) => host.getVisible())
       const first = hosts.sort((a, b) => a.getBounds().x - b.getBounds().x)[0]
       const child = first?.children[0].getBounds()
       return first && { left: first.getBounds().x, width: child.width, offset: child.x }
@@ -676,11 +789,14 @@ try {
   const track = page.locator('.deck-scroll-x')
   const nativeTitles = () =>
     app.evaluate(({ BrowserWindow }) => {
-      const hosts = BrowserWindow.getAllWindows()[0].contentView.children.filter((host) => host.getVisible())
+      const hosts = BrowserWindow.getAllWindows()
+        .find((w) => !w.getParentWindow())
+        .contentView.children.filter((host) => host.getVisible())
       return hosts.filter((host) => host.children[0].getBounds().y === -44).length
     })
   await moveInView(200)
   await track.waitFor({ state: 'hidden' })
+  await until(async () => (await nativeTitles()) === 0, 'F9 pinned the last clicked column control')
   // Repeat after a background reload, with no sidebar toggle to repair the layout.
   for (const target of [100, -85]) {
     await moveInView(100, 20)

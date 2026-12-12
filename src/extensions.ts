@@ -44,7 +44,7 @@ export class Extensions {
   private changing = false
   constructor(
     private root: string,
-    private win: BrowserWindow,
+    private parent: () => BrowserWindow,
   ) {
     fs.mkdirSync(root, { recursive: true })
     this.file = path.join(root, 'settings.json')
@@ -152,7 +152,7 @@ export class Extensions {
       files.length === 1
         ? 0
         : (
-            await dialog.showMessageBox(this.win, {
+            await dialog.showMessageBox(this.parent(), {
               message: repo,
               buttons: [...files.map((f) => f.name), cancel],
               cancelId: files.length,
@@ -169,7 +169,7 @@ export class Extensions {
       const key = update || repo.replace('/', '-')
       const dir = path.join(this.root, key)
       if (!update && fs.existsSync(dir)) throw Error(en ? 'Already installed' : '追加済みです')
-      const decision = await dialog.showMessageBox(this.win, {
+      const decision = await dialog.showMessageBox(this.parent(), {
         type: 'warning',
         message: info.name + ' ' + info.version,
         detail:
@@ -223,7 +223,7 @@ export class Extensions {
         const state = this.options(key)
         const dir = path.join(this.root, key)
         if (action === 'remove') {
-          const result = await dialog.showMessageBox(this.win, {
+          const result = await dialog.showMessageBox(this.parent(), {
             type: 'warning',
             message:
               (en ? 'Remove this extension and its files?' : '拡張機能とそのフォルダーを削除しますか？') +
@@ -258,7 +258,8 @@ export class Extensions {
           if (target.protocol !== 'chrome-extension:' || target.hostname !== id)
             throw Error('Invalid extension URL')
           const options = new BrowserWindow({
-            parent: this.win,
+            parent: this.parent(),
+            alwaysOnTop: this.parent().isAlwaysOnTop(),
             width: 840,
             height: 660,
             webPreferences: {

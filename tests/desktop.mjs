@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
+import { panelClick, panelSwitch, panelWindow } from './windows.mjs'
 import { showTitleBar } from './titlebar.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-desktop-'))
@@ -55,6 +56,7 @@ try {
   await resize(1472, 910)
   await page.mouse.move(420, 10)
   await snap('deck')
+  const boundsWithToolbar = await page.locator('.surface').boundingBox()
   assert.deepEqual(await titles(), ['ホーム', '通知', '#写真部', 'ブックマーク'])
   const columns = page.locator('.column')
   const home = columns.first()
@@ -62,11 +64,43 @@ try {
     await showTitleBar(column)
     await column.locator('.head-actions button:last-child').click()
   }
-  const toggle = (name, on) => page.getByRole('switch', { name }).setChecked(on)
-  const states = () => page.locator('dialog .visibility-state').allTextContents()
+  const toggle = (name, on) => panelSwitch(app, name, on)
+  const states = async () => (await panelWindow(app)).locator('dialog .visibility-state').allTextContents()
   await page.mouse.move(400, 300)
   await page.waitForSelector('.app.quiet')
   await snap('quiet')
+  assert.deepEqual(await page.locator('.surface').boundingBox(), boundsWithToolbar)
+  assert.equal(await page.locator('.topbar').evaluate((el) => el.inert), true)
+  assert.equal(
+    await page
+      .locator('.reveal-tools')
+      .evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')),
+    'drag',
+  )
+  assert.equal(await page.evaluate(() => document.elementFromPoint(90, 20)?.className), 'reveal-tools')
+  if (process.platform === 'win32') {
+    // Check what Windows will actually drag, including the hidden search field and buttons.
+    const { default: koffi } = await import('koffi')
+    const hitTest = koffi
+      .load('user32.dll')
+      .func('intptr_t SendMessageW(void *hwnd, uint32_t msg, uintptr_t wParam, intptr_t lParam)')
+    const { handle, points } = await app.evaluate(({ BrowserWindow, screen }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      const { x, y, width } = win.getContentBounds()
+      return {
+        handle: String(win.getNativeWindowHandle().readBigUInt64LE()),
+        points: [30, Math.floor(width / 2), width - 25].map((dx) =>
+          screen.dipToScreenPoint({ x: x + dx, y: y + 23 }),
+        ),
+      }
+    })
+    for (const { x, y } of points)
+      assert.equal(
+        Number(hitTest(BigInt(handle), 0x84, 0, (y << 16) | (x & 65535))),
+        2,
+        'Hidden title bar must return HTCAPTION',
+      )
+  }
   const cards = await columns.evaluateAll((els) =>
     els.map((el) => {
       const { left, right, top, bottom } = el.getBoundingClientRect()
@@ -186,8 +220,8 @@ try {
   await page.locator('.deck-select').click()
   assert.equal(await page.locator('dialog').count(), 0)
   await click('デッキの管理')
-  await page.getByPlaceholder('デッキ名').fill('仕事')
-  await click('作成')
+  await (await panelWindow(app, 'decks')).getByPlaceholder('デッキ名').fill('仕事')
+  await panelClick(app, '作成')
   assert.equal(await columns.count(), 0)
   await page.locator('.deck-select').click()
   await click('メインデッキ')
@@ -219,26 +253,55 @@ try {
     await toggle('ホームの投稿ボックス', on)
     await toggle('X のページヘッダー', !on)
     assert.deepEqual(await states(), on ? ['表示', '表示', '非表示'] : ['非表示', '非表示', '表示'])
-    await click('適用')
+    await panelClick(app, '適用')
     assert.equal(await home.locator('.demo-sidebar').isVisible(), on)
     assert.equal(await home.locator('.inline-compose').isVisible(), on)
     assert.equal(await home.locator('.demo-page-header').isVisible(), !on)
     assert.equal(await columns.nth(1).locator('.demo-page-header').isVisible(), true)
     if (on) await snap('visible')
   }
+  await click('設定')
+  const general = await panelWindow(app, 'settings')
+  assert.equal(await general.getByText('試験機能').count(), 0)
+  await toggle('常に手前に表示', true)
+  await page.keyboard.press('Control+n')
+  const draft = await panelWindow(app, 'compose')
+  await draft.locator('textarea').fill('下書きを残す')
+  const stack = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const all = BrowserWindow.getAllWindows()
+      const main = all.find((w) => !w.getParentWindow())
+      return [
+        all.length,
+        all.every((w) => w.isAlwaysOnTop()),
+        all.every((w) => w === main || (!w.isModal() && w.getParentWindow() === main)),
+      ]
+    })
+  assert.deepEqual(await stack(), [3, true, true])
+  await feed.evaluate((el) => (el.scrollTop = 110))
+  assert.equal(await feed.evaluate((el) => el.scrollTop), 110)
+  await feed.evaluate((el) => (el.scrollTop = 0))
+  await panelClick(app, '閉じる', 'settings')
+  assert.equal(await draft.locator('textarea').inputValue(), '下書きを残す')
+  await draft.close()
+  console.log('Independent non-modal windows, always-on-top and live timeline passed')
   for (const on of [true, false]) {
     await click('設定')
-    await click('試験機能')
+    await panelClick(app, '表示', 'settings')
+    if (on) await toggle('画像と動画の拡大', true)
     await toggle('拡大時の保存ボタン', on)
     await toggle('投稿時刻の横の検索ボタン', on)
-    if (!on) await toggle('画像と動画の拡大ボタン', false)
-    assert.deepEqual(await states(), Array(3).fill(on ? '表示' : '非表示'))
-    await click('閉じる')
+    if (!on) await toggle('画像と動画の拡大', false)
+    assert.deepEqual((await states()).slice(0, on ? 3 : 2), Array(on ? 3 : 2).fill(on ? '表示' : '非表示'))
+    await panelClick(app, '閉じる')
     assert.equal(await home.locator('.demo-prior').first().isVisible(), on)
     assert.equal(await home.locator('.demo-enlarge').first().isVisible(), on)
     await home.locator('.post-picture').first().click()
-    assert.equal(await page.getByRole('link', { name: '画像を保存' }).isVisible(), on)
-    await click('閉じる')
+    assert.equal(
+      await (await panelWindow(app, 'picture')).getByRole('link', { name: '画像を保存' }).isVisible(),
+      on,
+    )
+    await panelClick(app, '閉じる')
   }
   console.log('Demo visibility switches and state labels passed')
   await page.keyboard.press('F9')
@@ -311,8 +374,8 @@ try {
   await page.locator('.add-button').click()
   assert.equal(await page.locator('dialog').count(), 0)
   await click('詳細を指定')
-  await page.locator('dialog.add-modal').waitFor()
-  await click('閉じる')
+  await (await panelWindow(app, 'add')).locator('dialog.add-modal').waitFor()
+  await panelClick(app, '閉じる')
   await page.locator('.drawer-edge').hover()
   await page.locator('.add-button').click()
   await snap('add')
@@ -325,50 +388,52 @@ try {
   await page.keyboard.press('Control+f')
   assert.equal(await page.locator('.post.selected .fav.active').count(), 1)
   await page.keyboard.press('Control+n')
-  await page.locator('textarea').fill('ローカルでテスト')
-  await click('ポストする')
+  await (await panelWindow(app, 'compose')).locator('textarea').fill('ローカルでテスト')
+  await panelClick(app, 'ポストする')
   assert.equal(await page.locator('.post .text').first().textContent(), 'ローカルでテスト')
   await page.keyboard.press('Control+k')
   await quick.fill('富士山')
   await click('詳細検索と保存済み検索')
-  assert.equal(await page.locator('.search-form input').inputValue(), '富士山')
-  await page.locator('.search-form select').selectOption('top')
-  await page.locator('.search-form button').click()
-  await click('カラムに追加')
+  const search = await panelWindow(app, 'search')
+  assert.equal(await search.locator('.search-form input').inputValue(), '富士山')
+  await search.locator('.search-form select').selectOption('top')
+  await search.locator('.search-form button').click()
+  await panelClick(app, 'カラムに追加')
   assert.equal((await titles()).at(-1), '富士山')
   await edit(columns.last())
   await snap('column')
   await toggle('X のページヘッダー', false)
-  await page.locator('dialog input').first().fill('静岡')
-  await click('適用')
+  await (await panelWindow(app, 'edit')).locator('dialog input').first().fill('静岡')
+  await panelClick(app, '適用')
   assert.equal((await titles()).at(-1), '静岡')
   assert.equal(await columns.last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await columns.nth(2).locator('.demo-page-header').isVisible(), true)
   const original = await titles()
   await edit(columns.nth(2))
-  await click('カラムを複製')
+  await panelClick(app, 'カラムを複製')
   assert.deepEqual(await titles(), original.toSpliced(3, 0, original[2]))
   assert.notEqual(await columns.nth(2).getAttribute('id'), await columns.nth(3).getAttribute('id'))
   await edit(columns.nth(3))
-  await page.locator('dialog input').first().fill('複製した検索')
+  await (await panelWindow(app, 'edit')).locator('dialog input').first().fill('複製した検索')
   await toggle('X のページヘッダー', false)
-  await click('適用')
+  await panelClick(app, '適用')
   assert.equal((await titles())[2], original[2])
   assert.equal(await columns.nth(2).locator('.demo-page-header').isVisible(), true)
   assert.equal(await columns.nth(3).locator('.demo-page-header').isVisible(), false)
   await page.keyboard.press('F9')
   await click('設定')
-  await click('表示')
-  await page.locator('dialog select').first().selectOption('light')
-  await page.locator('#post-size').fill('22')
-  await click('リセット')
-  await page.locator('#post-size').fill('18')
+  const settings = await panelWindow(app, 'settings')
+  await panelClick(app, '表示', 'settings')
+  await settings.locator('dialog select').first().selectOption('light')
+  await settings.locator('#post-size').fill('22')
+  await panelClick(app, 'リセット')
+  await settings.locator('#post-size').fill('18')
   await snap('settings')
   await toggle('X のサイドバー', true)
   await toggle('X のページヘッダー', false)
-  await page.locator('dialog select').last().selectOption('en')
-  assert.deepEqual(await states(), ['Shown', 'Hidden', 'Hidden'])
-  await click('Close')
+  await settings.locator('dialog select').last().selectOption('en')
+  assert.deepEqual((await states()).slice(-3), ['Shown', 'Hidden', 'Hidden'])
+  await panelClick(app, 'Close')
   assert.equal(
     await home
       .locator('.text')
@@ -389,8 +454,8 @@ try {
   assert.equal(await columns.last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await home.locator('.demo-sidebar').isVisible(), false)
   await edit(columns.last())
-  await click('Remove column')
-  await click('Remove')
+  await panelClick(app, 'Remove column')
+  await panelClick(app, 'Remove')
   assert.equal((await titles()).at(-1), '静岡')
   assert.deepEqual(errors, [])
   console.log('Demo, drag, shortcuts, column deletion, navigation, actions, settings, search passed')
@@ -412,9 +477,14 @@ assert.equal(new URL(saved.searches[0]).searchParams.get('q'), '富士山')
 assert.equal(new URL(saved.searches[0]).searchParams.has('f'), false)
 assert.equal(saved.prefs.language, 'en')
 assert.equal(saved.prefs.pinToolbar, true)
+assert.equal(saved.prefs.alwaysOnTop, true)
 assert.equal(saved.prefs.fontSize, 18)
 const again = await launch()
 try {
+  assert.equal(
+    await again.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isAlwaysOnTop()),
+    true,
+  )
   assert.equal((await again.titles()).at(-1), '静岡')
   assert.equal((await again.titles())[3], '複製した検索')
   assert.equal(
