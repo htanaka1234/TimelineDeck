@@ -26,9 +26,35 @@ export async function testMedia(app, guest, until) {
     until(
       () =>
         inspect(`document.querySelector('#deck-media output')?.textContent === '${number} / ${total}' &&
-       !!document.querySelector('#deck-media > ${selector}')`),
+       !!document.querySelector('${selector}')`),
       'Gallery did not display ' + number + '/' + total + ' ' + selector,
     )
+  async function videoFrame(number) {
+    await current(number, 4, 'article video[controls]:popover-open')
+    await until(
+      () =>
+        inspect(`(() => {
+      const v = document.querySelector('article video:popover-open')
+      const r = v?.getBoundingClientRect()
+      return v && !v.paused && v.readyState >= 2 && r.width === innerWidth && r.height === innerHeight &&
+        document.elementFromPoint(innerWidth/2, innerHeight/2) === v
+    })()`),
+      'Player lost its stream or was obscured',
+    )
+    await until(
+      () =>
+        app.evaluate(async ({ webContents }) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
+          const image = await wc.capturePage()
+          const { width, height } = image.getSize()
+          const pixel = image
+            .crop({ x: Math.floor(width / 2), y: Math.floor(height / 2), width: 1, height: 1 })
+            .toBitmap()
+          return pixel[1] > 150 && pixel[0] < 130 && pixel[2] < 100
+        }),
+      'Video frame was not painted in the enlarged player',
+    )
+  }
   const close = async () => {
     await input('#deck-media button[aria-label="閉じる"]')
     await until(() => inspect('!document.querySelector("#deck-media")'), 'Gallery did not close')
@@ -64,15 +90,15 @@ export async function testMedia(app, guest, until) {
   })()`)
   await until(() => inspect('!!document.querySelector("#second .deck-enlarge")'), 'Second image is missing')
   await input('#second .deck-enlarge')
-  await current(2, 3, 'img[alt=second]')
+  await current(2, 3, '#deck-media > img[alt=second]')
   await until(() => inspect(`innerWidth>${width}`), 'Gallery did not expand')
   assert.equal(await inspect(timeline), 'paused')
   assert.equal(await guest('notifications', timeline), 'ok')
   await inspect('document.querySelector("article").style.marginTop="650px";window.scrollTo(0,10)')
   await input('#deck-media button[aria-label="次の画像"]')
-  await current(3, 3, 'img[alt=third]')
+  await current(3, 3, '#deck-media > img[alt=third]')
   await input(null, 'Left')
-  await current(2, 3, 'img[alt=second]')
+  await current(2, 3, '#deck-media > img[alt=second]')
   await close()
 
   // X adds a real player after a poster was scanned. A second player is created on demand.
@@ -81,21 +107,27 @@ export async function testMedia(app, guest, until) {
     const v = window.fixtureVideo = document.createElement('video')
     v.muted = true
     v.srcObject = c.captureStream(5)
-    c.getContext('2d').fillRect(0,0,100,100)
+    const ctx = c.getContext('2d')
+    ctx.fillStyle = '#22cc55'
+    window.drawFrame = setInterval(() => ctx.fillRect(0,0,c.width,c.height), 100)
     const player = document.createElement('div')
     player.dataset.testid='videoPlayer'
     player.append(v)
+    // A player that owns its stream can release it when the video is moved.
+    new MutationObserver(() => {
+      if (!player.contains(v)) v.srcObject = null
+    }).observe(player, {childList:true})
     document.getElementById('second').append(player)
     v.play()
     const lazy = document.createElement('div')
     lazy.style.cssText = 'position:relative;width:110px;height:85px'
     lazy.dataset.testid='videoComponent'
-    lazy.innerHTML='<div data-testid="tweetPhoto"><img alt="poster"></div><button data-testid="playButton">Play</button>'
+    lazy.innerHTML='<div data-testid="tweetPhoto"><img alt="poster"></div><video></video><button data-testid="playButton">Play</button>'
     lazy.querySelector('button').onclick = () => setTimeout(() => {
       const live = document.createElement('video')
       live.muted=true
       live.srcObject=v.srcObject
-      lazy.append(live)
+      lazy.querySelector('video').replaceWith(live)
     },30)
     document.getElementById('third').after(lazy)
   })()`)
@@ -105,32 +137,32 @@ export async function testMedia(app, guest, until) {
     'Missing video controls',
   )
   await input('#second .deck-enlarge')
-  await current(2, 4, 'video[controls]')
+  await videoFrame(2)
   assert.equal(await inspect(timeline), 'paused')
   assert.equal(
-    await inspect('document.querySelector("#deck-media video")===fixtureVideo && !fixtureVideo.paused'),
+    await inspect('document.querySelector("article video:popover-open")===fixtureVideo && !fixtureVideo.paused'),
     true,
   )
   await input('#deck-media button[aria-label="前のメディア"]')
-  await current(1, 4, 'img[alt=first]')
+  await current(1, 4, '#deck-media > img[alt=first]')
   assert.equal(
     await inspect('fixtureVideo.paused && !fixtureVideo.controls && !!fixtureVideo.closest("#second")'),
     true,
   )
   await input(null, 'Right')
-  await current(2, 4, 'video[controls]')
+  await current(2, 4, 'article video[controls]:popover-open')
   await inspect('fixtureVideo.play();true')
   await until(() => inspect('!fixtureVideo.paused'), 'Video did not resume')
   await input(null, 'Right')
-  await current(3, 4, 'img[alt=third]')
+  await current(3, 4, '#deck-media > img[alt=third]')
   await input(null, 'Right')
-  await current(4, 4, 'video[controls]')
+  await videoFrame(4)
   await inspect('window.scrollTo(0,0)')
   await close()
   assert.equal(await inspect('document.querySelectorAll("article video").length'), 2)
   await inspect(
-    'fixtureVideo.srcObject.getTracks().forEach(track=>track.stop()); document.querySelector("article").style.marginTop="";window.scrollTo(0,0); document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))',
+    'clearInterval(drawFrame); fixtureVideo.srcObject.getTracks().forEach(track=>track.stop()); document.querySelector("article").style.marginTop="";window.scrollTo(0,0); document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))',
   )
   console.log('Media paused only its own timeline and restored the post after reflow')
-  console.log('Photo gallery, quote isolation, late player, mixed media navigation and player restore passed')
+  console.log('Enlarged video frames, delayed playback, mixed media navigation and player restore passed')
 }

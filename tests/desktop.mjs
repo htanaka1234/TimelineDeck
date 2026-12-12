@@ -95,7 +95,7 @@ try {
     const move = (y) =>
       el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: left + 65, clientY: top + y }))
     move(22)
-    await new Promise((resolve) => setTimeout(resolve, 70))
+    await new Promise((resolve) => setTimeout(resolve, 225))
     const visible = getComputedStyle(el.querySelector('.col-head')).opacity === '1'
     move(90)
     return visible
@@ -147,6 +147,8 @@ try {
   await page.waitForSelector('#navigation', { state: 'detached' })
   await page.waitForSelector('.app.quiet')
   await page.mouse.move(120, 10)
+  await page.waitForTimeout(225)
+  assert.equal(await page.locator('.topbar').isVisible(), false)
   await page.waitForSelector('.app.tools-open')
   await page.mouse.move(400, 300)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })

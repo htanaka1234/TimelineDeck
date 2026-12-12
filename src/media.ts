@@ -69,21 +69,88 @@ const playButton =
 function isVideo(box: HTMLElement) {
   return box.matches(player) || !!box.querySelector(player + ',video,img[src*="video_thumb/"]')
 }
-// Some posts only mount the player when the native play control is activated.
-function startPlayer(box: HTMLElement, play: HTMLElement) {
-  return new Promise<HTMLVideoElement | null>((resolve) => {
+// X may render an empty video first, or replace it when Play is pressed.
+function playable(box: HTMLElement) {
+  return Array.from(box.querySelectorAll('video')).find(
+    (v) => v.srcObject || v.currentSrc || v.getAttribute('src') || v.querySelector('source[src]'),
+  )
+}
+
+function startPlayer(box: HTMLElement, signal: AbortSignal) {
+  return new Promise<HTMLVideoElement | undefined>((resolve) => {
+    const check = () => {
+      if (playable(box)) done()
+    }
     const done = () => {
       observer.disconnect()
       clearTimeout(timeout)
-      resolve(box.querySelector('video'))
+      box.removeEventListener('loadstart', check, true)
+      signal.removeEventListener('abort', done)
+      resolve(playable(box))
     }
-    const observer = new MutationObserver(() => {
-      if (box.querySelector('video')) done()
-    })
+    const observer = new MutationObserver(check)
     const timeout = setTimeout(done, 5000)
-    observer.observe(box, { childList: true, subtree: true })
-    play.click()
+    observer.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] })
+    box.addEventListener('loadstart', check, true)
+    signal.addEventListener('abort', done, { once: true })
+    box.querySelector<HTMLElement>(playButton)?.click()
   })
+}
+
+// Reparenting a video can make its owner tear down the MediaSource. Use the
+// browser's top layer to escape the post's clipping without moving the player.
+function enlargePlayer(
+  video: HTMLVideoElement,
+  layer: HTMLElement,
+  status: HTMLElement,
+  signal: AbortSignal,
+  en: boolean,
+) {
+  const style = video.style.cssText
+  const controls = video.controls
+  const popover = video.popover
+  const paused = video.paused
+  const background = layer.style.background
+  video.popover = 'manual'
+  video.controls = true
+  video.style.cssText =
+    'display:block;position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;visibility:visible;opacity:1;pointer-events:auto;background:#06090d'
+  video.showPopover()
+  layer.popover = 'manual'
+  layer.style.background = 'transparent'
+  layer.style.pointerEvents = 'none'
+  layer.showPopover()
+  video.addEventListener('wheel', (e) => e.preventDefault(), { passive: false, signal })
+  video.addEventListener('click', (e) => e.stopPropagation(), { signal })
+  const ready = () => {
+    status.textContent = ''
+  }
+  const failed = () => {
+    status.textContent = en ? 'Video unavailable' : '動画を再生できませんでした'
+  }
+  video.addEventListener('loadeddata', ready, { signal })
+  video.addEventListener('playing', ready, { signal })
+  video.addEventListener('error', failed, { signal })
+  if (video.error) failed()
+  else if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) ready()
+  else if (video.paused) {
+    void video.play().catch(() => {
+      if (signal.aborted) return
+      if (video.error) failed()
+      else status.textContent = en ? 'Press Play to start' : '再生ボタンを押してください'
+    })
+  }
+  return (leaving: boolean) => {
+    if (leaving || paused) video.pause()
+    if (video.matches(':popover-open')) video.hidePopover()
+    video.popover = popover
+    video.controls = controls
+    video.style.cssText = style
+    if (layer.matches(':popover-open')) layer.hidePopover()
+    layer.popover = null
+    layer.style.background = background
+    layer.style.pointerEvents = ''
+  }
 }
 
 function saveControls(bar: HTMLElement, media: HTMLVideoElement | HTMLImageElement, en: boolean) {
@@ -166,7 +233,11 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
   layer.setAttribute('aria-label', en ? 'Post media' : 'ポストの添付メディア')
   layer.addEventListener('wheel', (event) => event.preventDefault(), { passive: false })
   layer.style.cssText =
-    'position:fixed;inset:0;z-index:2147483647;background:#06090d;color:white;display:grid;place-items:center'
+    'position:fixed;inset:0;margin:0;padding:0;border:0;width:100%;height:100%;overflow:hidden;z-index:2147483647;background:#06090d;color:white;display:grid;place-items:center'
+  const status = document.createElement('span')
+  status.setAttribute('role', 'status')
+  status.style.cssText = 'position:absolute;z-index:2;color:white;background:#06090de0;font:16px system-ui'
+  layer.append(status)
   const bar = document.createElement('div')
   bar.style.cssText =
     'position:absolute;top:12px;left:12px;right:12px;display:flex;gap:8px;align-items:center;z-index:2'
@@ -190,12 +261,17 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
   prev.style.left = next.style.right = '14px'
   layer.append(bar)
   if (items.length > 1) layer.append(prev, next)
+  for (const el of [bar, prev, next]) el.style.pointerEvents = 'auto'
   document.body.append(layer)
   let restore: ((leaving: boolean) => void) | undefined
-  let pending = false
+  let active: AbortController | undefined
   async function show(at: number) {
-    if (pending || at < 0 || at >= items.length) return
+    if (at < 0 || at >= items.length) return
+    active?.abort()
+    active = new AbortController()
+    const { signal } = active
     restore?.(true)
+    status.textContent = ''
     restore = undefined
     index = at
     const item = items[index]
@@ -207,56 +283,39 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
     bar.replaceChildren()
     if (items.length > 1) bar.append(counter)
     bar.append(close)
-    const img = item.querySelector('img')
-    let video = item.querySelector('video')
-    if (!video && isVideo(item)) {
-      const play = item.querySelector<HTMLElement>(playButton)
-      if (play) {
-        pending = true
-        video = await startPlayer(item, play)
-        pending = false
-        if (!layer.isConnected) return
+    let media: HTMLVideoElement | HTMLImageElement
+    if (isVideo(item)) {
+      status.textContent = en ? 'Loading video…' : '動画を読み込んでいます…'
+      const video = playable(item) || (await startPlayer(item, signal))
+      if (signal.aborted) return
+      if (!video?.isConnected) {
+        status.textContent = en ? 'Video unavailable' : '動画を読み込めませんでした'
+        return
       }
-    }
-    const media = video || new Image()
-    if (video?.isConnected) {
-      const original = video
-      const oldStyle = original.style.cssText
-      const controls = original.controls
-      const placeholder = document.createComment('media')
-      original.before(placeholder)
-      // Keep the player connected throughout both moves to preserve the stream and playback position.
-      layer.moveBefore(original, null)
-      original.controls = true
-      restore = (leaving) => {
-        if (leaving || !placeholder.isConnected) original.pause()
-        original.style.cssText = oldStyle
-        original.controls = controls
-        if (placeholder.isConnected && original.isConnected)
-          placeholder.parentElement!.moveBefore(original, placeholder)
-        placeholder.remove()
+      restore = enlargePlayer(video, layer, status, signal, en)
+      media = video
+    } else {
+      const img = item.querySelector('img')
+      if (!img) {
+        status.textContent = en ? 'Image unavailable' : '画像を読み込めませんでした'
+        return
       }
-    } else if (img && !isVideo(item) && media instanceof HTMLImageElement) {
+      const image = new Image()
+      media = image
       const source = img.currentSrc || img.src
       const url = new URL(source, location.href)
       if (url.protocol === 'https:') url.searchParams.set('name', 'orig')
-      media.alt = img.alt
-      media.onerror = () => {
-        media.onerror = null
-        media.src = source
+      image.alt = img.alt
+      image.onerror = () => {
+        image.onerror = null
+        image.src = source
       }
-      media.src = url.href
-      layer.append(media)
-      restore = () => media.remove()
-    } else {
-      const message = document.createElement('p')
-      message.textContent = en ? 'Media unavailable' : 'メディアを読み込めませんでした'
-      layer.append(message)
-      restore = () => message.remove()
-      return
+      image.src = url.href
+      image.style.cssText =
+        'display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;position:absolute;inset:0;z-index:1'
+      layer.append(image)
+      restore = () => image.remove()
     }
-    media.style.cssText =
-      'display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;position:absolute;inset:0;z-index:1'
     if (download) {
       saveControls(bar, media, en)
       bar.append(close)
@@ -282,6 +341,7 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
   window.addEventListener('keydown', keys, true)
   dismiss = () => {
     window.removeEventListener('keydown', keys, true)
+    active?.abort()
     restore?.(false)
     layer.remove()
     dismiss = undefined

@@ -237,9 +237,9 @@ function App({ boot }: { boot: Boot }) {
   const overToolbar = useRef(false)
   const [selected, select] = useState<Record<string, string>>({})
   const [titlesVisible, setTitlesVisible] = useState(false)
-  const waiting = useRef<{ key: string; x: number; timer: number } | null>(null)
-  function cancelTitle(key?: string) {
-    if (!waiting.current || (key && key !== waiting.current.key)) return
+  const waiting = useRef<{ key: string; target: 'toolbar' | 'titles'; x: number; timer: number } | null>(null)
+  function cancelReveal(key?: string) {
+    if (!waiting.current || (key !== undefined && key !== waiting.current.key)) return
     clearTimeout(waiting.current.timer)
     waiting.current = null
   }
@@ -288,8 +288,25 @@ function App({ boot }: { boot: Boot }) {
     window.clearTimeout(hideTimer.current)
   }, [])
   function hoverToolbar() {
+    cancelReveal()
     overToolbar.current = true
     holdToolbar()
+  }
+  function waitForHover(key: string, target: 'toolbar' | 'titles', x: number) {
+    // Both bars use the same dwell time. Ignore small movements while aiming.
+    const pending = waiting.current
+    if (pending?.key === key && pending.target === target && Math.abs(pending.x - x) <= 6) return
+    cancelReveal()
+    const timer = window.setTimeout(() => {
+      waiting.current = null
+      if (target === 'toolbar') hoverToolbar()
+      else setTitlesVisible(true)
+    }, 300)
+    waiting.current = { key, target, x, timer }
+  }
+  function pointAtToolbar(e: React.PointerEvent) {
+    if (e.buttons || e.pointerType === 'touch' || panel || drag || scrollX.current?.dragging) return
+    waitForHover('', 'toolbar', e.clientX)
   }
   const reveal = useCallback(() => {
     holdToolbar()
@@ -335,7 +352,7 @@ function App({ boot }: { boot: Boot }) {
   )
   useEffect(() => {
     function dismiss() {
-      cancelTitle()
+      cancelReveal()
       setTitlesVisible(false)
     }
     dismiss()
@@ -348,7 +365,7 @@ function App({ boot }: { boot: Boot }) {
     window.addEventListener('blur', cancelInteraction)
     return () => {
       window.removeEventListener('blur', cancelInteraction)
-      cancelTitle()
+      cancelReveal()
     }
   }, [panel, expanded, state.active, toolbar, drag])
   useEffect(() => {
@@ -505,26 +522,19 @@ function App({ boot }: { boot: Boot }) {
     // captured pointer can finish the scrollbar drag.
     if (panel || drag || scrollX.current?.dragging) return
     const [where, position] = location.split(':')
-    if (where === 'leave') return cancelTitle(key)
+    if (where === 'leave') return cancelReveal(key)
     if (where !== 'bottom') scrollX.current?.leave()
     if (where === 'body' || where === 'bottom') {
       if (overToolbar.current) hideLater()
-      cancelTitle()
+      cancelReveal()
       setTitlesVisible(false)
       if (where === 'bottom') scrollX.current?.show()
-    } else if (where === 'top' && (!toolbar || (overToolbar.current && !prefs.pinToolbar))) {
-      cancelTitle()
-      hoverToolbar()
+    } else if (where === 'top' && !toolbar) {
+      waitForHover(key, 'toolbar', Number(position))
+    } else if (where === 'top' && overToolbar.current && !prefs.pinToolbar) {
+      cancelReveal()
     } else if ((where === 'top' || where === 'title') && !titlesVisible) {
-      // Ignore flyovers, but allow slight hand movement while aiming for the title.
-      const x = Number(position)
-      if (waiting.current?.key === key && Math.abs(waiting.current.x - x) <= 6) return
-      cancelTitle()
-      const timer = window.setTimeout(() => {
-        waiting.current = null
-        setTitlesVisible(true)
-      }, 200)
-      waiting.current = { key, x, timer }
+      waitForHover(key, 'titles', Number(position))
     }
   }
   function reload(key: string) {
@@ -1062,15 +1072,15 @@ function App({ boot }: { boot: Boot }) {
         style={{ flex: c.width ? '0 0 ' + c.width + 'px' : '1 0 var(--column-width)' }}
         onMouseDown={() => setFocus(c.id)}
         onPointerMove={(e) => {
-          if (e.buttons || drag || e.pointerType === 'touch') return cancelTitle(c.id)
+          if (e.buttons || drag || e.pointerType === 'touch') return cancelReveal(c.id)
           const y = e.clientY - e.currentTarget.getBoundingClientRect().top
           if (y < 30) edge(c.id, (y < 14 ? 'top:' : 'title:') + e.clientX)
           else {
-            cancelTitle(c.id)
+            cancelReveal(c.id)
             if (titlesVisible && !(e.target as Element).closest('.col-head')) setTitlesVisible(false)
           }
         }}
-        onPointerLeave={() => cancelTitle(c.id)}
+        onPointerLeave={() => cancelReveal(c.id)}
       >
         {timed && (
           <progress
@@ -1367,7 +1377,9 @@ function App({ boot }: { boot: Boot }) {
           <button
             className="reveal-tools"
             aria-label={t('操作バーを表示', 'Show toolbar') + ' · F10'}
-            onPointerEnter={hoverToolbar}
+            onPointerEnter={pointAtToolbar}
+            onPointerMove={pointAtToolbar}
+            onPointerLeave={() => cancelReveal('')}
             onFocus={() => reveal()}
             onClick={() => reveal()}
           />

@@ -196,7 +196,12 @@ try {
   await guest('home', 'window.addEventListener("pointermove", e => e.stopImmediatePropagation(), true)')
   // Resizing X under the toolbar can deliver more moves at the same position.
   // The old 160 ms timer hid and reopened the toolbar on every such move.
-  for (let i = 0; i < 3; i++) {
+  await moveInView(9, 90)
+  await wait(380)
+  assert.equal(await page.locator('.topbar').isVisible(), false, 'Toolbar opened after a flyover')
+  await moveInView(9)
+  await page.waitForSelector('.app.tools-open', { timeout: 1600 })
+  for (let i = 0; i < 2; i++) {
     await moveInView(9)
     await wait(270)
     assert.ok(await page.locator('.topbar').isVisible(), 'Stationary pointer lost the toolbar')
@@ -206,7 +211,7 @@ try {
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
   await until(async () => (await viewport())?.top === normal.top, 'Toolbar did not retract')
   await moveInView(20, 90)
-  await wait(320)
+  await wait(380)
   assert.deepEqual(await viewport(), normal)
   await moveInView(20)
   await until(async () => (await viewport())?.clip === 44, 'Native view covered the title bar')
