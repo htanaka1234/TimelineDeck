@@ -52,7 +52,7 @@ export async function extract(data: Buffer, dir: string, application = false) {
             zip.openReadStream(entry, (e, s) => (e ? rej(e) : res(s))),
           )
           await pipeline(stream, createWriteStream(dest, { flags: 'wx' }))
-          if (path.basename(dest) === (application ? 'MyTweetDeck.exe' : 'manifest.json'))
+          if (path.basename(dest) === (application ? 'TimelineDeck.exe' : 'manifest.json'))
             roots.push(path.dirname(dest))
         }
         write().then(
@@ -67,7 +67,7 @@ export async function extract(data: Buffer, dir: string, application = false) {
     })
   })
   const root = roots.sort((a, b) => a.length - b.length)[0]
-  if (!root || (application && roots.length !== 1)) throw Error(application ? 'MyTweetDeck.exe' : 'manifest.json')
+  if (!root || (application && roots.length !== 1)) throw Error(application ? 'TimelineDeck.exe' : 'manifest.json')
   return root
 }
 interface ReleaseAsset {
@@ -92,7 +92,7 @@ export function portableAsset(
     .find((n) => n !== 0)
   // A stable release supersedes an alpha with the same major, minor and patch.
   if (delta === undefined ? !channel : delta < 0) return null
-  const name = 'MyTweetDeck-win32-' + arch + '.zip'
+  const name = 'TimelineDeck-win32-' + arch + '.zip'
   const url = 'https://github.com/' + repo + '/releases/download/' + tag + '/' + name
   const file = release.assets.find((a) => a.name === name && a.browser_download_url === url)
   if (!file || !/^sha256:[a-f0-9]{64}$/.test(file.digest)) throw Error('Missing ZIP or digest')

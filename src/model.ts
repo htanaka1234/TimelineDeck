@@ -167,6 +167,9 @@ export function makeColumn(profile: Profile, kind: Kind, display: Display, value
   if (!xUrl(url)) throw new Error('X URL')
   return {
     ...display,
+    // Only initialize newly added live columns. Stored columns and copies
+    // keep their explicit interval, including zero for disabled refresh.
+    minutes: display.minutes || (incrementalTimeline(url) && new URL(url).pathname !== '/home' ? 1 : 0),
     id: id(),
     profile: profile.id,
     kind: value ? kindOf(url) : kind,

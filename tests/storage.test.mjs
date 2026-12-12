@@ -3,7 +3,41 @@ import test from 'node:test'
 import path from 'node:path'
 import fs from 'node:fs'
 import { initialState } from '../src/model.ts'
-import { prepareStorage, readSettings, writeSettings } from '../src/storage.ts'
+import { importPreviousSettings, prepareStorage, readSettings, writeSettings } from '../src/storage.ts'
+
+test('renaming imports settings once, retaining both legacy and custom session paths', () => {
+  for (const custom of [false, true]) {
+    const root = fs.mkdtempSync(path.resolve('.test-legacy-'))
+    const old = path.join(root, 'My TweetDeck')
+    const original = path.join(old, 'deck.json')
+    const file = path.join(root, 'TimelineDeck', 'deck.json')
+    const state = initialState()
+    const storage = custom
+      ? { profile: path.join(root, 'profile'), session: path.join(root, 'session') }
+      : { profile: old, session: old }
+    fs.mkdirSync(old)
+    const contents = JSON.stringify(custom ? { ...state, storage } : state)
+    fs.writeFileSync(original, contents)
+    try {
+      const isolated = path.join(root, 'test', 'deck.json')
+      importPreviousSettings(isolated, root)
+      assert.equal(fs.existsSync(isolated), false)
+      importPreviousSettings(file, root)
+      assert.deepEqual(readSettings(file, {}), { state, storage, hasStorage: true })
+      const newer = initialState()
+      writeSettings(file, newer, storage)
+      importPreviousSettings(file, root)
+      assert.deepEqual(readSettings(file, {}).state, newer)
+      assert.equal(fs.readFileSync(original, 'utf8'), contents)
+    } finally {
+      fs.unlinkSync(original)
+      fs.unlinkSync(file)
+      fs.rmdirSync(old)
+      fs.rmdirSync(path.dirname(file))
+      fs.rmdirSync(root)
+    }
+  }
+})
 
 test('legacy media options migrate without turning on always-on-top or losing save buttons', () => {
   const dir = fs.mkdtempSync(path.resolve('.test-legacy-'))
@@ -52,7 +86,7 @@ test('old exports use the selected folders and a bad restore cannot overwrite se
 })
 
 test('storage rejects relative paths, drive roots and files inside the installation', () => {
-  const install = path.resolve('out', 'MyTweetDeck-win32-x64')
+  const install = path.resolve('out', 'TimelineDeck-win32-x64')
   for (const value of ['relative', path.parse(install).root, install, path.join(install, 'data')]) {
     assert.throws(() => prepareStorage({ profile: value, session: value }, install))
   }

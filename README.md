@@ -1,19 +1,18 @@
-# My TweetDeck
+# TimelineDeck
 
 X のホーム、通知、検索結果などを横並びで読める、Windows 向けの非公式 Electron アプリです。
 カラムごとに [X の公式サイト](https://x.com/) を開くので、X API キーの設定は不要です。
-[X Pro のカラム機能](https://help.x.com/en/using-x/how-to-use-x-pro) と [XTimelineViewer v2.3.0](https://github.com/daruyanagi/XTimelineViewer/tree/0487fe7b130854cd2c63a306b6ec32f38e72d346) を参考にしています。
 
 ## Windows にインストールする
 
-1. [配布ページ](https://github.com/htanaka1234/my-tweetdeck/releases)で使いたいバージョンを選び、`MyTweetDeck-Setup-<バージョン>-x64.exe` をダウンロードします。My TweetDeck が起動中なら終了してからインストーラーを開きます。インストーラーは未署名です。
-2. インストール先を確認します。既定では現在のユーザーの `%LOCALAPPDATA%\Programs\MyTweetDeck` にインストールし、スタートメニューに登録します。デスクトップのショートカットは任意です。
+1. [配布ページ](https://github.com/htanaka1234/TimelineDeck/releases)で使いたいバージョンを選び、`TimelineDeck-Setup-<バージョン>-x64.exe` をダウンロードします。TimelineDeck が起動中なら終了してからインストーラーを開きます。インストーラーは未署名です。
+2. インストール先を確認します。既定では現在のユーザーの `%LOCALAPPDATA%\Programs\TimelineDeck` にインストールし、スタートメニューに登録します。デスクトップのショートカットは任意です。
 3. ファイルのコピーが終わると「保存先と設定の復元」が開きます。以前の設定を戻すには「JSON を選択」でエクスポートしたファイルを開きます。選択を省略すると現在の設定を引き継ぎます。
 4. プロファイルとセッションの保存先を確認し、「復元して完了」または「保存して完了」を押します。「あとで設定」を選んだ場合も、アプリの「設定」→「データ管理」→「保存先と設定の復元」から変更できます。
 
 更新するには新しいインストーラーを同じ場所に上書きインストールします。Windows の「設定」→「アプリ」→「インストールされているアプリ」からアンインストールできます。設定、プロファイル、セッションは残ります。
 
-ZIP 版はフォルダー全体を展開して `MyTweetDeck.exe` を開きます。インストーラー版と同じユーザー設定を使います。
+ZIP 版はフォルダー全体を展開して `TimelineDeck.exe` を開きます。インストーラー版と同じユーザー設定を使います。
 
 ## 初回のログイン
 
@@ -77,13 +76,15 @@ Windows では上部の操作バーの背景が常に透明で、背後のウィ
 X のホームリンクがない場合や、リンクを押しても取得が始まらない場合は、ホイール操作で取得を促します。
 
 **定期更新**の間隔はカラムごとに分単位で指定します。
-0 分にすると、そのカラムの定期更新を停止します。
+検索の「最新」と個別のリストを新しく追加した場合、既定の間隔が 0 分なら 1 分ごとに更新します。1 分以上の指定があれば、その値を使います。
+カラム設定で 0 分にすると、そのカラムの定期更新を停止します。既存のカラムの 0 分設定も維持します。
+停止中の最新検索・リストは、タイトルバーの一時停止アイコンを押すと 1 分ごとに更新を始めます。
 ホームの自動更新は「全般」の設定に従います。
 
 ホーム、個別のリスト、検索の「最新」では、先頭を表示しているときに新着が届くと、新しいポストが先頭に並びます。
-「○件のポストを表示」という案内が出た場合も自動で開きます。
-ホイール操作の間は更新前の画面を表示します。
-X が取得を始めない場合は次の更新時刻まで待ちます。
+「○件のポストを表示」という案内が出た場合も自動で開きます。新着の表示後にポストの高さが変わったときは、先頭まで戻ったか再確認します。
+ホイール操作の間は更新前の画面を表示します。最新検索では、取得が始まらないと次の更新時刻に「最新」タブの選択も試します。
+最新検索と個別リストで 2 回続けて取得が始まらなかった場合は、次の更新時刻に裏でページを読み直し、読み込み後に表示を切り替えます。通信があって新着が 0 件なら通常の差分更新を続けます。
 
 - カラムにポインターを置くと新着の表示を保留し、外すと先頭に追従します。
   過去のポストまで自分でスクロールした場合は、先頭に戻るまで追従を止めます。
@@ -153,7 +154,11 @@ GitHub の公開リリースから ZIP または CRX を選んで展開し、権
 
 ## 保存先と設定の復元
 
-設定ファイルは **`%APPDATA%\My TweetDeck\deck.json`** に固定しています。「設定」→「データ管理」からフォルダーを開いたり、設定を JSON にエクスポートしたりできます。
+設定ファイルは **`%APPDATA%\TimelineDeck\deck.json`** に固定しています。「設定」→「データ管理」からフォルダーを開いたり、設定を JSON にエクスポートしたりできます。
+
+α3.1 以前から更新する場合は、旧版を終了してから同じ場所にインストールします。
+新しい設定ファイルがないときは、初回起動時に `%APPDATA%\My TweetDeck\deck.json` から設定を引き継ぎます。
+プロファイルとセッションには今までのフォルダーを使うため、旧フォルダーは削除しないでください。
 
 | 保存対象 | 保存場所 |
 | --- | --- |
@@ -161,7 +166,7 @@ GitHub の公開リリースから ZIP または CRX を選んで展開し、権
 | アプリのプロファイルと拡張機能 | `storage.profile` で指定したフォルダー |
 | アカウント別の Cookie、サイトのデータ、キャッシュ | `storage.session` で指定したフォルダー |
 
-両方の既定値は `%APPDATA%\My TweetDeck` です。起動時に設定を読み、[Electron の userData と sessionData](https://www.electronjs.org/docs/latest/api/app#appgetpathname) にそれぞれ適用します。アプリのインストール先から独立した、信頼できる書き込み可能な専用フォルダーを指定してください。
+両方の既定値は `%APPDATA%\TimelineDeck` です。起動時に設定を読み、[Electron の userData と sessionData](https://www.electronjs.org/docs/latest/api/app#appgetpathname) にそれぞれ適用します。アプリのインストール先から独立した、信頼できる書き込み可能な専用フォルダーを指定してください。
 
 **設定の復元**では、選択した JSON の内容を確認してから反映します。保存先を含むファイルではパスも読み込むので、別の PC に復元する場合は保存前に変更してください。旧形式の JSON は現在の保存先を使います。既存設定を置き換えるときは同じ場所に `deck.json.<時刻>.bak` を作成します。アプリ内から変更した場合は保存後に再起動します。
 
@@ -169,11 +174,11 @@ GitHub の公開リリースから ZIP または CRX を選んで展開し、権
 
 ## 配布と更新
 
-Windows x64 用のインストーラー版と ZIP 版を [GitHub Releases](https://github.com/htanaka1234/my-tweetdeck/releases) で配布します。
+Windows x64 用のインストーラー版と ZIP 版を [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases) で配布します。
 α版の更新は手動です。各ファイルのハッシュ値は同名の `.sha256` ファイルで確認できます。
 コード署名、WinGet 登録、自動更新サーバーは提供していません。
 配布時には `package.json` の `repository.url` でフィードバック先、`wingetId` で登録済みの更新対象、`updateFeed` で [Electron の更新先](https://www.electronjs.org/docs/latest/api/auto-updater) を指定できます。
-ZIP 版の更新先を設定したビルドでは、GitHub の安定版リリースにある `MyTweetDeck-win32-x64.zip` または `MyTweetDeck-win32-arm64.zip` が更新対象です。
+ZIP 版の更新先を設定したビルドでは、GitHub の安定版リリースにある `TimelineDeck-win32-x64.zip` または `TimelineDeck-win32-arm64.zip` が更新対象です。
 新しいバージョンのダウンロードを承認すると、アプリは GitHub の配布情報に含まれる SHA-256 と照合し、ダウンロードフォルダーに展開して新版で再起動します。
 旧版は元のフォルダーに残ります。
 
@@ -206,12 +211,12 @@ npm start
 インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1) を取得し、SHA-256 と[発行元の署名](https://jrsoftware.org/inno-setup/downloads/verify)を確認してから `node_modules\.cache` に展開します。サイレントインストールでは対話式の設定復元と自動起動を省略します。
 
 テストの画面キャプチャとプロファイルは `.test-*` に保存します。
-画像の出典と参考実装のライセンスは [NOTICE.txt](NOTICE.txt) を参照してください。
+画像の出典は [NOTICE.txt](NOTICE.txt) を参照してください。
 
 ## CI
 
-`main` へのプッシュと `main` 宛てのプルリクエストで CI を実行します。[GitHub Actions](https://github.com/htanaka1234/my-tweetdeck/actions/workflows/ci.yml) から手動でも実行できます。
+`main` へのプッシュと `main` 宛てのプルリクエストで CI を実行します。[GitHub Actions](https://github.com/htanaka1234/TimelineDeck/actions/workflows/ci.yml) から手動でも実行できます。
 Windows Server 2025 と Node.js 24 で型検査、単体テスト、Windows x64 版のビルド、インストールと設定復元、画面操作、ZIP の検証を行います。
 画面操作にはローカルの模擬ページを使います。実際の X に接続する `npm run test:login` は CI の対象外です。
 
-`main` での検証に成功すると、インストーラー、ZIP とそれぞれの `.sha256` を実行結果の `MyTweetDeck-win32-x64` に 1 日間保存します。GitHub Releases への公開は手動です。
+`main` での検証に成功すると、インストーラー、ZIP とそれぞれの `.sha256` を実行結果の `TimelineDeck-win32-x64` に 1 日間保存します。GitHub Releases への公開は手動です。

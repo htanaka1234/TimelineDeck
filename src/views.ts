@@ -49,6 +49,8 @@ type Pane = {
   clock: RefreshClock
   lastTimer?: string
   operation?: string
+  missedUpdates: number
+  recovery?: boolean
   refresh?: { phase: 'capture' | 'check' | 'down' | 'up' | 'restore'; timer: NodeJS.Timeout }
 }
 export function isXPage(url: string) {
@@ -128,9 +130,12 @@ export class Views {
           // to start its own request before using the same gesture as lists and searches.
           clearTimeout(pane.homeFallback)
           pane.homeFallback = setTimeout(() => void this.captureTimeline(pane), 1200)
-        } else if (value === 'capture') void this.captureTimeline(pane)
+        } else if (value === 'capture' || value === 'short') void this.captureTimeline(pane, value === 'short')
+        else if (value === 'tab' && this.canRefresh(pane)) pane.missedUpdates++
         else if (value === 'ready' && pane.refresh?.phase === 'check') this.turnWheel(pane, 'down')
         else if (value === 'done') this.uncover(pane)
+      } else if (type === 'reading') {
+        if (this.pending.get(pane.spec.key)?.recovery) this.cancelReload(pane.spec.key)
       } else if (type === 'pointed') {
         pane.pointed = value === '1'
         if (pane.pointed) this.stopWheel(pane)
@@ -291,11 +296,16 @@ export class Views {
           source.homeFallback = undefined
         }
         const cancel = (this.paused && !inPanel) || !!source?.viewer || !!source?.spec.expanded
-        if (!cancel && operation) this.limits.begin(profile + '/' + operation, request.id, request.webContentsId)
+        if (!cancel && operation) {
+          // An empty response is still a successful attempt. Count only the
+          // expected operation in this exact column, never a sibling's traffic.
+          if (source?.operation === operation) source.missedUpdates = 0
+          this.limits.begin(profile + '/' + operation, request.id, request.webContentsId)
+        }
         respond({ cancel })
       })
       ses.on('will-download', (e) => e.preventDefault())
-      ses.setUserAgent(ses.getUserAgent().replace(/\s(?:Electron|my-tweet-deck|MyTweetDeck)\/[^\s]+/gi, ''))
+      ses.setUserAgent(ses.getUserAgent().replace(/\s(?:Electron|TimelineDeck)\/[^\s]+/gi, ''))
     }
     if (login) {
       this.loginProfile = profile
@@ -337,6 +347,7 @@ export class Views {
       ready: false,
       composerSeen: false,
       operation: defaultOperation(spec.url),
+      missedUpdates: 0,
       clock: new RefreshClock(),
     }
     if (current) {
@@ -512,7 +523,8 @@ export class Views {
       this.report(p, 'timer', encoded)
     }
     if (!run) return
-    if (followsTimeline(url, display.minutes, prefs.auto)) wc.send('command', 'refresh-timeline')
+    if (followsTimeline(url, display.minutes, prefs.auto))
+      wc.send('command', p.missedUpdates === 1 ? 'retry-timeline' : 'refresh-timeline')
     else this.command(p.spec.key, 'reload')
   }
   private canRefresh(p: Pane) {
@@ -537,10 +549,24 @@ export class Views {
       atBase(wc.getURL(), spec.url)
     )
   }
-  private async captureTimeline(p: Pane) {
+  private async captureTimeline(p: Pane, short = false) {
     clearTimeout(p.homeFallback)
     p.homeFallback = undefined
     if (p.refresh || !this.canRefresh(p)) return
+    // Only recover on a later, rate-limited timer tick after two attempts
+    // produced no request. A quiet wheel never triggers an immediate reload.
+    const monitored = p.operation === 'SearchTimeline' || p.operation === 'ListLatestTweetsTimeline'
+    if (monitored && p.missedUpdates >= 2) {
+      p.missedUpdates = 0
+      const next = this.create(p.spec, p)
+      next.recovery = true
+      this.configure()
+      return
+    }
+    if (short) {
+      if (monitored) p.missedUpdates++
+      return
+    }
     const wc = p.view.webContents
     const refresh = (p.refresh = { phase: 'capture', timer: setTimeout(() => this.stopWheel(p), 5000) })
     try {
@@ -565,13 +591,16 @@ export class Views {
       this.position(p)
     }
     const { width, height } = p.view.getBounds()
+    const distance = Math.max(980, height + 80)
+    if (down && (p.operation === 'SearchTimeline' || p.operation === 'ListLatestTweetsTimeline'))
+      p.missedUpdates++
     // Let X use its own timeline cursor. A quiet response is not a reason to reload.
     wc.sendInputEvent({
       type: 'mouseWheel',
       x: Math.floor(width / 2),
       y: Math.floor(height / 2),
       deltaX: 0,
-      deltaY: down ? -980 : 1150,
+      deltaY: down ? -distance : distance + 170,
       canScroll: true,
       hasPreciseScrollingDeltas: true,
     })
@@ -587,6 +616,7 @@ export class Views {
     if (!refresh || refresh.phase === 'restore') return
     const wc = p.view.webContents
     if (refresh.phase === 'capture' || wc.isDestroyed()) return this.uncover(p)
+    if (interrupted && refresh.phase === 'down' && p.missedUpdates) p.missedUpdates--
     clearTimeout(refresh.timer)
     refresh.phase = 'restore'
     wc.send('command', interrupted ? 'wheel-cancel' : 'wheel-finish')
@@ -620,6 +650,8 @@ export class Views {
       return
     clearTimeout(next.timeout)
     if (old.pointed || old.nativeHover) return
+    if (next.recovery && (this.busy() || !old.host.getVisible() || !old.spec.display.minutes))
+      return this.cancelReload(key)
     // The guest's mouseenter IPC can arrive just after its replacement
     // reports ready. Recheck after that handoff before swapping any column.
     if (!settled) {

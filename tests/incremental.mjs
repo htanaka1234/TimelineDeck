@@ -8,7 +8,7 @@ import { initialState, register, makeColumn, defaults, id, queryUrl } from '../s
 const root = await mkdtemp(path.resolve('.test-wheel-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/MyTweetDeck-win32-x64/MyTweetDeck.exe')
+  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
   : undefined
 const app = await _electron.launch({
   executablePath,
@@ -38,10 +38,15 @@ try {
     win.webContents.setBackgroundThrottling(false)
     win.setContentSize(960, 640)
     globalThis.loads = []
+    globalThis.requests = []
     const ses = session.fromPartition('persist:deck-' + profile)
     ses.protocol.handle('https', (req) => {
       const u = new URL(req.url)
       if (u.origin !== 'https://x.com') return new Response('', { status: 403 })
+      if (u.searchParams.has('cursor')) {
+        globalThis.requests.push(u.pathname.split('/').at(-1))
+        return new Response('New post')
+      }
       if (u.pathname.endsWith('/SearchTimeline'))
         return new Response('ok', {
           headers: {
@@ -55,18 +60,28 @@ try {
       return new Response(
         `<!DOCTYPE html><meta charset="utf-8">
       <style>body{margin:0;background:#ff2600;height:4200px;overflow-anchor:none}article{height:800px;background:#08bb44}</style>
-      <main data-testid="primaryColumn"><article data-testid="tweet"><a href="/fixture/status/999"><time>Start</time></a></article></main>
+      <main data-testid="primaryColumn">
+        <button style="position:fixed;opacity:0" onclick="window.falseClick=true">新しいポストを表示</button>
+        <button style="position:fixed;visibility:hidden" onclick="window.falseClick=true">Show new posts</button>
+        <article data-testid="tweet"><a href="/fixture/status/999"><time>Start</time></a></article>
+      </main>
       <script>
       window.events=[]; window.bottom=false; window.updates=0
       addEventListener('wheel',e=>events.push([e.isTrusted,e.deltaY,Date.now()]),{passive:true})
       addEventListener('scroll',async()=>{
-        if(scrollY>=900) bottom=true
+        if(scrollY>=900) {bottom=true; window.ignoreGesture=window.quiet}
         if(scrollY===0 && bottom){
           bottom=false
-          if(location.pathname.startsWith('/i/lists') || location.pathname==='/home'){
-            await fetch('/fixture/new')
+          if(!window.ignoreGesture){
+            const op=location.pathname==='/search'?'SearchTimeline':'ListLatestTweetsTimeline'
+            const r=await fetch(location.pathname==='/home'?'/fixture/new':'/i/api/graphql/fixture/'+op+'?cursor=top')
             updates++
-            document.querySelector('time').textContent='New post'
+            if(location.pathname!=='/home' && !window.empty){
+              const next=document.createElement('article')
+              next.innerHTML='<a href="/fixture/status/1000"><time></time></a>'
+              next.querySelector('time').textContent=await r.text()
+              document.querySelector('main').prepend(next)
+            }
           }
         }
       })
@@ -108,7 +123,7 @@ try {
   const restored = (col) =>
     until(async () => (await native(col))?.x > 0 && !(await mask(col).count()), 'Column stayed covered')
 
-  // Run the real one-minute timer. The list responds with a new post, the latest search stays quiet.
+  // Run the real one-minute timer. Both long timelines must fetch and display the new post.
   await Promise.all(
     [list, live].map(async (col) => {
       const before = await native(col)
@@ -126,6 +141,7 @@ try {
       )
       await restored(col)
       const events = await guest(col, 'events')
+      assert.equal(await guest(col, '!!window.falseClick'), false, 'A hidden notice consumed a refresh')
       assert.deepEqual(
         events.map(([trusted, dy]) => [trusted, dy]),
         [
@@ -138,11 +154,13 @@ try {
       assert.deepEqual(await native(col), before)
     }),
   )
-  await until(
-    () => guest(list, 'updates===1 && document.querySelector("time").textContent==="New post"'),
-    'List never received a new post',
-  )
-  assert.equal(await guest(live, 'updates'), 0)
+  for (const col of [list, live]) {
+    await until(
+      () => guest(col, 'updates===1 && document.querySelector("time").textContent==="New post" && scrollY===0'),
+      'No fresh post on ' + col.url,
+    )
+  }
+  assert.deepEqual(await app.evaluate(() => requests.sort()), ['ListLatestTweetsTimeline', 'SearchTimeline'])
   assert.deepEqual(await app.evaluate(() => loads.sort()), [list.url, live.url].sort())
   console.log('List and latest search used trusted wheels under the original image, without reloading')
 
@@ -203,6 +221,33 @@ try {
   )
   assert.equal(await app.evaluate(() => loads.at(-1)), live.url)
   console.log('Pointer, minimize, editing, reading position and manual reload passed')
+
+  // A silent gesture is not a failed page. A matching request (even with
+  // zero new posts) resets only that column's count of missed updates.
+  await until(() => guest(live, 'typeof events!=="undefined"'), 'Search not ready')
+  const start = await native(live)
+  async function attempt(quiet) {
+    const updates = await guest(live, 'window.empty=true; window.quiet=' + quiet + '; updates')
+    await fire(live)
+    await waitDown(live)
+    await restored(live)
+    await until(
+      () => guest(live, '!bottom && scrollY===0 && updates===' + (updates + Number(!quiet))),
+      'Search did not process the final scroll event',
+    )
+    assert.equal((await native(live)).id, start.id)
+  }
+  await attempt(true)
+  await attempt(false)
+  await attempt(true)
+  await guest(list, 'fetch("/i/api/graphql/fixture/SearchTimeline?cursor=other").then(r=>r.text())')
+  await attempt(true)
+  await fire(live)
+  await until(
+    () => app.evaluate(({ webContents }, id) => !webContents.fromId(id), start.id),
+    'Repeated silent gestures did not start recovery',
+  )
+  console.log('Quiet and empty responses distinguished, stalled search recovered on a later interval')
   // Exercise real Home startup without a navigation link and delayed X scroll anchoring.
   const home = make('https://x.com/home', 0)
   const slow = make(queryUrl('another search', true), 2)
@@ -277,7 +322,40 @@ try {
     'Inactive Home link suppressed fallback',
     15000,
   )
+  await restored(home)
+  await guest(
+    home,
+    'void (document.querySelector("a[data-testid=AppTabBar_Home_Link]").onclick=()=>fetch("/i/api/graphql/fixture/HomeLatestTimeline"))',
+  )
   console.log('Home startup, fallback, delayed insertions, notice and hover handling passed')
+
+  // X first compensates part of a batch, then recomputes the height again
+  // after the initial top correction. Both offsets must be cleared.
+  for (const col of [home, list, live]) {
+    await guest(
+      col,
+      `(() => {
+      const row=document.createElement('article')
+      row.innerHTML='<a href="/fixture/status/2000"><time>Batch</time></a>'
+      row.style.height='420px'
+      document.querySelector('main').prepend(row)
+      scrollTo(0,220)
+      setTimeout(()=>{row.style.height='525px';scrollTo(0,105);window.reflowed=true},1300)
+    })()`,
+    )
+  }
+  for (const col of [home, list, live]) {
+    await until(
+      () => guest(col, 'window.reflowed && scrollY===0 && document.querySelector("time").textContent==="Batch"'),
+      'Partial jump after reflow on ' + col.url,
+      4500,
+    )
+  }
+  await guest(live, 'window.dispatchEvent(new WheelEvent("wheel",{deltaY:150}));scrollTo(0,150)')
+  await wait(1300)
+  assert.equal(await guest(live, 'scrollY'), 150, 'Follow-up correction undid a reader scroll')
+  await guest(live, 'scrollTo(0,0)')
+  console.log('Home, list and search reached the top after delayed reflow and respected reader input')
 
   // The latest searches share a small budget. The other operations keep their own intervals.
   const rates = () => page.locator('.reload-progress').evaluateAll((els) => els.map((el) => el.max))

@@ -10,7 +10,6 @@ import {
   Trash2,
   FolderOpen,
   Check,
-  ExternalLink,
   Pencil,
 } from 'lucide-react'
 import { Badge, DisplayFields, IconButton, Modal, ProfileFields, Switch, useText } from './controls'
@@ -375,6 +374,7 @@ export function Settings({
             />
             <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
             <DisplayFields
+              defaults
               value={display}
               set={(d) => {
                 setDisplay(d)
@@ -514,7 +514,7 @@ export function Settings({
             <div className="row about">
               <img src="mark-64.png" alt="" width={48} />
               <div>
-                <strong>My TweetDeck {info.version}</strong>
+                <strong>TimelineDeck {info.version}</strong>
                 <small>
                   Electron {info.electron} · {info.arch}
                 </small>
@@ -571,15 +571,6 @@ export function Settings({
                 {info.repository
                   ? t('フィードバックを書く', 'Report an issue')
                   : t('不具合報告用に環境情報をコピー', 'Copy system info for feedback')}
-              </button>
-            </div>
-            <div className="line">
-              <span>{t('参考プロジェクト', 'Inspired by')}</span>
-              <button
-                className="link"
-                onClick={() => window.deck.link('https://github.com/daruyanagi/XTimelineViewer')}
-              >
-                XTimelineViewer <ExternalLink size={14} />
               </button>
             </div>
             <button className="link" onClick={() => tool('notices')}>

@@ -121,6 +121,7 @@ function restorePosition() {
   const finish = () => {
     if (position !== saved || config?.expanded) return
     restore()
+    if (saved.y > 5 && scrollY > 5) readingOlder = true
     position = undefined
   }
   requestAnimationFrame(() => requestAnimationFrame(finish))
@@ -398,10 +399,16 @@ function schedule() {
   }
 }
 const noticeText =
-  /^(?:(?:[\d,]+\+?件の(?:新しい)?|新しい)ポストを表示(?:する)?|[\d,]+件のポスト|Show(?:[\d,]+\+?)?(?:new)?posts)$/i
+  /^(?:(?:[\d,]+\+?件の(?:新しい|新着)?|新しい|新着)ポストを表示(?:する)?|[\d,]+件のポスト|Show(?:[\d,]+\+?)?(?:new)?posts?)$/i
 function newPostsButton() {
   for (const button of document.querySelectorAll<HTMLElement>('main [role=button],main button')) {
-    if (button.closest('article,[role=dialog]') || !button.checkVisibility()) continue
+    // X keeps a transparent "show posts" button mounted even when there
+    // are no updates. The default checkVisibility() still accepts it.
+    if (
+      button.closest('article,[role=dialog],[aria-hidden=true],[aria-disabled=true],:disabled') ||
+      !button.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    )
+      continue
     if (
       [button.textContent, button.getAttribute('aria-label')].some(
         (text) => text && noticeText.test(text.normalize('NFKC').replace(/[\s\u200e\u200f]/g, '')),
@@ -414,19 +421,55 @@ function newPostsButton() {
 let readingOlder = false
 let firstAtTop: typeof position
 let lastNotice: HTMLElement | undefined
+// X lays out a batch in stages. A first scroll to zero can be followed by
+// several more compensating scrolls as the virtualized rows are measured.
+let settleUntil = 0
+let settleTimer = 0
+function followBatch() {
+  settleUntil = performance.now() + 4500
+}
+function stopFollowing() {
+  settleUntil = 0
+  clearTimeout(settleTimer)
+}
+function readOlder() {
+  stopFollowing()
+  if (!readingOlder) send('reading')
+  readingOlder = true
+}
+function showTop() {
+  if (scrollY > 0) {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    scrollbar?.resetAfterRestore()
+  }
+  const next = readingPosition()
+  if (firstAtTop?.link && next.link && firstAtTop.link !== next.link && !selected?.isConnected) followBatch()
+  firstAtTop = next
+}
+function settleTop() {
+  if (performance.now() >= settleUntil || !scrollY || wheelOrigin || readingOlder) return
+  clearTimeout(settleTimer)
+  settleTimer = window.setTimeout(() => {
+    if (performance.now() < settleUntil && !wheelOrigin && !readingOlder && timelineAvailable()) showTop()
+  }, 120)
+}
 function timelineScroll(button: HTMLElement | null) {
   if (scrollY <= 5) {
     readingOlder = false
     return scrollY
   }
   if (readingOlder) return scrollY
-  if (scrollY === anchoredTop) return 0
+  if (scrollY === anchoredTop || performance.now() < settleUntil) return 0
   // X may compensate for a late batch of posts long after the input gesture has ended.
-  // The previous first post remaining at the same screen height distinguishes that
-  // compensation from a reader scrolling down, even after a virtualized row is replaced.
+  // Track the previous first post even after its virtualized row is replaced.
   if (firstAtTop?.top !== undefined && firstAtTop.url === location.href) {
     const post = postFor(firstAtTop)
-    if (post && Math.abs(post.getBoundingClientRect().top - firstAtTop.top) <= 5) return 0
+    // Partial compensation leaves the previous post *below* its old
+    // screen position. A simple scroll down would move it above that point.
+    if (post) {
+      const delta = post.getBoundingClientRect().top - firstAtTop.top
+      if (Math.abs(delta) <= 5 || (delta > 5 && get('article') !== post)) return 0
+    }
     // A large batch can unmount the previous first row completely.
     if (!post && firstAtTop.link && get('article time') && !selected?.isConnected) return 0
   }
@@ -443,7 +486,7 @@ function timelineScroll(button: HTMLElement | null) {
   firstAtTop = undefined
   return scrollY
 }
-function timelineReady() {
+function timelineAvailable() {
   return (
     config?.mode === 'column' &&
     config.visible &&
@@ -456,10 +499,12 @@ function timelineReady() {
     atBase(location.href, config.url) &&
     !drafting() &&
     last.get('pointed') !== '1' &&
-    scrollY <= 5 &&
     !scrollbar?.dragging &&
     !window.getSelection()?.toString()
   )
+}
+function timelineReady() {
+  return scrollY <= 5 && timelineAvailable()
 }
 function wheelReady() {
   return timelineReady() && document.documentElement.scrollHeight > innerHeight && !!get('article')
@@ -478,6 +523,7 @@ function finishWheel(cancelled: boolean) {
     if (wheelOrigin !== saved) return
     restore()
     wheelOrigin = undefined
+    if (!cancelled && atBase(location.href, saved.url)) showTop()
     rememberPost()
     send('incremental', 'done')
   }
@@ -513,24 +559,25 @@ function tick() {
   const blocked = busy || !config.visible || !!scrollbar?.dragging || !!window.getSelection()?.toString()
   const status = reloadStatus(prefs.auto, home && base, scroll, input, blocked, pointed)
   if (home) changed('auto', status)
-  if (!follows) firstAtTop = undefined
+  if (!follows) {
+    firstAtTop = undefined
+    stopFollowing()
+  }
   const scheduled = (home && prefs.auto) || display.minutes > 0
   const ready = base && !pointed && !input && !blocked && (!follows || scroll <= 5)
   if (!notice) lastNotice = undefined
   if (follows && ready) {
-    if (scrollY > 0) {
-      window.scrollTo({ top: 0, behavior: 'instant' })
-      scrollbar?.resetAfterRestore()
-    }
-    firstAtTop = readingPosition()
+    if (scrollY > 5 && performance.now() >= settleUntil) followBatch()
+    showTop()
   }
   if (scheduled) send('refresh-tick', !ready ? 'paused' : notice && notice !== lastNotice ? 'notice' : 'ready')
 }
-function refreshTimeline() {
+function refreshTimeline(retry: boolean) {
   if (!timelineReady()) return
   const notice = newPostsButton()
-  if (notice) {
+  if (notice && notice !== lastNotice) {
     lastNotice = notice
+    followBatch()
     notice.click()
     return
   }
@@ -540,9 +587,23 @@ function refreshTimeline() {
   if (link) {
     send('incremental', 'home')
     link.click()
-  } else if (wheelReady()) send('incremental', 'capture')
+    return
+  }
+  // A short result cannot trigger a scroll. On an unresponsive long
+  // search, also try X's selected Latest tab on the next scheduled turn.
+  const scrollable = wheelReady()
+  if (retry && location.pathname === '/search') {
+    const tab = get('main [role=tablist] a[role=tab][aria-selected=true][href]')
+    if (tab instanceof HTMLAnchorElement && atBase(tab.href, location.href) && !tab.closest('article')) {
+      send('incremental', 'tab')
+      tab.click()
+      return
+    }
+  }
+  send('incremental', scrollable ? 'capture' : 'short')
 }
 function navigate(step: number) {
+  stopFollowing()
   const posts = [...document.querySelectorAll<HTMLElement>('article[data-testid=tweet]')]
   const pos = selected ? posts.indexOf(selected) : -1
   const target =
@@ -599,12 +660,13 @@ function postMenu(e: MouseEvent) {
   ipc.send('guest', 'post-menu', target)
 }
 function action(key: string) {
-  if (key === 'refresh-timeline') {
-    refreshTimeline()
+  if (key === 'refresh-timeline' || key === 'retry-timeline') {
+    refreshTimeline(key === 'retry-timeline')
     return true
   }
   if (key === 'wheel-check') {
     if (wheelReady()) {
+      stopFollowing()
       wheelOrigin = readingPosition()
       send('incremental', 'ready')
     } else send('incremental', 'done')
@@ -639,6 +701,8 @@ function action(key: string) {
   if (key === 'escape' && closeMedia()) return true
   if (config?.mode !== 'column') return false
   if (key === 'top' || key === 'bottom') {
+    if (key === 'bottom') readOlder()
+    else stopFollowing()
     selected?.removeAttribute('data-deck-active')
     selected = undefined
     window.scrollTo({ top: key === 'top' ? 0 : document.documentElement.scrollHeight, behavior: 'smooth' })
@@ -683,20 +747,16 @@ function start() {
       if (scrollY !== anchoredTop) anchoredTop = 0
       rememberPost()
       if (scrollY <= 5) readingOlder = false
+      else settleTop()
     },
     { passive: true },
   )
-  window.addEventListener(
-    'touchmove',
-    () => {
-      readingOlder = true
-    },
-    { passive: true },
-  )
+  window.addEventListener('touchmove', readOlder, { passive: true })
   window.addEventListener(
     'pointerdown',
     (event) => {
-      if (event.target instanceof Element && event.target.closest('.deck-scroll-y')) readingOlder = true
+      stopFollowing()
+      if (event.target instanceof Element && event.target.closest('.deck-scroll-y')) readOlder()
     },
     true,
   )
@@ -714,6 +774,7 @@ function start() {
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
   ipc.on('config', (_, c: Config) => {
     const wasExpanded = config?.expanded
+    if (c.expanded || c.paused || !c.visible) stopFollowing()
     if (c.expanded && !wasExpanded && !position)
       position = clicked && Date.now() - clicked.time < 2000 ? clicked : readingPosition()
     config = c
@@ -732,7 +793,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     'keydown',
     (e) => {
       if (!e.isTrusted) return
-      if (['ArrowDown', 'PageDown', 'End', ' '].includes(e.key) && !editing()) readingOlder = true
+      if (['ArrowDown', 'PageDown', 'End', ' '].includes(e.key) && !editing()) readOlder()
       const key = keyAction(e, editing())
       if (!key || (key === 'submit' && config?.mode !== 'compose')) return
       if (key === 'escape' && document.fullscreenElement) return
@@ -770,7 +831,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
         send('wheel', String(horizontal ? e.deltaX : e.deltaY))
         return
       }
-      if (e.deltaY > 0 && !e.shiftKey && !e.ctrlKey && !position) readingOlder = true
+      if (e.deltaY > 0 && !e.shiftKey && !e.ctrlKey && !position) readOlder()
       if (Date.now() - lastWheel > 200) {
         send('focus')
         lastWheel = Date.now()

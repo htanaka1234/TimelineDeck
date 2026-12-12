@@ -3,6 +3,17 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { validState, type State, type StoragePaths } from './model.ts'
 
+// Move only the configuration to the new fixed location. Chromium keeps using
+// the same profile and session directories, even for exports without paths.
+export function importPreviousSettings(file: string, appData: string) {
+  if (file !== path.join(appData, 'TimelineDeck', 'deck.json') || fs.existsSync(file)) return
+  const oldDir = path.join(appData, 'My TweetDeck')
+  const previous = path.join(oldDir, 'deck.json')
+  if (!fs.existsSync(previous)) return
+  const { state, storage } = readSettings(previous, { profile: oldDir, session: oldDir })
+  writeSettings(file, state, storage)
+}
+
 // The location of deck.json is independent of both Electron paths.
 export function readSettings(file: string, fallback: StoragePaths) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
@@ -12,7 +23,7 @@ export function readSettings(file: string, fallback: StoragePaths) {
       prefs.mediaViewer = zoomImage || zoomVideo || overlay || prefs.download
     raw.prefs = { alwaysOnTop: false, ...prefs }
   }
-  if (!validState(raw)) throw Error('Invalid My TweetDeck settings')
+  if (!validState(raw)) throw Error('Invalid TimelineDeck settings')
   const { storage, ...state } = raw
   if (storage !== undefined && (typeof storage?.profile !== 'string' || typeof storage?.session !== 'string'))
     throw Error('Invalid storage paths')
@@ -46,7 +57,7 @@ export function prepareStorage(paths: StoragePaths, installDir: string): Storage
 }
 
 export function writeSettings(file: string, state: State, storage: StoragePaths, backup = false) {
-  if (!validState(state)) throw Error('Invalid My TweetDeck settings')
+  if (!validState(state)) throw Error('Invalid TimelineDeck settings')
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = file + '.' + randomUUID() + '.tmp'
   fs.writeFileSync(tmp, JSON.stringify({ ...state, storage }, null, 2), { flag: 'wx' })

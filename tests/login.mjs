@@ -9,7 +9,7 @@ const dir = await mkdtemp(path.resolve('.test-login-'))
 console.log('Profile:', dir)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/MyTweetDeck-win32-x64/MyTweetDeck.exe')
+  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
   : undefined
 const app = await _electron.launch({
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],

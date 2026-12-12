@@ -1259,6 +1259,16 @@ function App({ boot }: { boot: Boot }) {
           )}
           {state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
           <div className="head-actions">
+            {!offline && !c.minutes && c.kind !== 'home' && incrementalTimeline(c.url) && (
+              <IconButton
+                icon={Pause}
+                size={15}
+                label={t('定期更新 OFF · 1 分ごとに更新する', 'Periodic refresh off · Enable every minute')}
+                onClick={() =>
+                  update((cols) => cols.map((item) => (item.id === c.id ? { ...item, minutes: 1 } : item)))
+                }
+              />
+            )}
             {!offline && c.minutes > 0 && (
               <span className="row" title={reloadLabel}>
                 <Timer size={15} />
@@ -1713,7 +1723,7 @@ window.deck
           <header className="row">
             <img width={40} src="mark-64.png" alt="" />
             <div>
-              <small>My TweetDeck</small>
+              <small>TimelineDeck</small>
               <h2>{en ? 'Storage and restore' : '保存先と設定の復元'}</h2>
             </div>
           </header>

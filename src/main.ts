@@ -12,7 +12,7 @@ import {
   type StoragePaths,
   type RestorePreview,
 } from './model'
-import { readSettings, prepareStorage, writeSettings } from './storage'
+import { importPreviousSettings, readSettings, prepareStorage, writeSettings } from './storage'
 import { Extensions } from './extensions'
 import { Views } from './views'
 import { PanelWindows } from './windows'
@@ -119,7 +119,7 @@ async function saveMedia(format: string, input: unknown) {
     } else if (input instanceof ArrayBuffer && input.byteLength <= 128 * 1024 * 1024) bytes = Buffer.from(input)
     else return 'error'
     if (!['jpg', 'png', 'webp', 'mp4'].includes(ext) || !bytes.length) return 'error'
-    const folder = path.join(app.getPath(ext === 'mp4' ? 'videos' : 'pictures'), 'My TweetDeck')
+    const folder = path.join(app.getPath(ext === 'mp4' ? 'videos' : 'pictures'), 'TimelineDeck')
     fs.mkdirSync(folder, { recursive: true })
     const result = await dialog.showSaveDialog(win, {
       defaultPath: path.join(folder, 'X-' + Date.now() + '.' + ext),
@@ -175,10 +175,10 @@ async function portableUpdate(install: boolean) {
     })
     if (result.response !== 1) return 'zip ' + tag
     const bytes = await fetchBytes(url, 256 * 1024 * 1024)
-    const dest = fs.mkdtempSync(path.join(app.getPath('downloads'), 'MyTweetDeck-' + tag + '-'))
+    const dest = fs.mkdtempSync(path.join(app.getPath('downloads'), 'TimelineDeck-' + tag + '-'))
     // Preserve the running version and any files the user put beside it.
     const root = await unpackPortable(bytes, digest, dest)
-    const exe = path.join(root, 'MyTweetDeck.exe')
+    const exe = path.join(root, 'TimelineDeck.exe')
     if (!fs.existsSync(path.join(root, 'resources', 'app.asar'))) throw Error('Invalid app bundle')
     shell.showItemInFolder(exe)
     app.relaunch({ execPath: exe, args: [] })
@@ -204,7 +204,7 @@ async function launch() {
     transparent,
     backgroundColor: transparent ? '#00000000' : dark() ? '#0e1218' : '#f4f6f9',
     icon: path.join(__dirname, 'app.ico'),
-    title: 'My TweetDeck',
+    title: 'TimelineDeck',
     frame: !isWin || setup,
     webPreferences: {
       ...(setup ? { partition: 'setup' } : {}),
@@ -260,7 +260,7 @@ async function launch() {
   handle('pick-settings', async (): Promise<RestorePreview | 'invalid' | null> => {
     const selected = await dialog.showOpenDialog(panels?.settings || win, {
       properties: ['openFile'],
-      filters: [{ name: 'My TweetDeck', extensions: ['json'] }],
+      filters: [{ name: 'TimelineDeck', extensions: ['json'] }],
     })
     if (selected.canceled) return null
     const source = selected.filePaths[0]
@@ -352,7 +352,7 @@ async function launch() {
     if (action === 'folder') return shell.openPath(configDir)
     if (action === 'export') {
       const file = await dialog.showSaveDialog(windows.settings, {
-        defaultPath: 'my-tweet-deck.json',
+        defaultPath: 'TimelineDeck.json',
         filters: [{ name: 'JSON', extensions: ['json'] }],
       })
       if (!file.canceled) {
@@ -362,7 +362,7 @@ async function launch() {
     }
     if (action === 'feedback') {
       const text =
-        'My TweetDeck ' +
+        'TimelineDeck ' +
         app.getVersion() +
         ' • Electron ' +
         process.versions.electron +
@@ -422,12 +422,23 @@ async function launch() {
 if (!app.requestSingleInstanceLock()) {
   if (installer && !test)
     dialog.showErrorBox(
-      'My TweetDeck',
+      'TimelineDeck',
       '実行中のアプリで「設定」→「データ管理」→「保存先と設定の復元」を開いてください。\nOpen Settings → Data → Storage and restore in the running app.',
     )
   app.quit()
 } else {
-  if (isWin) app.setAppUserModelId('htanaka1234.MyTweetDeck')
+  if (isWin) app.setAppUserModelId('htanaka1234.TimelineDeck')
+  if (!test && !app.commandLine.hasSwitch('user-data-dir')) {
+    try {
+      importPreviousSettings(file, app.getPath('appData'))
+    } catch {
+      storageError = true
+      dialog.showErrorBox(
+        'TimelineDeck',
+        '旧版の設定を引き継げませんでした。元のファイルは変更していません。設定の復元画面を開きます。\nCould not import previous settings. The original file is unchanged. Opening storage and restore.',
+      )
+    }
+  }
   state = readState()
   if (!installer) {
     try {

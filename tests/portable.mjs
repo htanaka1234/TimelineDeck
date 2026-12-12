@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs'
 import { mkdtemp, readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { unpackPortable } from '../src/archive.ts'
-const name = 'MyTweetDeck-win32-x64'
+const name = 'TimelineDeck-win32-x64'
 const src = path.resolve('out', name)
 const zip = await readFile(src + '.zip')
 const checksum = 'sha256:' + createHash('sha256').update(zip).digest('hex')

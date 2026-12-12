@@ -152,7 +152,15 @@ export function Switch({
     </label>
   )
 }
-export function DisplayFields({ value: v, set }: { value: Display; set: (v: Display) => void }) {
+export function DisplayFields({
+  value: v,
+  set,
+  defaults = false,
+}: {
+  value: Display
+  set: (v: Display) => void
+  defaults?: boolean
+}) {
   const t = useText()
   return (
     <>
@@ -193,7 +201,14 @@ export function DisplayFields({ value: v, set }: { value: Display; set: (v: Disp
       <label className="line">
         <span>
           {t('定期更新（分）', 'Refresh interval (minutes)')}
-          <small>{t('0 で無効。閲覧中・入力中は一時停止', '0 disables it. Paused when reading or typing.')}</small>
+          <small>
+            {defaults
+              ? t(
+                  '0 の場合、新規の最新検索と個別リストは 1 分、その他は無効',
+                  'With 0, new Latest searches and individual lists use 1 minute. Other columns start with periodic refresh off.',
+                )
+              : t('0 で無効。閲覧中・入力中は一時停止', '0 disables it. Paused when reading or typing.')}
+          </small>
         </span>
         <input
           type="number"

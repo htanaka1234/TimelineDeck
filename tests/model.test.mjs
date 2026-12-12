@@ -45,6 +45,9 @@ test('home can follow from startup without a periodic timer, lists and latest se
   assert.ok(followsTimeline('https://x.com/home', 0, true))
   assert.ok(!followsTimeline('https://x.com/home', 0, false))
   for (const url of ['https://x.com/i/lists/123', queryUrl('東京タワー', true)]) {
+    const user = { id: id(), handle: 'one' }
+    assert.equal(makeColumn(user, 'url', defaults, url).minutes, 1)
+    assert.equal(makeColumn(user, 'url', { ...defaults, minutes: 7 }, url).minutes, 7)
     assert.ok(followsTimeline(url, 1, false))
     assert.ok(!followsTimeline(url, 0, true))
   }
@@ -146,7 +149,7 @@ test('extension archives must remain in their staging folder', () => {
 })
 
 test('portable updates pin the release repository, version, architecture and checksum', async () => {
-  const name = 'MyTweetDeck-win32-x64.zip'
+  const name = 'TimelineDeck-win32-x64.zip'
   const url = 'https://github.com/owner/app/releases/download/v1.10.0/' + name
   const digest = 'sha256:' + '0'.repeat(64)
   const release = { tag_name: 'v1.10.0', assets: [{ name, browser_download_url: url, digest }] }

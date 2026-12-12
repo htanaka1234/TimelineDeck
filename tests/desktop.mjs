@@ -7,7 +7,7 @@ import { showTitleBar } from './titlebar.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-desktop-'))
 const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/MyTweetDeck-win32-x64/MyTweetDeck.exe')
+  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
   : undefined
 const args = [...(executablePath ? [] : ['.']), '--user-data-dir=' + dir, '--test-deck']
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env

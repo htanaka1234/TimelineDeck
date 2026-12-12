@@ -46,7 +46,7 @@ if (!existsSync(native)) {
 const dirs = await packager({
   dir: 'dist',
   out: 'out',
-  name: 'MyTweetDeck',
+  name: productName,
   appVersion: core + '.' + revision,
   // Packager copies appVersion into the staged manifest. Electron needs the original version there.
   beforeAsar: [({ buildPath }) => copyFile('dist/package.json', path.join(buildPath, 'package.json'))],

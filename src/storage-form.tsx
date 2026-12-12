@@ -25,8 +25,8 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
     if (result === 'invalid') {
       setError(
         t(
-          'このファイルは復元できません。My TweetDeck の設定 JSON を選んでください。',
-          'Choose a valid My TweetDeck settings JSON file.',
+          'このファイルは復元できません。TimelineDeck の設定 JSON を選んでください。',
+          'Choose a valid TimelineDeck settings JSON file.',
         ),
       )
       return

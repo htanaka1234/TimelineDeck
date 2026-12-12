@@ -80,7 +80,7 @@ export function PanelContents({
     doc.documentElement.dataset.theme = dark ? 'dark' : 'light'
     doc.documentElement.style.setProperty('--post-size', fontSize ? fontSize + 'px' : '')
     const title = doc.querySelector('h2')?.textContent || (en ? 'Media' : 'メディア')
-    doc.title = title + ' · My TweetDeck'
+    doc.title = title + ' · TimelineDeck'
     win.addEventListener('keydown', keydown)
     return () => win.removeEventListener('keydown', keydown)
   }, [win, body, en, dark, fontSize, keydown])

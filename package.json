@@ -1,8 +1,9 @@
 {
-  "name": "my-tweet-deck",
-  "productName": "My TweetDeck",
-  "version": "1.0.0-alpha.3.1",
+  "name": "timelinedeck",
+  "productName": "TimelineDeck",
+  "version": "1.0.0-alpha.3.1.1",
   "description": "A personal multi-column X client for Electron",
+  "homepage": "https://github.com/htanaka1234/TimelineDeck",
   "private": true,
   "type": "module",
   "main": "dist/main.cjs",

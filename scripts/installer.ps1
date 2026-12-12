@@ -3,9 +3,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json
 if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:-alpha\.[1-9]\d*(?:\.[1-9](?:\.?\d)?)?)?$') { throw 'Expected a release or alpha version.' }
-$bundle = Join-Path $root "out\MyTweetDeck-win32-$Architecture"
+$bundle = Join-Path $root "out\TimelineDeck-win32-$Architecture"
 if (-not (Test-Path -LiteralPath "$bundle\resources\app.asar")) { throw 'Package the app first.' }
-$windowsVersion = (Get-Item -LiteralPath "$bundle\MyTweetDeck.exe").VersionInfo.FileVersionRaw.ToString()
+$windowsVersion = (Get-Item -LiteralPath "$bundle\TimelineDeck.exe").VersionInfo.FileVersionRaw.ToString()
 
 # Keep the compiler in the project. Its portable mode creates no Start menu or uninstall entry.
 $cache = Join-Path $root 'node_modules\.cache\inno-7.1.1'
@@ -27,7 +27,7 @@ if (-not (Test-Path -LiteralPath $compiler)) {
 }
 & $compiler '/Qp' "/DVersion=$($manifest.version)" "/DWindowsVersion=$windowsVersion" "/DArch=$Architecture" (Join-Path $PSScriptRoot 'installer.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
-$file = Join-Path $root "out\MyTweetDeck-Setup-$($manifest.version)-$Architecture.exe"
+$file = Join-Path $root "out\TimelineDeck-Setup-$($manifest.version)-$Architecture.exe"
 $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$file.sha256" -Value "$hash  $(Split-Path -Leaf $file)" -Encoding ascii
 Write-Output "$file  SHA256 $hash"

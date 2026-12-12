@@ -1,9 +1,9 @@
 param([ValidateSet("x64","arm64")][string]$Architecture="x64")
 $ErrorActionPreference = "Stop"
 $base = Join-Path $PSScriptRoot "../out"
-$name = "MyTweetDeck-win32-$Architecture"
+$name = "TimelineDeck-win32-$Architecture"
 $directory = Resolve-Path -LiteralPath (Join-Path $base $name)
-if (-not (Test-Path -LiteralPath (Join-Path $directory "MyTweetDeck.exe"))) {
+if (-not (Test-Path -LiteralPath (Join-Path $directory "TimelineDeck.exe"))) {
     throw "Run npm run package first."
 }
 $target = Join-Path $base "$name.zip"
