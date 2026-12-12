@@ -2,6 +2,7 @@
 import { ipcRenderer as ipc } from 'electron'
 import {
   atBase,
+  incrementalTimeline,
   hasPageHeader,
   isHandle,
   keyAction,
@@ -24,6 +25,7 @@ type Config = Omit<Mount, 'box'> & {
   busy: boolean
   paused: boolean
   staging: boolean
+  visible: boolean
   en: boolean
 }
 let config: Config | undefined
@@ -74,11 +76,12 @@ function readingPosition(target?: Element) {
 let position: ReturnType<typeof readingPosition> | undefined
 let clicked: typeof position
 let held: typeof position
+let wheelOrigin: typeof position
 let anchoredTop = 0
 // X can finish an earlier request after the pointer enters. Anchor the
 // visible post, not the page's scroll offset, across insertions and reflow.
 function rememberPost(target?: Element) {
-  if ((!hovering && !overHeader) || position || config?.mode !== 'column' || config.expanded) return
+  if ((!hovering && !overHeader) || position || wheelOrigin || config?.mode !== 'column' || config.expanded) return
   held = readingPosition(target)
 }
 function postFor(saved: NonNullable<typeof held>) {
@@ -87,7 +90,7 @@ function postFor(saved: NonNullable<typeof held>) {
   if (saved.link) return Array.from(document.querySelectorAll('article')).find((el) => link(el) === saved.link)
 }
 function keepPostInPlace() {
-  if (position || config?.expanded || (!hovering && !overHeader)) return
+  if (wheelOrigin || position || config?.expanded || (!hovering && !overHeader)) return
   if (held?.top === undefined || held.url !== location.href) return rememberPost()
   const el = postFor(held)
   if (!el) return
@@ -99,17 +102,18 @@ function keepPostInPlace() {
   if (held.y <= 5 || held.y === anchoredTop) anchoredTop = scrollY
   held = readingPosition(el)
 }
+function restoreScroll(saved: ReturnType<typeof readingPosition>, anchorPost: boolean) {
+  const article = anchorPost && postFor(saved)
+  const top =
+    article && saved.top !== undefined ? scrollY + article.getBoundingClientRect().top - saved.top : saved.y
+  window.scrollTo({ top, behavior: 'instant' })
+}
 function restorePosition() {
   const saved = position
   if (!saved) return
   const restore = () => {
     if (position !== saved || config?.expanded) return
-    const article = postFor(saved)
-    const top =
-      article?.isConnected && saved.top !== undefined
-        ? scrollY + article.getBoundingClientRect().top - saved.top
-        : saved.y
-    window.scrollTo({ top, behavior: 'instant' })
+    restoreScroll(saved, true)
   }
   restore()
   // Wait for the native resize and X's responsive layout without scrolling again after user input.
@@ -426,12 +430,59 @@ function homeScroll(button: HTMLElement | null) {
   }
   return scrollY
 }
+function wheelReady() {
+  return (
+    config?.mode === 'column' &&
+    config.visible &&
+    !config.busy &&
+    !config.paused &&
+    !config.staging &&
+    !position &&
+    !config.expanded &&
+    config.display.minutes > 0 &&
+    incrementalTimeline(config.url) &&
+    atBase(location.href, config.url) &&
+    !drafting() &&
+    last.get('pointed') !== '1' &&
+    scrollY <= 5 &&
+    !scrollbar?.dragging &&
+    !window.getSelection()?.toString() &&
+    document.documentElement.scrollHeight > innerHeight &&
+    !!get('article')
+  )
+}
+function finishWheel(cancelled: boolean) {
+  const saved = wheelOrigin
+  if (!saved) return send('incremental', 'done')
+  const restore = () => {
+    if (!atBase(location.href, saved.url)) return
+    // On interruption pin the old post. At an unattended top, allow new posts to appear.
+    restoreScroll(saved, cancelled)
+    scrollbar?.resetAfterRestore()
+  }
+  restore()
+  const done = () => {
+    if (wheelOrigin !== saved) return
+    restore()
+    wheelOrigin = undefined
+    rememberPost()
+    send('incremental', 'done')
+  }
+  const timeout = window.setTimeout(done, 300)
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      clearTimeout(timeout)
+      done()
+    }),
+  )
+}
 function tick() {
   if (
     !config ||
     config.mode !== 'column' ||
     config.paused ||
     config.staging ||
+    wheelOrigin ||
     config.expanded ||
     position ||
     !document.body
@@ -458,11 +509,15 @@ function tick() {
     } else get('a[data-testid=AppTabBar_Home_Link]')?.click()
   }
   if (display.minutes > 0) {
-    if (!base || pointed || busy || input) changed('hard', 'paused')
+    const incremental = incrementalTimeline(url)
+    if (!base || pointed || busy || input || (incremental && (!config.visible || scrollY > 5)))
+      changed('hard', 'paused')
     else {
       if (--hard <= 0) {
         hard = display.minutes * 60
-        send('key', 'reload')
+        if (incremental) {
+          if (wheelReady()) send('incremental', 'capture')
+        } else send('key', 'reload')
       }
       changed('hard', String(hard))
     }
@@ -500,6 +555,17 @@ function postMenu(e: MouseEvent) {
   send('post-menu', text)
 }
 function action(key: string) {
+  if (key === 'wheel-check') {
+    if (wheelReady()) {
+      wheelOrigin = readingPosition()
+      send('incremental', 'ready')
+    } else send('incremental', 'done')
+    return true
+  }
+  if (key === 'wheel-finish' || key === 'wheel-cancel') {
+    finishWheel(key === 'wheel-cancel')
+    return true
+  }
   if (config?.mode === 'login' && key === 'list-auth-options') {
     schedule()
     return true
@@ -651,6 +717,8 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
   window.addEventListener(
     'wheel',
     (e) => {
+      // These two inputs must not select a different column or mark it as being read.
+      if (wheelOrigin) return
       const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY)
       if (!e.ctrlKey && config?.mode === 'column' && !position && (e.shiftKey || horizontal)) {
         e.preventDefault()

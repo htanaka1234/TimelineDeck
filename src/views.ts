@@ -9,7 +9,18 @@ import {
   type WebContents,
 } from 'electron'
 import path from 'node:path'
-import { isHandle, listId, validId, webUrl, xUrl, type Layout, type Mount, type Signal } from './model'
+import {
+  atBase,
+  incrementalTimeline,
+  isHandle,
+  listId,
+  validId,
+  webUrl,
+  xUrl,
+  type Layout,
+  type Mount,
+  type Signal,
+} from './model'
 import { Extensions } from './extensions'
 import { watchVisibility } from './visibility'
 import { watchCaption } from './windows'
@@ -30,6 +41,7 @@ type Pane = {
   viewer?: boolean
   rendered?: boolean
   timeout?: NodeJS.Timeout
+  refresh?: { phase: 'capture' | 'check' | 'down' | 'up' | 'restore'; timer: NodeJS.Timeout }
 }
 export function isXPage(url: string) {
   const u = webUrl(url)
@@ -95,9 +107,14 @@ export class Views {
         value.length > (type === 'post-menu' ? 65536 : 8192)
       )
         return
-      if (type === 'pointed') {
+      if (type === 'incremental') {
+        if (value === 'capture') void this.captureTimeline(pane)
+        else if (value === 'ready' && pane.refresh?.phase === 'check') this.turnWheel(pane, 'down')
+        else if (value === 'done') this.uncover(pane)
+      } else if (type === 'pointed') {
         pane.pointed = value === '1'
-        if (!pane.pointed) {
+        if (pane.pointed) this.stopWheel(pane)
+        else {
           pane.nativeHover = false
           this.finishReload(pane.spec.key)
         }
@@ -113,7 +130,10 @@ export class Views {
       else if (type === 'external' && xUrl(value)) void this.open(xUrl(value))
       else if (type === 'expand' && pane.spec.mode === 'column') {
         pane.viewer = value === '1'
-        if (pane.viewer) this.cancelReload(pane.spec.key)
+        if (pane.viewer) {
+          this.stopWheel(pane)
+          this.cancelReload(pane.spec.key)
+        }
         this.report(pane, type, value)
       } else if (type === 'prior' || type === 'drop') {
         if (xUrl(value)) this.report(pane, type, xUrl(value))
@@ -271,6 +291,7 @@ export class Views {
       if (this.pending.get(spec.key) === pane) return this.cancelReload(spec.key, true)
       if (this.panes.get(spec.key) !== pane) return
       pane.failed = true
+      this.uncover(pane)
       pane.editing = false
       host.setVisible(false)
       this.report(pane, 'error', msg)
@@ -309,6 +330,7 @@ export class Views {
           return
         }
         if (type !== 'mouseMove' || modifiers?.some((m) => m.toLowerCase().endsWith('buttondown'))) return
+        if (pane.refresh) this.stopWheel(pane)
         // Clipping a native view under a title or scrollbar can itself send a
         // move. Only the exposed part of the timeline owns pointer movement.
         if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
@@ -328,6 +350,10 @@ export class Views {
     })
     wc.on('did-start-navigation', (_e, _u, inPlace, main) => {
       if (main && this.panes.get(spec.key) === pane) this.cancelReload(spec.key)
+      if (main && pane.refresh) {
+        if (inPlace) this.stopWheel(pane)
+        else this.uncover(pane)
+      }
       if (main && !inPlace) {
         if (pane.viewer) this.report(pane, 'expand', '0')
         pane.viewer = false
@@ -392,6 +418,90 @@ export class Views {
     })
     return pane
   }
+  private canRefresh(p: Pane) {
+    const { spec } = p
+    const wc = p.view.webContents
+    return (
+      spec.mode === 'column' &&
+      spec.display.minutes > 0 &&
+      incrementalTimeline(spec.url) &&
+      this.panes.get(spec.key) === p &&
+      !this.pending.has(spec.key) &&
+      !this.paused &&
+      !this.busy() &&
+      !p.pointed &&
+      !p.viewer &&
+      !spec.expanded &&
+      !p.failed &&
+      p.ready &&
+      p.host.getVisible() &&
+      !wc.isDestroyed() &&
+      !wc.isLoadingMainFrame() &&
+      atBase(wc.getURL(), spec.url)
+    )
+  }
+  private async captureTimeline(p: Pane) {
+    if (p.refresh || !this.canRefresh(p)) return
+    const wc = p.view.webContents
+    const refresh = (p.refresh = { phase: 'capture', timer: setTimeout(() => this.stopWheel(p), 5000) })
+    try {
+      const image = await wc.capturePage()
+      if (p.refresh !== refresh) return
+      if (image.isEmpty() || !this.canRefresh(p)) return this.uncover(p)
+      this.report(p, 'still', image.toDataURL())
+    } catch {
+      if (p.refresh === refresh) this.uncover(p)
+    }
+  }
+  private turnWheel(p: Pane, direction: 'down' | 'up') {
+    const refresh = p.refresh
+    if (!refresh || refresh.phase !== (direction === 'down' ? 'check' : 'down')) return
+    if (!this.canRefresh(p)) return this.stopWheel(p)
+    const wc = p.view.webContents
+    clearTimeout(refresh.timer)
+    refresh.phase = direction
+    const down = direction === 'down'
+    if (down) {
+      wc.setBackgroundThrottling(false)
+      this.position(p)
+    }
+    const { width, height } = p.view.getBounds()
+    // Let X use its own timeline cursor. A quiet response is not a reason to reload.
+    wc.sendInputEvent({
+      type: 'mouseWheel',
+      x: Math.floor(width / 2),
+      y: Math.floor(height / 2),
+      deltaX: 0,
+      deltaY: down ? -980 : 1150,
+      canScroll: true,
+      hasPreciseScrollingDeltas: true,
+    })
+    refresh.timer = setTimeout(
+      () => (down ? this.turnWheel(p, 'up') : this.stopWheel(p, false)),
+      down ? 1800 : 350,
+    )
+  }
+  private stopWheel(p: Pane, interrupted = true) {
+    const refresh = p.refresh
+    if (!refresh || refresh.phase === 'restore') return
+    const wc = p.view.webContents
+    if (refresh.phase === 'capture' || wc.isDestroyed()) return this.uncover(p)
+    clearTimeout(refresh.timer)
+    refresh.phase = 'restore'
+    wc.send('command', interrupted ? 'wheel-cancel' : 'wheel-finish')
+    refresh.timer = setTimeout(() => this.uncover(p), 1500)
+  }
+  private uncover(p: Pane) {
+    if (!p.refresh) return
+    clearTimeout(p.refresh.timer)
+    p.refresh = undefined
+    if (!p.view.webContents.isDestroyed() && !this.win.isDestroyed()) {
+      this.position(p)
+      p.view.webContents.setBackgroundThrottling(true)
+    }
+    this.report(p, 'still', '')
+    this.finishReload(p.spec.key)
+  }
   // Keep the current page interactive until both the navigation and X's asynchronous render have finished.
   private finishReload(key: string, settled = false) {
     const next = this.pending.get(key)
@@ -400,6 +510,7 @@ export class Views {
       !next?.rendered ||
       !next.ready ||
       !old ||
+      old.refresh ||
       old.viewer ||
       old.spec.expanded ||
       this.paused ||
@@ -437,12 +548,16 @@ export class Views {
     if (failed && current) this.report(current, 'reloadFailed')
     this.configure()
   }
+  private busy() {
+    return this.layout?.busy || [...this.panes.values()].some((p) => p.editing && !p.viewer && !p.spec.expanded)
+  }
   private configure() {
     if (!this.layout) return
-    const { prefs, en, busy } = this.layout
-    const paused = busy || [...this.panes.values()].some((p) => p.editing && !p.viewer && !p.spec.expanded)
+    const { prefs, en } = this.layout
+    const paused = this.busy()
     for (const p of [...this.panes.values(), ...this.pending.values()]) {
       if (!p.ready || p.view.webContents.isDestroyed()) continue
+      if (p.refresh && !this.canRefresh(p)) this.stopWheel(p)
       const { box, ...spec } = p.spec
       const config = {
         ...spec,
@@ -450,6 +565,7 @@ export class Views {
         en,
         busy: paused || this.pending.has(spec.key),
         paused: this.paused,
+        visible: p.host.getVisible(),
         staging: this.pending.get(spec.key) === p,
       }
       const encoded = JSON.stringify(config)
@@ -493,7 +609,9 @@ export class Views {
       p.host.setVisible(false)
       return
     }
-    p.host.setBounds({ x: left, y: top, width: visible, height: bottom - top })
+    // Preserve X's viewport and visibility while the shell shows the captured frame.
+    const parked = p.refresh && !['capture', 'check'].includes(p.refresh.phase)
+    p.host.setBounds({ x: parked ? -visible : left, y: top, width: visible, height: bottom - top })
     p.view.setBounds({ x: b.x - left, y: b.y - top, width: b.width, height: b.height })
     p.host.setVisible(this.panes.get(p.spec.key) === p)
   }
@@ -514,6 +632,8 @@ export class Views {
       const existing = this.panes.get(spec.key)
       const pane = existing || this.create(spec)
       const show = !pane.spec.box && !!spec.box
+      if (pane.refresh && (pane.spec.box?.width !== spec.box?.width || pane.spec.box?.height !== spec.box?.height))
+        this.stopWheel(pane)
       pane.spec = spec
       if (spec.expanded) this.cancelReload(spec.key)
       this.position(pane)
@@ -537,6 +657,7 @@ export class Views {
   private remove(key: string) {
     this.cancelReload(key)
     const p = this.panes.get(key)!
+    this.uncover(p)
     this.panes.delete(key)
     this.dispose(p)
   }
@@ -565,6 +686,15 @@ export class Views {
     const pane = this.panes.get(key)
     if (!pane) return
     const wc = pane.view.webContents
+    if (action === 'still-ready') {
+      if (pane.refresh?.phase === 'capture' && this.canRefresh(pane)) {
+        pane.refresh.phase = 'check'
+        wc.send('command', 'wheel-check')
+      }
+      return
+    }
+    if (action === 'still-cancel') return this.stopWheel(pane)
+    if (pane.refresh && !['header-leave', 'header-enter'].includes(action)) this.stopWheel(pane)
     if (action === 'reload' || action === 'base') {
       if (pane.viewer || pane.spec.expanded) return
       this.report(pane, 'error', '')

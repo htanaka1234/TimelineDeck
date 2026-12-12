@@ -124,7 +124,13 @@ export function overlayScrollbar(
     if (edge - (horizontal ? e.clientY : e.clientX) <= (horizontal ? 18 : 12)) show()
   }
   const source = page ? document : scroller
-  source.addEventListener('scroll', show, { passive: true })
+  let restored: number | undefined
+  function onScroll() {
+    // A queued scroll event can arrive after the original frame is back on screen.
+    if (restored !== scroller.scrollTop) show()
+    restored = undefined
+  }
+  source.addEventListener('scroll', onScroll, { passive: true })
   scroller.addEventListener('pointermove', nearEdge, { passive: true })
   function refresh() {
     if (!track.hidden) show()
@@ -133,6 +139,10 @@ export function overlayScrollbar(
   observer.observe(scroller)
   return {
     show,
+    resetAfterRestore() {
+      hide()
+      restored = scroller.scrollTop
+    },
     refresh,
     leave,
     get dragging() {
@@ -142,7 +152,7 @@ export function overlayScrollbar(
       window.removeEventListener('blur', leave)
       clearTimeout(timer)
       observer.disconnect()
-      source.removeEventListener('scroll', show)
+      source.removeEventListener('scroll', onScroll)
       scroller.removeEventListener('pointermove', nearEdge)
       track.remove()
     },

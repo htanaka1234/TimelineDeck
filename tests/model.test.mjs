@@ -6,6 +6,7 @@ import {
   columnUrl,
   defaults,
   id,
+  incrementalTimeline,
   initialState,
   keyAction,
   makeColumn,
@@ -37,6 +38,20 @@ test('X links and Windows shortcuts are normalized without accepting deceptive o
   ]) {
     assert.equal(xUrl(bad), '')
   }
+})
+test('only individual lists and the latest search tab use incremental updates', () => {
+  assert.ok(incrementalTimeline('https://x.com/i/lists/123/?s=20'))
+  assert.ok(incrementalTimeline(queryUrl('東京タワー', true)))
+  for (const url of [
+    'https://x.com/home',
+    'https://x.com/fixture/lists',
+    'https://x.com/i/lists/123/members',
+    'https://example.org/i/lists/123',
+    queryUrl('東京タワー'),
+    queryUrl('', true),
+    'https://x.com/search?q=x&f=media',
+  ])
+    assert.equal(incrementalTimeline(url), false, url)
 })
 test('search history keeps order, UTF-8 and ordering filters, ignoring tracking', () => {
   const text = '桜 #景色 & 海+空'

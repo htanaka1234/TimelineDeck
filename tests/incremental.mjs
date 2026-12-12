@@ -1,0 +1,203 @@
+// The real Electron views run against two local timelines in an isolated account.
+import assert from 'node:assert/strict'
+import { _electron } from 'playwright-core'
+import path from 'node:path'
+import { mkdtemp } from 'node:fs/promises'
+import { setTimeout as wait } from 'node:timers/promises'
+import { initialState, register, makeColumn, defaults, id, queryUrl } from '../src/model.ts'
+const root = await mkdtemp(path.resolve('.test-wheel-'))
+const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
+const executablePath = process.argv.includes('--packaged')
+  ? path.resolve('out/MyTweetDeck-win32-x64/MyTweetDeck.exe')
+  : undefined
+const app = await _electron.launch({
+  executablePath,
+  args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + root],
+  env,
+})
+async function until(check, message, ms = 12000) {
+  const end = Date.now() + ms
+  while (Date.now() < end) {
+    if (await check()) return
+    await wait(80)
+  }
+  throw Error(message)
+}
+try {
+  assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), root)
+  const page = await app.firstWindow()
+  await page.waitForSelector('.app')
+  const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
+  const state = register(initialState(), profile, defaults)
+  const make = (url, minutes = 1) => makeColumn(profile, 'url', { ...defaults, minutes }, url)
+  const list = make('https://x.com/i/lists/12345')
+  const live = make(queryUrl('alpha 3', true))
+  state.decks[0].columns = [list, live]
+  await app.evaluate(({ BrowserWindow, session }, profile) => {
+    const win = (globalThis.deckWin = BrowserWindow.getAllWindows()[0])
+    win.webContents.setBackgroundThrottling(false)
+    win.setContentSize(960, 640)
+    globalThis.loads = []
+    const ses = session.fromPartition('persist:deck-' + profile)
+    ses.protocol.handle('https', (req) => {
+      const u = new URL(req.url)
+      if (u.origin !== 'https://x.com') return new Response('', { status: 403 })
+      if (u.pathname === '/fixture/new') return new Response('ok')
+      globalThis.loads.push(req.url)
+      return new Response(
+        `<!DOCTYPE html><meta charset="utf-8">
+      <style>body{margin:0;background:#ff2600;height:4200px;overflow-anchor:none}article{height:800px;background:#08bb44}</style>
+      <main data-testid="primaryColumn"><article data-testid="tweet"><a href="/fixture/status/999"><time>Start</time></a></article></main>
+      <script>
+      window.events=[]; window.bottom=false; window.updates=0
+      addEventListener('wheel',e=>events.push([e.isTrusted,e.deltaY,Date.now()]),{passive:true})
+      addEventListener('scroll',async()=>{
+        if(scrollY>=900) bottom=true
+        if(scrollY===0 && bottom){
+          bottom=false
+          if(location.pathname.startsWith('/i/lists')){
+            await fetch('/fixture/new')
+            updates++
+            document.querySelector('time').textContent='New post'
+          }
+        }
+      })
+      </script>`,
+        { headers: { 'content-type': 'text/html' } },
+      )
+    })
+  }, profile.id)
+  assert.ok(await page.evaluate((state) => window.deck.save(state), state))
+  await page.reload()
+  await page.waitForSelector('.column .web')
+  const guest = (col, expr) =>
+    app.evaluate(
+      async ({ webContents }, [url, expr]) => {
+        const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+        if (!wc || wc.isLoading()) return null
+        return wc.executeJavaScript(expr)
+      },
+      [col.url, expr],
+    )
+  const native = (col) =>
+    app.evaluate(({ webContents }, url) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+      const host = deckWin.contentView.children.find((v) => v.children[0]?.webContents === wc)
+      if (!host) return null
+      return { id: wc.id, visible: host.getVisible(), x: host.getBounds().x }
+    }, col.url)
+  // Repeat the capture request without waiting another minute for each interruption.
+  const fire = (col) =>
+    app.evaluate(({ ipcMain, webContents }, url) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+      ipcMain.emit('guest', { sender: wc, senderFrame: wc.mainFrame }, 'incremental', 'capture')
+    }, col.url)
+  await until(() => guest(live, 'typeof events!=="undefined"'), 'Missing fixture')
+  await page.waitForSelector('.app.quiet')
+
+  const mask = (col) => page.locator('#web-' + col.id + ' .refresh-still')
+  const waitDown = (col, ms) => until(() => guest(col, 'scrollY>=900'), 'No wheel on ' + col.url, ms)
+  const restored = (col) =>
+    until(async () => (await native(col))?.x > 0 && !(await mask(col).count()), 'Column stayed covered')
+
+  // Run the real one-minute timer. The list responds with a new post, the latest search stays quiet.
+  await Promise.all(
+    [list, live].map(async (col) => {
+      const before = await native(col)
+      await waitDown(col, 80000)
+      const during = await native(col)
+      assert.ok(during.visible && during.x < 0)
+      assert.equal(await guest(col, 'document.visibilityState'), 'visible')
+      assert.deepEqual(
+        await mask(col).evaluate((img) => {
+          const ctx = document.createElement('canvas').getContext('2d')
+          ctx.drawImage(img, 0, 0)
+          return Array.from(ctx.getImageData(100, 100, 1, 1).data)
+        }),
+        [8, 187, 68, 255],
+      )
+      await restored(col)
+      const events = await guest(col, 'events')
+      assert.deepEqual(
+        events.map(([trusted, dy]) => [trusted, dy]),
+        [
+          [true, 980],
+          [true, -1150],
+        ],
+      )
+      assert.ok(events[1][2] - events[0][2] >= 1650)
+      assert.equal(await guest(col, 'scrollY'), 0)
+      assert.deepEqual(await native(col), before)
+    }),
+  )
+  await until(
+    () => guest(list, 'updates===1 && document.querySelector("time").textContent==="New post"'),
+    'List never received a new post',
+  )
+  assert.equal(await guest(live, 'updates'), 0)
+  assert.deepEqual(await app.evaluate(() => loads.sort()), [list.url, live.url].sort())
+  console.log('List and latest search used trusted wheels under the original image, without reloading')
+
+  // A user entering the column or minimizing the window cancels the pending upward input.
+  await fire(list)
+  await waitDown(list)
+  // Simulate a late response growing the content above the post while the column is covered.
+  await guest(list, 'document.querySelector("article").style.marginTop="120px"')
+  const bounds = await mask(list).boundingBox()
+  await page.mouse.move(bounds.x + 50, bounds.y + 120)
+  await restored(list)
+  assert.deepEqual(
+    await guest(list, '[scrollY,document.querySelector("article").getBoundingClientRect().top]'),
+    [120, 0],
+  )
+  await page.mouse.move(610, 12)
+  await guest(list, 'window.scrollTo(0,0)')
+  await fire(list)
+  await waitDown(list)
+  await app.evaluate(() => {
+    deckWin.emit('minimize')
+  })
+  await restored(list)
+  await wait(2100)
+  assert.deepEqual(await guest(list, '[scrollY,events.map(e=>e[1])]'), [0, [980, -1150, 980, 980]])
+  await app.evaluate(() => {
+    deckWin.emit('restore')
+  })
+  await guest(list, 'window.scrollTo(0,350)')
+  await page.waitForSelector('#col-' + list.id + ' .reload-progress[data-paused=true]', {
+    state: 'attached',
+    timeout: 5000,
+  })
+  await fire(list)
+  await wait(2400)
+  assert.deepEqual(await guest(list, '[scrollY,events.length]'), [350, 4])
+  assert.equal(await mask(list).count(), 0)
+  assert.equal(await app.evaluate(() => loads.length), 2)
+
+  await guest(list, 'window.scrollTo(0,0)')
+  // Focusing a field below the fold must not introduce a separate pause for reading older posts.
+  const pauses = () =>
+    page.locator('.reload-progress').evaluateAll((els) => els.map((el) => el.dataset.paused).join())
+  await until(async () => (await pauses()) === 'false,false', 'Returning to the top did not resume refresh')
+  await guest(live, 'document.body.appendChild(document.createElement("textarea")).focus({preventScroll:true})')
+  await until(async () => (await pauses()) === 'true,true', 'Editing did not pause both columns')
+  await fire(list)
+  await wait(2100)
+  assert.equal(await guest(list, 'events.length'), 4)
+  await guest(live, 'document.querySelector("textarea").remove()')
+  await until(async () => (await pauses()) === 'false,false', 'Editing did not resume both columns')
+
+  const old = await native(live)
+  await page.evaluate((key) => window.deck.command(key, 'reload'), live.id)
+  await until(
+    () => app.evaluate(({ webContents }, id) => !webContents.fromId(id), old.id),
+    'Manual reload did not replace the page',
+  )
+  assert.equal(await app.evaluate(() => loads.at(-1)), live.url)
+  console.log('Pointer, minimize, editing, reading position and manual reload passed')
+} catch (error) {
+  console.log(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())))
+  throw error
+} finally {
+  await app.close()
+}

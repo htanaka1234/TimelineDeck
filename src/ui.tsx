@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import {
   atBase,
+  incrementalTimeline,
   columnUrl,
   composeUrl,
   defaults,
@@ -62,6 +63,7 @@ import { overlayScrollbar } from './scrollbar'
 import { PanelContents, usePanels, type Panel, type PanelWindow } from './panels'
 
 type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location' | 'hard' | 'countdown', string>> & {
+  still?: string
   hardPaused?: boolean
   methods?: string[]
   list?: { id: string; name: string }
@@ -713,6 +715,8 @@ function App({ boot }: { boot: Boot }) {
         const id = listId(prev[key]?.location || '')
         return id ? { ...prev, [key]: { ...prev[key], list: { id, name: value } } } : prev
       })
+    } else if (type === 'still') {
+      setPage(key, { still: value })
     } else if (type === 'hard') {
       setPage(key, value === 'paused' ? { hardPaused: true } : { hardPaused: false, hard: value })
     } else if (['auto', 'countdown', 'location', 'loading', 'error'].includes(type)) {
@@ -749,7 +753,27 @@ function App({ boot }: { boot: Boot }) {
     return (
       <div className="web" id={'web-' + key}>
         {column && <span className="web-clip" />}
-        {p.error ? (
+        {column && p.still ? (
+          <img
+            className="refresh-still"
+            alt=""
+            draggable={false}
+            src={p.still}
+            onLoad={(e) => {
+              const image = e.currentTarget
+              // Keep X in front until the shell has painted the old frame.
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                  if (image.isConnected) command(key, 'still-ready')
+                }),
+              )
+            }}
+            onError={() => command(key, 'still-cancel')}
+            onPointerEnter={() => command(key, 'still-cancel')}
+            onPointerDown={() => command(key, 'still-cancel')}
+            onWheel={() => command(key, 'still-cancel')}
+          />
+        ) : p.error ? (
           <div className="empty">
             <CloudOff size={32} />
             <b>{t('X に接続できません', 'Could not connect to X')}</b>
@@ -1084,7 +1108,11 @@ function App({ boot }: { boot: Boot }) {
     const reloadLabel =
       paused && !remaining
         ? t('更新待ち', 'Refresh pending')
-        : (paused ? t('一時停止中・残り ', 'Paused · remaining ') : t('再読み込みまで残り ', 'Reload in ')) + time
+        : (paused
+            ? t('一時停止中・残り ', 'Paused · remaining ')
+            : incrementalTimeline(c.url)
+              ? t('差分更新まで残り ', 'Refresh in ')
+              : t('再読み込みまで残り ', 'Reload in ')) + time
     const statusLabel: Record<string, string> = {
       running: t('自動取得中', 'Checking for new posts'),
       media: t('メディアを閉じると再開', 'Resumes after closing media'),

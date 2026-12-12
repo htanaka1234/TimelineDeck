@@ -148,6 +148,15 @@ export function hasPageHeader(kind: Kind) {
 export function listId(url: string) {
   return webUrl(url)?.pathname.match(/^\/i\/lists\/(\d+)\/?$/)?.[1]
 }
+// Only a specific list and the chronological search tab support this interaction.
+export function incrementalTimeline(url: string) {
+  const u = webUrl(url)
+  if (!u || (u.origin !== x && u.origin !== 'https://twitter.com')) return false
+  return (
+    !!listId(url) ||
+    (u.pathname === '/search' && u.searchParams.get('f') === 'live' && !!u.searchParams.get('q')?.trim())
+  )
+}
 export function makeColumn(profile: Profile, kind: Kind, display: Display, value = ''): Column {
   const self = !value && personal.includes(kind)
   const url = value || x + (self ? '/' + profile.handle : '') + destinations[kind]

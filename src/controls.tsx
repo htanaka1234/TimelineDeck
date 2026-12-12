@@ -192,7 +192,7 @@ export function DisplayFields({ value: v, set }: { value: Display; set: (v: Disp
       />
       <label className="line">
         <span>
-          {t('定期再読み込み（分）', 'Hard reload (minutes)')}
+          {t('定期更新（分）', 'Refresh interval (minutes)')}
           <small>{t('0 で無効。閲覧中・入力中は一時停止', '0 disables it. Paused when reading or typing.')}</small>
         </span>
         <input
