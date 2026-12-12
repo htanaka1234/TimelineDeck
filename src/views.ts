@@ -11,7 +11,7 @@ import {
 import path from 'node:path'
 import {
   atBase,
-  incrementalTimeline,
+  followsTimeline,
   isHandle,
   listId,
   validId,
@@ -21,6 +21,7 @@ import {
   type Mount,
   type Signal,
 } from './model'
+import { defaultOperation, RateLimits, RefreshClock, timelineOperation } from './refresh'
 import { Extensions } from './extensions'
 import { watchVisibility } from './visibility'
 import { watchCaption } from './windows'
@@ -41,6 +42,10 @@ type Pane = {
   viewer?: boolean
   rendered?: boolean
   timeout?: NodeJS.Timeout
+  homeFallback?: NodeJS.Timeout
+  clock: RefreshClock
+  lastTimer?: string
+  operation?: string
   refresh?: { phase: 'capture' | 'check' | 'down' | 'up' | 'restore'; timer: NodeJS.Timeout }
 }
 export function isXPage(url: string) {
@@ -56,6 +61,7 @@ export function isXPage(url: string) {
 }
 export class Views {
   private panes = new Map<string, Pane>()
+  private limits = new RateLimits()
   private pending = new Map<string, Pane>()
   private accounts = new Map<string, Promise<void>>()
   private configured = new Set<string>()
@@ -107,8 +113,14 @@ export class Views {
         value.length > (type === 'post-menu' ? 65536 : 8192)
       )
         return
-      if (type === 'incremental') {
-        if (value === 'capture') void this.captureTimeline(pane)
+      if (type === 'refresh-tick') this.refreshTick(pane, value)
+      else if (type === 'incremental') {
+        if (value === 'home' && this.canRefresh(pane)) {
+          // X can ignore a click on the already selected Home tab. Give it one chance
+          // to start its own request before using the same gesture as lists and searches.
+          clearTimeout(pane.homeFallback)
+          pane.homeFallback = setTimeout(() => void this.captureTimeline(pane), 1200)
+        } else if (value === 'capture') void this.captureTimeline(pane)
         else if (value === 'ready' && pane.refresh?.phase === 'check') this.turnWheel(pane, 'down')
         else if (value === 'done') this.uncover(pane)
       } else if (type === 'pointed') {
@@ -138,7 +150,7 @@ export class Views {
       } else if (type === 'prior' || type === 'drop') {
         if (xUrl(value)) this.report(pane, type, xUrl(value))
       } else if (type === 'key' && value === 'reload') this.command(pane.spec.key, value)
-      else if (['key', 'focus', 'wheel', 'auto', 'hard', 'countdown'].includes(type)) {
+      else if (['key', 'focus', 'wheel', 'auto'].includes(type)) {
         if (type === 'key' && (value === 'search' || value === 'toolbar')) this.win.webContents.focus()
         this.report(pane, type, value)
       }
@@ -213,31 +225,59 @@ export class Views {
       this.configured.add(profile)
       ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'))
       ses.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen')
-      // X also polls independently of our own home and full-page timers. Leave writes and sign-in alone.
-      ses.webRequest.onBeforeRequest(
-        { urls: ['https://*.x.com/*', 'https://*.twitter.com/*'] },
-        (request, respond) => {
-          const timeline =
-            (request.method === 'GET' || request.method === 'POST') &&
-            /\/timelines?\/|\/statuses\/\w+_timeline\.json$|\/graphql\/[^/]+\/(?:\w*Timeline|UserTweets\w*|UserMedia|Bookmarks|Likes|TweetDetail|Notifications\w*)\/?$/i.test(
-              new URL(request.url).pathname,
-            )
-          // Columns can share an account/session. Stop only the originating timeline.
-          const viewing =
-            timeline &&
-            [...this.panes.values()].some(
-              (p) => (p.viewer || p.spec.expanded) && p.view.webContents.id === request.webContentsId,
-            )
-          const inPanel =
-            timeline &&
-            this.coveredOnly &&
-            [...this.panes.values()].some(
-              (p) =>
-                p.owner !== this.win && p.owner.isVisible() && p.view.webContents.id === request.webContentsId,
-            )
-          respond({ cancel: timeline && ((this.paused && !inPanel) || viewing) })
-        },
-      )
+      const filter = { urls: ['https://*.x.com/*', 'https://*.twitter.com/*'] }
+      const finish = (details: { id: number; url: string }) => {
+        const operation = timelineOperation(new URL(details.url).pathname)
+        if (operation) this.limits.end(profile + '/' + operation, details.id)
+        return operation
+      }
+      ses.webRequest.onErrorOccurred(filter, finish)
+      ses.webRequest.onBeforeRedirect(filter, finish)
+      ses.webRequest.onResponseStarted(filter, (details) => {
+        const operation = finish(details)
+        if (
+          !operation ||
+          details.fromCache ||
+          !details.responseHeaders ||
+          !['GET', 'POST'].includes(details.method)
+        )
+          return
+        const source = [...this.panes.values(), ...this.pending.values()].find(
+          (p) => p.view.webContents.id === details.webContentsId,
+        )
+        if (source && atBase(source.view.webContents.getURL(), source.spec.url)) {
+          const base = defaultOperation(source.spec.url)
+          if (!base || (base === 'HomeTimeline' && /^Home(?:Latest)?Timeline$/.test(operation)))
+            source.operation = operation
+        }
+        this.limits.observe(
+          profile + '/' + operation,
+          details.webContentsId,
+          details.responseHeaders,
+          details.statusCode,
+          Date.now(),
+        )
+      })
+      // X also polls independently of our own timers. Leave writes and sign-in alone.
+      ses.webRequest.onBeforeRequest(filter, (request, respond) => {
+        const path = new URL(request.url).pathname
+        const operation = timelineOperation(path)
+        const timeline =
+          (request.method === 'GET' || request.method === 'POST') &&
+          (operation ||
+            /\/timelines?\/|\/statuses\/\w+_timeline\.json$|\/graphql\/[^/]+\/TweetDetail\/?$/i.test(path))
+        if (!timeline) return respond({ cancel: false })
+        // Columns can share an account/session. Stop only the originating timeline.
+        const source = [...this.panes.values()].find((p) => p.view.webContents.id === request.webContentsId)
+        const inPanel = this.coveredOnly && source && source.owner !== this.win && source.owner.isVisible()
+        if (source?.homeFallback && /\/(?:Home(?:Latest)?Timeline|home_timeline\.json)\/?$/i.test(path)) {
+          clearTimeout(source.homeFallback)
+          source.homeFallback = undefined
+        }
+        const cancel = (this.paused && !inPanel) || !!source?.viewer || !!source?.spec.expanded
+        if (!cancel && operation) this.limits.begin(profile + '/' + operation, request.id, request.webContentsId)
+        respond({ cancel })
+      })
       ses.on('will-download', (e) => e.preventDefault())
       ses.setUserAgent(ses.getUserAgent().replace(/\s(?:Electron|my-tweet-deck|MyTweetDeck)\/[^\s]+/gi, ''))
     }
@@ -280,6 +320,8 @@ export class Views {
       failed: false,
       ready: false,
       composerSeen: false,
+      operation: defaultOperation(spec.url),
+      clock: new RefreshClock(),
     }
     if (current) {
       this.pending.set(spec.key, pane)
@@ -355,6 +397,9 @@ export class Views {
         else this.uncover(pane)
       }
       if (main && !inPlace) {
+        // Re-selecting Home can change history without requesting any posts.
+        clearTimeout(pane.homeFallback)
+        pane.homeFallback = undefined
         if (pane.viewer) this.report(pane, 'expand', '0')
         pane.viewer = false
         pane.rendered = false
@@ -418,13 +463,49 @@ export class Views {
     })
     return pane
   }
+  private refreshTick(p: Pane, state: string) {
+    if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || this.paused) return
+    const { url, display, profile } = p.spec
+    const { prefs } = this.layout
+    const home = prefs.auto && new URL(url).pathname === '/home' ? prefs.interval : 0
+    const interval = display.minutes * 60
+    const now = Date.now()
+    const wc = p.view.webContents
+    const active =
+      state !== 'paused' &&
+      !this.busy() &&
+      !this.pending.has(p.spec.key) &&
+      !p.pointed &&
+      !p.viewer &&
+      !p.spec.expanded &&
+      atBase(wc.getURL(), url)
+    p.clock.start(home, interval, active, now)
+    if (!home && !interval) return
+    const bucket = profile + '/' + p.operation
+    let demand = 0
+    for (const other of this.panes.values()) {
+      if (other.spec.profile === profile && other.operation === p.operation) demand += other.clock.demand
+    }
+    const { factor, wait } = this.limits.pace(bucket, demand, now)
+    const { timer, run } = p.clock.update(factor, wait, state === 'notice', () =>
+      this.limits.take(bucket, wc.id, now),
+    )
+    const encoded = JSON.stringify(timer)
+    if (p.lastTimer !== encoded) {
+      p.lastTimer = encoded
+      this.report(p, 'timer', encoded)
+    }
+    if (!run) return
+    if (followsTimeline(url, display.minutes, prefs.auto)) wc.send('command', 'refresh-timeline')
+    else this.command(p.spec.key, 'reload')
+  }
   private canRefresh(p: Pane) {
     const { spec } = p
     const wc = p.view.webContents
     return (
       spec.mode === 'column' &&
-      spec.display.minutes > 0 &&
-      incrementalTimeline(spec.url) &&
+      followsTimeline(spec.url, spec.display.minutes, !!this.layout?.prefs.auto) &&
+      !this.limits.exhausted(spec.profile + '/' + p.operation, Date.now()) &&
       this.panes.get(spec.key) === p &&
       !this.pending.has(spec.key) &&
       !this.paused &&
@@ -441,6 +522,8 @@ export class Views {
     )
   }
   private async captureTimeline(p: Pane) {
+    clearTimeout(p.homeFallback)
+    p.homeFallback = undefined
     if (p.refresh || !this.canRefresh(p)) return
     const wc = p.view.webContents
     const refresh = (p.refresh = { phase: 'capture', timer: setTimeout(() => this.stopWheel(p), 5000) })
@@ -482,6 +565,8 @@ export class Views {
     )
   }
   private stopWheel(p: Pane, interrupted = true) {
+    clearTimeout(p.homeFallback)
+    p.homeFallback = undefined
     const refresh = p.refresh
     if (!refresh || refresh.phase === 'restore') return
     const wc = p.view.webContents
@@ -557,7 +642,15 @@ export class Views {
     const paused = this.busy()
     for (const p of [...this.panes.values(), ...this.pending.values()]) {
       if (!p.ready || p.view.webContents.isDestroyed()) continue
-      if (p.refresh && !this.canRefresh(p)) this.stopWheel(p)
+      if ((p.refresh || p.homeFallback) && !this.canRefresh(p)) this.stopWheel(p)
+      if (
+        this.paused ||
+        p.viewer ||
+        p.spec.expanded ||
+        !p.host.getVisible() ||
+        (!p.spec.display.minutes && (!prefs.auto || new URL(p.spec.url).pathname !== '/home'))
+      )
+        p.clock.pause()
       const { box, ...spec } = p.spec
       const config = {
         ...spec,
@@ -662,6 +755,7 @@ export class Views {
     this.dispose(p)
   }
   private dispose(p: Pane) {
+    clearTimeout(p.homeFallback)
     clearTimeout(p.timeout)
     clearTimeout(p.swap)
     if (!p.owner.isDestroyed()) p.owner.contentView.removeChildView(p.host)
@@ -676,6 +770,7 @@ export class Views {
     for (const [key, p] of this.panes) if (p.spec.profile === id) this.remove(key)
     this.extensions.detach(id)
     this.accounts.delete(id)
+    this.limits.forget(id)
     const ses = this.sessionFor(id)
     await ses.clearData()
     await ses.clearCache()

@@ -5,6 +5,7 @@ import {
   atBase,
   columnUrl,
   defaults,
+  followsTimeline,
   id,
   incrementalTimeline,
   initialState,
@@ -39,11 +40,17 @@ test('X links and Windows shortcuts are normalized without accepting deceptive o
     assert.equal(xUrl(bad), '')
   }
 })
-test('only individual lists and the latest search tab use incremental updates', () => {
+test('home can follow from startup without a periodic timer, lists and latest searches use their own timers', () => {
+  assert.ok(followsTimeline('https://x.com/home', 0, true))
+  assert.ok(!followsTimeline('https://x.com/home', 0, false))
+  for (const url of ['https://x.com/i/lists/123', queryUrl('東京タワー', true)]) {
+    assert.ok(followsTimeline(url, 1, false))
+    assert.ok(!followsTimeline(url, 0, true))
+  }
   assert.ok(incrementalTimeline('https://x.com/i/lists/123/?s=20'))
   assert.ok(incrementalTimeline(queryUrl('東京タワー', true)))
   for (const url of [
-    'https://x.com/home',
+    'https://x.com/notifications',
     'https://x.com/fixture/lists',
     'https://x.com/i/lists/123/members',
     'https://example.org/i/lists/123',

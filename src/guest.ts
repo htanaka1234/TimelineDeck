@@ -2,7 +2,7 @@
 import { ipcRenderer as ipc } from 'electron'
 import {
   atBase,
-  incrementalTimeline,
+  followsTimeline,
   hasPageHeader,
   isHandle,
   keyAction,
@@ -37,9 +37,7 @@ function changed(type: string, value: string) {
     send(type, value)
   }
 }
-let hard = 0,
-  next = 0,
-  hovering = false,
+let hovering = false,
   overHeader = false,
   leaveTimer = 0,
   selected: HTMLElement | undefined
@@ -98,7 +96,7 @@ function keepPostInPlace() {
   // A change in scrollY alone is intentional scrolling. Do not undo it.
   if (Math.abs(delta + scrollY - held.y) < 1) return
   if (Math.abs(delta) >= 1) window.scrollTo({ top: scrollY + delta, behavior: 'instant' })
-  // Compensation at the top of Home is not a request to read older posts.
+  // A post held under the pointer can rejoin the live timeline when the pointer leaves.
   if (held.y <= 5 || held.y === anchoredTop) anchoredTop = scrollY
   held = readingPosition(el)
 }
@@ -120,7 +118,6 @@ function restorePosition() {
   const finish = () => {
     if (position !== saved || config?.expanded) return
     restore()
-    next += Date.now() - saved.time
     position = undefined
   }
   requestAnimationFrame(() => requestAnimationFrame(finish))
@@ -412,15 +409,27 @@ function newPostsButton() {
   return null
 }
 let readingOlder = false
-function homeScroll(button: HTMLElement | null) {
+let firstAtTop: typeof position
+let lastNotice: HTMLElement | undefined
+function timelineScroll(button: HTMLElement | null) {
   if (scrollY <= 5) {
     readingOlder = false
     return scrollY
   }
-  if (!readingOlder && scrollY === anchoredTop) return 0
+  if (readingOlder) return scrollY
+  if (scrollY === anchoredTop) return 0
+  // X may compensate for a late batch of posts long after the input gesture has ended.
+  // The previous first post remaining at the same screen height distinguishes that
+  // compensation from a reader scrolling down, even after a virtualized row is replaced.
+  if (firstAtTop?.top !== undefined && firstAtTop.url === location.href) {
+    const post = postFor(firstAtTop)
+    if (post && Math.abs(post.getBoundingClientRect().top - firstAtTop.top) <= 5) return 0
+    // A large batch can unmount the previous first row completely.
+    if (!post && firstAtTop.link && get('article time') && !selected?.isConnected) return 0
+  }
   // X can anchor the first post in place by scrolling down by the newly inserted row's height.
   // Do not count this offset as scrolling back through the timeline.
-  if (!readingOlder && button) {
+  if (button) {
     const cell = button.closest('[data-testid=cellInnerDiv]')
     const row = cell && !cell.querySelector('article') ? cell : button
     const style = getComputedStyle(row)
@@ -428,9 +437,10 @@ function homeScroll(button: HTMLElement | null) {
       row.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom)
     if (scrollY <= Math.ceil(height) + 5) return 0
   }
+  firstAtTop = undefined
   return scrollY
 }
-function wheelReady() {
+function timelineReady() {
   return (
     config?.mode === 'column' &&
     config.visible &&
@@ -439,17 +449,17 @@ function wheelReady() {
     !config.staging &&
     !position &&
     !config.expanded &&
-    config.display.minutes > 0 &&
-    incrementalTimeline(config.url) &&
+    followsTimeline(config.url, config.display.minutes, config.prefs.auto) &&
     atBase(location.href, config.url) &&
     !drafting() &&
     last.get('pointed') !== '1' &&
     scrollY <= 5 &&
     !scrollbar?.dragging &&
-    !window.getSelection()?.toString() &&
-    document.documentElement.scrollHeight > innerHeight &&
-    !!get('article')
+    !window.getSelection()?.toString()
   )
+}
+function wheelReady() {
+  return timelineReady() && document.documentElement.scrollHeight > innerHeight && !!get('article')
 }
 function finishWheel(cancelled: boolean) {
   const saved = wheelOrigin
@@ -494,37 +504,40 @@ function tick() {
   const base = atBase(location.href, url)
   const home = new URL(url).pathname === '/home'
   const pointed = last.get('pointed') === '1'
-  const onHome = home && base && location.pathname === '/home'
-  const due = Date.now() >= next
-  const newPosts = prefs.auto && onHome && !readingOlder && (scrollY > 5 || due) ? newPostsButton() : null
-  const scroll = onHome ? homeScroll(newPosts) : scrollY
-  const status = reloadStatus(prefs.auto, onHome, scroll, input, busy, pointed)
+  const follows = base && followsTimeline(url, display.minutes, prefs.auto)
+  const notice = follows && !readingOlder ? newPostsButton() : null
+  const scroll = follows ? timelineScroll(notice) : scrollY
+  const blocked = busy || !config.visible || !!scrollbar?.dragging || !!window.getSelection()?.toString()
+  const status = reloadStatus(prefs.auto, home && base, scroll, input, blocked, pointed)
   if (home) changed('auto', status)
-  // X can still poll while the pointer is here. Keep an overdue refresh pending until the reader leaves.
-  if (status === 'running' && due) {
-    next = Date.now() + prefs.interval * 1000
-    if (scrollY > 5) window.scrollTo({ top: 0, behavior: 'instant' })
-    if (newPosts) {
-      newPosts.click()
-    } else get('a[data-testid=AppTabBar_Home_Link]')?.click()
-  }
-  if (display.minutes > 0) {
-    const incremental = incrementalTimeline(url)
-    if (!base || pointed || busy || input || (incremental && (!config.visible || scrollY > 5)))
-      changed('hard', 'paused')
-    else {
-      if (--hard <= 0) {
-        hard = display.minutes * 60
-        if (incremental) {
-          if (wheelReady()) send('incremental', 'capture')
-        } else send('key', 'reload')
-      }
-      changed('hard', String(hard))
+  if (!follows) firstAtTop = undefined
+  const scheduled = (home && prefs.auto) || display.minutes > 0
+  const ready = base && !pointed && !input && !blocked && (!follows || scroll <= 5)
+  if (!notice) lastNotice = undefined
+  if (follows && ready) {
+    if (scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: 'instant' })
+      scrollbar?.resetAfterRestore()
     }
-  } else {
-    changed('hard', '')
-    if (home && prefs.auto) changed('countdown', String(Math.max(0, Math.ceil((next - Date.now()) / 1000))))
+    firstAtTop = readingPosition()
   }
+  if (scheduled) send('refresh-tick', !ready ? 'paused' : notice && notice !== lastNotice ? 'notice' : 'ready')
+}
+function refreshTimeline() {
+  if (!timelineReady()) return
+  const notice = newPostsButton()
+  if (notice) {
+    lastNotice = notice
+    notice.click()
+    return
+  }
+  const link =
+    location.pathname === '/home' &&
+    get('a[data-testid=AppTabBar_Home_Link], nav[data-testid=BottomBar] a[href="/home"]')
+  if (link) {
+    send('incremental', 'home')
+    link.click()
+  } else if (wheelReady()) send('incremental', 'capture')
 }
 function navigate(step: number) {
   const posts = [...document.querySelectorAll<HTMLElement>('article[data-testid=tweet]')]
@@ -555,6 +568,10 @@ function postMenu(e: MouseEvent) {
   send('post-menu', text)
 }
 function action(key: string) {
+  if (key === 'refresh-timeline') {
+    refreshTimeline()
+    return true
+  }
   if (key === 'wheel-check') {
     if (wheelReady()) {
       wheelOrigin = readingPosition()
@@ -668,9 +685,6 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     const wasExpanded = config?.expanded
     if (c.expanded && !wasExpanded && !position)
       position = clicked && Date.now() - clicked.time < 2000 ? clicked : readingPosition()
-    if (c.display.minutes !== config?.display.minutes) hard = c.display.minutes * 60
-    if (c.prefs.interval !== config?.prefs.interval || (config.staging && !c.staging))
-      next = Date.now() + c.prefs.interval * 1000
     config = c
     applyDisplay()
     if (wasExpanded && !c.expanded) {

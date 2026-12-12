@@ -148,14 +148,18 @@ export function hasPageHeader(kind: Kind) {
 export function listId(url: string) {
   return webUrl(url)?.pathname.match(/^\/i\/lists\/(\d+)\/?$/)?.[1]
 }
-// Only a specific list and the chronological search tab support this interaction.
+// These timelines can reveal newer posts without replacing the page.
 export function incrementalTimeline(url: string) {
   const u = webUrl(url)
   if (!u || (u.origin !== x && u.origin !== 'https://twitter.com')) return false
   return (
+    u.pathname === '/home' ||
     !!listId(url) ||
     (u.pathname === '/search' && u.searchParams.get('f') === 'live' && !!u.searchParams.get('q')?.trim())
   )
+}
+export function followsTimeline(url: string, minutes: number, homeAuto: boolean) {
+  return incrementalTimeline(url) && (minutes > 0 || (homeAuto && new URL(url).pathname === '/home'))
 }
 export function makeColumn(profile: Profile, kind: Kind, display: Display, value = ''): Column {
   const self = !value && personal.includes(kind)

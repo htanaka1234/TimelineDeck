@@ -42,7 +42,15 @@ try {
     ses.protocol.handle('https', (req) => {
       const u = new URL(req.url)
       if (u.origin !== 'https://x.com') return new Response('', { status: 403 })
-      if (u.pathname === '/fixture/new') return new Response('ok')
+      if (u.pathname.endsWith('/SearchTimeline'))
+        return new Response('ok', {
+          headers: {
+            'X-Rate-Limit-Limit': '50',
+            'x-rate-limit-remaining': u.searchParams.get('n'),
+            'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + Number(u.searchParams.get('t'))),
+          },
+        })
+      if (u.pathname.endsWith('/HomeLatestTimeline') || u.pathname === '/fixture/new') return new Response('ok')
       globalThis.loads.push(req.url)
       return new Response(
         `<!DOCTYPE html><meta charset="utf-8">
@@ -55,7 +63,7 @@ try {
         if(scrollY>=900) bottom=true
         if(scrollY===0 && bottom){
           bottom=false
-          if(location.pathname.startsWith('/i/lists')){
+          if(location.pathname.startsWith('/i/lists') || location.pathname==='/home'){
             await fetch('/fixture/new')
             updates++
             document.querySelector('time').textContent='New post'
@@ -195,6 +203,109 @@ try {
   )
   assert.equal(await app.evaluate(() => loads.at(-1)), live.url)
   console.log('Pointer, minimize, editing, reading position and manual reload passed')
+  // Exercise real Home startup without a navigation link and delayed X scroll anchoring.
+  const home = make('https://x.com/home', 0)
+  const slow = make(queryUrl('another search', true), 2)
+  state.prefs = { ...state.prefs, interval: 5 }
+  state.decks[0].columns = [list, live, slow, home]
+  await app.evaluate(() => {
+    deckWin.setContentSize(1320, 640)
+  })
+  assert.ok(await page.evaluate((state) => window.deck.save(state), state))
+  await page.reload()
+  await page.waitForSelector('#web-' + home.id)
+  await until(
+    () => guest(home, 'window.updates===1 && scrollY===0'),
+    'Home did not fetch at the initial position',
+    16000,
+  )
+  await restored(home)
+  const bar = (col) => page.locator('#col-' + col.id + ' .reload-progress')
+  const insert = (col) =>
+    guest(
+      col,
+      `(() => {
+    const next=document.createElement("article")
+    next.innerHTML='<a href="/fixture/status/'+Date.now()+'"><time>New</time></a>'
+    next.style.height='170px'
+    document.querySelector('main').prepend(next)
+    window.scrollBy(0,170)
+  })()`,
+    )
+  // A working Home link should initiate the request itself without a second wheel.
+  await guest(
+    home,
+    `(() => {
+    const link=document.createElement('a')
+    link.dataset.testid='AppTabBar_Home_Link'
+    link.onclick=()=>fetch('/i/api/graphql/fixture/HomeLatestTimeline').then(()=>window.linkWorked=true)
+    document.body.append(link)
+  })()`,
+  )
+  for (const col of [list, live, home]) await insert(col)
+  for (const col of [list, live, home]) {
+    await until(
+      () => guest(col, 'scrollY===0 && document.querySelector("article time").textContent==="New"'),
+      'New post not at top on ' + col.url,
+    )
+  }
+  await guest(list, 'document.documentElement.dispatchEvent(new MouseEvent("mouseenter"))')
+  await insert(list)
+  await wait(1300)
+  assert.equal(await guest(list, 'scrollY'), 170)
+  await guest(list, 'document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
+  await until(() => guest(list, 'scrollY===0'), 'List did not catch up after hover')
+  await guest(
+    live,
+    `(() => {
+    const btn=document.createElement('button')
+    btn.textContent="3 件のポストを表示"
+    btn.onclick=()=>{window.opened=true;btn.remove()}
+    document.querySelector('main').prepend(btn)
+  })()`,
+  )
+  await until(() => guest(live, '!!window.opened && scrollY===0'), 'Search did not reveal the new-post notice')
+  await until(() => guest(home, '!!window.linkWorked'), 'Home link did not run')
+  await wait(1800)
+  assert.equal(await guest(home, 'events.length'), 2, 'Home link caused a duplicate wheel request')
+  await guest(
+    home,
+    'void (document.querySelector("a[data-testid=AppTabBar_Home_Link]").onclick=()=>history.replaceState({}, "", "/home"))',
+  )
+  await until(
+    () => guest(home, 'events.length>=4 && scrollY===0'),
+    'Inactive Home link suppressed fallback',
+    15000,
+  )
+  console.log('Home startup, fallback, delayed insertions, notice and hover handling passed')
+
+  // The latest searches share a small budget. The other operations keep their own intervals.
+  const rates = () => page.locator('.reload-progress').evaluateAll((els) => els.map((el) => el.max))
+  const sample = async (remaining, seconds) =>
+    guest(
+      live,
+      'fetch("/i/api/graphql/fixture/SearchTimeline?n=' + remaining + '&t=' + seconds + '").then(r=>r.text())',
+    )
+  await sample(3, 120)
+  await until(async () => {
+    const [a, b, c, d] = await rates()
+    return a === 60 && d === 5 && b >= 87 && b <= 92 && Math.abs(c - 2 * b) <= 1
+  }, 'Search refresh intervals did not scale proportionally')
+  await sample(0, 130)
+  await until(
+    async () =>
+      (await bar(live).getAttribute('title')).includes('制限解除') &&
+      (await bar(slow).getAttribute('data-paused')) === 'true',
+    'Search did not pause at exhaustion',
+  )
+  assert.equal(await bar(list).getAttribute('data-paused'), 'false')
+  await sample(40, 240)
+  await until(
+    async () =>
+      (await rates()).join() === '60,60,120,5' && (await bar(live).getAttribute('data-paused')) === 'false',
+    'Configured intervals did not return',
+  )
+  console.log('Observed rate headers, proportional pacing, independent operations and recovery passed')
 } catch (error) {
   console.log(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())))
   throw error

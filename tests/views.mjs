@@ -85,7 +85,7 @@ try {
           `<!doctype html><title>Timeline</title><meta charset="utf-8">
         <style>body{height:2000px}[data-testid=primaryColumn]{border-inline:1px solid gray}</style><header role="banner">
         <a data-testid="AppTabBar_Profile_Link" href="/${handle}">Profile</a>
-        <a data-testid="AppTabBar_Home_Link" onclick="document.body.dataset.newPosts='yes'">Home</a></header>
+        <a data-testid="AppTabBar_Home_Link" onclick="document.body.dataset.newPosts='yes';fetch('/i/api/graphql/fixture/HomeLatestTimeline')">Home</a></header>
         <main><div data-testid="primaryColumn">
         <header data-testid="TopNavBar"><h2 role="heading">Page header</h2></header>
         <div class="home-tools" style="position:sticky;top:0"><nav><div role="tablist">おすすめ</div></nav>

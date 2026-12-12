@@ -62,9 +62,11 @@ import { StorageForm } from './storage-form'
 import { overlayScrollbar } from './scrollbar'
 import { PanelContents, usePanels, type Panel, type PanelWindow } from './panels'
 
-type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location' | 'hard' | 'countdown', string>> & {
+import type { RefreshTimer } from './refresh'
+
+type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location', string>> & {
   still?: string
-  hardPaused?: boolean
+  timer?: RefreshTimer
   methods?: string[]
   list?: { id: string; name: string }
 }
@@ -717,9 +719,9 @@ function App({ boot }: { boot: Boot }) {
       })
     } else if (type === 'still') {
       setPage(key, { still: value })
-    } else if (type === 'hard') {
-      setPage(key, value === 'paused' ? { hardPaused: true } : { hardPaused: false, hard: value })
-    } else if (['auto', 'countdown', 'location', 'loading', 'error'].includes(type)) {
+    } else if (type === 'timer') {
+      setPage(key, { timer: JSON.parse(value) })
+    } else if (['auto', 'location', 'loading', 'error'].includes(type)) {
       if (type === 'location' && prefs.mediaViewer && columns.some((c) => c.id === key)) {
         if (/\/status\/\d+\/photo\/\d+/.test(value)) setExpanded(key)
         else if (expanded === key) setExpanded('')
@@ -1097,24 +1099,38 @@ function App({ boot }: { boot: Boot }) {
       enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
     const away = !atBase(currentUrl, columnUrl(c, account(state, c.profile)))
-    const status = !prefs.auto ? 'off' : enlarged ? 'media' : p.auto && p.auto !== 'off' ? p.auto : 'away'
+    const base = c.minutes ? c.minutes * 60 : c.kind === 'home' && prefs.auto ? prefs.interval : 0
+    const timer = p.timer?.base === base ? p.timer : undefined
+    const status = !prefs.auto
+      ? 'off'
+      : enlarged
+        ? 'media'
+        : timer?.wait
+          ? 'limit'
+          : p.auto && p.auto !== 'off'
+            ? p.auto
+            : 'away'
     const autoLabel = t('自動取得', 'Auto refresh') + (prefs.auto ? ' ON' : ' OFF')
-    const interval = c.minutes ? c.minutes * 60 : c.kind === 'home' && prefs.auto ? prefs.interval : 0
+    const interval = timer?.interval ?? base
     const timed = !offline && !enlarged && interval > 0 && !p.error
-    const seconds = c.minutes ? p.hard : p.countdown
-    const remaining = Math.min(interval, Math.max(0, seconds ? Number(seconds) : interval))
-    const paused = c.minutes ? p.hardPaused : status !== 'running'
-    const time = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0')
-    const reloadLabel =
-      paused && !remaining
+    const remaining = timer?.remaining ?? interval
+    const paused = timer?.paused ?? (!c.minutes && status !== 'running')
+    const seconds = timer?.wait || remaining
+    const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+    const reloadLabel = timer?.wait
+      ? t('X の制限解除まで残り ', 'X rate limit resets in ') + time
+      : paused && !remaining
         ? t('更新待ち', 'Refresh pending')
         : (paused
             ? t('一時停止中・残り ', 'Paused · remaining ')
-            : incrementalTimeline(c.url)
-              ? t('差分更新まで残り ', 'Refresh in ')
-              : t('再読み込みまで残り ', 'Reload in ')) + time
+            : interval > base
+              ? t('X の制限に合わせて間隔を延長中・残り ', 'Slower refresh due to X rate limit · remaining ')
+              : incrementalTimeline(c.url)
+                ? t('差分更新まで残り ', 'Refresh in ')
+                : t('再読み込みまで残り ', 'Reload in ')) + time
     const statusLabel: Record<string, string> = {
-      running: t('自動取得中', 'Checking for new posts'),
+      limit: reloadLabel,
+      running: interval > base ? reloadLabel : t('自動取得中', 'Checking for new posts'),
       media: t('メディアを閉じると再開', 'Resumes after closing media'),
       hover: t('ポインターを外すと新着を表示', 'Move the pointer away to show new posts'),
       edit: t('編集中のため停止', 'Paused while editing'),

@@ -1,7 +1,7 @@
 {
   "name": "my-tweet-deck",
   "productName": "My TweetDeck",
-  "version": "1.0.0-alpha.3",
+  "version": "1.0.0-alpha.3.1",
   "description": "A personal multi-column X client for Electron",
   "private": true,
   "type": "module",

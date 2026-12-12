@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { RateLimits, RefreshClock, timelineOperation, defaultOperation } from '../src/refresh.ts'
+const start = 1_797_079_200_000
+function headers(remaining, seconds = 120, limit = 50) {
+  return {
+    'x-rate-limit-limit': [String(limit)],
+    'X-Rate-Limit-Remaining': [String(remaining)],
+    'x-rate-limit-reset': [String(start / 1000 + seconds)],
+  }
+}
+const search = 'account/SearchTimeline'
+const demand = 1 / 60 + 1 / 120
+
+test('quiet gestures release their reservation but a slow request retains the final automatic slot', () => {
+  const limits = new RateLimits()
+  limits.observe(search, 1, headers(2), 200, start)
+  assert.ok(limits.take(search, 1, start))
+  assert.ok(limits.take(search, 2, start + 5000))
+  limits.begin(search, 31, 2)
+  assert.ok(!limits.take(search, 3, start + 20000))
+  limits.end(search, 31)
+  limits.observe(search, 2, headers(1), 200, start + 20000)
+  assert.ok(limits.exhausted(search, start + 20000))
+  assert.ok(!limits.take(search, 3, start + 20000))
+})
+
+test('budgets follow the account and X operation, without assuming a fixed limit or reset window', () => {
+  const limits = new RateLimits()
+  assert.equal(
+    timelineOperation('/i/api/graphql/abc/SearchTimeline'),
+    defaultOperation('https://x.com/search?q=a&f=live'),
+  )
+  assert.equal(
+    timelineOperation('/i/api/graphql/xyz/ListLatestTweetsTimeline'),
+    defaultOperation('https://x.com/i/lists/123'),
+  )
+  limits.observe(search, 1, headers(3), 200, start)
+  const { factor } = limits.pace(search, demand, start)
+  assert.ok(Math.abs(factor - 1.5) < 1e-10)
+  assert.equal(limits.pace('other/SearchTimeline', demand, start).factor, 1)
+  assert.equal(limits.pace('account/ListLatestTweetsTimeline', demand, start).factor, 1)
+  assert.equal(limits.pace(search, 1 / 120, start).factor, 1)
+  limits.observe(search, 1, headers(40, 500, 100), 200, start)
+  assert.equal(limits.pace(search, demand, start).factor, 1)
+})
+test('pacing scales actual sends as well as countdowns and leaves the configured ratio intact', () => {
+  const a = new RefreshClock(),
+    b = new RefreshClock()
+  const sent = []
+  for (let i = 1; i <= 180; i++) {
+    for (const [clock, period] of [
+      [a, 60],
+      [b, 120],
+    ]) {
+      clock.start(0, period, true, start + i * 1000)
+      const { run, timer } = clock.update(1.5, 0, false, () => true)
+      assert.equal(timer.interval, period * 1.5)
+      if (run) sent.push([period, i])
+    }
+  }
+  assert.deepEqual(sent, [
+    [60, 90],
+    [60, 180],
+    [120, 180],
+  ])
+})
+test('no double spending, stale responses cannot reopen a depleted window and reset is staggered', () => {
+  const limits = new RateLimits()
+  limits.observe(search, 8, headers(2), 200, start)
+  assert.ok(limits.take(search, 1, start))
+  assert.ok(!limits.take(search, 2, start))
+  limits.observe(search, 1, headers(1), 200, start + 500)
+  limits.observe(search, 2, headers(5), 200, start + 800)
+  assert.equal(limits.pace(search, demand, start + 1000).wait, 119)
+  assert.ok(!limits.take(search, 3, start + 1000))
+  const reset = start + 120000
+  assert.ok(limits.take(search, 3, reset))
+  assert.ok(!limits.take(search, 4, reset))
+  limits.observe(search, 3, headers(45, 320), 200, reset + 100)
+  assert.ok(!limits.take(search, 4, reset + 100))
+  assert.ok(limits.take(search, 4, reset + 1000))
+})
+test('unusable or expired headers do not throttle, 429 with a reset blocks until recovery', () => {
+  const limits = new RateLimits()
+  for (const sample of [{}, headers(60), headers(-1), headers(0, -1), headers('bad'), headers(0, 12, 0)]) {
+    limits.observe(search, 1, sample, 200, start)
+    assert.deepEqual(limits.pace(search, demand, start), { factor: 1, wait: 0 })
+  }
+  limits.observe(search, 1, headers(44), 429, start)
+  assert.ok(!limits.take(search, 1, start))
+  assert.equal(limits.pace(search, demand, start + 10000).wait, 110)
+  limits.forget('account')
+  assert.ok(limits.take(search, 1, start + 11000))
+})
