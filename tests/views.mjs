@@ -369,15 +369,33 @@ try {
   await visible('home', '.deck-prior', false)
   await visible('home', '.deck-enlarge', false)
   await until(() => guest('home', 'document.body.dataset.newPosts==="yes"'), 'Home refresh did not run')
-  await guest('home', 'window.scrollTo(0,600)')
+  await guest(
+    'home',
+    `(() => {
+    const notice = document.createElement('button')
+    notice.id = 'new-posts'
+    notice.style.cssText = 'display:block;height:54px;width:100%;margin:0'
+    notice.textContent = '１２ 件のポストを表示'
+    notice.onclick = () => {
+      document.body.dataset.noticeClicked='yes'
+      notice.remove()
+    }
+    document.querySelector('main').prepend(notice)
+    window.scrollTo(0,600)
+  })()`,
+  )
   await page.waitForSelector('.auto-status[data-state=scroll] svg')
   assert.equal(await auto.getAttribute('title'), '先頭に戻ると再開')
-  await guest('home', 'window.scrollTo(0,0)')
+  assert.equal(await guest('home', '!!document.querySelector("#new-posts")'), true)
+  await guest('home', 'document.getElementById("new-posts").style.display="none"; window.scrollTo(0,0)')
   await page.waitForSelector('.auto-status[data-state=running]')
   assert.equal(await auto.locator('svg').count(), 0)
   await guest(
     'home',
-    'document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));delete document.body.dataset.newPosts',
+    `document.documentElement.dispatchEvent(new MouseEvent("mouseenter"))
+    delete document.body.dataset.newPosts
+    document.getElementById("new-posts").style.display="block"
+    window.scrollTo(0,54)`,
   )
   await page.waitForSelector('.auto-status[data-state=hover] svg')
   assert.equal(await auto.getAttribute('title'), 'ポインターを外すと新着を表示')
@@ -387,8 +405,16 @@ try {
   assert.equal(await fetchTimeline(), 'ok')
   await until(async () => await progress.evaluate((el) => el.value === 0), 'No pending update while hovered')
   assert.equal(await guest('home', 'document.body.dataset.newPosts || ""'), '')
+  assert.equal(await guest('home', 'scrollY'), 54)
+  assert.equal(await guest('home', 'document.body.dataset.noticeClicked || ""'), '')
   await guest('home', 'document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
-  await until(() => guest('home', 'document.body.dataset.newPosts==="yes"'), 'Deferred update missing', 3500)
+  await until(
+    () => guest('home', 'document.body.dataset.noticeClicked==="yes" && scrollY===0'),
+    'Banner offset paused home refresh',
+    3500,
+  )
+  await page.waitForSelector('.auto-status[data-state=running]')
+  console.log('Home consumes the new-post notice after hover without interrupting readers farther down')
   await click('カラム設定')
   await page.locator('dialog input[type=number]').last().fill('1')
   await click('適用')

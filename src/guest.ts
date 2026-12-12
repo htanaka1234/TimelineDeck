@@ -363,6 +363,38 @@ function schedule() {
     setTimeout(scan, 180)
   }
 }
+const noticeText =
+  /^(?:(?:[\d,]+\+?件の(?:新しい)?|新しい)ポストを表示(?:する)?|[\d,]+件のポスト|Show(?:[\d,]+\+?)?(?:new)?posts)$/i
+function newPostsButton() {
+  for (const button of document.querySelectorAll<HTMLElement>('main [role=button],main button')) {
+    if (button.closest('article,[role=dialog]') || !button.checkVisibility()) continue
+    if (
+      [button.textContent, button.getAttribute('aria-label')].some(
+        (text) => text && noticeText.test(text.normalize('NFKC').replace(/[\s\u200e\u200f]/g, '')),
+      )
+    )
+      return button
+  }
+  return null
+}
+let readingOlder = false
+function homeScroll(button: HTMLElement | null) {
+  if (scrollY <= 5) {
+    readingOlder = false
+    return scrollY
+  }
+  // X can anchor the first post in place by scrolling down by the newly inserted row's height.
+  // Do not count this offset as scrolling back through the timeline.
+  if (!readingOlder && button) {
+    const cell = button.closest('[data-testid=cellInnerDiv]')
+    const row = cell && !cell.querySelector('article') ? cell : button
+    const style = getComputedStyle(row)
+    const height =
+      row.getBoundingClientRect().height + parseFloat(style.marginTop) + parseFloat(style.marginBottom)
+    if (scrollY <= Math.ceil(height) + 5) return 0
+  }
+  return scrollY
+}
 function tick() {
   if (
     !config ||
@@ -380,17 +412,19 @@ function tick() {
   const base = atBase(location.href, url)
   const home = new URL(url).pathname === '/home'
   const pointed = last.get('pointed') === '1'
-  const status = reloadStatus(prefs.auto, base && location.pathname === '/home', scrollY, input, busy, pointed)
+  const onHome = home && base && location.pathname === '/home'
+  const due = Date.now() >= next
+  const newPosts = prefs.auto && onHome && !readingOlder && (scrollY > 5 || due) ? newPostsButton() : null
+  const scroll = onHome ? homeScroll(newPosts) : scrollY
+  const status = reloadStatus(prefs.auto, onHome, scroll, input, busy, pointed)
   if (home) changed('auto', status)
   // X can still poll while the pointer is here. Keep an overdue refresh pending until the reader leaves.
-  if (status === 'running' && Date.now() >= next) {
+  if (status === 'running' && due) {
     next = Date.now() + prefs.interval * 1000
-    const newPosts = Array.from(document.querySelectorAll<HTMLElement>('main [role=button],main button')).find(
-      (b) =>
-        !b.closest('article') &&
-        /^(?:新しいポストを表示|\d+\s*件のポスト(?:を表示)?|Show (?:\d+ |new )?posts)$/i.test(b.innerText?.trim()),
-    )
-    ;(newPosts || get('a[data-testid=AppTabBar_Home_Link]'))?.click()
+    if (newPosts) {
+      if (scrollY > 5) window.scrollTo({ top: 0, behavior: 'instant' })
+      newPosts.click()
+    } else get('a[data-testid=AppTabBar_Home_Link]')?.click()
   }
   if (display.minutes > 0) {
     if (!base || pointed || busy || input) changed('hard', 'paused')
@@ -492,6 +526,27 @@ function start() {
   applyDisplay()
   scan()
   setInterval(tick, 1000)
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (scrollY <= 5) readingOlder = false
+    },
+    { passive: true },
+  )
+  window.addEventListener(
+    'touchmove',
+    () => {
+      readingOlder = true
+    },
+    { passive: true },
+  )
+  window.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (event.target instanceof Element && event.target.closest('.deck-scroll-y')) readingOlder = true
+    },
+    true,
+  )
   document.documentElement.addEventListener('mouseenter', () => {
     hovering = true
     overHeader = false
@@ -545,6 +600,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     'keydown',
     (e) => {
       if (!e.isTrusted) return
+      if (['ArrowDown', 'PageDown', 'End', ' '].includes(e.key) && !editing()) readingOlder = true
       const key = keyAction(e, editing())
       if (!key || (key === 'submit' && config?.mode !== 'compose')) return
       if (key === 'escape' && document.fullscreenElement) return
@@ -579,6 +635,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
   window.addEventListener(
     'wheel',
     (e) => {
+      if (e.deltaY > 0 && !e.shiftKey && !e.ctrlKey && !position) readingOlder = true
       if (e.shiftKey && !e.ctrlKey) {
         e.preventDefault()
         send('wheel', String(e.deltaY || e.deltaX))
