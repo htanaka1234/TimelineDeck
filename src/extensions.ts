@@ -1,0 +1,284 @@
+import { BrowserWindow, dialog, shell, type Session } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import { extract, fetchBytes, githubRepo } from './archive'
+import { webUrl, type Addon, type AddonCommand } from './model'
+
+type Settings = { repo?: string; tag?: string; defaultOn?: boolean; profiles: Record<string, boolean> }
+type Release = { tag_name: string; assets: { name: string; browser_download_url: string }[] }
+
+function manifest(dir: string) {
+  const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'))
+  if (!m.version || !m.name || ![2, 3].includes(m.manifest_version)) throw Error('manifest.json')
+  const permissions = [
+    ...(m.permissions || []),
+    ...(m.host_permissions || []),
+    ...(m.content_scripts || []).flatMap((c: { matches: string[] }) => c.matches || []),
+  ]
+  let name = String(m.name)
+  const key = name.match(/^__MSG_(\w+)__$/)?.[1]
+  if (key && /^\w+$/.test(m.default_locale)) {
+    try {
+      name = JSON.parse(fs.readFileSync(path.join(dir, '_locales', m.default_locale, 'messages.json'), 'utf8'))[
+        key
+      ].message
+    } catch {}
+  }
+  return {
+    name,
+    version: String(m.version),
+    permissions: [...new Set<string>(permissions)].join(', '),
+    store: !!m.key && !!m.update_url?.includes('google.com'),
+    homepage: webUrl(m.homepage_url)?.href,
+    options: String(m.options_ui?.page || m.options_page || m.action?.default_popup || ''),
+  }
+}
+
+export class Extensions {
+  private config: Record<string, Settings> = Object.create(null)
+  private loaded = new Map<string, Map<string, string>>()
+  private sessions = new Map<string, Session>()
+  private errors = new Map<string, string>()
+  private available = new Map<string, string>()
+  private file: string
+  private changing = false
+  constructor(
+    private root: string,
+    private win: BrowserWindow,
+  ) {
+    fs.mkdirSync(root, { recursive: true })
+    this.file = path.join(root, 'settings.json')
+    if (fs.existsSync(this.file)) Object.assign(this.config, JSON.parse(fs.readFileSync(this.file, 'utf8')))
+  }
+  private folders() {
+    return fs
+      .readdirSync(this.root, { withFileTypes: true })
+      .filter(
+        (f) =>
+          f.isDirectory() &&
+          !f.isSymbolicLink() &&
+          !f.name.startsWith('.') &&
+          fs.existsSync(path.join(this.root, f.name, 'manifest.json')),
+      )
+      .map((f) => f.name)
+  }
+  private save() {
+    fs.writeFileSync(this.file, JSON.stringify(this.config, null, 2))
+  }
+  private options(key: string) {
+    return (this.config[key] ??= { profiles: {} })
+  }
+  private async apply(key: string, profile: string) {
+    const session = this.sessions.get(profile)!
+    const state = this.options(key)
+    const on = state.profiles[profile] ?? state.defaultOn ?? true
+    const installed = this.loaded.get(profile)!
+    const id = installed.get(key)
+    if (id && !on) {
+      session.extensions.removeExtension(id)
+      installed.delete(key)
+    }
+    if (!id && on) {
+      try {
+        const ext = await session.extensions.loadExtension(path.join(this.root, key))
+        installed.set(key, ext.id)
+        this.errors.delete(key)
+      } catch (e) {
+        this.errors.set(key, String(e))
+      }
+    }
+  }
+  async attach(profile: string, ses: Session) {
+    this.sessions.set(profile, ses)
+    this.loaded.set(profile, new Map())
+    for (const key of this.folders()) await this.apply(key, profile)
+  }
+  detach(profile: string) {
+    for (const id of this.loaded.get(profile)?.values() || [])
+      this.sessions.get(profile)?.extensions.removeExtension(id)
+    this.sessions.delete(profile)
+    this.loaded.delete(profile)
+    for (const opt of Object.values(this.config)) delete opt.profiles[profile]
+    this.save()
+  }
+  private unload(key: string) {
+    for (const [profile, map] of this.loaded) {
+      const id = map.get(key)
+      if (id) this.sessions.get(profile)!.extensions.removeExtension(id)
+      map.delete(key)
+    }
+  }
+  private list(): Addon[] {
+    return this.folders().map((key) => {
+      let info
+      try {
+        info = manifest(path.join(this.root, key))
+      } catch {
+        this.errors.set(key, 'manifest.json')
+      }
+      const opt = this.options(key)
+      const id = [...this.loaded.values()].map((installed) => installed.get(key)).find(Boolean)
+      return {
+        key,
+        name: info?.name || key,
+        version: info?.version || '?',
+        permissions: info?.permissions || '',
+        homepage: info?.homepage,
+        store: info?.store && id ? 'https://chromewebstore.google.com/detail/' + id : undefined,
+        options: !!info?.options,
+        repo: opt.repo,
+        available: this.available.get(key),
+        profiles: opt.profiles,
+        defaultOn: opt.defaultOn ?? true,
+        error: this.errors.get(key),
+      }
+    })
+  }
+  private async release(repo: string) {
+    if (githubRepo('https://github.com/' + repo) !== repo) throw Error('https://github.com/owner/repo')
+    const bytes = await fetchBytes('https://api.github.com/repos/' + repo + '/releases/latest', 2 * 1024 * 1024)
+    return JSON.parse(bytes.toString()) as Release
+  }
+  private async install(repo: string, update: string | undefined, en: boolean) {
+    const release = await this.release(repo)
+    const files = release.assets.filter(
+      (a) =>
+        /\.(zip|crx)$/i.test(a.name) &&
+        a.browser_download_url.startsWith('https://github.com/' + repo + '/releases/download/'),
+    )
+    if (!files.length) throw Error(en ? 'No ZIP or CRX release assets' : 'リリースに ZIP / CRX がありません')
+    const cancel = en ? 'Cancel' : 'キャンセル'
+    const pick =
+      files.length === 1
+        ? 0
+        : (
+            await dialog.showMessageBox(this.win, {
+              message: repo,
+              buttons: [...files.map((f) => f.name), cancel],
+              cancelId: files.length,
+            })
+          ).response
+    if (!files[pick]) return
+    const tmp = fs.mkdtempSync(path.join(this.root, '.install-'))
+    try {
+      const unpacked = await extract(
+        await fetchBytes(files[pick].browser_download_url, 48 * 1024 * 1024),
+        path.join(tmp, 'unpacked'),
+      )
+      const info = manifest(unpacked)
+      const key = update || repo.replace('/', '-')
+      const dir = path.join(this.root, key)
+      if (!update && fs.existsSync(dir)) throw Error(en ? 'Already installed' : '追加済みです')
+      const decision = await dialog.showMessageBox(this.win, {
+        type: 'warning',
+        message: info.name + ' ' + info.version,
+        detail:
+          repo +
+          ' • ' +
+          files[pick].name +
+          '\n\n' +
+          info.permissions +
+          '\n\n' +
+          (en
+            ? 'Extensions can read X pages and access your session. Only install trusted code.'
+            : '拡張機能は X の内容やログイン状態にアクセスできます。配布元と権限を確認してください。'),
+        buttons: [cancel, en ? 'Install' : 'インストール'],
+        cancelId: 0,
+        defaultId: 0,
+      })
+      if (decision.response !== 1) return
+      if (update) {
+        this.unload(key)
+        fs.renameSync(dir, path.join(tmp, 'previous-version'))
+      }
+      try {
+        fs.renameSync(unpacked, dir)
+      } catch (e) {
+        if (update) fs.renameSync(path.join(tmp, 'previous-version'), dir)
+        throw e
+      }
+      const state = this.options(key)
+      state.repo = repo
+      state.tag = release.tag_name
+      this.available.delete(key)
+      this.save()
+      for (const profile of this.sessions.keys()) await this.apply(key, profile)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+  async run(cmd: AddonCommand, en: boolean) {
+    const { action, key = '', profile = '', value } = cmd
+    if (action === 'list') return this.list()
+    if (this.changing) throw Error(en ? 'Please wait' : '処理中です')
+    this.changing = true
+    try {
+      if (action === 'folder') await shell.openPath(this.root)
+      else if (action === 'install') {
+        const repo = githubRepo(key)
+        if (!repo) throw Error('https://github.com/owner/repo')
+        await this.install(repo, undefined, en)
+      } else {
+        if (!this.folders().includes(key)) throw Error('Unknown extension')
+        const state = this.options(key)
+        const dir = path.join(this.root, key)
+        if (action === 'remove') {
+          const result = await dialog.showMessageBox(this.win, {
+            type: 'warning',
+            message:
+              (en ? 'Remove this extension and its files?' : '拡張機能とそのフォルダーを削除しますか？') +
+              '\n' +
+              dir,
+            buttons: en ? ['Cancel', 'Remove'] : ['キャンセル', '削除'],
+            defaultId: 0,
+            cancelId: 0,
+          })
+          if (result.response === 1) {
+            this.unload(key)
+            await shell.trashItem(dir)
+            delete this.config[key]
+          }
+        } else if (action === 'toggle') {
+          state.profiles[profile] = !!value
+          if (this.sessions.has(profile)) await this.apply(key, profile)
+        } else if (action === 'default') {
+          for (const id of this.sessions.keys()) state.profiles[id] ??= state.defaultOn ?? true
+          state.defaultOn = !!value
+        } else if (action === 'check' && state.repo) {
+          const latest = await this.release(state.repo)
+          this.available.set(key, latest.tag_name === state.tag ? '' : latest.tag_name)
+        } else if (action === 'update' && state.repo) await this.install(state.repo, key, en)
+        else if (action === 'options') {
+          const id = this.loaded.get(profile)?.get(key)
+          if (!id)
+            throw Error(
+              en ? 'Enable the extension for this profile first.' : '対象のアカウントで有効にしてください',
+            )
+          const target = new URL(manifest(dir).options, 'chrome-extension://' + id + '/')
+          if (target.protocol !== 'chrome-extension:' || target.hostname !== id)
+            throw Error('Invalid extension URL')
+          const options = new BrowserWindow({
+            parent: this.win,
+            width: 840,
+            height: 660,
+            webPreferences: {
+              session: this.sessions.get(profile),
+              nodeIntegration: false,
+              contextIsolation: true,
+              sandbox: true,
+            },
+          })
+          options.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+          options.webContents.on('will-navigate', (e, u) => {
+            if (!u.startsWith('chrome-extension://' + id + '/')) e.preventDefault()
+          })
+          await options.loadURL(target.href)
+        }
+        this.save()
+      }
+      return this.list()
+    } finally {
+      this.changing = false
+    }
+  }
+}

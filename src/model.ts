@@ -1,0 +1,356 @@
+export type Theme = 'dark' | 'light' | 'system'
+export type Language = 'ja' | 'en' | 'system'
+export interface Profile {
+  id: string
+  name: string
+  badge: string
+  color: string
+  handle: string
+}
+export const destinations = {
+  home: '/home',
+  notifications: '/notifications',
+  mentions: '/notifications/mentions',
+  messages: '/messages',
+  bookmarks: '/i/bookmarks',
+  lists: '/lists',
+  likes: '/likes',
+  profile: '',
+  media: '/media',
+  explore: '/explore',
+  communities: '/i/communities',
+  scheduled: '/compose/post/unsent/scheduled',
+  search: '/search',
+  url: '',
+}
+export type Kind = keyof typeof destinations
+export const personal = ['lists', 'likes', 'profile', 'media']
+export interface Display {
+  width: number
+  sidebar: boolean
+  composer: boolean
+  header: boolean
+  minutes: number
+}
+export interface Column extends Display {
+  id: string
+  profile: string
+  kind: Kind
+  url: string
+  title: string
+  self: boolean
+}
+export interface Deck {
+  id: string
+  title: string
+  columns: Column[]
+}
+export interface Preferences {
+  theme: Theme
+  language: Language
+  defaults: Display
+  auto: boolean
+  interval: number
+  outsideCompose: boolean
+  outsideTime: boolean
+  edge: string
+  warm: boolean
+  reset: boolean
+  zoomImage: boolean
+  zoomVideo: boolean
+  overlay: boolean
+  download: boolean
+  prior: boolean
+}
+export interface State {
+  profiles: Profile[]
+  primary: string
+  last: string
+  decks: Deck[]
+  active: string
+  searches: string[]
+  prefs: Preferences
+}
+export const demo: Profile = { id: 'demo', name: 'Haruto', handle: 'haru_note', badge: 'H', color: '#248bf8' }
+export const defaults: Display = { width: 0, sidebar: false, composer: false, header: true, minutes: 0 }
+export const initialPrefs: Preferences = {
+  theme: 'dark',
+  language: 'ja',
+  defaults,
+  auto: true,
+  interval: 8,
+  outsideCompose: false,
+  outsideTime: false,
+  edge: '',
+  warm: false,
+  reset: false,
+  zoomImage: false,
+  zoomVideo: false,
+  overlay: false,
+  download: false,
+  prior: false,
+}
+
+export const id = () => crypto.randomUUID()
+export const validId = (v: unknown): v is string =>
+  typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(v)
+export const isHandle = (v: string) => /^[a-zA-Z0-9_]{1,15}$/.test(v)
+export const x = 'https://x.com'
+export const composeUrl = x + '/compose/post'
+export function webUrl(value: string) {
+  try {
+    const u = new URL(value)
+    if (/^https?:$/.test(u.protocol) && !u.username && !u.password) return u
+  } catch {}
+  return null
+}
+export function xUrl(text: string) {
+  const raw = text.trim().replace(/^(?=(?:www\.|mobile\.)?(?:twitter|x)\.com(?:\/|$))/i, 'https://')
+  const u = webUrl(raw)
+  if (!u || u.port || !/^(?:www\.|mobile\.)?(?:twitter|x)\.com$/.test(u.hostname)) return ''
+  u.protocol = 'https:'
+  u.hostname = 'x.com'
+  return u.href
+}
+export function shortcut(text: string) {
+  return xUrl(
+    text.match(/^\s*URL\s*=\s*(.+)$/im)?.[1] || text.split(/\r?\n/).find((line) => !line.startsWith('#')) || '',
+  )
+}
+export function queryUrl(query: string, live = false) {
+  return (
+    x + '/search?' + new URLSearchParams({ q: query.trim(), src: 'typed_query', ...(live ? { f: 'live' } : {}) })
+  )
+}
+export function savedSearch(url: string, saved: string[]) {
+  const u = new URL(url)
+  if (u.pathname !== '/search' || !u.searchParams.get('q')?.trim()) return saved
+  u.searchParams.delete('src')
+  u.hash = ''
+  const key = u.href
+  return [key, ...saved.filter((old) => old !== key)].slice(0, 100)
+}
+export function kindOf(url: string): Kind {
+  const p = new URL(url).pathname.replace(/\/$/, '')
+  if (p === '/i/history' || p === '/bookmarks') return 'bookmarks'
+  if (/^\/i\/lists\//.test(p)) return 'lists'
+  for (const [key, path] of Object.entries(destinations)) {
+    if (path && (p === path || (personal.includes(key) && p.endsWith(path)))) return key as Kind
+  }
+  return isHandle(p.slice(1)) ? 'profile' : 'url'
+}
+export function makeColumn(profile: Profile, kind: Kind, display: Display, value = ''): Column {
+  const self = !value && personal.includes(kind)
+  const url = value || x + (self ? '/' + profile.handle : '') + destinations[kind]
+  if (!xUrl(url)) throw new Error('X URL')
+  return {
+    ...display,
+    id: id(),
+    profile: profile.id,
+    kind: value ? kindOf(url) : kind,
+    url: xUrl(url),
+    self,
+    title: '',
+  }
+}
+export function columnUrl(column: Column, profile: Profile) {
+  if (column.self && personal.includes(column.kind)) {
+    return isHandle(profile.handle) ? x + '/' + profile.handle + destinations[column.kind] : x + '/home'
+  }
+  return column.url
+}
+export function initialState(): State {
+  const deck: Deck = {
+    id: id(),
+    title: '',
+    columns: [
+      makeColumn(demo, 'home', defaults),
+      makeColumn(demo, 'notifications', defaults),
+      makeColumn(demo, 'search', defaults, queryUrl('#写真部', true)),
+      makeColumn(demo, 'bookmarks', defaults),
+    ],
+  }
+  return { profiles: [], primary: '', last: '', decks: [deck], active: deck.id, searches: [], prefs: initialPrefs }
+}
+export function move<T>(list: T[], from: number, to: number) {
+  if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list
+  const next = list.slice()
+  next.splice(to, 0, ...next.splice(from, 1))
+  return next
+}
+export function removeProfile(state: State, key: string): State {
+  const profiles = state.profiles.filter((p) => p.id !== key)
+  const primary = state.primary === key ? profiles[0]?.id || '' : state.primary
+  const decks = state.decks.map((d) => ({ ...d, columns: d.columns.filter((c) => c.profile !== key) }))
+  return { ...state, profiles, primary, last: state.last === key ? primary : state.last, decks }
+}
+export function register(state: State, p: Profile, display: Display): State {
+  const decks = state.decks.map((d) => {
+    const columns = d.columns.filter((c) => c.profile !== demo.id)
+    if (d.id === state.active) columns.push(makeColumn(p, 'home', display))
+    return { ...d, columns }
+  })
+  return {
+    ...state,
+    profiles: [...state.profiles, p],
+    decks,
+    primary: state.primary || p.id,
+    last: state.last || p.id,
+    prefs: { ...state.prefs, defaults: display },
+  }
+}
+export function validDisplay(d: Display) {
+  return (
+    d &&
+    Number.isInteger(d.width) &&
+    (d.width === 0 || (d.width >= 300 && d.width <= 1600)) &&
+    Number.isInteger(d.minutes) &&
+    d.minutes >= 0 &&
+    d.minutes <= 1440 &&
+    [d.header, d.sidebar, d.composer].every((v) => typeof v === 'boolean')
+  )
+}
+export function validState(s: State) {
+  try {
+    const seen = new Set<string>()
+    const once = (k: string) => validId(k) && !seen.has(k) && !!seen.add(k)
+    const has = (k: string) => s.profiles.some((p) => p.id === k)
+    const pref = s.prefs
+    return (
+      !!s &&
+      s.profiles.every(
+        (p) =>
+          once(p.id) &&
+          typeof p.name === 'string' &&
+          typeof p.badge === 'string' &&
+          /^#[a-f0-9]{6}$/i.test(p.color) &&
+          (!p.handle || isHandle(p.handle)),
+      ) &&
+      (!s.profiles.length || (has(s.last) && has(s.primary))) &&
+      s.decks.some((d) => d.id === s.active) &&
+      s.decks.every(
+        (d) =>
+          once(d.id) &&
+          typeof d.title === 'string' &&
+          d.columns.every(
+            (c) =>
+              once(c.id) &&
+              (s.profiles.length ? has(c.profile) : c.profile === demo.id) &&
+              validDisplay(c) &&
+              typeof c.title === 'string' &&
+              Object.hasOwn(destinations, c.kind) &&
+              !!xUrl(c.url),
+          ),
+      ) &&
+      s.searches.every((u) => !!xUrl(u)) &&
+      validDisplay(pref.defaults) &&
+      Object.keys(initialPrefs).every(
+        (k) => typeof pref[k as keyof Preferences] === typeof initialPrefs[k as keyof Preferences],
+      ) &&
+      ['ja', 'en', 'system'].includes(pref.language) &&
+      ['light', 'dark', 'system'].includes(pref.theme) &&
+      Number.isInteger(pref.interval) &&
+      pref.interval >= 5 &&
+      pref.interval <= 3600
+    )
+  } catch {
+    return false
+  }
+}
+export type Mode = 'column' | 'login' | 'compose' | 'search'
+export type Box = { x: number; y: number; width: number; height: number }
+export type Mount = { key: string; profile: string; url: string; mode: Mode; display: Display; box: Box | null }
+export type Layout = { mounts: Mount[]; left: number; busy: boolean; prefs: Preferences; en: boolean }
+export type Signal = { key: string; type: string; value?: string; profile?: string }
+export type Status = 'off' | 'running' | 'scroll' | 'edit' | 'away' | 'busy'
+export type Info = {
+  version: string
+  electron: string
+  arch: string
+  win: boolean
+  dark: boolean
+  english: boolean
+  data: string
+  edge: string[]
+  feed: boolean
+  winget: boolean
+  repository?: string
+}
+export type Boot = { state: State; info: Info; warning?: string }
+export type Addon = {
+  key: string
+  name: string
+  version: string
+  permissions: string
+  homepage?: string
+  store?: string
+  options: boolean
+  repo?: string
+  available?: string
+  profiles: Record<string, boolean>
+  defaultOn: boolean
+  error?: string
+}
+export type AddonCommand = {
+  action: 'list' | 'install' | 'remove' | 'toggle' | 'default' | 'check' | 'update' | 'options' | 'folder'
+  key?: string
+  profile?: string
+  value?: boolean
+}
+
+export function reloadStatus(
+  enabled: boolean,
+  home: boolean,
+  scroll: number,
+  editing: boolean,
+  busy: boolean,
+): Status {
+  if (!enabled) return 'off'
+  if (!home) return 'away'
+  if (editing) return 'edit'
+  if (busy) return 'busy'
+  return scroll > 5 ? 'scroll' : 'running'
+}
+export function atBase(current: string, base: string) {
+  const a = webUrl(current),
+    b = webUrl(base)
+  if (!a || !b) return false
+  return (
+    a.origin === b.origin &&
+    a.pathname === b.pathname &&
+    (a.pathname !== '/search' || ['q', 'f'].every((k) => a.searchParams.get(k) === b.searchParams.get(k)))
+  )
+}
+export function keyAction(
+  e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'isComposing'>,
+  editing: boolean,
+) {
+  if (e.isComposing || e.altKey) return ''
+  const key = e.key.toLowerCase()
+  if (key === 'escape') return 'escape'
+  if (key === 'f3') return 'search'
+  if (e.ctrlKey || e.metaKey) {
+    if (key === 'n') return 'compose'
+    if (key === 'k') return 'search'
+    if (key === 'p') return e.shiftKey ? 'previousProfile' : 'nextProfile'
+    if (key === 'enter') return 'submit'
+    if (editing) return ''
+    if (/^[1-9]$/.test(key)) return key
+    if (key === 'arrowright') return e.shiftKey ? 'moveRight' : 'right'
+    if (key === 'arrowleft') return e.shiftKey ? 'moveLeft' : 'left'
+    return (
+      (
+        { arrowdown: 'next', arrowup: 'previous', r: 'repost', f: 'find', l: 'like', b: 'bookmark' } as Record<
+          string,
+          string
+        >
+      )[key] || ''
+    )
+  }
+  if (editing) return ''
+  return (
+    ({ home: 'top', end: 'bottom', f5: 'reload', backspace: 'back', '?': 'help' } as Record<string, string>)[
+      key
+    ] || ''
+  )
+}

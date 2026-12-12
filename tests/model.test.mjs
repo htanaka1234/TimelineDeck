@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { archiveData, githubRepo, safeFile, portableAsset, unpackPortable } from '../src/archive.ts'
+import {
+  atBase,
+  columnUrl,
+  defaults,
+  id,
+  initialState,
+  keyAction,
+  makeColumn,
+  move,
+  queryUrl,
+  register,
+  reloadStatus,
+  removeProfile,
+  savedSearch,
+  shortcut,
+  validState,
+  xUrl,
+} from '../src/model.ts'
+
+test('X links and Windows shortcuts are normalized without accepting deceptive origins', () => {
+  assert.equal(
+    shortcut('[InternetShortcut]\r\nURL=http://mobile.twitter.com/example/status/42\r\n'),
+    'https://x.com/example/status/42',
+  )
+  assert.equal(shortcut('# title\r\nhttps://x.com/home'), 'https://x.com/home')
+  assert.equal(xUrl('x.com/i/lists/123'), 'https://x.com/i/lists/123')
+  for (const bad of [
+    'https://x.com.example.org/a',
+    'https://x.com@site.com',
+    'javascript:alert(1)',
+    'file:///x.com',
+    'https://x.com:555/a',
+    'https://anonymous@x.com',
+  ]) {
+    assert.equal(xUrl(bad), '')
+  }
+})
+test('search history keeps order, UTF-8 and ordering filters, ignoring tracking', () => {
+  const text = '桜 #景色 & 海+空'
+  const first = queryUrl(text, true)
+  const plain = queryUrl(text)
+  const saved = savedSearch(first, savedSearch(plain, savedSearch(first, [])))
+  assert.equal(saved.length, 2)
+  assert.equal(new URL(saved[0]).searchParams.get('q'), text)
+  assert.ok(atBase(first, saved[0]))
+  assert.ok(!atBase(first, plain))
+})
+test('initial setup replaces sample columns, self columns follow handles, removal affects every deck', () => {
+  const one = { id: id(), handle: 'one', name: 'First', color: '#eca012', badge: '1' }
+  const two = { ...one, id: id(), handle: 'two' }
+  const state = register(register(initialState(), one, defaults), two, defaults)
+  const lists = makeColumn(one, 'lists', defaults)
+  state.decks.push({ id: id(), title: 'Lists', columns: [lists] })
+  assert.equal(state.decks[0].columns.length, 2)
+  assert.equal(columnUrl(lists, two), 'https://x.com/two/lists')
+  assert.equal(
+    columnUrl(makeColumn(one, 'url', defaults, 'https://x.com/one/lists'), two),
+    'https://x.com/one/lists',
+  )
+  assert.ok(validState(state))
+  const clean = removeProfile(state, one.id)
+  assert.equal(clean.decks[1].columns.length, 0)
+  assert.equal(clean.last, two.id)
+  assert.equal(clean.primary, two.id)
+  assert.ok(validState(clean))
+  clean.decks[0].columns[0].url = 'https://notx.com'
+  assert.ok(!validState(clean))
+})
+test('reload pauses while reading, composing, searching or off the home page', () => {
+  assert.equal(reloadStatus(true, true, 0, false, false), 'running')
+  assert.equal(reloadStatus(false, true, 0, false, false), 'off')
+  assert.equal(reloadStatus(true, true, 9, false, false), 'scroll')
+  assert.equal(reloadStatus(true, false, 0, false, false), 'away')
+  assert.equal(reloadStatus(true, true, 0, true, false), 'edit')
+  assert.equal(reloadStatus(true, true, 0, false, true), 'busy')
+})
+test('movement preserves identity and keyboard shortcuts respect editing and IME', () => {
+  const a = [1, 2, 3]
+  assert.deepEqual(move(a, 0, 2), [2, 3, 1])
+  assert.equal(move(a, 0, -1), a)
+  for (const key of ['ArrowLeft', 'f', 'l', 'b', 'r', 'ArrowUp']) {
+    assert.equal(keyAction({ key, ctrlKey: true }, true), '')
+    assert.equal(keyAction({ key, ctrlKey: true, isComposing: true }, false), '')
+  }
+  assert.equal(keyAction({ key: 'ArrowLeft', ctrlKey: true, shiftKey: true }, false), 'moveLeft')
+  assert.equal(keyAction({ key: 'Backspace' }, true), '')
+})
+test('extension archives must remain in their staging folder', () => {
+  assert.equal(githubRepo('https://github.com/owner/repo.git'), 'owner/repo')
+  assert.equal(githubRepo('https://example.com/owner/repo'), '')
+  for (const entry of [
+    '../manifest.json',
+    'C:/path',
+    '/absolute',
+    './file',
+    'a\\b',
+    'a/../b',
+    'aux.txt',
+    'data:part',
+    'name.',
+  ])
+    assert.equal(safeFile(entry), false, entry)
+  assert.equal(safeFile('extension/scripts/content.js'), true)
+  const crx = Buffer.from('4372323403000000020000000000504b', 'hex')
+  assert.equal(archiveData(crx).toString(), 'PK')
+})
+
+test('portable updates pin the release repository, version, architecture and checksum', async () => {
+  const name = 'MyTweetDeck-win32-x64.zip'
+  const url = 'https://github.com/owner/app/releases/download/v1.10.0/' + name
+  const digest = 'sha256:' + '0'.repeat(64)
+  const release = { tag_name: 'v1.10.0', assets: [{ name, browser_download_url: url, digest }] }
+  assert.equal(portableAsset('owner/app', '1.9.9', 'x64', release).url, url)
+  assert.equal(portableAsset('owner/app', '1.11.0', 'x64', release), null)
+  assert.throws(() => portableAsset('other/app', '1.9.0', 'x64', release))
+  assert.throws(() => portableAsset('owner/app', '1.9.0', 'arm64', release))
+  await assert.rejects(unpackPortable(Buffer.from('invalid'), digest, '.'), /checksum mismatch/)
+})

@@ -1,0 +1,449 @@
+import { useState } from 'react'
+import { ArrowLeft, ArrowRight, Check, ChevronRight, ImagePlus, Plus, Trash2, X } from 'lucide-react'
+import { DisplayFields, IconButton, kinds, Modal, Profiles, ProfileFields, useText } from './controls'
+import {
+  demo,
+  queryUrl,
+  xUrl,
+  kindOf,
+  validDisplay,
+  id,
+  makeColumn,
+  columnUrl,
+  type Profile,
+  type Column,
+  type Kind,
+  type State,
+  type Display,
+  type Deck,
+} from './model'
+import { Avatar, type Post } from './demo'
+
+export function AddColumn({
+  state,
+  close,
+  add,
+  current,
+}: {
+  state: State
+  close: () => void
+  add: (c: Column) => void
+  current: Profile
+}) {
+  const t = useText()
+  const [profile, setProfile] = useState(current.id)
+  const [kind, setKind] = useState<Kind>()
+  const [input, setInput] = useState('')
+  const [latest, setLatest] = useState(true)
+  const [error, setError] = useState('')
+  const selected = state.profiles.find((p) => p.id === profile) || demo
+  function choose(k: Kind) {
+    setKind(k)
+    setInput('')
+    setError('')
+    if (!['url', 'search', 'profile', 'lists'].includes(k)) add(makeColumn(selected, k, state.prefs.defaults))
+  }
+  function submit() {
+    if (!kind) return
+    const v = input.trim()
+    let value = xUrl(v)
+    if (!value && kind === 'profile' && /^@?[a-z0-9_]{1,15}$/i.test(v))
+      value = 'https://x.com/' + v.replace(/^@/, '')
+    if (!value && kind === 'lists' && /^\d+$/.test(v)) value = 'https://x.com/i/lists/' + v
+    if (kind === 'search' && v) value = queryUrl(v, latest)
+    if (!value && (v || !['profile', 'lists'].includes(kind)))
+      return setError(t('入力内容を確認してください', 'Check the input'))
+    add(makeColumn(selected, kind, state.prefs.defaults, value))
+  }
+  return (
+    <Modal title={t('カラムを追加', 'Add column')} close={close} className="add-modal">
+      <div className="line">
+        <span>{t('アカウント', 'Account')}</span>
+        <Profiles items={state.profiles} value={profile} change={setProfile} />
+      </div>
+      <div className="choice-grid">
+        {(Object.keys(kinds) as Kind[]).map((k) => {
+          const [Icon, ja, en] = kinds[k]
+          return (
+            <button className={k === kind ? 'on' : ''} key={k} onClick={() => choose(k)}>
+              <Icon size={21} />
+              {t(ja, en)}
+            </button>
+          )
+        })}
+      </div>
+      {kind && ['url', 'search', 'profile', 'lists'].includes(kind) && (
+        <form
+          className="entry"
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+        >
+          <div className="row">
+            <input
+              key={kind}
+              autoFocus
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={
+                kind === 'search'
+                  ? t('キーワードやハッシュタグ', 'Keywords or hashtags')
+                  : kind === 'profile'
+                    ? '@username'
+                    : kind === 'lists'
+                      ? t('リスト ID または URL', 'List ID or URL')
+                      : 'https://x.com/…'
+              }
+            />
+            <button className="primary">
+              {(kind === 'profile' || kind === 'lists') && !input.trim()
+                ? t('自分の一覧を追加', 'Add mine')
+                : t('追加', 'Add')}
+            </button>
+          </div>
+          {kind === 'search' && (
+            <label className="row">
+              <input type="checkbox" checked={latest} onChange={(e) => setLatest(e.target.checked)} />
+              {t('最新順で表示', 'Latest first')}
+            </label>
+          )}
+          {error && <p className="error">{error}</p>}
+        </form>
+      )}
+      <p className="hint">
+        {t(
+          'X の URL や .url ファイルをデッキにドロップしても追加できます。',
+          'Drop an X link or .url shortcut onto your deck to add it.',
+        )}
+      </p>
+    </Modal>
+  )
+}
+export function EditColumn({
+  column,
+  profiles,
+  current,
+  close,
+  save,
+  remove,
+  shift,
+  position,
+  count,
+}: {
+  column: Column
+  profiles: Profile[]
+  current?: string
+  close: () => void
+  save: (c: Column) => void
+  remove: () => void
+  shift: (i: number) => void
+  position: number
+  count: number
+}) {
+  const t = useText()
+  const [v, set] = useState(column)
+  const [confirm, setConfirm] = useState(false)
+  const url = xUrl(v.url)
+  const changeUrl = (value: string) => set({ ...v, self: false, url: value })
+  return (
+    <Modal
+      title={t('カラム設定', 'Column settings')}
+      close={close}
+      footer={
+        confirm ? (
+          <>
+            <span className="grow">{t('カラムを削除しますか？', 'Remove column?')}</span>
+            <button className="secondary" onClick={() => setConfirm(false)}>
+              {t('キャンセル', 'Cancel')}
+            </button>
+            <button className="danger" onClick={remove}>
+              {t('削除', 'Remove')}
+            </button>
+          </>
+        ) : (
+          <>
+            <IconButton
+              icon={Trash2}
+              className="danger-text"
+              label={t('カラムを削除', 'Remove column')}
+              onClick={() => setConfirm(true)}
+            />
+            <div className="grow" />
+            <button className="secondary" onClick={close}>
+              {t('キャンセル', 'Cancel')}
+            </button>
+            <button
+              className="primary"
+              disabled={!url || !validDisplay(v)}
+              onClick={() => save({ ...v, url, kind: v.self ? v.kind : kindOf(url) })}
+            >
+              {t('適用', 'Apply')}
+            </button>
+          </>
+        )
+      }
+    >
+      <div className="line">
+        <Profiles
+          items={profiles}
+          value={v.profile}
+          change={(profile) =>
+            set({
+              ...v,
+              profile,
+              url: columnUrl(
+                v,
+                profiles.find((p) => p.id === profile)!,
+              ),
+            })
+          }
+        />
+        <div className="row">
+          <IconButton
+            icon={ArrowLeft}
+            disabled={!position}
+            label={t('左へ移動', 'Move left')}
+            onClick={() => shift(-1)}
+          />
+          <span>
+            {position + 1} / {count}
+          </span>
+          <IconButton
+            icon={ArrowRight}
+            disabled={position === count - 1}
+            label={t('右へ移動', 'Move right')}
+            onClick={() => shift(1)}
+          />
+        </div>
+      </div>
+      <label className="field">
+        {t('カラム名', 'Column name')}
+        <input
+          value={v.title}
+          placeholder={t('自動', 'Automatic')}
+          maxLength={72}
+          onChange={(e) => set({ ...v, title: e.target.value })}
+        />
+      </label>
+      <label className="field">
+        {t('ベース URL', 'Base URL')}
+        <input value={v.url} onChange={(e) => changeUrl(e.target.value)} />
+      </label>
+      {!url && <small className="error">{t('X の URL を指定してください', 'Enter an X URL')}</small>}
+      <button className="link" disabled={!current || current === v.url} onClick={() => changeUrl(current!)}>
+        {t('現在のページをベース URL にする', 'Use current page as base URL')}
+      </button>
+      <DisplayFields value={v} set={(d) => set({ ...v, ...d })} />
+    </Modal>
+  )
+}
+export function Setup({
+  profile,
+  initial,
+  done,
+  close,
+}: {
+  profile: Profile
+  initial: Display
+  done: (profile: Profile, d: Display) => void
+  close: () => void
+}) {
+  const [p, setP] = useState(profile)
+  const [d, setD] = useState(initial)
+  const t = useText()
+  return (
+    <Modal
+      title={t('アカウントの設定', 'Account setup')}
+      close={close}
+      footer={
+        <button
+          disabled={!p.name.trim() || !validDisplay(d) || !/^\w{1,15}$/.test(p.handle)}
+          className="primary"
+          onClick={() => done(p, d)}
+        >
+          {t('ホームを追加して開始', 'Start with Home')}
+          <ChevronRight size={16} />
+        </button>
+      }
+    >
+      {profile.handle ? (
+        <div className="row success">
+          <Check size={18} />@{profile.handle} {t('でログインしました', 'signed in')}
+        </div>
+      ) : (
+        <label className="field">
+          {t('ユーザー名を確認できなかったため、入力してください', 'Enter your X username to continue')}
+          <input
+            placeholder="@username"
+            value={p.handle}
+            onChange={(e) => {
+              const handle = e.target.value.replace(/^@/, '')
+              setP({ ...p, handle, name: '@' + handle, badge: handle.slice(0, 1).toUpperCase() })
+            }}
+          />
+        </label>
+      )}
+      <ProfileFields value={p} set={setP} />
+      <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
+      <DisplayFields value={d} set={setD} />
+    </Modal>
+  )
+}
+export function Decks({
+  state,
+  close,
+  save,
+}: {
+  state: State
+  close: () => void
+  save: (decks: Deck[], active: string) => void
+}) {
+  const [title, setTitle] = useState('')
+  const [edit, setEdit] = useState<string>()
+  const [confirm, setConfirm] = useState('')
+  const t = useText()
+  return (
+    <Modal title={t('デッキの管理', 'Manage decks')} close={close}>
+      {state.decks.map((d) => (
+        <div className="line" key={d.id}>
+          <button
+            className={'switch-deck ' + (state.active === d.id ? 'on' : '')}
+            onClick={() => save(state.decks, d.id)}
+          >
+            {d.title || t('メインデッキ', 'Main deck')}
+            <small>{d.columns.length}</small>
+          </button>
+          <button
+            className="link"
+            onClick={() => {
+              setEdit(d.id)
+              setTitle(d.title)
+            }}
+          >
+            {t('名前を変更', 'Rename')}
+          </button>
+          {state.decks.length > 1 &&
+            (confirm === d.id ? (
+              <button
+                className="danger"
+                onClick={() => {
+                  const rest = state.decks.filter((i) => i.id !== d.id)
+                  save(rest, d.id === state.active ? rest[0].id : state.active)
+                }}
+              >
+                {t('カラムごと削除', 'Remove with columns')}
+              </button>
+            ) : (
+              <IconButton label={t('削除', 'Delete')} icon={Trash2} onClick={() => setConfirm(d.id)} />
+            ))}
+        </div>
+      ))}
+      <form
+        className="row entry"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!title.trim()) return
+          const key = edit || id()
+          save(
+            edit
+              ? state.decks.map((d) => (d.id === edit ? { ...d, title: title.trim() } : d))
+              : [...state.decks, { id: key, title: title.trim(), columns: [] }],
+            key,
+          )
+        }}
+      >
+        <input
+          maxLength={40}
+          placeholder={t('デッキ名', 'Deck name')}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <button className="primary" disabled={!title.trim()}>
+          {edit ? (
+            t('保存', 'Save')
+          ) : (
+            <>
+              <Plus size={16} />
+              {t('作成', 'Create')}
+            </>
+          )}
+        </button>
+        {edit && (
+          <IconButton
+            icon={X}
+            label={t('キャンセル', 'Cancel')}
+            onClick={() => {
+              setEdit(undefined)
+              setTitle('')
+            }}
+          />
+        )}
+      </form>
+    </Modal>
+  )
+}
+export function DemoCompose({
+  reply,
+  send,
+  close,
+}: {
+  reply?: Post
+  send: (body: string, image?: string) => void
+  close: () => void
+}) {
+  const [body, setBody] = useState(reply ? '@' + reply.handle + ' ' : '')
+  const [image, setImage] = useState<string>()
+  const t = useText()
+  const valid = !!(body.trim() || image) && body.length <= 280
+  return (
+    <Modal
+      title={reply ? t('返信', 'Reply') : t('新規ポスト', 'New post')}
+      close={close}
+      footer={
+        <>
+          <label className="icon file" title={t('画像', 'Image')}>
+            <ImagePlus size={21} />
+            <input
+              type="file"
+              hidden
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file && file.type.startsWith('image/')) setImage(URL.createObjectURL(file))
+              }}
+            />
+          </label>
+          <small className="grow">
+            {t('デモのため X には送信されません', 'Demo only. Nothing is sent to X.')}
+          </small>
+          <small>{280 - body.length}</small>
+          <button className="primary" disabled={!valid} onClick={() => send(body, image)}>
+            {t('ポストする', 'Post')}
+          </button>
+        </>
+      }
+    >
+      {reply && <p className="hint">{reply.body}</p>}
+      <div className="row start">
+        <Avatar name="user" />
+        <textarea
+          autoFocus
+          rows={5}
+          placeholder={t('いまどうしてる？', 'What’s happening?')}
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.ctrlKey && e.key === 'Enter' && valid) send(body, image)
+          }}
+        />
+      </div>
+      {image && (
+        <div className="attached">
+          <img src={image} alt="" />
+          <IconButton icon={X} label={t('外す', 'Remove')} onClick={() => setImage(undefined)} />
+        </div>
+      )}
+    </Modal>
+  )
+}

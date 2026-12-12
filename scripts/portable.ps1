@@ -1,0 +1,13 @@
+param([ValidateSet("x64","arm64")][string]$Architecture="x64")
+$ErrorActionPreference = "Stop"
+$base = Join-Path $PSScriptRoot "../out"
+$name = "MyTweetDeck-win32-$Architecture"
+$directory = Resolve-Path -LiteralPath (Join-Path $base $name)
+if (-not (Test-Path -LiteralPath (Join-Path $directory "MyTweetDeck.exe"))) {
+    throw "Run npm run package first."
+}
+$target = Join-Path $base "$name.zip"
+$work = Join-Path $base "$name-$([guid]::NewGuid()).tmp"
+[System.IO.Compression.ZipFile]::CreateFromDirectory($directory.Path, $work, [System.IO.Compression.CompressionLevel]::Fastest, $true)
+Move-Item -LiteralPath $work -Destination $target -Force
+Get-FileHash -LiteralPath $target -Algorithm SHA256

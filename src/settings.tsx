@@ -1,0 +1,543 @@
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import {
+  UserRound,
+  Globe,
+  PanelsTopLeft,
+  FlaskConical,
+  Puzzle,
+  Database,
+  Info as InfoIcon,
+  Plus,
+  Trash2,
+  FolderOpen,
+  Check,
+  ExternalLink,
+  Pencil,
+} from 'lucide-react'
+import { Badge, DisplayFields, IconButton, Modal, ProfileFields, Switch, useText } from './controls'
+import {
+  validDisplay,
+  removeProfile,
+  type Addon,
+  type AddonCommand,
+  type State,
+  type Info,
+  type Profile,
+  type Preferences,
+  type Language,
+  type Theme,
+} from './model'
+
+function Addons({ profiles }: { profiles: Profile[] }) {
+  const t = useText()
+  const [items, setItems] = useState<Addon[]>([])
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function run(cmd: AddonCommand) {
+    setBusy(true)
+    setError('')
+    try {
+      setItems(await window.deck.extensions(cmd))
+    } catch (e) {
+      setError(String(e).split('Error: ').pop() || String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => {
+    void run({ action: 'list' })
+  }, [])
+  return (
+    <>
+      <p className="hint">
+        {t(
+          '展開済みの拡張機能をフォルダーに置くと、次回起動時に読み込みます。X の内容にアクセスできるため、信頼できるものだけを追加してください。',
+          'Unpacked extensions in this folder load on restart. Only install trusted extensions. They can access X pages.',
+        )}
+      </p>
+      <button className="secondary" onClick={() => run({ action: 'folder' })}>
+        <FolderOpen size={16} />
+        {t('拡張機能フォルダー', 'Extensions folder')}
+      </button>
+      <h3>{t('GitHub リリースから追加', 'Install a GitHub release')}</h3>
+      <div className="row">
+        <input placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <button className="primary" disabled={!url || busy} onClick={() => run({ action: 'install', key: url })}>
+          {t('追加', 'Add')}
+        </button>
+      </div>
+      {busy && <p role="status">{t('処理中…', 'Working…')}</p>}
+      {error && <p className="error">{error}</p>}
+      {items.map((i) => (
+        <section key={i.key} className="addon">
+          <div className="line">
+            <strong>
+              {i.name} <small>v{i.version}</small>
+            </strong>
+            <IconButton
+              icon={Trash2}
+              label={t('アンインストール', 'Uninstall')}
+              onClick={() => run({ action: 'remove', key: i.key })}
+            />
+          </div>
+          {i.error && <p className="error">{i.error}</p>}
+          <small>{i.permissions}</small>
+          {profiles.map((p) => (
+            <div className="row" key={p.id}>
+              <Switch
+                label={p.name}
+                checked={i.profiles[p.id] ?? i.defaultOn}
+                change={(value) => run({ action: 'toggle', profile: p.id, value, key: i.key })}
+              />
+              {i.options && (
+                <button
+                  className="secondary"
+                  onClick={() => run({ action: 'options', profile: p.id, key: i.key })}
+                >
+                  {t('設定', 'Options')}
+                </button>
+              )}
+            </div>
+          ))}
+          <Switch
+            label={t('新しいアカウントで有効', 'Enable for new accounts')}
+            checked={i.defaultOn}
+            change={(value) => run({ action: 'default', value, key: i.key })}
+          />
+          <div className="row">
+            {i.homepage && (
+              <button className="link" onClick={() => window.deck.link(i.homepage!)}>
+                {t('ホームページ', 'Homepage')}
+              </button>
+            )}
+            {i.store && (
+              <button className="link" onClick={() => window.deck.link(i.store!)}>
+                Chrome Web Store
+              </button>
+            )}
+            {i.repo && (
+              <>
+                <button className="link" onClick={() => window.deck.link('https://github.com/' + i.repo)}>
+                  {i.repo}
+                </button>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => run({ action: i.available ? 'update' : 'check', key: i.key })}
+                >
+                  {i.available
+                    ? t('更新 ', 'Update ') + i.available
+                    : i.available === ''
+                      ? t('最新版', 'Up to date')
+                      : t('更新を確認', 'Check updates')}
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+      ))}
+    </>
+  )
+}
+export function Settings({
+  state,
+  setState,
+  info,
+  close,
+  login,
+  first,
+  notify,
+}: {
+  state: State
+  setState: Dispatch<SetStateAction<State>>
+  info: Info
+  close: () => void
+  login: () => void
+  first: number
+  notify: (m: string) => void
+}) {
+  const t = useText()
+  const [page, setPage] = useState(first)
+  const [edit, setEdit] = useState<Profile>()
+  const [deleting, setDeleting] = useState(false)
+  const [display, setDisplay] = useState(state.prefs.defaults)
+  const [interval, setInterval] = useState(String(state.prefs.interval))
+  const [update, setUpdate] = useState('')
+  const p = state.prefs
+  const pref = (patch: Partial<Preferences>) => setState((s) => ({ ...s, prefs: { ...s.prefs, ...patch } }))
+  const tabs = [
+    [Globe, t('全般', 'General')],
+    [PanelsTopLeft, t('表示', 'Appearance')],
+    [UserRound, t('アカウント', 'Accounts')],
+    [FlaskConical, t('試験機能', 'Experimental')],
+    [Puzzle, t('拡張機能', 'Extensions')],
+    [Database, t('データ管理', 'Data')],
+    [InfoIcon, t('バージョン情報', 'About')],
+  ] as const
+  useEffect(
+    () =>
+      window.deck.onSignal((e) => {
+        if (e.type === 'updates') setUpdate(e.value!)
+      }),
+    [],
+  )
+  async function tool(k: string) {
+    try {
+      if (k === 'portable') setUpdate('downloading')
+      if (k === 'updates') setUpdate('checking')
+      const result = await window.deck.tools(k)
+      if (result === 'saved') notify(t('設定を保存しました', 'Settings exported'))
+      else if (result === 'copied') notify(t('環境情報をコピーしました', 'System details copied'))
+      else if (result && (k === 'updates' || k === 'portable')) setUpdate(result)
+      else if (result) notify(result)
+    } catch {
+      notify(t('操作に失敗しました', 'Operation failed'))
+    }
+  }
+  const flags = [
+    ['warm', '投稿画面を事前に読み込む', 'Preload composer'],
+    ['reset', '投稿後はメインアカウントに戻す', 'Return to primary after posting'],
+    ['zoomImage', '画像を開いたカラムを一時的に拡大', 'Expand column when viewing images'],
+    ['zoomVideo', '動画の全画面表示に合わせてカラムを拡大', 'Expand column for fullscreen video'],
+    ['overlay', '画像・動画に拡大ボタンを表示', 'Show media viewer button'],
+    ['download', '拡大時に画像・動画・フレームを保存', 'Allow media and frame saving in viewer'],
+    ['prior', '投稿時刻の横に直前のポスト・リポスト検索を表示', 'Show earlier posts and reposts button'],
+  ] as const
+  return (
+    <Modal title={t('設定', 'Settings')} close={close} className="settings">
+      <nav>
+        {tabs.map(([Icon, title], i) => (
+          <button
+            key={i}
+            className={page === i ? 'on' : ''}
+            onClick={() => {
+              setPage(i)
+              setEdit(undefined)
+              setDeleting(false)
+            }}
+          >
+            <Icon size={17} />
+            {title}
+          </button>
+        ))}
+      </nav>
+      <div className="settings-body">
+        <h2>{tabs[page][1]}</h2>
+        {page === 0 && (
+          <>
+            <Switch
+              label={t('ホームの新着を自動で表示', 'Load new home posts automatically')}
+              checked={p.auto}
+              change={(auto) => pref({ auto })}
+              detail={t(
+                '先頭でのみ動作します。入力中や検索中は停止します。',
+                'Only at the top. Pauses while typing or searching.',
+              )}
+            />
+            <label className="line">
+              {t('更新間隔（秒）', 'Interval (seconds)')}
+              <input
+                type="number"
+                min={5}
+                max={3600}
+                disabled={!p.auto}
+                value={interval}
+                onChange={(e) => {
+                  setInterval(e.target.value)
+                  if (e.target.value && e.target.validity.valid) pref({ interval: +e.target.value })
+                }}
+                onBlur={() => setInterval(String(p.interval))}
+              />
+            </label>
+            <h3>{t('外部ブラウザー', 'External browser')}</h3>
+            <Switch
+              label={t('新規投稿をブラウザーで開く', 'Open composer externally')}
+              checked={p.outsideCompose}
+              change={(outsideCompose) => pref({ outsideCompose })}
+            />
+            <Switch
+              label={t('投稿時刻のリンクをブラウザーで開く', 'Open timestamps externally')}
+              checked={p.outsideTime}
+              change={(outsideTime) => pref({ outsideTime })}
+            />
+            <label className="line">
+              {t('ブラウザー', 'Browser')}
+              <select value={p.edge} onChange={(e) => pref({ edge: e.target.value })}>
+                <option value="">{t('システム既定', 'System default')}</option>
+                {info.edge.map((k) => (
+                  <option key={k} value={k}>
+                    Edge · {k}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="hint">
+              {t(
+                '外部で開くと、ブラウザー側のログインアカウントが使われます。',
+                'External pages use the account signed in to your browser.',
+              )}
+            </p>
+          </>
+        )}
+        {page === 1 && (
+          <>
+            <label className="line">
+              {t('テーマ', 'Theme')}
+              <select value={p.theme} onChange={(e) => pref({ theme: e.target.value as Theme })}>
+                <option value="dark">{t('ダーク', 'Dark')}</option>
+                <option value="light">{t('ライト', 'Light')}</option>
+                <option value="system">{t('システム', 'System')}</option>
+              </select>
+            </label>
+            <label className="line">
+              {t('言語', 'Language')}
+              <select value={p.language} onChange={(e) => pref({ language: e.target.value as Language })}>
+                <option value="ja">日本語</option>
+                <option value="en">English</option>
+                <option value="system">{t('システム', 'System')}</option>
+              </select>
+            </label>
+            <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
+            <DisplayFields
+              value={display}
+              set={(d) => {
+                setDisplay(d)
+                if (validDisplay(d)) pref({ defaults: d })
+              }}
+            />
+            {!validDisplay(display) && (
+              <small className="error">
+                {t(
+                  '幅は自動または 300〜1600、間隔は 0〜1440 で指定してください。',
+                  'Width must be auto or 300–1600 and interval 0–1440.',
+                )}
+              </small>
+            )}
+          </>
+        )}
+        {page === 2 &&
+          (edit ? (
+            <>
+              {deleting ? (
+                <>
+                  <h3>
+                    {edit.name}
+                    {t(' を削除しますか？', ' — Remove account?')}
+                  </h3>
+                  <p>
+                    {t(
+                      'ログイン情報と、このアカウントのカラムをすべて削除します。',
+                      'Removes local sign-in data and all columns for this account.',
+                    )}
+                  </p>
+                  <div className="row">
+                    <button className="secondary" onClick={() => setDeleting(false)}>
+                      {t('キャンセル', 'Cancel')}
+                    </button>
+                    <button
+                      className="danger"
+                      onClick={() => {
+                        setState((s) => removeProfile(s, edit.id))
+                        setEdit(undefined)
+                        setDeleting(false)
+                      }}
+                    >
+                      {t('削除', 'Remove')}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <ProfileFields value={edit} set={setEdit} />
+                  <div className="line">
+                    <button className="link danger-text" onClick={() => setDeleting(true)}>
+                      {t('アカウントを削除', 'Remove account')}
+                    </button>
+                    <button
+                      className="primary"
+                      disabled={!edit.name.trim()}
+                      onClick={() => {
+                        setState((s) => ({ ...s, profiles: s.profiles.map((p) => (p.id === edit.id ? edit : p)) }))
+                        setEdit(undefined)
+                      }}
+                    >
+                      {t('保存', 'Save')}
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              {state.profiles.map((profile) => (
+                <div className="line" key={profile.id}>
+                  <Badge profile={profile} />
+                  <b className="grow">
+                    {profile.name}
+                    <small>@{profile.handle}</small>
+                  </b>
+                  <button
+                    className={'chip ' + (state.primary === profile.id ? 'on' : '')}
+                    onClick={() => setState((s) => ({ ...s, primary: profile.id, last: profile.id }))}
+                  >
+                    {state.primary === profile.id && <Check size={14} />}
+                    {t('メイン', 'Primary')}
+                  </button>
+                  <IconButton label={t('編集', 'Edit')} icon={Pencil} onClick={() => setEdit(profile)} />
+                </div>
+              ))}
+              <button className="secondary wide" onClick={login}>
+                <Plus size={16} />
+                {t('X アカウントを追加', 'Add X account')}
+              </button>
+              <p className="hint">
+                {t(
+                  'アカウントごとにログイン状態を個別に保存します。',
+                  'Each account has a separate browser session.',
+                )}
+              </p>
+            </>
+          ))}
+        {page === 3 && (
+          <>
+            {flags.map(([k, ja, en]) => (
+              <Switch
+                key={k}
+                label={t(ja, en)}
+                checked={p[k]}
+                change={(v) =>
+                  pref({
+                    [k]: v,
+                    ...(k === 'download' && v
+                      ? { overlay: true }
+                      : k === 'overlay' && !v
+                        ? { download: false }
+                        : {}),
+                  })
+                }
+              />
+            ))}
+            <p className="hint">
+              {t(
+                'X のページ構成や動画の形式によって利用できないことがあります。',
+                'Availability depends on the X page layout and video format.',
+              )}
+            </p>
+          </>
+        )}
+        {page === 4 && <Addons profiles={state.profiles} />}
+        {page === 5 && (
+          <>
+            <h3>{t('設定ファイル', 'Settings')}</h3>
+            <p className="hint path">{info.data}</p>
+            <div className="row">
+              <button className="secondary" onClick={() => tool('folder')}>
+                <FolderOpen size={16} />
+                {t('フォルダーを開く', 'Open folder')}
+              </button>
+              <button className="secondary" onClick={() => tool('export')}>
+                {t('エクスポート', 'Export')}
+              </button>
+            </div>
+            <h3>{t('保存済み検索', 'Saved searches')}</h3>
+            {!state.searches.length && (
+              <p className="hint">
+                {t('検索をカラムに追加すると、ここに保存されます。', 'Add a search column to save a query.')}
+              </p>
+            )}
+            {state.searches.map((u) => (
+              <div className="line" key={u}>
+                {new URL(u).searchParams.get('q')}
+                <IconButton
+                  label={t('削除', 'Delete')}
+                  icon={Trash2}
+                  onClick={() => setState((s) => ({ ...s, searches: s.searches.filter((v) => v !== u) }))}
+                />
+              </div>
+            ))}
+          </>
+        )}
+        {page === 6 && (
+          <>
+            <div className="row about">
+              <img src="mark-64.png" alt="" width={48} />
+              <div>
+                <strong>My TweetDeck {info.version}</strong>
+                <small>
+                  Electron {info.electron} · {info.arch}
+                </small>
+              </div>
+            </div>
+            <p>
+              {t(
+                '複数の X タイムラインを並べて使える非公式クライアントです。',
+                'An independent multi-column desktop client for X.',
+              )}
+            </p>
+            {info.feed ? (
+              <button
+                className="secondary"
+                disabled={['checking', 'downloading'].includes(update)}
+                onClick={() =>
+                  tool(update.startsWith('zip ') ? 'portable' : update === 'ready' ? 'restart' : 'updates')
+                }
+              >
+                {update.startsWith('zip ')
+                  ? t('更新して再起動 ', 'Update and restart ') + update.slice(4)
+                  : update === 'downloading'
+                    ? t('ダウンロード中…', 'Downloading…')
+                    : update === 'ready'
+                      ? t('更新して再起動', 'Update and restart')
+                      : update === 'current'
+                        ? t('最新版です', 'Up to date')
+                        : update === 'failed'
+                          ? t('再試行', 'Retry')
+                          : update === 'checking'
+                            ? t('確認中…', 'Checking…')
+                            : t('更新を確認', 'Check updates')}
+              </button>
+            ) : (
+              <small>
+                {t('ローカルビルド • 自動更新の配布先は未設定です。', 'Local build • no update feed configured.')}
+              </small>
+            )}
+            {info.winget && (
+              <button className="secondary" onClick={() => tool('winget')}>
+                {t('WinGet で更新', 'Upgrade via WinGet')}
+              </button>
+            )}
+            {info.repository && (
+              <button
+                className="link"
+                onClick={() => window.deck.link('https://github.com/' + info.repository + '/releases')}
+              >
+                {t('リリースページを開く', 'Open releases')}
+              </button>
+            )}
+            <div className="line">
+              <button className="link" onClick={() => tool('feedback')}>
+                {info.repository
+                  ? t('フィードバックを書く', 'Report an issue')
+                  : t('不具合報告用に環境情報をコピー', 'Copy system info for feedback')}
+              </button>
+            </div>
+            <div className="line">
+              <span>{t('参考プロジェクト', 'Inspired by')}</span>
+              <button
+                className="link"
+                onClick={() => window.deck.link('https://github.com/daruyanagi/XTimelineViewer')}
+              >
+                XTimelineViewer <ExternalLink size={14} />
+              </button>
+            </div>
+            <button className="link" onClick={() => tool('notices')}>
+              {t('ライセンスと謝辞', 'Licenses and credits')}
+            </button>
+            <small>Electron · React · Lucide · Unsplash</small>
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}
