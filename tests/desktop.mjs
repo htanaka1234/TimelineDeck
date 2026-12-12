@@ -96,7 +96,7 @@ try {
       el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: left + 65, clientY: top + y }))
     move(22)
     await new Promise((resolve) => setTimeout(resolve, 70))
-    const visible = el.classList.contains('show-head')
+    const visible = getComputedStyle(el.querySelector('.col-head')).opacity === '1'
     move(90)
     return visible
   })
@@ -107,8 +107,15 @@ try {
   assert.deepEqual(await feed.boundingBox(), full)
   assert.equal(await home.locator('.demo-page-header').isVisible(), true)
   await snap('title')
+  const titleOpacities = () =>
+    page.locator('.col-head').evaluateAll((titles) => titles.map((title) => getComputedStyle(title).opacity))
+  assert.deepEqual(await titleOpacities(), ['1', '1', '1', '1'])
+  const lastTitle = await columns.last().locator('.col-head').boundingBox()
+  await page.mouse.move(lastTitle.x + 70, lastTitle.y + 32, { steps: 12 })
+  assert.deepEqual(await titleOpacities(), ['1', '1', '1', '1'])
   await page.mouse.move(180, 260)
   await page.waitForSelector('.show-head', { state: 'detached' })
+  assert.deepEqual(await titleOpacities(), ['0', '0', '0', '0'])
   await feed.evaluate((el) => (el.scrollTop = 120))
   const ybar = home.locator('.deck-scroll-y')
   await ybar.waitFor()

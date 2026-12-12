@@ -477,10 +477,10 @@ kbd {
   isolation: isolate;
 }
 .column.timed {
-  --progress: 2px;
+  --progress: 3px;
   --cover: var(--progress);
 }
-.column:is(.show-head, :has(.col-head :focus-visible)) {
+.surface:is(.show-head, .reordering, :has(.col-head :focus-visible)) .column {
   --cover: 44px;
 }
 .column.insert-before {
@@ -544,7 +544,7 @@ kbd {
   opacity: 0;
   pointer-events: none;
 }
-.column:is(.show-head, :has(.col-head :focus-visible)) .col-head {
+.surface:is(.show-head, .reordering, :has(.col-head :focus-visible)) .col-head {
   opacity: 1;
   pointer-events: auto;
 }

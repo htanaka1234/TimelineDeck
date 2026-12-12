@@ -70,15 +70,13 @@ export function overlayScrollbar(
     hideLater()
   }
   function leave() {
+    if (pointer !== null && !track.hasPointerCapture(pointer)) release()
     if (!over) return
     over = false
     hideLater()
   }
-  // A native X view can take over mouse events without the renderer receiving
-  // pointerleave. Chromium's :hover can then remain set until another layout.
-  function resetPointer() {
-    release()
-    leave()
+  function finish(e: PointerEvent) {
+    if (pointer === e.pointerId) release()
   }
   function drag(e: PointerEvent) {
     if (pointer !== e.pointerId) return
@@ -101,12 +99,13 @@ export function overlayScrollbar(
     drag(e)
   }
   track.onpointermove = drag
-  track.onpointerup = track.onpointercancel = track.onlostpointercapture = release
+  track.onpointerup = track.onpointercancel = track.onlostpointercapture = finish
   track.onpointerenter = () => {
     over = true
   }
   track.onpointerleave = leave
-  window.addEventListener('blur', resetPointer)
+  // A focus change between Chromium surfaces need not end pointer capture.
+  window.addEventListener('blur', leave)
   // The track sits beside the scroller, so wheel events here never reach the deck.
   if (horizontal)
     track.onwheel = (e) => {
@@ -135,9 +134,12 @@ export function overlayScrollbar(
   return {
     show,
     refresh,
-    resetPointer,
+    leave,
+    get dragging() {
+      return pointer !== null && track.hasPointerCapture(pointer)
+    },
     dispose() {
-      window.removeEventListener('blur', resetPointer)
+      window.removeEventListener('blur', leave)
       clearTimeout(timer)
       observer.disconnect()
       source.removeEventListener('scroll', show)

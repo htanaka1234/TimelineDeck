@@ -157,7 +157,7 @@ try {
       return { width: box.width, height: box.height, clip: -box.y, top: host.getBounds().y + box.y }
     })
   await page.waitForSelector('.app.quiet')
-  await until(async () => (await viewport())?.clip === 2, 'Countdown should only cover 2 px')
+  await until(async () => (await viewport())?.clip === 3, 'Countdown should only cover 3 px')
   const normal = await viewport()
   const moveInView = (...positions) =>
     app.evaluate(({ BrowserWindow }, ys) => {
@@ -168,7 +168,7 @@ try {
   const progress = page.locator('.column > .reload-progress').first()
   async function visibleProgress() {
     const rect = await progress.boundingBox()
-    assert.equal(rect.height, 2)
+    assert.equal(rect.height, 3)
     assert.equal(rect.y, (await page.locator('.column').first().boundingBox()).y)
     // Verify the painted line, including when the home timer reaches zero under the pointer.
     await until(
@@ -183,7 +183,10 @@ try {
           })
           const pixels = image.toBitmap()
           const bg = pixels.length - 4
-          return pixels[0] - pixels[bg] > 15 && pixels[1] > pixels[bg + 1]
+          const stride = pixels.length / image.getSize().height
+          return [0, stride, 2 * stride].every(
+            (i) => pixels[i] - pixels[bg] > 15 && pixels[i + 1] > pixels[bg + 1],
+          )
         }, rect),
       'Countdown line was invisible with the title bar hidden',
     )
@@ -191,6 +194,17 @@ try {
   await visibleProgress()
   // A native view can receive the mouse even when the page consumes the DOM event.
   await guest('home', 'window.addEventListener("pointermove", e => e.stopImmediatePropagation(), true)')
+  // Resizing X under the toolbar can deliver more moves at the same position.
+  // The old 160 ms timer hid and reopened the toolbar on every such move.
+  for (let i = 0; i < 3; i++) {
+    await moveInView(9)
+    await wait(270)
+    assert.ok(await page.locator('.topbar').isVisible(), 'Stationary pointer lost the toolbar')
+    assert.equal(await page.locator('.show-head').count(), 0)
+  }
+  await moveInView(110)
+  await page.waitForSelector('.app.quiet', { timeout: 1600 })
+  await until(async () => (await viewport())?.top === normal.top, 'Toolbar did not retract')
   await moveInView(20, 90)
   await wait(320)
   assert.deepEqual(await viewport(), normal)
@@ -198,8 +212,16 @@ try {
   await until(async () => (await viewport())?.clip === 44, 'Native view covered the title bar')
   assert.deepEqual(await viewport(), { ...normal, clip: 44 })
   await page.mouse.move(80, 22)
+  // The native/renderer handoff may report a leave inside the same title.
+  await page.locator('.col-head').first().dispatchEvent('pointerout', { clientX: 80, clientY: 22 })
+  await moveInView(9)
+  await wait(350)
+  assert.deepEqual(await viewport(), { ...normal, clip: 44 })
+  const withTitle = await progress.boundingBox()
+  assert.equal(withTitle.height, 3)
+  assert.equal(withTitle.y + withTitle.height, normal.top + 44)
   await page.mouse.move(180, 200)
-  await until(async () => (await viewport())?.clip === 2, 'Title bar did not retract')
+  await until(async () => (await viewport())?.clip === 3, 'Title bar did not retract')
   await visibleProgress()
   assert.deepEqual(
     await guest(
@@ -430,7 +452,7 @@ try {
   await page.waitForSelector('.auto-status[data-state=hover] svg')
   assert.equal(await auto.getAttribute('title'), 'ポインターを外すと新着を表示')
   assert.equal(await progress.evaluate((el) => el.max), 5)
-  assert.equal(await progress.evaluate((el) => el.getBoundingClientRect().height), 2)
+  assert.equal(await progress.evaluate((el) => el.getBoundingClientRect().height), 3)
   assert.equal(await fetchTimeline(), 'ok')
   await until(async () => await progress.evaluate((el) => el.value === 0), 'No pending update while hovered')
   assert.equal(await progress.getAttribute('aria-valuetext'), '更新待ち')
@@ -647,14 +669,19 @@ try {
   }, 'Native view did not reach the scrolled position at the hover edge')
   const before = await firstNativeView()
   const track = page.locator('.deck-scroll-x')
+  const nativeTitles = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const hosts = BrowserWindow.getAllWindows()[0].contentView.children.filter((host) => host.getVisible())
+      return hosts.filter((host) => host.children[0].getBounds().y === -44).length
+    })
   await moveInView(200)
   await track.waitFor({ state: 'hidden' })
   // Repeat after a background reload, with no sidebar toggle to repair the layout.
   for (const target of [100, -85]) {
     await moveInView(100, 20)
-    await until(async () => (await viewport())?.clip === 44, 'Native title stopped responding')
+    await until(async () => (await nativeTitles()) >= 2, 'Neighboring timelines covered the shared title row')
     await moveInView(110)
-    await until(async () => (await viewport())?.clip !== 44, 'Title stayed open')
+    await until(async () => (await nativeTitles()) === 0, 'Title row stayed open')
     await moveInView((await viewport()).height - 5)
     await track.waitFor()
     const box = await track.locator('div').boundingBox()
@@ -662,9 +689,16 @@ try {
     const start = await scroll()
     await page.mouse.move(box.x + 140, box.y + 2)
     await page.mouse.down()
+    await page.mouse.move(box.x + 140 + target / 3, box.y + 2, { steps: 3 })
+    const mid = await scroll()
+    assert.ok((mid - start) * target > 0)
+    // A late move from the native view must not drop the grip mid-drag.
+    await moveInView(200)
+    await wait(1200)
+    assert.ok(await track.isVisible())
     await page.mouse.move(box.x + 140 + target, box.y + 2, { steps: 5 })
     await page.mouse.up()
-    assert.ok(((await scroll()) - start) * target > 0)
+    assert.ok(((await scroll()) - mid) * target > 0, 'Drag stopped when X moved under the pointer')
     // Enter X directly: the shell can still believe the thumb is hovered.
     await wait(1200)
     assert.equal(await track.isVisible(), true)

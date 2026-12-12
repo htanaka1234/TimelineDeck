@@ -277,6 +277,9 @@ export class Views {
           return
         }
         if (type !== 'mouseMove' || modifiers?.some((m) => m.toLowerCase().endsWith('buttondown'))) return
+        // Clipping a native view under a title or scrollbar can itself send a
+        // move. Only the exposed part of the timeline owns pointer movement.
+        if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
         const edge =
           y < 30 ? (y < 14 ? 'top:' : 'title:') + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
         const now = Date.now()

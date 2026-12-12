@@ -82,6 +82,12 @@ const composerProfile = (s: State) => (s.prefs.reset ? s.primary : s.last || s.p
 const pagePath = (url?: string) => (url ? new URL(url).pathname.replace(/\/$/, '') : '')
 const feedScrollbar = (el: HTMLDivElement | null) => (el ? overlayScrollbar(el).dispose : undefined)
 
+// Switching between Chromium surfaces can emit pointerleave without the
+// pointer moving out of the newly exposed control.
+function pointerOver(e: React.PointerEvent, selector: string) {
+  return document.elementFromPoint(e.clientX, e.clientY)?.closest(selector)
+}
+
 function useWebViews(
   state: State,
   panel: Panel | null,
@@ -92,7 +98,7 @@ function useWebViews(
     drawer: boolean
     sidebar: boolean
     toolbar: boolean
-    head: string
+    titlesVisible: boolean
     drag: string
     scrolling: boolean
     insertion: number | null
@@ -100,7 +106,7 @@ function useWebViews(
   rail: React.RefObject<HTMLElement | null>,
   surface: React.RefObject<HTMLDivElement | null>,
 ) {
-  const { drawer, sidebar, toolbar, head, drag, scrolling, insertion } = overlays
+  const { drawer, sidebar, toolbar, titlesVisible, drag, scrolling, insertion } = overlays
   useLayoutEffect(() => {
     function bounds(el: Element) {
       const r = el.getBoundingClientRect()
@@ -201,7 +207,7 @@ function useWebViews(
       window.removeEventListener('resize', sync)
       observer.disconnect()
     }
-  }, [state, panel, en, expanded, results, drawer, sidebar, toolbar, head, drag, scrolling, insertion])
+  }, [state, panel, en, expanded, results, drawer, sidebar, toolbar, titlesVisible, drag, scrolling, insertion])
 }
 
 function App({ boot }: { boot: Boot }) {
@@ -228,8 +234,9 @@ function App({ boot }: { boot: Boot }) {
   const [revealed, setRevealed] = useState(true)
   const [maximized, setMaximized] = useState(false)
   const hideTimer = useRef(0)
+  const overToolbar = useRef(false)
   const [selected, select] = useState<Record<string, string>>({})
-  const [head, setHead] = useState('')
+  const [titlesVisible, setTitlesVisible] = useState(false)
   const waiting = useRef<{ key: string; x: number; timer: number } | null>(null)
   function cancelTitle(key?: string) {
     if (!waiting.current || (key && key !== waiting.current.key)) return
@@ -270,24 +277,24 @@ function App({ boot }: { boot: Boot }) {
   const { prefs } = state
   const toolbar = !!prefs.pinToolbar || revealed || !columns.length
   const hideLater = useCallback((delay = 160) => {
+    overToolbar.current = false
     window.clearTimeout(hideTimer.current)
     hideTimer.current = window.setTimeout(() => {
-      if (document.activeElement !== searchInput.current && !document.querySelector('.topbar:hover'))
-        setRevealed(false)
+      if (document.activeElement !== searchInput.current) setRevealed(false)
     }, delay)
   }, [])
   const holdToolbar = useCallback(() => {
     setRevealed(true)
     window.clearTimeout(hideTimer.current)
   }, [])
-  const reveal = useCallback(
-    (hover = false) => {
-      holdToolbar()
-      // Replacing the edge target under the pointer can skip pointerleave entirely.
-      hideLater(hover ? 160 : 3200)
-    },
-    [holdToolbar, hideLater],
-  )
+  function hoverToolbar() {
+    overToolbar.current = true
+    holdToolbar()
+  }
+  const reveal = useCallback(() => {
+    holdToolbar()
+    if (!overToolbar.current) hideLater(3200)
+  }, [holdToolbar, hideLater])
   useEffect(() => {
     reveal()
     return () => window.clearTimeout(hideTimer.current)
@@ -322,14 +329,14 @@ function App({ boot }: { boot: Boot }) {
     en,
     expanded,
     results,
-    { drawer, sidebar, toolbar, head, drag, scrolling, insertion },
+    { drawer, sidebar, toolbar, titlesVisible, drag, scrolling, insertion },
     rail,
     surface,
   )
   useEffect(() => {
     function dismiss() {
       cancelTitle()
-      setHead('')
+      setTitlesVisible(false)
     }
     dismiss()
     function cancelInteraction() {
@@ -494,25 +501,28 @@ function App({ boot }: { boot: Boot }) {
     setInsertion(null)
   }
   function edge(key: string, location: string) {
-    if (panel || drag) return
+    // Repositioning X while scrolling can send delayed mouse moves. Only the
+    // captured pointer can finish the scrollbar drag.
+    if (panel || drag || scrollX.current?.dragging) return
     const [where, position] = location.split(':')
     if (where === 'leave') return cancelTitle(key)
-    if (where !== 'bottom') scrollX.current?.resetPointer()
+    if (where !== 'bottom') scrollX.current?.leave()
     if (where === 'body' || where === 'bottom') {
+      if (overToolbar.current) hideLater()
       cancelTitle()
-      setHead('')
+      setTitlesVisible(false)
       if (where === 'bottom') scrollX.current?.show()
-    } else if (where === 'top' && !toolbar) {
+    } else if (where === 'top' && (!toolbar || (overToolbar.current && !prefs.pinToolbar))) {
       cancelTitle()
-      reveal(true)
-    } else if ((where === 'top' || where === 'title') && head !== key) {
+      hoverToolbar()
+    } else if ((where === 'top' || where === 'title') && !titlesVisible) {
       // Ignore flyovers, but allow slight hand movement while aiming for the title.
       const x = Number(position)
       if (waiting.current?.key === key && Math.abs(waiting.current.x - x) <= 6) return
       cancelTitle()
       const timer = window.setTimeout(() => {
         waiting.current = null
-        setHead(key)
+        setTitlesVisible(true)
       }, 200)
       waiting.current = { key, x, timer }
     }
@@ -1044,7 +1054,6 @@ function App({ boot }: { boot: Boot }) {
         className={[
           'column',
           active ? 'active' : '',
-          head === c.id || drag ? 'show-head' : '',
           timed ? 'timed' : '',
           insertion === i ? 'insert-before' : '',
           insertion === columns.length && i === columns.length - 1 ? 'insert-after' : '',
@@ -1058,13 +1067,10 @@ function App({ boot }: { boot: Boot }) {
           if (y < 30) edge(c.id, (y < 14 ? 'top:' : 'title:') + e.clientX)
           else {
             cancelTitle(c.id)
-            if (head === c.id && !(e.target as Element).closest('.col-head')) setHead('')
+            if (titlesVisible && !(e.target as Element).closest('.col-head')) setTitlesVisible(false)
           }
         }}
-        onPointerLeave={() => {
-          cancelTitle(c.id)
-          if (head === c.id && !drag) setHead('')
-        }}
+        onPointerLeave={() => cancelTitle(c.id)}
       >
         {timed && (
           <progress
@@ -1084,7 +1090,6 @@ function App({ boot }: { boot: Boot }) {
           }}
           onPointerLeave={() => {
             if (!offline) command(c.id, 'header-leave')
-            if (head === c.id && !drag) setHead('')
           }}
           onPointerDown={(e) => {
             dragged.current = false
@@ -1112,7 +1117,7 @@ function App({ boot }: { boot: Boot }) {
               const slot = boundary(e.clientX, e.clientY)
               // The insertion slot is measured before removing the source column.
               if (slot !== null) shift(c.id, slot > i ? slot - 1 : slot)
-              setHead('')
+              setTitlesVisible(false)
             }
             stopDrag()
           }}
@@ -1249,6 +1254,10 @@ function App({ boot }: { boot: Boot }) {
       <div
         className={['app', sidebar ? 'drawer-open' : '', toolbar ? 'tools-open' : 'quiet'].join(' ')}
         data-scroll-x={scrolling || undefined}
+        onPointerMoveCapture={(e) => {
+          // The edge trigger disappears on reveal and may never receive a leave.
+          if (overToolbar.current && !(e.target as Element).closest('.topbar, .reveal-tools')) hideLater()
+        }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={drop}
       >
@@ -1256,13 +1265,15 @@ function App({ boot }: { boot: Boot }) {
           className="topbar"
           role="toolbar"
           aria-label={t('操作バー', 'Toolbar')}
-          onPointerEnter={holdToolbar}
-          onPointerMove={holdToolbar}
-          onPointerLeave={() => hideLater()}
+          onPointerEnter={hoverToolbar}
+          onPointerMove={hoverToolbar}
+          onPointerLeave={(e) => {
+            if (!pointerOver(e, '.topbar')) hideLater()
+          }}
           onKeyDown={holdToolbar}
           onFocus={holdToolbar}
           onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget) && !e.currentTarget.matches(':hover')) hideLater()
+            if (!e.currentTarget.contains(e.relatedTarget) && !overToolbar.current) hideLater()
           }}
         >
           <div className="tool-group">
@@ -1356,7 +1367,7 @@ function App({ boot }: { boot: Boot }) {
           <button
             className="reveal-tools"
             aria-label={t('操作バーを表示', 'Show toolbar') + ' · F10'}
-            onPointerEnter={() => reveal(true)}
+            onPointerEnter={hoverToolbar}
             onFocus={() => reveal()}
             onClick={() => reveal()}
           />
@@ -1512,7 +1523,10 @@ function App({ boot }: { boot: Boot }) {
         </div>
         <main
           ref={surface}
-          className={drag ? 'surface reordering' : 'surface'}
+          className={drag ? 'surface reordering' : titlesVisible ? 'surface show-head' : 'surface'}
+          onPointerLeave={(e) => {
+            if (titlesVisible && !drag && !pointerOver(e, '.col-head')) setTitlesVisible(false)
+          }}
           onWheel={(e) => {
             if (expanded) return
             if (e.shiftKey || !(e.target as Element).closest('.feed,.web'))
