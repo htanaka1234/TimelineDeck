@@ -6,9 +6,7 @@ X のホーム、通知、検索結果などを横並びで読める、Windows �
 
 ## Windows にインストールする
 
-以下の画面と操作説明は開発版の α2 に対応しています。公開済みの初回α版では、サイドバーやカラム設定の位置が異なります。
-
-1. [初回α版の配布ページ](https://github.com/htanaka1234/my-tweetdeck/releases/tag/v1.0.0-alpha.1)から `MyTweetDeck-Setup-1.0.0-alpha.1-x64.exe` をダウンロードします。My TweetDeck が起動中なら終了してからインストーラーを開きます。インストーラーは未署名です。
+1. [α2 の配布ページ](https://github.com/htanaka1234/my-tweetdeck/releases/tag/v1.0.0-alpha.2)から `MyTweetDeck-Setup-1.0.0-alpha.2-x64.exe` をダウンロードします。My TweetDeck が起動中なら終了してからインストーラーを開きます。インストーラーは未署名です。
 2. インストール先を確認します。既定では現在のユーザーの `%LOCALAPPDATA%\Programs\MyTweetDeck` にインストールし、スタートメニューに登録します。デスクトップのショートカットは任意です。
 3. ファイルのコピーが終わると「保存先と設定の復元」が開きます。以前の設定を戻すには「JSON を選択」でエクスポートしたファイルを開きます。選択を省略すると現在の設定を引き継ぎます。
 4. プロファイルとセッションの保存先を確認し、「復元して完了」または「保存して完了」を押します。「あとで設定」を選んだ場合も、アプリの「設定」→「データ管理」→「保存先と設定の復元」から変更できます。
@@ -133,7 +131,7 @@ GitHub の公開リリースから ZIP または CRX を選んで展開し、権
 ## 配布と更新
 
 Windows x64 用のインストーラー版と ZIP 版を [GitHub Releases](https://github.com/htanaka1234/my-tweetdeck/releases) で配布します。
-初回α版の更新は手動です。各ファイルのハッシュ値は同名の `.sha256` ファイルで確認できます。
+α版の更新は手動です。各ファイルのハッシュ値は同名の `.sha256` ファイルで確認できます。
 コード署名、WinGet 登録、自動更新サーバーは提供していません。
 配布時には `package.json` の `repository.url` でフィードバック先、`wingetId` で登録済みの更新対象、`updateFeed` で [Electron の更新先](https://www.electronjs.org/docs/latest/api/auto-updater) を指定できます。
 ZIP 版の更新先を設定したビルドでは、GitHub の安定版リリースにある `MyTweetDeck-win32-x64.zip` または `MyTweetDeck-win32-arm64.zip` が更新対象です。
