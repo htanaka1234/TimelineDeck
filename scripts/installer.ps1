@@ -2,10 +2,10 @@ param([ValidateSet('x64','arm64')][string]$Architecture = 'x64')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json
-if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:-alpha\.[1-9]\d*)?$') { throw 'Expected a release or alpha version.' }
-$windowsVersion = $manifest.version -replace '-alpha\.', '.'
+if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:-alpha\.[1-9]\d*(?:\.[1-9]\d?)?)?$') { throw 'Expected a release or alpha version.' }
 $bundle = Join-Path $root "out\MyTweetDeck-win32-$Architecture"
 if (-not (Test-Path -LiteralPath "$bundle\resources\app.asar")) { throw 'Package the app first.' }
+$windowsVersion = (Get-Item -LiteralPath "$bundle\MyTweetDeck.exe").VersionInfo.FileVersionRaw.ToString()
 
 # Keep the compiler in the project. Its portable mode creates no Start menu or uninstall entry.
 $cache = Join-Path $root 'node_modules\.cache\inno-7.1.1'

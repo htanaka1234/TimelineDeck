@@ -55,6 +55,7 @@ import { AddColumn, AuthMethods, Decks, DemoCompose, EditColumn, Setup } from '.
 import { DemoDetail, DemoFeed, Lightbox, samplePosts, type Interact, type Post } from './demo'
 import { Settings } from './settings'
 import { StorageForm } from './storage-form'
+import { overlayScrollbar } from './scrollbar'
 
 type Panel =
   | { mode: 'login'; profile: Profile; choose?: boolean; prompted?: boolean }
@@ -75,6 +76,7 @@ const empty: Page = {}
 const account = (s: State, key: string) => s.profiles.find((p) => p.id === key) || s.profiles[0] || demo
 const composerProfile = (s: State) => (s.prefs.reset ? s.primary : s.last || s.primary)
 const pagePath = (url?: string) => (url ? new URL(url).pathname.replace(/\/$/, '') : '')
+const feedScrollbar = (el: HTMLDivElement | null) => (el ? overlayScrollbar(el).dispose : undefined)
 
 function useWebViews(
   state: State,
@@ -82,15 +84,24 @@ function useWebViews(
   en: boolean,
   expanded: string,
   drawer: boolean,
+  insertion: number | null,
   rail: React.RefObject<HTMLElement | null>,
   surface: React.RefObject<HTMLDivElement | null>,
 ) {
   useLayoutEffect(() => {
+    function bounds(el: Element) {
+      const r = el.getBoundingClientRect()
+      const x = Math.round(r.left),
+        y = Math.round(r.top)
+      // Adjacent columns must round the shared edge to the same device-independent pixel.
+      return { x, y, width: Math.round(r.right) - x, height: Math.round(r.bottom) - y }
+    }
     function rect(key: string) {
-      const r = document.getElementById('web-' + key)?.getBoundingClientRect()
-      return r && r.width > 0 && r.height > 0
-        ? { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }
-        : null
+      const el = document.getElementById('web-' + key)
+      if (!el) return null
+      const box = bounds(el)
+      const clip = el.querySelector('.web-clip')
+      return box.width && box.height ? { ...box, clip: clip ? bounds(clip) : undefined } : null
     }
     function sync() {
       const mounts: Mount[] = []
@@ -152,7 +163,7 @@ function useWebViews(
     const node = surface.current!
     const observer = new ResizeObserver(sync)
     observer.observe(node)
-    document.querySelectorAll('.web').forEach((el) => observer.observe(el))
+    document.querySelectorAll('.web,.web-clip').forEach((el) => observer.observe(el))
     node.addEventListener('scroll', sync)
     window.addEventListener('resize', sync)
     const frame = requestAnimationFrame(sync)
@@ -163,7 +174,7 @@ function useWebViews(
       window.removeEventListener('resize', sync)
       observer.disconnect()
     }
-  }, [state, panel, en, expanded, drawer])
+  }, [state, panel, en, expanded, drawer, insertion])
 }
 
 function App({ boot }: { boot: Boot }) {
@@ -186,14 +197,23 @@ function App({ boot }: { boot: Boot }) {
   const [maximized, setMaximized] = useState(false)
   const hideTimer = useRef(0)
   const [selected, select] = useState<Record<string, string>>({})
+  const [head, setHead] = useState('')
   const [drag, setDrag] = useState('')
-  const [over, setOver] = useState('')
+  const [insertion, setInsertion] = useState<number | null>(null)
+  const grab = useRef<{ x: number; y: number; pointer: number } | null>(null)
+  const dragged = useRef(false)
   const [toast, setToast] = useState('')
   const [query, setQuery] = useState('')
   const [latest, setLatest] = useState(true)
   const [pending, setPending] = useState('')
   const rail = useRef<HTMLElement>(null)
   const surface = useRef<HTMLDivElement>(null)
+  const scrollX = useRef<ReturnType<typeof overlayScrollbar> | null>(null)
+  useLayoutEffect(() => {
+    const bar = overlayScrollbar(surface.current!, true)
+    scrollX.current = bar
+    return () => bar.dispose()
+  }, [])
   const toastTimer = useRef(0)
   const deck = state.decks.find((d) => d.id === state.active)!
   const { columns } = deck
@@ -239,7 +259,10 @@ function App({ boot }: { boot: Boot }) {
     setPages((prev) => ({ ...prev, [key]: { ...prev[key], ...change } }))
   const page = (key: string) => pages[key] || empty
   const command = window.deck.command
-  useWebViews(state, panel, en, expanded, drawer, rail, surface)
+  useWebViews(state, panel, en, expanded, drawer, insertion, rail, surface)
+  useEffect(() => {
+    if (panel) setHead('')
+  }, [panel])
   useEffect(() => {
     document.documentElement.lang = en ? 'en' : 'ja'
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -340,9 +363,32 @@ function App({ boot }: { boot: Boot }) {
   }
   function shift(key: string, to: number) {
     const from = columns.findIndex((c) => c.id === key)
-    if (to < 0 || to >= columns.length || from < 0) return
+    if (to < 0 || to >= columns.length || from < 0 || to === from) return
     update((cols) => move(cols, from, to))
     setPending(key)
+  }
+  function boundary(x: number, y: number) {
+    const node = surface.current!
+    const area = node.getBoundingClientRect()
+    if (x < area.left || x > area.right || y < area.top || y > area.bottom) return null
+    for (const [i, el] of node.querySelectorAll('.column').entries()) {
+      const r = el.getBoundingClientRect()
+      if (x < r.left + r.width / 2) return i
+    }
+    return columns.length
+  }
+  function stopDrag() {
+    grab.current = null
+    setDrag('')
+    setInsertion(null)
+  }
+  function edge(key: string, where: string) {
+    if (panel || drag) return
+    if (where === 'body' || where === 'bottom') {
+      setHead('')
+      if (where === 'bottom') scrollX.current?.show()
+    } else if (where === 'top' && !toolbar) reveal()
+    else if (where === 'top' || where === 'title') setHead(key)
   }
   function reload(key: string) {
     if (!offline) {
@@ -373,6 +419,10 @@ function App({ boot }: { boot: Boot }) {
   }
   function keyboard(action: string, key = current?.id) {
     if (action === 'escape') {
+      if (grab.current) {
+        stopDrag()
+        return
+      }
       if (panel) close()
       else if (drawer) {
         setPreview(false)
@@ -473,6 +523,7 @@ function App({ boot }: { boot: Boot }) {
     } else if (type === 'key') keyboard(value, key)
     else if (type === 'focus' && columns.some((c) => c.id === key)) setFocus(key)
     else if (type === 'wheel') surface.current?.scrollBy({ left: +value })
+    else if (type === 'edge') edge(key, value)
     else if (type === 'expand') setExpanded(value === '1' ? key : '')
     else if (type === 'close' && panel?.mode === 'compose' && panel.profile === who) {
       setState((s) => ({ ...s, last: s.prefs.reset ? s.primary : who! }))
@@ -521,6 +572,7 @@ function App({ boot }: { boot: Boot }) {
     const p = page(key)
     return (
       <div className="web" id={'web-' + key}>
+        {key !== 'login' && key !== 'compose' && key !== 'search' && <span className="web-clip" />}
         {p.error ? (
           <div className="empty">
             <CloudOff size={32} />
@@ -839,6 +891,7 @@ function App({ boot }: { boot: Boot }) {
     const away = !atBase(currentUrl, columnUrl(c, account(state, c.profile)))
     const status = offline || !prefs.auto ? 'off' : p.auto || 'away'
     const interval = c.minutes ? c.minutes * 60 : c.kind === 'home' && prefs.auto ? prefs.interval : 0
+    const timed = !offline && interval > 0 && !p.error
     const seconds = c.minutes ? p.hard : p.countdown
     const remaining = Math.min(interval, Math.max(0, seconds ? Number(seconds) : interval))
     const paused = c.minutes ? p.hardPaused : status !== 'running'
@@ -861,61 +914,86 @@ function App({ boot }: { boot: Boot }) {
         className={[
           'column',
           active ? 'active' : '',
-          over === c.id ? 'drop-here' : '',
+          head === c.id || drag ? 'show-head' : '',
+          timed ? 'timed' : '',
+          insertion === i ? 'insert-before' : '',
+          insertion === columns.length && i === columns.length - 1 ? 'insert-after' : '',
           enlarged ? 'expanded' : '',
         ].join(' ')}
         style={!enlarged ? { flex: c.width ? '0 0 ' + c.width + 'px' : '1 0 var(--column-width)' } : undefined}
         onMouseDown={() => setFocus(c.id)}
-        onDragOver={(e) => {
-          if (drag) {
-            e.preventDefault()
-            setOver(c.id)
-          }
+        onPointerMove={(e) => {
+          if (e.buttons || drag || e.pointerType === 'touch') return
+          const y = e.clientY - e.currentTarget.getBoundingClientRect().top
+          if (y < 30) edge(c.id, y < 14 ? 'top' : 'title')
+          else if (head === c.id && !(e.target as Element).closest('.col-head')) setHead('')
         }}
-        onDrop={(e) => {
-          if (drag) {
-            e.preventDefault()
-            e.stopPropagation()
-            shift(drag, i)
-            setOver('')
-            setDrag('')
-          }
+        onPointerLeave={() => {
+          if (head === c.id && !drag) setHead('')
         }}
       >
+        {timed && (
+          <progress
+            className="reload-progress"
+            max={interval}
+            value={remaining}
+            aria-label={t('次の更新までの時間', 'Time to next refresh')}
+            aria-valuetext={reloadLabel}
+            data-paused={!!paused}
+            title={reloadLabel}
+          />
+        )}
         <header
           className="col-head"
-          draggable={!expanded}
           onPointerEnter={() => {
             if (!offline) command(c.id, 'header-enter')
           }}
           onPointerLeave={() => {
             if (!offline) command(c.id, 'header-leave')
+            if (head === c.id && !drag) setHead('')
           }}
-          onDragStart={(e) => {
-            e.dataTransfer.setData('application/x-deck', c.id)
-            e.dataTransfer.effectAllowed = 'move'
+          onPointerDown={(e) => {
+            dragged.current = false
+            if (
+              expanded ||
+              e.button !== 0 ||
+              !e.isPrimary ||
+              (e.target as Element).closest('button:not(.col-title)')
+            )
+              return
+            const target = (e.target as Element).closest('.col-title') || e.currentTarget
+            target.setPointerCapture(e.pointerId)
+            grab.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId }
+          }}
+          onPointerMove={(e) => {
+            const g = grab.current
+            if (!g || g.pointer !== e.pointerId || !e.buttons) return
+            if (!dragged.current && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 5) return
+            dragged.current = true
             setDrag(c.id)
+            setInsertion(boundary(e.clientX, e.clientY))
           }}
-          onDragEnd={() => {
-            setDrag('')
-            setOver('')
+          onPointerUp={(e) => {
+            const g = grab.current
+            if (!g || g.pointer !== e.pointerId) return
+            if (dragged.current) {
+              const slot = boundary(e.clientX, e.clientY)
+              // The insertion slot is measured before removing the source column.
+              if (slot !== null) shift(c.id, slot > i ? slot - 1 : slot)
+              setHead('')
+            }
+            stopDrag()
+          }}
+          onLostPointerCapture={stopDrag}
+          onPointerCancel={stopDrag}
+          onClickCapture={(e) => {
+            if (dragged.current && e.detail) e.stopPropagation()
           }}
           onClick={() => go(c.id)}
           onDoubleClick={(e) => {
             if (!(e.target as Element).closest('button')) reload(c.id)
           }}
         >
-          {!offline && interval > 0 && !p.error && (
-            <progress
-              className="reload-progress"
-              max={interval}
-              value={remaining}
-              aria-label={t('次の更新までの時間', 'Time to next refresh')}
-              aria-valuetext={reloadLabel}
-              data-paused={!!paused}
-              title={reloadLabel}
-            />
-          )}
           {away ? (
             <IconButton icon={ArrowLeft} label={t('戻る', 'Back')} onClick={() => command(c.id, 'back')} />
           ) : (
@@ -990,7 +1068,13 @@ function App({ boot }: { boot: Boot }) {
                 ))}
               </nav>
             )}
-            <div className="feed" tabIndex={0} id={'feed-' + c.id} onWheel={() => setFocus(c.id)}>
+            <div
+              ref={feedScrollbar}
+              className="feed"
+              tabIndex={0}
+              id={'feed-' + c.id}
+              onWheel={() => setFocus(c.id)}
+            >
               {c.header && hasPageHeader(c.kind) && (
                 <header className="demo-page-header">
                   <strong>{demoHeading(c)}</strong>
@@ -1223,7 +1307,7 @@ function App({ boot }: { boot: Boot }) {
         </div>
         <main
           ref={surface}
-          className="surface"
+          className={drag ? 'surface reordering' : 'surface'}
           onWheel={(e) => {
             if (e.shiftKey || !(e.target as Element).closest('.feed,.web'))
               surface.current?.scrollBy({ left: e.deltaY })

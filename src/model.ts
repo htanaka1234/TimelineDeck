@@ -275,7 +275,14 @@ export function validState(s: State) {
 }
 export type Mode = 'column' | 'login' | 'compose' | 'search'
 export type Box = { x: number; y: number; width: number; height: number }
-export type Mount = { key: string; profile: string; url: string; mode: Mode; display: Display; box: Box | null }
+export type Mount = {
+  key: string
+  profile: string
+  url: string
+  mode: Mode
+  display: Display
+  box: (Box & { clip?: Box }) | null
+}
 export type Layout = { mounts: Mount[]; left: number; busy: boolean; prefs: Preferences; en: boolean }
 export type Signal = { key: string; type: string; value?: string; profile?: string }
 export type Status = 'off' | 'running' | 'scroll' | 'edit' | 'away' | 'busy' | 'hover'

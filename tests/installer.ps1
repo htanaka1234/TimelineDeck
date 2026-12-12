@@ -13,6 +13,8 @@ $expected = (Get-Content -Raw -LiteralPath "$setup.sha256").Split(' ')[0]
 if ((Get-FileHash -LiteralPath $setup).Hash -ne $expected) { throw 'Setup checksum mismatch' }
 # Inno Setup pads its version resource strings with spaces.
 if ((Get-Item -LiteralPath $setup).VersionInfo.ProductVersion.Trim() -ne $version) { throw 'Setup version mismatch' }
+$appVersion = (Get-Item -LiteralPath (Join-Path $root 'out\MyTweetDeck-win32-x64\MyTweetDeck.exe')).VersionInfo.FileVersionRaw
+if ((Get-Item -LiteralPath $setup).VersionInfo.FileVersionRaw -ne $appVersion) { throw 'Windows versions differ' }
 $dir = Join-Path $root ('.test-install-' + [guid]::NewGuid().ToString('N'))
 New-Item -Path $dir -ItemType Directory | Out-Null
 $target = Join-Path $dir 'My TweetDeck'

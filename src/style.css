@@ -110,7 +110,7 @@ strong {
   font-weight: 650;
 }
 .app {
-  --rail: 10px;
+  --rail: 12px;
   --drawer: clamp(204px, 17vw, 240px);
   --bar: 0px;
   display: grid;
@@ -132,9 +132,8 @@ strong {
 .drawer-edge {
   position: absolute;
   inset: 4px 0 5px;
-  /* Extend the hit area into the gutter past the Windows resize border. */
-  width: calc(100% + 4px);
-  border-right: 4px solid transparent;
+  width: 100%;
+  border-right: 2px solid transparent;
   border-radius: 0 7px 7px 0;
   background: var(--line);
   background-clip: padding-box;
@@ -439,70 +438,96 @@ kbd {
   grid-area: 2 / 2;
   display: flex;
   align-items: stretch;
-  padding: 0 10px 8px;
-  gap: 9px;
-  overflow: auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   overscroll-behavior: contain;
   min-height: 0;
 }
-.quiet .surface {
-  padding: 4px;
-  gap: 5px;
-}
-.quiet .col-head:not(:hover):not(:focus-within) .head-actions {
-  opacity: 0;
-}
-.quiet .head-actions {
-  transition: opacity 0.14s;
-}
 .column {
+  --cover: 0px;
+  --progress: 0px;
+  --marker-left: 0px;
+  --marker-right: 0px;
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   max-width: 100%;
-  border-radius: 11px;
   overflow: hidden;
   background: var(--panel);
-  border: 1px solid var(--line);
   isolation: isolate;
 }
-.column.active {
-  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+.column.timed {
+  --progress: 2px;
+  --cover: var(--progress);
 }
-.column.drop-here {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+.column:is(.show-head, :has(.col-head :focus-visible)) {
+  --cover: 44px;
+}
+.column.insert-before {
+  --marker-left: 3px;
+}
+.column.insert-after {
+  --marker-right: 3px;
+}
+.column:is(.insert-before, .insert-after)::after {
+  content: '';
+  position: absolute;
+  z-index: 5;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.column.insert-after::after {
+  inset: 0 0 0 auto;
+}
+.app[data-scroll-x] .surface {
+  --scroll-cover: 10px;
+}
+.web-clip {
+  position: absolute;
+  inset: var(--cover) var(--marker-right) var(--scroll-cover, 0px) var(--marker-left);
+  pointer-events: none;
 }
 .column.expanded {
   position: fixed;
   inset: var(--bar) 0 0 var(--rail);
   z-index: 11;
-  border-radius: 0;
 }
 .col-head {
-  position: relative;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
   display: flex;
   align-items: center;
   gap: 10px;
-  flex-shrink: 0;
-  height: 49px;
+  height: 44px;
   padding: 0 10px 0 15px;
   background: var(--head);
-  border-bottom: 1px solid var(--line);
+  box-shadow: 0 3px 12px #0002;
   cursor: grab;
+  touch-action: none;
+  opacity: 0;
+  pointer-events: none;
 }
-.active .col-head:after {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: #299ff5;
+.column:is(.show-head, :has(.col-head :focus-visible)) .col-head {
+  opacity: 1;
+  pointer-events: auto;
+}
+.reordering .col-head,
+.reordering .col-title {
+  cursor: grabbing;
+  outline: 0;
 }
 .reload-progress {
   position: absolute;
-  inset: auto 0 0;
+  z-index: 4;
+  inset: calc(var(--cover) - var(--progress)) 0 auto;
   width: 100%;
-  height: 2px;
+  height: var(--progress);
+  pointer-events: none;
   appearance: none;
   border: 0;
   opacity: 0.32;
@@ -562,6 +587,7 @@ kbd {
   background: var(--muted);
 }
 .demo-column {
+  position: relative;
   display: flex;
   min-height: 0;
   flex: 1;

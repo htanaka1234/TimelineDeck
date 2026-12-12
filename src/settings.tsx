@@ -313,7 +313,7 @@ export function Settings({
             <div className="line font-setting">
               <label htmlFor="post-size">
                 {t('文字の大きさ', 'Text size')}
-                <small>{t('カラムの見出しとポスト本文', 'Column headings and post text')}</small>
+                <small>{t('カラム名とポスト本文', 'Column titles and post text')}</small>
               </label>
               <div className="row">
                 <span aria-hidden="true" style={{ fontSize: p.fontSize || 15 }}>

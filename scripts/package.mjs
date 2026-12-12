@@ -6,6 +6,12 @@ import path from 'node:path'
 const { name, version, description, productName, devDependencies, repository, updateFeed, wingetId } = JSON.parse(
   await readFile('package.json'),
 )
+// Windows executable resources only accept four integers. Keep the full SemVer in the app and installer.
+const release = /^(\d+\.\d+\.\d+)(?:-alpha\.([1-9]\d*)(?:\.([1-9]\d?))?)?$/.exec(version)
+if (!release) throw Error('Expected a release or alpha version.')
+const [, core, alpha, patch] = release
+const revision = Number(alpha || 0) * 100 + Number(patch || 0)
+if (revision > 65535) throw Error('Alpha revision exceeds the Windows version range.')
 await writeFile(
   'dist/package.json',
   JSON.stringify({ name, version, description, productName, repository, updateFeed, wingetId, main: 'main.cjs' }),
@@ -40,6 +46,7 @@ const dirs = await packager({
   dir: 'dist',
   out: 'out',
   name: 'MyTweetDeck',
+  appVersion: core + '.' + revision,
   icon: 'dist/app.ico',
   platform: 'win32',
   arch,

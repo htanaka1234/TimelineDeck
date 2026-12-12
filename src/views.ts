@@ -100,6 +100,8 @@ export class Views {
       else if (type === 'prior' || type === 'drop') {
         if (xUrl(value)) this.report(pane, type, xUrl(value))
       } else if (type === 'key' && value === 'reload') this.command(pane.spec.key, value)
+      else if (type === 'edge' && pane.spec.mode === 'column' && pane.host.getVisible())
+        this.report(pane, type, value)
       else if (['key', 'focus', 'wheel', 'auto', 'hard', 'countdown'].includes(type))
         this.report(pane, type, value)
     })
@@ -372,14 +374,18 @@ export class Views {
       return
     }
     const [width, height] = this.win.getContentSize()
-    const left = Math.max(p.spec.mode === 'column' ? this.layout!.left : 0, b.x)
-    const visible = Math.min(b.x + b.width, width) - left
-    if (visible <= 0 || b.y < 0 || b.y >= height || b.height <= 0) {
+    // Only clip the host. X keeps its viewport and scroll position as overlays come and go.
+    const clip = b.clip ?? b
+    const left = Math.max(p.spec.mode === 'column' ? this.layout!.left : 0, clip.x)
+    const top = Math.max(0, clip.y)
+    const visible = Math.min(clip.x + clip.width, width) - left
+    const bottom = Math.min(clip.y + clip.height, height)
+    if (visible <= 0 || bottom <= top) {
       p.host.setVisible(false)
       return
     }
-    p.host.setBounds({ x: left, y: b.y, width: visible, height: Math.min(height - b.y, b.height) })
-    p.view.setBounds({ x: b.x - left, y: 0, width: b.width, height: b.height })
+    p.host.setBounds({ x: left, y: top, width: visible, height: bottom - top })
+    p.view.setBounds({ x: b.x - left, y: b.y - top, width: b.width, height: b.height })
     p.host.setVisible(this.panes.get(p.spec.key) === p)
   }
   async sync(data: Layout) {

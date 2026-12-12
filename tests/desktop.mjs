@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
+import { showTitleBar } from './titlebar.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-desktop-'))
 const executablePath = process.argv.includes('--packaged')
@@ -57,11 +58,58 @@ try {
   assert.deepEqual(await titles(), ['ホーム', '通知', '#写真部', 'ブックマーク'])
   const columns = page.locator('.column')
   const home = columns.first()
+  const edit = async (column) => {
+    await showTitleBar(column)
+    await column.locator('.head-actions button:last-child').click()
+  }
   const toggle = (name, on) => page.getByRole('switch', { name }).setChecked(on)
   const states = () => page.locator('dialog .visibility-state').allTextContents()
   await page.mouse.move(400, 300)
   await page.waitForSelector('.app.quiet')
   await snap('quiet')
+  const cards = await columns.evaluateAll((els) =>
+    els.map((el) => {
+      const { left, right, top, bottom } = el.getBoundingClientRect()
+      const feed = el.querySelector('.feed')
+      return {
+        left,
+        right,
+        top,
+        bottom,
+        feed: feed.getBoundingClientRect().height,
+        opacity: getComputedStyle(el.querySelector('.col-head')).opacity,
+        gutter: feed.offsetWidth - feed.clientWidth,
+      }
+    }),
+  )
+  for (const [i, card] of cards.entries()) {
+    if (i) assert.equal(card.left, cards[i - 1].right)
+    assert.equal(card.bottom - card.top, card.feed)
+    assert.equal(card.opacity, '0')
+    assert.equal(card.gutter, 0)
+  }
+  const feed = home.locator('.feed')
+  const full = await feed.boundingBox()
+  await showTitleBar(home)
+  assert.deepEqual(await feed.boundingBox(), full)
+  assert.equal(await home.locator('.demo-page-header').isVisible(), true)
+  await snap('title')
+  await page.mouse.move(180, 260)
+  await page.waitForSelector('.show-head', { state: 'detached' })
+  await feed.evaluate((el) => (el.scrollTop = 120))
+  const ybar = home.locator('.deck-scroll-y')
+  await ybar.waitFor()
+  assert.deepEqual(await feed.boundingBox(), full)
+  const thumb = await ybar.locator('div').boundingBox()
+  await page.mouse.move(thumb.x + 2, thumb.y + 6)
+  await page.mouse.down()
+  await page.mouse.move(thumb.x + 2, thumb.y + 90, { steps: 5 })
+  await page.mouse.up()
+  assert.ok(await feed.evaluate((el) => el.scrollTop > 120))
+  await page.mouse.move(220, 300)
+  await feed.evaluate((el) => (el.scrollTop = 0))
+  await ybar.waitFor({ state: 'hidden' })
+  console.log('Edge-to-edge columns, title overlay and draggable scroll thumb keep the same viewport')
   const left = await home.evaluate((el) => el.getBoundingClientRect().left)
   await page.locator('.drawer-edge').hover()
   await page.waitForSelector('#navigation')
@@ -102,7 +150,7 @@ try {
     'Webで検索',
   ])
   for (const on of [true, false]) {
-    await home.getByRole('button', { name: 'カラム設定' }).click()
+    await edit(home)
     await toggle('X のサイドバー', on)
     await toggle('ホームの投稿ボックス', on)
     await toggle('X のページヘッダー', !on)
@@ -130,13 +178,44 @@ try {
   }
   console.log('Demo visibility switches and state labels passed')
   await page.keyboard.press('F9')
-  const heads = page.locator('.col-head')
-  await heads.first().dragTo(heads.nth(2))
+  async function dragToBoundary(from, slot, cancel = false) {
+    await showTitleBar(columns.nth(from))
+    const target = await columns.nth(Math.min(3, slot)).boundingBox()
+    await page.mouse.down()
+    await page.mouse.move(target.x + (slot === 4 ? target.width - 6 : 6), target.y + 120, { steps: 6 })
+    const line = page.locator('.insert-before,.insert-after')
+    await line.waitFor()
+    const marker = await line.evaluate((el) => {
+      const css = getComputedStyle(el, '::after')
+      return {
+        x: el.getBoundingClientRect().left + parseFloat(css.left),
+        width: css.width,
+        outline: getComputedStyle(el).outlineStyle,
+      }
+    })
+    assert.equal(marker.x, target.x + (slot === 4 ? target.width - 3 : 0))
+    assert.equal(marker.width, '3px')
+    assert.equal(marker.outline, 'none')
+    if (cancel) await page.keyboard.press('Escape')
+    else if (slot === 3) await snap('insert')
+    await page.mouse.up()
+    await line.waitFor({ state: 'detached' })
+  }
+  await dragToBoundary(0, 4, true)
+  assert.deepEqual(await titles(), ['ホーム', '通知', '#写真部', 'ブックマーク'])
+  await dragToBoundary(0, 3)
   assert.deepEqual(await titles(), ['通知', '#写真部', 'ホーム', 'ブックマーク'])
-  await heads.nth(2).dragTo(heads.first())
+  await dragToBoundary(2, 0)
   assert.deepEqual(await titles(), ['ホーム', '通知', '#写真部', 'ブックマーク'])
   await resize(1080, 720)
   await snap('small')
+  const surface = page.locator('.surface')
+  const area = await surface.boundingBox()
+  await surface.evaluate((el) => (el.scrollLeft = 40))
+  await page.locator('.deck-scroll-x').waitFor()
+  assert.deepEqual(await surface.boundingBox(), area)
+  await surface.evaluate((el) => (el.scrollLeft = 0))
+  await page.locator('.deck-scroll-x').waitFor({ state: 'hidden' })
   await page.locator('.add-button').click()
   await snap('add')
   await click('メンション')
@@ -156,7 +235,7 @@ try {
   await click('検索')
   await click('カラムに追加')
   assert.equal((await titles()).at(-1), '富士山')
-  await page.locator('.col-head .head-actions button:last-child').last().click()
+  await edit(columns.last())
   await snap('column')
   await toggle('X のページヘッダー', false)
   await page.locator('dialog input').first().fill('静岡')
@@ -165,11 +244,11 @@ try {
   assert.equal(await columns.last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await columns.nth(2).locator('.demo-page-header').isVisible(), true)
   const original = await titles()
-  await columns.nth(2).getByRole('button', { name: 'カラム設定' }).click()
+  await edit(columns.nth(2))
   await click('カラムを複製')
   assert.deepEqual(await titles(), original.toSpliced(3, 0, original[2]))
   assert.notEqual(await columns.nth(2).getAttribute('id'), await columns.nth(3).getAttribute('id'))
-  await columns.nth(3).getByRole('button', { name: 'カラム設定' }).click()
+  await edit(columns.nth(3))
   await page.locator('dialog input').first().fill('複製した検索')
   await toggle('X のページヘッダー', false)
   await click('適用')
@@ -208,7 +287,7 @@ try {
   assert.equal(await columns.last().locator('.demo-sidebar').isVisible(), true)
   assert.equal(await columns.last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await home.locator('.demo-sidebar').isVisible(), false)
-  await page.locator('.col-head .head-actions button:last-child').last().click()
+  await edit(columns.last())
   await click('Remove column')
   await click('Remove')
   assert.equal((await titles()).at(-1), '静岡')

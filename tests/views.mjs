@@ -4,6 +4,8 @@ import path from 'node:path'
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
 import { capturePicker } from './auth-picker.mjs'
+import { showTitleBar } from './titlebar.mjs'
+import { testMedia } from './media.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
 const dir = await mkdtemp(path.resolve('.test-views-'))
 console.log('Profile:', dir)
@@ -78,7 +80,7 @@ try {
         }
         return new Response(
           `<!doctype html><title>Timeline</title><meta charset="utf-8">
-        <style>body{height:2000px}</style><header role="banner">
+        <style>body{height:2000px}[data-testid=primaryColumn]{border-inline:1px solid gray}</style><header role="banner">
         <a data-testid="AppTabBar_Profile_Link" href="/${handle}">Profile</a>
         <a data-testid="AppTabBar_Home_Link" onclick="document.body.dataset.newPosts='yes'">Home</a></header>
         <main><div data-testid="primaryColumn">
@@ -97,7 +99,10 @@ try {
       })
     })
   })
-  const click = async (name) => page.getByRole('button', { name, exact: true }).first().click()
+  const click = async (name) => {
+    if (name === 'カラム設定' || name === '再読み込み') await showTitleBar(page.locator('.column').first())
+    await page.getByRole('button', { name, exact: true }).first().click()
+  }
   async function guest(part, code, n = 0) {
     return app.evaluate(
       async ({ webContents }, [part, code, n]) => {
@@ -144,6 +149,40 @@ try {
     'undefined',
   ])
   assert.equal(await guest('home', 'document.documentElement.dataset.extension'), 'ok')
+  const viewport = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const host = BrowserWindow.getAllWindows()[0].contentView.children.find((h) => h.getVisible())
+      if (!host) return null
+      const box = host.children[0].getBounds()
+      return { width: box.width, height: box.height, clip: -box.y, top: host.getBounds().y + box.y }
+    })
+  await page.waitForSelector('.app.quiet')
+  await until(async () => (await viewport())?.clip === 2, 'Countdown should only cover 2 px')
+  const normal = await viewport()
+  await guest('home', 'window.dispatchEvent(new PointerEvent("pointermove",{clientY:20}))')
+  await until(async () => (await viewport())?.clip === 44, 'Native view covered the title bar')
+  assert.deepEqual(await viewport(), { ...normal, clip: 44 })
+  await page.mouse.move(80, 22)
+  await page.mouse.move(180, 200)
+  await until(async () => (await viewport())?.clip === 2, 'Title bar did not retract')
+  assert.deepEqual(
+    await guest(
+      'home',
+      '[innerWidth-document.documentElement.clientWidth,getComputedStyle(document.querySelector("[data-testid=primaryColumn]")).borderLeftWidth]',
+    ),
+    [0, '0px'],
+  )
+  await guest('home', 'window.scrollTo(0,120)')
+  await until(
+    () => guest('home', 'document.querySelector(".deck-scroll-y")?.hidden===false'),
+    'Scroll overlay missing',
+  )
+  await guest('home', 'window.scrollTo(0,0)')
+  await until(
+    () => guest('home', 'document.querySelector(".deck-scroll-y")?.hidden===true'),
+    'Scroll overlay stuck',
+  )
+  console.log('Native column: stable viewport, countdown, transient title and scrollbar')
   const menu = async (selected) => {
     await app.evaluate(async ({ webContents }, select) => {
       globalThis.testMenu = undefined
@@ -295,6 +334,7 @@ try {
   await click('閉じる')
   await visible('home', '.deck-prior', true)
   await visible('home', '.deck-enlarge', true)
+  await testMedia(app, guest, until)
   await click('設定')
   await click('試験機能')
   await toggle('画像と動画の拡大ボタン', false)
@@ -312,7 +352,7 @@ try {
     'document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));delete document.body.dataset.newPosts',
   )
   await page.waitForSelector('.dot.hover')
-  const progress = page.locator('.col-head .reload-progress').first()
+  const progress = page.locator('.column > .reload-progress').first()
   assert.equal(await progress.evaluate((el) => el.max), 5)
   assert.equal(await progress.evaluate((el) => el.getBoundingClientRect().height), 2)
   assert.equal(await fetchTimeline(), 'ok')
@@ -328,7 +368,7 @@ try {
     async () => await progress.evaluate((el) => el.max === 60 && el.value > 50 && el.value < 60),
     'No reload countdown',
   )
-  await page.locator('.col-head').first().hover()
+  await showTitleBar(page.locator('.column').first())
   await until(
     async () => (await progress.getAttribute('data-paused')) === 'true',
     'Header hover did not pause reload',
@@ -461,12 +501,14 @@ try {
   assert.equal(await title(), '東京の交通情報')
   await guest('demo_1/status/123', 'history.back()')
   await until(() => guest(list, '!!document.querySelector("h2")'), 'List page did not return')
+  await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
   await toggle('X のページヘッダー', false)
   await click('適用')
   await visible(list, 'header h2', false)
   await guest(list, 'document.querySelector("h2").remove(); document.title="(2) 鉄道ニュース / X"')
   await until(async () => (await title()) === '鉄道ニュース', 'List title fallback missing')
+  await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
   await page.locator('dialog input').first().fill('手動名')
   await click('適用')
@@ -477,6 +519,10 @@ try {
   await page.keyboard.press('F9')
   await page.waitForSelector('.drawer-edge')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(810, 660))
+  await page.waitForFunction(() => {
+    const surface = document.querySelector('.surface')
+    return innerWidth <= 811 && surface.scrollWidth > surface.clientWidth + 65
+  })
   await page.locator('.surface').evaluate((el) => {
     el.scrollLeft = 65
   })
@@ -484,10 +530,14 @@ try {
     app.evaluate(({ BrowserWindow }) => {
       const hosts = BrowserWindow.getAllWindows()[0].contentView.children.filter((host) => host.getVisible())
       const first = hosts.sort((a, b) => a.getBounds().x - b.getBounds().x)[0]
-      return first && { left: first.getBounds().x, width: first.children[0].getBounds().width }
+      const child = first?.children[0].getBounds()
+      return first && { left: first.getBounds().x, width: child.width, offset: child.x }
     })
   const edge = await page.locator('.drawer-edge').evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
-  await until(async () => (await firstNativeView())?.left === edge, 'A scrolled guest covered the hover edge')
+  await until(async () => {
+    const view = await firstNativeView()
+    return view?.left === edge && view.offset === -65
+  }, 'Native view did not reach the scrolled position at the hover edge')
   const before = await firstNativeView()
   await page.locator('.drawer-edge').hover()
   const right = await page.locator('#navigation').evaluate((el) => Math.ceil(el.getBoundingClientRect().right))

@@ -17,6 +17,7 @@ import {
   type Preferences,
 } from './model'
 import { scanMedia, closeMedia } from './media'
+import { overlayScrollbar } from './scrollbar'
 
 type Config = Omit<Mount, 'box'> & {
   prefs: Preferences
@@ -136,18 +137,24 @@ function listName() {
 }
 
 let activeList: string | undefined
+let scrollbar: ReturnType<typeof overlayScrollbar> | undefined
 
 function applyDisplay() {
   if (!config || !document.head) return
   const { display, mode, prefs } = config
   const column = mode === 'column'
+  if (column && !scrollbar && document.body && document.scrollingElement instanceof HTMLElement)
+    scrollbar = overlayScrollbar(document.scrollingElement)
   const kind = kindOf(location.href)
   if (kind !== 'home' || display.header) {
     for (const el of document.querySelectorAll(homeHeader)) el.removeAttribute('data-deck-home-header')
   } else if (column) markHomeHeader()
   // Remove only our own hiding rules when a switch is on. X owns its responsive layout.
   const css = [
-    'html{scrollbar-width:thin} [data-deck-active]{outline:2px solid #1d9bf0!important;outline-offset:-2px}',
+    '[data-deck-active]{outline:2px solid #1d9bf0!important;outline-offset:-2px}',
+    column
+      ? 'html{scrollbar-width:none!important;scrollbar-gutter:auto!important} [data-testid=primaryColumn]{border-inline-width:0!important}'
+      : 'html{scrollbar-width:thin}',
     prefs.fontSize && (column || mode === 'search')
       ? `[data-testid=tweetText], [data-testid=tweetText] :is(span, a) {
           font-size:${prefs.fontSize}px!important; line-height:1.55!important
@@ -312,7 +319,7 @@ function schedule() {
 function tick() {
   if (!config || config.mode !== 'column' || config.paused || config.staging || !document.body) return
   const { prefs, busy, display, url } = config
-  const input = drafting()
+  const input = drafting() || !!get('#deck-media')
   changed('editing', input ? '1' : '0')
   const base = atBase(location.href, url)
   const home = new URL(url).pathname === '/home'
@@ -436,8 +443,27 @@ function start() {
   })
   document.documentElement.addEventListener('mouseleave', () => {
     hovering = false
+    last.delete('edge')
     pointerChanged()
   })
+  // Native views receive pointer events before the renderer underneath them.
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      if (
+        config?.mode !== 'column' ||
+        e.buttons ||
+        e.pointerType === 'touch' ||
+        document.fullscreenElement ||
+        get('#deck-media')
+      )
+        return
+      const edge =
+        e.clientY < 14 ? 'top' : e.clientY < 30 ? 'title' : e.clientY >= innerHeight - 12 ? 'bottom' : ''
+      changed('edge', edge || 'body')
+    },
+    { passive: true },
+  )
 }
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
   ipc.on('config', (_, c: Config) => {
