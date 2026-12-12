@@ -80,6 +80,31 @@ let clicked: typeof position
 let held: typeof position
 let refreshOrigin: typeof position
 let anchoredTop = 0
+let lastShift: { y: number; by: number; until: number } | undefined
+function clearShift() {
+  lastShift = undefined
+}
+// X can apply the same offset one task after we have already anchored
+// the post. Undo only that exact second move, never a reader's input.
+function undoRepeatedShift() {
+  const shift = lastShift
+  if (!shift || scrollY === shift.y) return
+  clearShift()
+  if (
+    (!hovering && !overHeader) ||
+    position ||
+    refreshOrigin ||
+    config?.expanded ||
+    held?.top === undefined ||
+    held.url !== location.href ||
+    performance.now() > shift.until ||
+    Math.abs(scrollY - shift.y - shift.by) >= 1
+  )
+    return
+  const post = postFor(held)
+  if (post && Math.abs(post.getBoundingClientRect().top - held.top + shift.by) < 1)
+    window.scrollTo({ top: shift.y, behavior: 'instant' })
+}
 // X can finish an earlier request after the pointer enters. Anchor the
 // visible post, not the page's scroll offset, across insertions and reflow.
 function rememberPost(target?: Element) {
@@ -100,7 +125,13 @@ function keepPostInPlace() {
   const delta = el.getBoundingClientRect().top - held.top
   // A change in scrollY alone is intentional scrolling. Do not undo it.
   if (Math.abs(delta + scrollY - held.y) < 1) return
-  if (Math.abs(delta) >= 1) window.scrollTo({ top: scrollY + delta, behavior: 'instant' })
+  if (Math.abs(delta) >= 1) {
+    const before = scrollY
+    window.scrollTo({ top: before + delta, behavior: 'instant' })
+    lastShift = { y: scrollY, by: scrollY - before, until: performance.now() + 1800 }
+    // Catch a pending X update before paint, even if scroll events are throttled.
+    queueMicrotask(undoRepeatedShift)
+  }
   // A post held under the pointer can rejoin the live timeline when the pointer leaves.
   if (held.y <= 5 || held.y === anchoredTop) anchoredTop = scrollY
   held = readingPosition(el)
@@ -838,6 +869,7 @@ function start() {
   window.addEventListener(
     'scroll',
     () => {
+      undoRepeatedShift()
       if (scrollY !== anchoredTop) anchoredTop = 0
       rememberPost()
       if (scrollY <= 5) readingOlder = false
@@ -845,6 +877,8 @@ function start() {
     },
     { passive: true },
   )
+  for (const type of ['pointerdown', 'touchmove', 'keydown', 'wheel'])
+    window.addEventListener(type, clearShift, { capture: true, passive: true })
   window.addEventListener('touchmove', readOlder, { passive: true })
   window.addEventListener(
     'pointerdown',
@@ -861,6 +895,7 @@ function start() {
     rememberPost(document.elementFromPoint(event.clientX, event.clientY) || undefined)
   })
   document.documentElement.addEventListener('mouseleave', () => {
+    clearShift()
     hovering = false
     pointerChanged()
   })

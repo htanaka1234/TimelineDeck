@@ -314,7 +314,7 @@ try {
   )
   await restored(home)
   const bar = (col) => page.locator('#col-' + col.id + ' .reload-progress')
-  const insert = (col) =>
+  const insert = (col, delayed = false) =>
     guest(
       col,
       `(() => {
@@ -322,7 +322,9 @@ try {
     next.innerHTML='<a href="/fixture/status/'+Date.now()+'"><time>New</time></a>'
     next.style.height='170px'
     document.querySelector('main').prepend(next)
-    window.scrollBy(0,170)
+    const anchor=()=>window.scrollBy(0,170)
+    if(${delayed}) queueMicrotask(anchor)
+    else anchor()
   })()`,
     )
   for (const col of [list, live, home]) await insert(col)
@@ -333,9 +335,14 @@ try {
     )
   }
   await guest(list, 'document.documentElement.dispatchEvent(new MouseEvent("mouseenter"))')
-  await insert(list)
+  // Let the observer anchor the post first, then simulate X applying
+  // the same offset again in a separate microtask.
+  await insert(list, true)
   await wait(1300)
-  assert.equal(await guest(list, 'scrollY'), 170)
+  assert.deepEqual(
+    await guest(list, '[scrollY,document.querySelectorAll("article")[1].getBoundingClientRect().top]'),
+    [170, 0],
+  )
   await guest(list, 'document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
   await until(() => guest(list, 'scrollY===0'), 'List did not catch up after hover')
   await guest(
