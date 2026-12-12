@@ -1,5 +1,6 @@
-import { BrowserWindow, screen } from 'electron'
+import { app, BrowserWindow, nativeTheme, screen } from 'electron'
 import path from 'node:path'
+import { loadKoffi } from './visibility'
 
 // Only the local deck renderer can create a panel. X views have their own
 // deny-by-default window handler and never receive the deck's preload API.
@@ -59,7 +60,7 @@ export class PanelWindows {
           minWidth: Math.min(width, kind === 'settings' ? 680 : 480),
           minHeight: Math.min(height, 360),
           icon: path.join(__dirname, 'app.ico'),
-          backgroundColor: main.getBackgroundColor(),
+          backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1218' : '#f4f6f9',
           webPreferences: {
             contextIsolation: true,
             sandbox: true,
@@ -91,23 +92,42 @@ export class PanelWindows {
   }
 }
 
-// Windows routes moves over a draggable caption to the non-client area,
-// bypassing DOM pointer events. Keep hover and native move/snap independent.
-export function watchCaption(win: BrowserWindow) {
+// Drag regions don't reliably deliver DOM or non-client move/leave events.
+// Check the actual window under the cursor, including when a dialog covers the bar.
+export function watchCaption(win: BrowserWindow, height: () => number) {
   if (process.platform !== 'win32') return
+  const koffi = loadKoffi(app.isPackaged)
+  const user = koffi.load('user32.dll')
+  const point = koffi.struct({ x: 'int32_t', y: 'int32_t' })
+  const windowAt = user.func('WindowFromPoint', 'void *', [point])
+  const ancestor = user.func('void *GetAncestor(void *hwnd, uint32_t flags)')
+  const hwnd = win.getNativeWindowHandle().readBigUInt64LE()
   let moving = false
-  const send = (value: string) => win.webContents.send('signal', { type: 'caption', key: '', value })
-  win.hookWindowMessage(0x00a0, (hit) => {
-    // WM_NCMOUSEMOVE
-    if (moving || hit.readUInt32LE() !== 2) return // HTCAPTION
+  let previous = 'leave'
+  function send(value: string) {
+    if (value === previous) return
+    previous = value
+    win.webContents.send('signal', { type: 'caption', key: '', value })
+  }
+  const timer = setInterval(() => {
+    const bar = height()
+    if (!bar || moving || !win.isVisible() || win.isMinimized()) return send('leave')
     const cursor = screen.getCursorScreenPoint()
     const bounds = win.getContentBounds()
-    send(String(cursor.x - bounds.x))
-  })
-  win.hookWindowMessage(0x02a2, () => send('leave')) // WM_NCMOUSELEAVE
-  win.hookWindowMessage(0x00a1, () => send('leave')) // WM_NCLBUTTONDOWN
+    const x = cursor.x - bounds.x,
+      y = cursor.y - bounds.y
+    if (x < 0 || x >= bounds.width || y < 0 || y >= bar) return send('leave')
+    const target = windowAt(screen.dipToScreenPoint(cursor))
+    send(target && ancestor(target, 2) === hwnd ? String(x) : 'leave') // GA_ROOT
+  }, 50)
+  win.once('closed', () => clearInterval(timer))
+  // Transparent Windows frames omit the default title-bar double click.
+  win.hookWindowMessage(0x00a3, (hit) => {
+    if (hit.readUInt32LE() === 2) win.webContents.send('signal', { type: 'captionDoubleClick', key: '' })
+  }) // WM_NCLBUTTONDBLCLK, HTCAPTION
   win.hookWindowMessage(0x0231, () => {
     moving = true
+    send('leave')
   }) // WM_ENTERSIZEMOVE
   win.hookWindowMessage(0x0232, () => {
     moving = false

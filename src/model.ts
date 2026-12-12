@@ -282,7 +282,7 @@ export type Mount = {
   expanded?: boolean
   box: (Box & { clip?: Box }) | null
 }
-export type Layout = { mounts: Mount[]; left: number; busy: boolean; prefs: Preferences; en: boolean }
+export type Layout = { mounts: Mount[]; top: number; left: number; busy: boolean; prefs: Preferences; en: boolean }
 export type Signal = { key: string; type: string; value?: string; profile?: string }
 export type Status = 'off' | 'running' | 'scroll' | 'edit' | 'away' | 'busy' | 'hover'
 export type StoragePaths = { profile: string; session: string }

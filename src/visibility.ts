@@ -89,8 +89,12 @@ export function displayOff(koffi: Koffi, ptr: bigint) {
   if (state === 0 || state === 1 || state === 2) return state === 0 // off, on, dimmed
 }
 
+export function loadKoffi(packaged: boolean): Koffi {
+  return packaged ? require(path.join(process.resourcesPath, 'koffi.node')) : require('koffi')
+}
+
 function watchDisplay(win: BrowserWindow, packaged: boolean, display: (off: boolean) => void) {
-  const koffi: Koffi = packaged ? require(path.join(process.resourcesPath, 'koffi.node')) : require('koffi')
+  const koffi = loadKoffi(packaged)
   const user = koffi.load('user32.dll')
   const dwm = koffi.load('dwmapi.dll')
   const register = user.func(

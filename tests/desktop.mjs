@@ -56,6 +56,33 @@ try {
   await resize(1472, 910)
   await page.mouse.move(420, 10)
   await snap('deck')
+  // Read rendered pixels. Hiding the controls alone still leaves an opaque window.
+  const barAlpha = () =>
+    app.evaluate(async ({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      const image = await win.webContents.capturePage({ x: 0, y: 0, width: win.getContentSize()[0], height: 50 })
+      const { width, height } = image.getSize()
+      const bits = image.toBitmap()
+      const sample = (x, y) => bits[4 * (y * width + x) + 3]
+      return [
+        sample(350, 11),
+        sample(18, 11),
+        sample(Math.floor(width / 2), 11),
+        sample(width - 28, 11),
+        sample(24, height - 1),
+      ]
+    })
+  async function checkGlass() {
+    if (process.platform !== 'win32') return
+    const [gap, sidebar, search, controls, column] = await barAlpha()
+    assert.equal(gap, 0, 'The space between controls should always be transparent')
+    assert.ok(
+      [sidebar, search, controls].every((a) => a > 0 && a < 255),
+      'Controls should be translucent',
+    )
+    assert.equal(column, 255, 'Timeline should remain opaque')
+  }
+  await checkGlass()
   const boundsWithToolbar = await page.locator('.surface').boundingBox()
   assert.deepEqual(await titles(), ['ホーム', '通知', '#写真部', 'ブックマーク'])
   const columns = page.locator('.column')
@@ -79,6 +106,7 @@ try {
   )
   assert.equal(await page.evaluate(() => document.elementFromPoint(90, 20)?.className), 'reveal-tools')
   if (process.platform === 'win32') {
+    assert.deepEqual(await barAlpha(), [0, 0, 0, 0, 255], 'Only the hidden toolbar should be transparent')
     // Check what Windows will actually drag, including the hidden search field and buttons.
     const { default: koffi } = await import('koffi')
     const hitTest = koffi
@@ -191,6 +219,7 @@ try {
   await page.mouse.move(635, 20)
   await page.waitForTimeout(350)
   assert.equal(await page.locator('.topbar').isVisible(), true)
+  await checkGlass()
   await page.mouse.move(450, 300)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
   const quick = page.getByRole('searchbox', { name: 'X を検索' })

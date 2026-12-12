@@ -7,11 +7,11 @@ const { name, version, description, productName, devDependencies, repository, up
   await readFile('package.json'),
 )
 // Windows executable resources only accept four integers. Keep the full SemVer in the app and installer.
-const release = /^(\d+\.\d+\.\d+)(?:-alpha\.([1-9]\d*)(?:\.([1-9]\d?))?)?$/.exec(version)
+const release = /^(\d+\.\d+\.\d+)(?:-alpha\.([1-9]\d*)(?:\.([1-9])(?:\.?(\d))?)?)?$/.exec(version)
 if (!release) throw Error('Expected a release or alpha version.')
-const [, core, alpha, patch] = release
-// α2.3 follows α2.21. Reserve the last digit for hotfixes (230, 231, ...).
-const revision = Number(alpha || 0) * 100 + Number(patch?.padEnd(2, '0') || 0)
+const [, core, alpha = '0', minor = '0', hotfix = '0'] = release
+// Preserve the old α2.21 spelling while accepting α2.3.1 (221, 230, 231).
+const revision = Number(alpha + minor + hotfix)
 if (revision > 65535) throw Error('Alpha revision exceeds the Windows version range.')
 await writeFile(
   'dist/package.json',

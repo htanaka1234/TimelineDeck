@@ -180,6 +180,7 @@ function useWebViews(
       const boundary = rail.current || document.querySelector('.drawer-edge')
       window.deck.sync({
         mounts,
+        top: Math.round(node.getBoundingClientRect().top),
         left: Math.ceil(boundary?.getBoundingClientRect().right || 0),
         busy: panels.some(({ panel }) => panel.mode === 'search' || panel.mode === 'compose'),
         prefs: state.prefs,
@@ -664,7 +665,9 @@ function App({ boot }: { boot: Boot }) {
   }
   function signal({ key, type, value = '', profile: who }: Signal) {
     const panel = panels.find((entry) => entry.key === key)?.panel
-    if (type === 'caption') {
+    if (type === 'captionDoubleClick') {
+      if (toolbar) void window.deck.tools('maximize')
+    } else if (type === 'caption') {
       if (value === 'leave') {
         cancelReveal('')
         if (overToolbar.current) hideLater()

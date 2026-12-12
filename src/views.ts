@@ -12,6 +12,7 @@ import path from 'node:path'
 import { isHandle, listId, validId, webUrl, xUrl, type Layout, type Mount, type Signal } from './model'
 import { Extensions } from './extensions'
 import { watchVisibility } from './visibility'
+import { watchCaption } from './windows'
 
 type Pane = {
   spec: Mount
@@ -60,6 +61,7 @@ export class Views {
     private saveMedia: (format: string, data: unknown) => Promise<string>,
     test = false,
   ) {
+    watchCaption(win, () => (this.paused ? 0 : (this.layout?.top ?? 0)))
     watchVisibility(
       win,
       (paused, coveredOnly) => {

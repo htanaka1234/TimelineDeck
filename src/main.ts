@@ -15,7 +15,7 @@ import {
 import { readSettings, prepareStorage, writeSettings } from './storage'
 import { Extensions } from './extensions'
 import { Views } from './views'
-import { PanelWindows, watchCaption } from './windows'
+import { PanelWindows } from './windows'
 import { fetchBytes, githubRepo, portableAsset, unpackPortable } from './archive'
 
 const index = path.join(__dirname, 'index.html')
@@ -192,6 +192,7 @@ async function portableUpdate(install: boolean) {
 }
 async function launch() {
   const setup = installer || storageError
+  const transparent = isWin && !setup
   Menu.setApplicationMenu(null)
   win = new BrowserWindow({
     width: setup ? 660 : 1510,
@@ -200,7 +201,8 @@ async function launch() {
     minHeight: 560,
     show: !test,
     alwaysOnTop: !setup && state.prefs.alwaysOnTop,
-    backgroundColor: dark() ? '#0e1218' : '#f4f6f9',
+    transparent,
+    backgroundColor: transparent ? '#00000000' : dark() ? '#0e1218' : '#f4f6f9',
     icon: path.join(__dirname, 'app.ico'),
     title: 'My TweetDeck',
     frame: !isWin || setup,
@@ -302,7 +304,6 @@ async function launch() {
   }
   const windows = new PanelWindows(win, test, (child) => views.detach(child))
   panels = windows
-  watchCaption(win)
   const extensions = new Extensions(path.join(storage.profile, 'extensions'), () => windows.settings)
   const views = new Views(win, windows.children, extensions, open, saveMedia, test)
   const updateMaximized = () =>
