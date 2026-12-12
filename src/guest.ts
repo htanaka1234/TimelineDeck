@@ -443,7 +443,7 @@ function start() {
   })
   document.documentElement.addEventListener('mouseleave', () => {
     hovering = false
-    last.delete('edge')
+    if (config?.mode === 'column') changed('edge', 'leave')
     pointerChanged()
   })
   // Native views receive pointer events before the renderer underneath them.
@@ -459,8 +459,8 @@ function start() {
       )
         return
       const edge =
-        e.clientY < 14 ? 'top' : e.clientY < 30 ? 'title' : e.clientY >= innerHeight - 12 ? 'bottom' : ''
-      changed('edge', edge || 'body')
+        e.clientY < 14 ? 'top' : e.clientY < 30 ? 'title' : e.clientY >= innerHeight - 12 ? 'bottom' : 'body'
+      changed('edge', e.clientY < 30 ? edge + ':' + Math.round(e.clientX / 4) * 4 : edge)
     },
     { passive: true },
   )

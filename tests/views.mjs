@@ -159,6 +159,12 @@ try {
   await page.waitForSelector('.app.quiet')
   await until(async () => (await viewport())?.clip === 2, 'Countdown should only cover 2 px')
   const normal = await viewport()
+  await guest(
+    'home',
+    'for (const clientY of [20,90]) window.dispatchEvent(new PointerEvent("pointermove",{clientY}))',
+  )
+  await wait(320)
+  assert.deepEqual(await viewport(), normal)
   await guest('home', 'window.dispatchEvent(new PointerEvent("pointermove",{clientY:20}))')
   await until(async () => (await viewport())?.clip === 44, 'Native view covered the title bar')
   assert.deepEqual(await viewport(), { ...normal, clip: 44 })

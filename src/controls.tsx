@@ -282,8 +282,8 @@ export function Help({ close }: { close: () => void }) {
       ))}
       <p className="hint">
         {t(
-          'カラム上端にポインターを合わせるとタイトルバーが現れます。青い線の位置へドラッグして並べ替え、ダブルクリックで再読み込みできます。X の URL や .url ファイルをドロップするとカラムを追加できます。',
-          'Move to the top of a column to show its title bar. Drag it to the blue insertion line or double-click to reload. Drop X links or .url shortcuts to add columns.',
+          'カラム上端付近でポインターを少し止めるとタイトルバーが現れます。青い線の位置へドラッグして並べ替え、ダブルクリックで再読み込みできます。X の URL や .url ファイルをドロップするとカラムを追加できます。',
+          'Hover near the top of a column to show its title bar. Drag it to the blue insertion line or double-click to reload. Drop X links or .url shortcuts to add columns.',
         )}
       </p>
     </Modal>

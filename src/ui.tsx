@@ -198,6 +198,12 @@ function App({ boot }: { boot: Boot }) {
   const hideTimer = useRef(0)
   const [selected, select] = useState<Record<string, string>>({})
   const [head, setHead] = useState('')
+  const waiting = useRef<{ key: string; x: number; timer: number } | null>(null)
+  function cancelTitle(key?: string) {
+    if (!waiting.current || (key && key !== waiting.current.key)) return
+    clearTimeout(waiting.current.timer)
+    waiting.current = null
+  }
   const [drag, setDrag] = useState('')
   const [insertion, setInsertion] = useState<number | null>(null)
   const grab = useRef<{ x: number; y: number; pointer: number } | null>(null)
@@ -261,8 +267,17 @@ function App({ boot }: { boot: Boot }) {
   const command = window.deck.command
   useWebViews(state, panel, en, expanded, drawer, insertion, rail, surface)
   useEffect(() => {
-    if (panel) setHead('')
-  }, [panel])
+    function dismiss() {
+      cancelTitle()
+      setHead('')
+    }
+    dismiss()
+    window.addEventListener('blur', dismiss)
+    return () => {
+      window.removeEventListener('blur', dismiss)
+      cancelTitle()
+    }
+  }, [panel, expanded, state.active, toolbar, drag])
   useEffect(() => {
     document.documentElement.lang = en ? 'en' : 'ja'
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -382,13 +397,28 @@ function App({ boot }: { boot: Boot }) {
     setDrag('')
     setInsertion(null)
   }
-  function edge(key: string, where: string) {
+  function edge(key: string, location: string) {
     if (panel || drag) return
+    const [where, position] = location.split(':')
+    if (where === 'leave') return cancelTitle(key)
     if (where === 'body' || where === 'bottom') {
+      cancelTitle()
       setHead('')
       if (where === 'bottom') scrollX.current?.show()
-    } else if (where === 'top' && !toolbar) reveal()
-    else if (where === 'top' || where === 'title') setHead(key)
+    } else if (where === 'top' && !toolbar) {
+      cancelTitle()
+      reveal()
+    } else if ((where === 'top' || where === 'title') && head !== key) {
+      // Ignore flyovers, but allow slight hand movement while aiming for the title.
+      const x = Number(position)
+      if (waiting.current?.key === key && Math.abs(waiting.current.x - x) <= 6) return
+      cancelTitle()
+      const timer = window.setTimeout(() => {
+        waiting.current = null
+        setHead(key)
+      }, 200)
+      waiting.current = { key, x, timer }
+    }
   }
   function reload(key: string) {
     if (!offline) {
@@ -923,12 +953,16 @@ function App({ boot }: { boot: Boot }) {
         style={!enlarged ? { flex: c.width ? '0 0 ' + c.width + 'px' : '1 0 var(--column-width)' } : undefined}
         onMouseDown={() => setFocus(c.id)}
         onPointerMove={(e) => {
-          if (e.buttons || drag || e.pointerType === 'touch') return
+          if (e.buttons || drag || e.pointerType === 'touch') return cancelTitle(c.id)
           const y = e.clientY - e.currentTarget.getBoundingClientRect().top
-          if (y < 30) edge(c.id, y < 14 ? 'top' : 'title')
-          else if (head === c.id && !(e.target as Element).closest('.col-head')) setHead('')
+          if (y < 30) edge(c.id, (y < 14 ? 'top:' : 'title:') + e.clientX)
+          else {
+            cancelTitle(c.id)
+            if (head === c.id && !(e.target as Element).closest('.col-head')) setHead('')
+          }
         }}
         onPointerLeave={() => {
+          cancelTitle(c.id)
           if (head === c.id && !drag) setHead('')
         }}
       >

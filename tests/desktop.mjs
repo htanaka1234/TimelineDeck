@@ -90,6 +90,19 @@ try {
   }
   const feed = home.locator('.feed')
   const full = await feed.boundingBox()
+  const flashed = await home.evaluate(async (el) => {
+    const { left, top } = el.getBoundingClientRect()
+    const move = (y) =>
+      el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: left + 65, clientY: top + y }))
+    move(22)
+    await new Promise((resolve) => setTimeout(resolve, 70))
+    const visible = el.classList.contains('show-head')
+    move(90)
+    return visible
+  })
+  assert.equal(flashed, false)
+  await page.waitForTimeout(320)
+  assert.equal(await home.locator('.col-head').evaluate((el) => getComputedStyle(el).opacity), '0')
   await showTitleBar(home)
   assert.deepEqual(await feed.boundingBox(), full)
   assert.equal(await home.locator('.demo-page-header').isVisible(), true)

@@ -1,7 +1,7 @@
 import { packager } from '@electron/packager'
 import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 const { name, version, description, productName, devDependencies, repository, updateFeed, wingetId } = JSON.parse(
   await readFile('package.json'),
@@ -47,6 +47,8 @@ const dirs = await packager({
   out: 'out',
   name: 'MyTweetDeck',
   appVersion: core + '.' + revision,
+  // Packager copies appVersion into the staged manifest. Electron needs the original version there.
+  beforeAsar: [({ buildPath }) => copyFile('dist/package.json', path.join(buildPath, 'package.json'))],
   icon: 'dist/app.ico',
   platform: 'win32',
   arch,
