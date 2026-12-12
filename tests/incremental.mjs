@@ -92,6 +92,14 @@ try {
             const op=location.pathname==='/search'?'SearchTimeline':'ListLatestTweetsTimeline'
             const r=await fetch(location.pathname==='/home'?'/fixture/new':'/i/api/graphql/fixture/'+op+'?cursor=top')
             updates++
+            // Mount Home with the first response, before another five-second
+            // tick can choose a second wheel gesture while the link is absent.
+            if(location.pathname==='/home' && updates===1){
+              const link=document.createElement('a')
+              link.dataset.testid='AppTabBar_Home_Link'
+              link.onclick=()=>fetch('/i/api/graphql/fixture/HomeLatestTimeline').then(()=>renderBatch('New post'))
+              document.body.append(link)
+            }
             // Subsequent returns to the top, including a cancelled gesture,
             // have already received this post.
             if(location.pathname!=='/home' && !window.empty && updates===1) renderBatch(await r.text())
@@ -288,6 +296,22 @@ try {
     'Home did not fetch at the initial position',
     16000,
   )
+  // Verify each Home action separately before exercising unsolicited insertions.
+  await revealAtTop(home)
+  assert.equal(await guest(home, 'events.length'), 2, 'Home link caused a duplicate wheel request')
+  await guest(
+    home,
+    'void (document.querySelector("a[data-testid=AppTabBar_Home_Link]").onclick=()=>history.replaceState({}, "", "/home"))',
+  )
+  await until(
+    () => guest(home, 'events.length>=4 && scrollY===0'),
+    'Inactive Home link suppressed fallback',
+    15000,
+  )
+  await guest(
+    home,
+    'void (document.querySelector("a[data-testid=AppTabBar_Home_Link]").onclick=()=>fetch("/i/api/graphql/fixture/HomeLatestTimeline"))',
+  )
   await restored(home)
   const bar = (col) => page.locator('#col-' + col.id + ' .reload-progress')
   const insert = (col) =>
@@ -301,17 +325,6 @@ try {
     window.scrollBy(0,170)
   })()`,
     )
-  // A working Home link should initiate the request itself without a second wheel.
-  await guest(
-    home,
-    `(() => {
-    const link=document.createElement('a')
-    link.dataset.testid='AppTabBar_Home_Link'
-    link.onclick=()=>fetch('/i/api/graphql/fixture/HomeLatestTimeline').then(()=>renderBatch("New post"))
-    document.body.append(link)
-  })()`,
-  )
-  const homeUpdate = revealAtTop(home)
   for (const col of [list, live, home]) await insert(col)
   for (const col of [list, live, home]) {
     await until(
@@ -335,22 +348,7 @@ try {
   })()`,
   )
   await until(() => guest(live, '!!window.opened && scrollY===0'), 'Search did not reveal the new-post notice')
-  await homeUpdate
-  assert.equal(await guest(home, 'events.length'), 2, 'Home link caused a duplicate wheel request')
-  await guest(
-    home,
-    'void (document.querySelector("a[data-testid=AppTabBar_Home_Link]").onclick=()=>history.replaceState({}, "", "/home"))',
-  )
-  await until(
-    () => guest(home, 'events.length>=4 && scrollY===0'),
-    'Inactive Home link suppressed fallback',
-    15000,
-  )
-  await restored(home)
-  await guest(
-    home,
-    'void (document.querySelector("a[data-testid=AppTabBar_Home_Link]").onclick=()=>fetch("/i/api/graphql/fixture/HomeLatestTimeline"))',
-  )
+  await restored(live)
   console.log('Home startup, fallback, delayed insertions, notice and hover handling passed')
 
   // X first compensates part of a batch, then recomputes the height again
