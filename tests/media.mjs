@@ -2,6 +2,18 @@ import assert from 'node:assert/strict'
 
 export async function testMedia(app, guest, until) {
   const inspect = (code) => guest('home', code)
+  const page = await app.firstWindow()
+  async function hoverDuringMedia() {
+    const view = page.locator('.column.expanded .web')
+    await view.waitFor()
+    const box = await view.boundingBox()
+    await page.mouse.move(box.x + 80, box.y + 22)
+    await page.waitForTimeout(430)
+    assert.equal(await page.locator('.surface.show-head').count(), 0)
+    assert.equal(await page.locator('.col-head:visible').count(), 0)
+    assert.deepEqual(await view.locator('.web-clip').boundingBox(), box)
+    await page.mouse.move(box.x + 80, box.y + 250)
+  }
   const timeline = 'fetch("/i/api/graphql/demo/HomeLatestTimeline").then(r=>r.text()).catch(()=>"paused")'
   const width = await inspect('innerWidth')
   async function input(selector, key) {
@@ -92,6 +104,7 @@ export async function testMedia(app, guest, until) {
   await input('#second .deck-enlarge')
   await current(2, 3, '#deck-media > img[alt=second]')
   await until(() => inspect(`innerWidth>${width}`), 'Gallery did not expand')
+  await hoverDuringMedia()
   assert.equal(await inspect(timeline), 'paused')
   assert.equal(await guest('notifications', timeline), 'ok')
   await inspect('document.querySelector("article").style.marginTop="650px";window.scrollTo(0,10)')
@@ -138,6 +151,7 @@ export async function testMedia(app, guest, until) {
   )
   await input('#second .deck-enlarge')
   await videoFrame(2)
+  await hoverDuringMedia()
   assert.equal(await inspect(timeline), 'paused')
   assert.equal(
     await inspect('document.querySelector("article video:popover-open")===fixtureVideo && !fixtureVideo.paused'),

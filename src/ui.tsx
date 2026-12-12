@@ -520,7 +520,7 @@ function App({ boot }: { boot: Boot }) {
   function edge(key: string, location: string) {
     // Repositioning X while scrolling can send delayed mouse moves. Only the
     // captured pointer can finish the scrollbar drag.
-    if (panel || drag || scrollX.current?.dragging) return
+    if (panel || expanded || drag || scrollX.current?.dragging) return
     const [where, position] = location.split(':')
     if (where === 'leave') return cancelReveal(key)
     if (where !== 'bottom') scrollX.current?.leave()

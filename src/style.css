@@ -518,15 +518,12 @@ kbd {
   position: fixed;
   inset: var(--bar) 0 0 var(--rail);
 }
-.column.expanded .col-head {
-  position: fixed;
-  inset: var(--bar) 0 auto var(--rail);
-}
+.surface:has(.expanded) .col-head,
 .app:has(.expanded) .deck-scroll-x {
   display: none;
 }
 .column.expanded .web-clip {
-  bottom: 0;
+  inset: 0;
 }
 .col-head {
   position: absolute;

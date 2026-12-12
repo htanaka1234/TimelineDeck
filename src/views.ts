@@ -270,7 +270,7 @@ export class Views {
       let lastSent = 0
       wc.on('before-mouse-event', (_, { type, x, y, modifiers }) => {
         const box = pane.spec.box
-        if (!box || !host.getVisible() || pane.viewer || fullscreen) return
+        if (!box || !host.getVisible() || pane.viewer || pane.spec.expanded || fullscreen) return
         if (type === 'mouseLeave') {
           previous = ''
           this.report(pane, 'edge', 'leave')
