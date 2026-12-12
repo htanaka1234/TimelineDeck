@@ -104,10 +104,10 @@ export class Views {
       } else if (type === 'prior' || type === 'drop') {
         if (xUrl(value)) this.report(pane, type, xUrl(value))
       } else if (type === 'key' && value === 'reload') this.command(pane.spec.key, value)
-      else if (type === 'edge' && pane.spec.mode === 'column' && pane.host.getVisible())
+      else if (['key', 'focus', 'wheel', 'auto', 'hard', 'countdown'].includes(type)) {
+        if (type === 'key' && (value === 'search' || value === 'toolbar')) this.win.webContents.focus()
         this.report(pane, type, value)
-      else if (['key', 'focus', 'wheel', 'auto', 'hard', 'countdown'].includes(type))
-        this.report(pane, type, value)
+      }
     })
     ipcMain.handle('save-media', async (e, format: string, data: unknown) => {
       const pane = this.find(e.sender)
@@ -262,6 +262,30 @@ export class Views {
       }
     })
     wc.on('focus', () => this.report(pane, 'focus'))
+    // X is a separate native view. Its DOM can miss pointer events while it is
+    // rendering, navigating or swapping after a reload. Observe the mouse first.
+    let fullscreen = false
+    if (spec.mode === 'column') {
+      let previous = ''
+      let lastSent = 0
+      wc.on('before-mouse-event', (_, { type, x, y, modifiers }) => {
+        const box = pane.spec.box
+        if (!box || !host.getVisible() || pane.viewer || fullscreen) return
+        if (type === 'mouseLeave') {
+          previous = ''
+          this.report(pane, 'edge', 'leave')
+          return
+        }
+        if (type !== 'mouseMove' || modifiers?.some((m) => m.toLowerCase().endsWith('buttondown'))) return
+        const edge =
+          y < 30 ? (y < 14 ? 'top:' : 'title:') + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
+        const now = Date.now()
+        if (edge === previous && (edge === 'body' || now - lastSent < 150)) return
+        previous = edge
+        lastSent = now
+        this.report(pane, 'edge', edge)
+      })
+    }
     wc.on('did-start-loading', () => this.report(pane, 'loading', '1'))
     wc.on('did-stop-loading', () => {
       this.report(pane, 'loading', '0')
@@ -314,9 +338,11 @@ export class Views {
       this.configure()
     })
     wc.on('enter-html-full-screen', () => {
+      fullscreen = true
       if (this.layout?.prefs.zoomVideo) this.report(pane, 'expand', '1')
     })
     wc.on('leave-html-full-screen', () => {
+      fullscreen = false
       if (!pane.viewer) this.report(pane, 'expand', '0')
     })
     const history = current?.view.webContents.navigationHistory

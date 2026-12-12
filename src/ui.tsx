@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import {
   ArrowLeft,
+  Check,
   ChevronDown,
+  ChevronRight,
   CloudOff,
   ExternalLink,
   Feather,
@@ -46,6 +48,7 @@ import {
   xUrl,
   type Boot,
   type Column,
+  type Deck,
   type Mount,
   type Profile,
   type Signal,
@@ -84,11 +87,20 @@ function useWebViews(
   panel: Panel | null,
   en: boolean,
   expanded: string,
-  drawer: boolean,
-  insertion: number | null,
+  results: Column | null,
+  overlays: {
+    drawer: boolean
+    sidebar: boolean
+    toolbar: boolean
+    head: string
+    drag: string
+    scrolling: boolean
+    insertion: number | null
+  },
   rail: React.RefObject<HTMLElement | null>,
   surface: React.RefObject<HTMLDivElement | null>,
 ) {
+  const { drawer, sidebar, toolbar, head, drag, scrolling, insertion } = overlays
   useLayoutEffect(() => {
     function bounds(el: Element) {
       const r = el.getBoundingClientRect()
@@ -101,8 +113,11 @@ function useWebViews(
       const el = document.getElementById('web-' + key)
       if (!el) return null
       const box = bounds(el)
-      const clip = el.querySelector('.web-clip')
-      return box.width && box.height ? { ...box, clip: clip ? bounds(clip) : undefined } : null
+      const cutout = el.querySelector('.web-clip')
+      const clip = cutout ? bounds(cutout) : undefined
+      if (clip && results && !expanded)
+        clip.width = Math.min(clip.width, Math.round(node.getBoundingClientRect().right) - clip.x)
+      return box.width && box.height ? { ...box, clip } : null
     }
     function sync() {
       const mounts: Mount[] = []
@@ -120,6 +135,15 @@ function useWebViews(
               box: active ? rect(c.id) : null,
             })
           }
+      if (results && state.profiles.some((p) => p.id === results.profile))
+        mounts.push({
+          key: 'quick',
+          profile: results.profile,
+          url: results.url,
+          mode: 'search',
+          display: defaults,
+          box: !panel && !expanded ? rect('quick') : null,
+        })
       if (panel?.mode === 'login')
         mounts.push({
           key: 'login',
@@ -168,6 +192,7 @@ function useWebViews(
     document.querySelectorAll('.web,.web-clip').forEach((el) => observer.observe(el))
     node.addEventListener('scroll', sync)
     window.addEventListener('resize', sync)
+    // Clip native views as soon as controls appear, even if no resize is delivered.
     const frame = requestAnimationFrame(sync)
     sync()
     return () => {
@@ -176,7 +201,7 @@ function useWebViews(
       window.removeEventListener('resize', sync)
       observer.disconnect()
     }
-  }, [state, panel, en, expanded, drawer, insertion])
+  }, [state, panel, en, expanded, results, drawer, sidebar, toolbar, head, drag, scrolling, insertion])
 }
 
 function App({ boot }: { boot: Boot }) {
@@ -190,7 +215,12 @@ function App({ boot }: { boot: Boot }) {
   const [expanded, setExpanded] = useState('')
   const [sidebar, setSidebar] = useState(false)
   const [preview, setPreview] = useState(false)
+  const [navigation, setNavigation] = useState<'columns' | 'add' | 'decks'>('columns')
   const drawer = sidebar || (preview && !panel)
+  useEffect(() => {
+    if (!drawer || panel) setNavigation('columns')
+    if (panel) setPreview(false)
+  }, [drawer, panel])
   function toggleSidebar() {
     setPreview(false)
     setSidebar((open) => !open)
@@ -211,20 +241,25 @@ function App({ boot }: { boot: Boot }) {
   const [grab, setGrab] = useState<{ key: string; x: number; y: number; pointer: number } | null>(null)
   const dragged = useRef(false)
   const [toast, setToast] = useState('')
+  const searchInput = useRef<HTMLInputElement>(null)
+  const [quickText, setQuickText] = useState('')
+  const [results, setResults] = useState<Column | null>(null)
   const [query, setQuery] = useState('')
   const [latest, setLatest] = useState(true)
   const [pending, setPending] = useState('')
   const rail = useRef<HTMLElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const scrollX = useRef<ReturnType<typeof overlayScrollbar> | null>(null)
+  const [scrolling, setScrolling] = useState(false)
   useLayoutEffect(() => {
-    const bar = overlayScrollbar(surface.current!, true)
+    const bar = overlayScrollbar(surface.current!, true, setScrolling)
     scrollX.current = bar
     return () => bar.dispose()
   }, [])
   const toastTimer = useRef(0)
   const deck = state.decks.find((d) => d.id === state.active)!
   const { columns } = deck
+  useLayoutEffect(() => scrollX.current?.refresh(), [columns])
   const index = Math.max(
     columns.findIndex((c) => c.id === focus),
     0,
@@ -234,11 +269,25 @@ function App({ boot }: { boot: Boot }) {
   const offline = !state.profiles.length
   const { prefs } = state
   const toolbar = !!prefs.pinToolbar || revealed || !columns.length
-  const reveal = useCallback(() => {
+  const hideLater = useCallback((delay = 160) => {
+    window.clearTimeout(hideTimer.current)
+    hideTimer.current = window.setTimeout(() => {
+      if (document.activeElement !== searchInput.current && !document.querySelector('.topbar:hover'))
+        setRevealed(false)
+    }, delay)
+  }, [])
+  const holdToolbar = useCallback(() => {
     setRevealed(true)
     window.clearTimeout(hideTimer.current)
-    hideTimer.current = window.setTimeout(() => setRevealed(false), 3200)
   }, [])
+  const reveal = useCallback(
+    (hover = false) => {
+      holdToolbar()
+      // Replacing the edge target under the pointer can skip pointerleave entirely.
+      hideLater(hover ? 160 : 3200)
+    },
+    [holdToolbar, hideLater],
+  )
   useEffect(() => {
     reveal()
     return () => window.clearTimeout(hideTimer.current)
@@ -267,19 +316,37 @@ function App({ boot }: { boot: Boot }) {
     setPages((prev) => ({ ...prev, [key]: { ...prev[key], ...change } }))
   const page = (key: string) => pages[key] || empty
   const command = window.deck.command
-  useWebViews(state, panel, en, expanded, drawer, insertion, rail, surface)
+  useWebViews(
+    state,
+    panel,
+    en,
+    expanded,
+    results,
+    { drawer, sidebar, toolbar, head, drag, scrolling, insertion },
+    rail,
+    surface,
+  )
   useEffect(() => {
     function dismiss() {
       cancelTitle()
       setHead('')
     }
     dismiss()
-    window.addEventListener('blur', dismiss)
+    function cancelInteraction() {
+      dismiss()
+      stopDrag()
+      setPreview(false)
+      hideLater()
+    }
+    window.addEventListener('blur', cancelInteraction)
     return () => {
-      window.removeEventListener('blur', dismiss)
+      window.removeEventListener('blur', cancelInteraction)
       cancelTitle()
     }
   }, [panel, expanded, state.active, toolbar, drag])
+  useEffect(() => {
+    if (results && account(state, results.profile).id !== results.profile) setResults(null)
+  }, [state.profiles, results])
   useEffect(() => {
     document.documentElement.lang = en ? 'en' : 'ja'
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -354,6 +421,33 @@ function App({ boot }: { boot: Boot }) {
     setPage('search', { location: '', error: '' })
     setPanel({ mode: 'search', profile: who, url: url || (q ? xUrl(q) || queryUrl(q, true) : ''), prior })
   }
+  function quickSearch() {
+    const q = quickText.trim()
+    if (!q) return searchInput.current?.focus()
+    const url = xUrl(q) || queryUrl(q, true)
+    if (results?.profile === profile.id && results.url === url && !offline) command('quick', 'base')
+    setPage('quick', { location: '', error: '' })
+    setResults(makeColumn(profile, 'url', defaults, url))
+    if (expanded) command(expanded, 'escape')
+    setExpanded('')
+    searchInput.current?.blur()
+  }
+  function searchOptions() {
+    setQuery(quickText.trim())
+    setLatest(true)
+    setPanel({ mode: 'search', profile: profile.id, url: '' })
+  }
+  function saveDecks(decks: Deck[], active: string) {
+    setState({ ...state, decks, active })
+    if (expanded) command(expanded, 'escape')
+    setExpanded('')
+    setFocus('')
+    setResults(null)
+    setNavigation('columns')
+    setPreview(false)
+    surface.current?.scrollTo({ left: 0 })
+    close()
+  }
   function add(column: Column, remember = true) {
     setState((s) => ({
       ...s,
@@ -409,7 +503,7 @@ function App({ boot }: { boot: Boot }) {
       if (where === 'bottom') scrollX.current?.show()
     } else if (where === 'top' && !toolbar) {
       cancelTitle()
-      reveal()
+      reveal(true)
     } else if ((where === 'top' || where === 'title') && head !== key) {
       // Ignore flyovers, but allow slight hand movement while aiming for the title.
       const x = Number(position)
@@ -456,12 +550,17 @@ function App({ boot }: { boot: Boot }) {
         return
       }
       if (panel) close()
+      else if (document.activeElement === searchInput.current) {
+        searchInput.current?.blur()
+        setResults(null)
+      } else if (navigation !== 'columns') setNavigation('columns')
+      else if (expanded) {
+        command(expanded, 'escape')
+        setExpanded('')
+      } else if (results) setResults(null)
       else if (drawer) {
         setPreview(false)
         setSidebar(false)
-      } else if (expanded) {
-        command(expanded, 'escape')
-        setExpanded('')
       }
       return
     }
@@ -479,9 +578,9 @@ function App({ boot }: { boot: Boot }) {
       return
     }
     if (action === 'sidebar' || action === 'toolbar') {
-      if (action === 'sidebar') toggleSidebar()
+      if (action === 'sidebar') return toggleSidebar()
       reveal()
-      if (action === 'toolbar') requestAnimationFrame(() => document.getElementById('toggle-sidebar')?.focus())
+      requestAnimationFrame(() => document.getElementById('toggle-sidebar')?.focus())
       return
     }
     if (action === 'compose') {
@@ -493,7 +592,11 @@ function App({ boot }: { boot: Boot }) {
       return
     }
     if (action === 'search' || (action === 'find' && !selected[key])) {
-      search()
+      holdToolbar()
+      requestAnimationFrame(() => {
+        searchInput.current?.focus()
+        searchInput.current?.select()
+      })
       return
     }
     if (!columns.length) return
@@ -573,7 +676,7 @@ function App({ boot }: { boot: Boot }) {
     } else if (type === 'hard') {
       setPage(key, value === 'paused' ? { hardPaused: true } : { hardPaused: false, hard: value })
     } else if (['auto', 'countdown', 'location', 'loading', 'error'].includes(type)) {
-      if (type === 'location' && prefs.zoomImage && key !== 'compose' && key !== 'search') {
+      if (type === 'location' && prefs.zoomImage && columns.some((c) => c.id === key)) {
         if (/\/status\/\d+\/photo\/\d+/.test(value)) setExpanded(key)
         else if (expanded === key) setExpanded('')
       }
@@ -602,11 +705,11 @@ function App({ boot }: { boot: Boot }) {
     window.addEventListener('keydown', listener)
     return () => window.removeEventListener('keydown', listener)
   })
-  function guest(key: string) {
+  function guest(key: string, column = false) {
     const p = page(key)
     return (
       <div className="web" id={'web-' + key}>
-        {key !== 'login' && key !== 'compose' && key !== 'search' && <span className="web-clip" />}
+        {column && <span className="web-clip" />}
         {p.error ? (
           <div className="empty">
             <CloudOff size={32} />
@@ -628,19 +731,7 @@ function App({ boot }: { boot: Boot }) {
       case 'add':
         return <AddColumn state={state} close={close} current={profile} add={add} />
       case 'decks':
-        return (
-          <Decks
-            state={state}
-            close={close}
-            save={(decks, active) => {
-              setState({ ...state, decks, active })
-              setExpanded('')
-              setFocus('')
-              surface.current?.scrollTo({ left: 0 })
-              close()
-            }}
-          />
-        )
+        return <Decks state={state} close={close} save={saveDecks} />
       case 'edit': {
         const c = columns.find((c) => c.id === panel.column)
         return c ? (
@@ -932,7 +1023,9 @@ function App({ boot }: { boot: Boot }) {
     const paused = c.minutes ? p.hardPaused : status !== 'running'
     const time = Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0')
     const reloadLabel =
-      (paused ? t('一時停止中・残り ', 'Paused · remaining ') : t('再読み込みまで残り ', 'Reload in ')) + time
+      paused && !remaining
+        ? t('更新待ち', 'Refresh pending')
+        : (paused ? t('一時停止中・残り ', 'Paused · remaining ') : t('再読み込みまで残り ', 'Reload in ')) + time
     const statusLabel: Record<string, string> = {
       running: t('自動取得中', 'Checking for new posts'),
       media: t('メディアを閉じると再開', 'Resumes after closing media'),
@@ -1143,7 +1236,7 @@ function App({ boot }: { boot: Boot }) {
             </div>
           </div>
         ) : (
-          guest(c.id)
+          guest(c.id, true)
         )}
       </section>
     )
@@ -1154,6 +1247,7 @@ function App({ boot }: { boot: Boot }) {
     <English.Provider value={en}>
       <div
         className={['app', sidebar ? 'drawer-open' : '', toolbar ? 'tools-open' : 'quiet'].join(' ')}
+        data-scroll-x={scrolling || undefined}
         onDragOver={(e) => e.preventDefault()}
         onDrop={drop}
       >
@@ -1161,52 +1255,67 @@ function App({ boot }: { boot: Boot }) {
           className="topbar"
           role="toolbar"
           aria-label={t('操作バー', 'Toolbar')}
-          onPointerMove={reveal}
-          onKeyDown={reveal}
-          onFocus={reveal}
+          onPointerEnter={holdToolbar}
+          onPointerMove={holdToolbar}
+          onPointerLeave={() => hideLater()}
+          onKeyDown={holdToolbar}
+          onFocus={holdToolbar}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget) && !e.currentTarget.matches(':hover')) hideLater()
+          }}
         >
-          <div className="tool-group deck-tools">
+          <div className="tool-group">
             <IconButton
               id="toggle-sidebar"
               icon={PanelLeft}
               aria-expanded={drawer}
               aria-controls="navigation"
               label={t('サイドバー切り替え', 'Toggle sidebar') + ' · F9'}
-              onClick={() => {
-                toggleSidebar()
-                reveal()
-              }}
+              onClick={toggleSidebar}
             />
-            <span className="tool-divider" />
-            <button className="deck-select" onClick={() => setPanel({ mode: 'decks' })}>
-              <span>{deck.title || t('メインデッキ', 'Main deck')}</span>
-              <ChevronDown size={15} />
-            </button>
-            {offline && (
-              <span className="demo-flag" title={t('ローカルのサンプル投稿です', 'Local sample posts')}>
-                {t('デモ', 'Demo')}
-              </span>
-            )}
-          </div>
-          <div className="tool-group quick-tools">
             <button
               className="primary write"
               onClick={() => compose()}
               title={t('新規ポスト', 'Compose') + ' · Ctrl+N'}
             >
-              <Feather size={17} />
-              <span>{t('ポスト', 'Compose')}</span>
+              <Feather size={16} />
+              {t('ポスト', 'Compose')}
             </button>
-            <button className="searchbox" onClick={() => search()} title={t('X を検索', 'Search X') + ' · Ctrl+K'}>
-              <Search size={17} />
-              <span>{t('検索', 'Search')}</span>
-              <kbd>Ctrl K</kbd>
-            </button>
-            <span className="tool-divider" />
-            <button className="add-button" aria-label={addTitle} title={addTitle} onClick={addPanel}>
-              <Plus size={18} />
-              <span>{addTitle}</span>
-            </button>
+            {offline && <span className="demo-flag">{t('デモ', 'Demo')}</span>}
+          </div>
+          <form
+            className="searchbox"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault()
+              quickSearch()
+            }}
+          >
+            <IconButton type="submit" icon={Search} size={17} label={t('検索', 'Search')} />
+            <input
+              ref={searchInput}
+              type="search"
+              aria-label={t('X を検索', 'Search X')}
+              placeholder={t('X を検索', 'Search X')}
+              title={t('キーワード、@ユーザー名、X の URL', 'Keywords, @user, X link')}
+              value={quickText}
+              onChange={(e) => setQuickText(e.target.value)}
+            />
+            {!quickText && <kbd>Ctrl K</kbd>}
+            <IconButton
+              icon={SlidersHorizontal}
+              size={16}
+              label={t('詳細検索と保存済み検索', 'Advanced and saved searches')}
+              onClick={searchOptions}
+            />
+          </form>
+          <div className="window-group">
+            {offline && (
+              <button className="login" title={t('X にログイン', 'Sign in to X')} onClick={login}>
+                <LogIn size={16} />
+                {t('X にログイン', 'Sign in to X')}
+              </button>
+            )}
             <IconButton
               icon={Pin}
               size={16}
@@ -1216,28 +1325,8 @@ function App({ boot }: { boot: Boot }) {
                   ? t('操作バーを自動で隠す', 'Auto-hide toolbar')
                   : t('操作バーを常に表示', 'Pin toolbar')
               }
-              onClick={() => {
-                setState((s) => ({ ...s, prefs: { ...s.prefs, pinToolbar: !s.prefs.pinToolbar } }))
-                reveal()
-              }}
+              onClick={() => setState((s) => ({ ...s, prefs: { ...s.prefs, pinToolbar: !s.prefs.pinToolbar } }))}
             />
-          </div>
-          <div className="window-group">
-            {offline ? (
-              <button className="secondary login" title={t('X にログイン', 'Sign in to X')} onClick={login}>
-                <LogIn size={16} />
-                <span>{t('X にログイン', 'Sign in to X')}</span>
-              </button>
-            ) : (
-              <button
-                className="account"
-                title={t('アカウント', 'Accounts')}
-                aria-label={t('アカウント', 'Accounts')}
-                onClick={() => setPanel({ mode: 'settings', page: 2 })}
-              >
-                <Badge profile={profile} />
-              </button>
-            )}
             {info.win && (
               <div className="window-buttons">
                 <IconButton
@@ -1266,9 +1355,9 @@ function App({ boot }: { boot: Boot }) {
           <button
             className="reveal-tools"
             aria-label={t('操作バーを表示', 'Show toolbar') + ' · F10'}
-            onPointerEnter={reveal}
-            onFocus={reveal}
-            onClick={reveal}
+            onPointerEnter={() => reveal(true)}
+            onFocus={() => reveal()}
+            onClick={() => reveal()}
           />
         )}
         <div
@@ -1291,14 +1380,24 @@ function App({ boot }: { boot: Boot }) {
             />
           )}
           {drawer && (
-            <aside
-              ref={rail}
-              id="navigation"
-              aria-label={t('サイドバー', 'Sidebar')}
-              onClick={() => setPreview(false)}
-            >
+            <aside ref={rail} id="navigation" aria-label={t('サイドバー', 'Sidebar')}>
               <div className="drawer-brand">
-                <img src="mark-64.png" width="27" alt="" /> My TweetDeck
+                {navigation === 'add' ? (
+                  <button onClick={() => setNavigation('columns')}>
+                    <ArrowLeft size={16} />
+                    {addTitle}
+                  </button>
+                ) : (
+                  <button
+                    className="deck-select"
+                    aria-expanded={navigation === 'decks'}
+                    title={t('デッキを切り替え', 'Switch deck')}
+                    onClick={() => setNavigation(navigation === 'decks' ? 'columns' : 'decks')}
+                  >
+                    <span>{deck.title || t('メインデッキ', 'Main deck')}</span>
+                    <ChevronDown size={16} />
+                  </button>
+                )}
                 <IconButton
                   icon={sidebar ? PanelLeftClose : Pin}
                   size={16}
@@ -1306,55 +1405,107 @@ function App({ boot }: { boot: Boot }) {
                   onClick={toggleSidebar}
                 />
               </div>
-              <button className="drawer-deck" onClick={() => setPanel({ mode: 'decks' })}>
-                <span>{t('デッキの管理', 'Manage decks')}</span>
-                <ChevronDown size={16} />
-              </button>
-              <div className="rail-sep" />
-              <small>{t('カラム', 'Columns')}</small>
-              <nav className="rail-nav">
-                {columns.map((c, i) => {
-                  const Icon = kinds[c.kind][0]
-                  return (
+              {navigation === 'decks' ? (
+                <nav className="rail-nav" aria-label={t('デッキ', 'Decks')}>
+                  {state.decks.map((d) => (
                     <button
-                      key={c.id}
-                      title={title(c)}
-                      aria-current={current?.id === c.id ? 'page' : undefined}
-                      onClick={() => {
-                        if (current?.id === c.id) keyboard('top')
-                        setExpanded('')
-                        go(c.id, true)
-                      }}
+                      key={d.id}
+                      aria-current={d.id === state.active ? 'page' : undefined}
+                      onClick={() => saveDecks(state.decks, d.id)}
                     >
-                      <Icon size={17} />
-                      <span>{title(c)}</span>
-                      {i < 9 && <kbd>{i + 1}</kbd>}
+                      <span>{d.title || t('メインデッキ', 'Main deck')}</span>
+                      {d.id === state.active && <Check size={16} />}
                     </button>
-                  )
-                })}
-              </nav>
+                  ))}
+                  <button onClick={() => setPanel({ mode: 'decks' })}>
+                    <SettingsIcon size={16} />
+                    {t('デッキの管理', 'Manage decks')}
+                  </button>
+                </nav>
+              ) : navigation === 'add' ? (
+                <nav className="rail-nav" aria-label={addTitle}>
+                  {!offline && <small>@{profile.handle}</small>}
+                  {(['home', 'notifications', 'mentions', 'lists', 'bookmarks', 'messages'] as const).map(
+                    (kind) => {
+                      const [Icon, ja, english] = kinds[kind]
+                      return (
+                        <button
+                          key={kind}
+                          onClick={() => {
+                            add(makeColumn(profile, kind, prefs.defaults))
+                            setNavigation('columns')
+                            setPreview(false)
+                          }}
+                        >
+                          <Icon size={17} />
+                          {t(ja, english)}
+                        </button>
+                      )
+                    },
+                  )}
+                  <button className="more-columns" onClick={addPanel}>
+                    <SlidersHorizontal size={17} />
+                    {t('詳細を指定', 'More options')}
+                  </button>
+                </nav>
+              ) : (
+                <nav className="rail-nav" aria-label={t('カラム', 'Columns')}>
+                  {columns.map((c, i) => {
+                    const Icon = kinds[c.kind][0]
+                    return (
+                      <button
+                        key={c.id}
+                        title={title(c)}
+                        aria-current={current?.id === c.id ? 'page' : undefined}
+                        onClick={() => {
+                          if (current?.id === c.id) keyboard('top')
+                          setExpanded('')
+                          setPreview(false)
+                          go(c.id, true)
+                        }}
+                      >
+                        <Icon size={17} />
+                        <span>{title(c)}</span>
+                        {i < 9 && <kbd>{i + 1}</kbd>}
+                      </button>
+                    )
+                  })}
+                  <button className="add-button" onClick={() => setNavigation('add')}>
+                    <Plus size={17} />
+                    <span>{addTitle}</span>
+                    <ChevronRight size={15} />
+                  </button>
+                </nav>
+              )}
               {!offline && (
-                <button onClick={() => columns.forEach((c) => reload(c.id))}>
-                  <RefreshCw size={17} />
-                  {t('全カラムを更新', 'Reload all')}
+                <button
+                  className="drawer-account"
+                  aria-label={t('アカウント', 'Accounts')}
+                  onClick={() => setPanel({ mode: 'settings', page: 2 })}
+                >
+                  <Badge profile={profile} />
+                  <span>{profile.name}</span>
                 </button>
               )}
-              <div className="rail-sep" />
-              <button onClick={() => setPanel({ mode: 'help' })}>
-                <Keyboard size={18} />
-                {t('ショートカット', 'Shortcuts')}
-              </button>
-              <button onClick={() => setPanel({ mode: 'settings', page: 0 })}>
-                <SettingsIcon size={18} />
-                {t('設定', 'Settings')}
-              </button>
-              <button className="drawer-account" onClick={() => setPanel({ mode: 'settings', page: 2 })}>
-                <Badge profile={profile} />
-                <span>
-                  {profile.name}
-                  <small>@{profile.handle}</small>
-                </span>
-              </button>
+              <div className="drawer-tools">
+                <button onClick={() => setPanel({ mode: 'settings', page: 0 })}>
+                  <SettingsIcon size={17} />
+                  {t('設定', 'Settings')}
+                </button>
+                {!offline && (
+                  <IconButton
+                    icon={RefreshCw}
+                    size={16}
+                    label={t('全カラムを更新', 'Reload all')}
+                    onClick={() => columns.forEach((c) => reload(c.id))}
+                  />
+                )}
+                <IconButton
+                  icon={Keyboard}
+                  label={t('ショートカット', 'Shortcuts')}
+                  onClick={() => setPanel({ mode: 'help' })}
+                />
+              </div>
             </aside>
           )}
         </div>
@@ -1380,6 +1531,37 @@ function App({ boot }: { boot: Boot }) {
             </div>
           )}
         </main>
+        {results && !expanded && (
+          <section className="quick-results" aria-label={t('検索結果', 'Search results')}>
+            <header>
+              <Search size={16} />
+              <strong title={titleOf(results, en)}>{titleOf(results, en)}</strong>
+              {state.profiles.length > 1 && <Badge profile={account(state, results.profile)} />}
+              <button
+                className="chip"
+                onClick={() => {
+                  addLink(page('quick').location || results.url, account(state, results.profile))
+                  setResults(null)
+                }}
+              >
+                <Plus size={15} />
+                {t('カラムに追加', 'Add as column')}
+              </button>
+              <IconButton
+                icon={X}
+                label={t('検索結果を閉じる', 'Close search results')}
+                onClick={() => setResults(null)}
+              />
+            </header>
+            {offline ? (
+              <div className="demo-results" key={results.id} ref={feedScrollbar}>
+                <DemoFeed column={results} actions={actions} posts={posts} login={login} />
+              </div>
+            ) : (
+              guest('quick')
+            )}
+          </section>
+        )}
         {renderPanel()}
         {toast &&
           createPortal(

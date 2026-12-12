@@ -159,18 +159,48 @@ try {
   await page.waitForSelector('.app.quiet')
   await until(async () => (await viewport())?.clip === 2, 'Countdown should only cover 2 px')
   const normal = await viewport()
-  await guest(
-    'home',
-    'for (const clientY of [20,90]) window.dispatchEvent(new PointerEvent("pointermove",{clientY}))',
-  )
+  const moveInView = (...positions) =>
+    app.evaluate(({ BrowserWindow }, ys) => {
+      const hosts = BrowserWindow.getAllWindows()[0].contentView.children.filter((h) => h.getVisible())
+      const wc = hosts.sort((a, b) => a.getBounds().x - b.getBounds().x)[0].children[0].webContents
+      for (const y of ys) wc.sendInputEvent({ type: 'mouseMove', x: 120, y })
+    }, positions)
+  const progress = page.locator('.column > .reload-progress').first()
+  async function visibleProgress() {
+    const rect = await progress.boundingBox()
+    assert.equal(rect.height, 2)
+    assert.equal(rect.y, (await page.locator('.column').first().boundingBox()).y)
+    // Verify the painted line, including when the home timer reaches zero under the pointer.
+    await until(
+      () =>
+        app.evaluate(async ({ BrowserWindow }, rect) => {
+          const win = BrowserWindow.getAllWindows()[0]
+          const image = await win.capturePage({
+            x: Math.round(rect.x) + 8,
+            y: Math.round(rect.y),
+            width: 8,
+            height: 6,
+          })
+          const pixels = image.toBitmap()
+          const bg = pixels.length - 4
+          return pixels[0] - pixels[bg] > 15 && pixels[1] > pixels[bg + 1]
+        }, rect),
+      'Countdown line was invisible with the title bar hidden',
+    )
+  }
+  await visibleProgress()
+  // A native view can receive the mouse even when the page consumes the DOM event.
+  await guest('home', 'window.addEventListener("pointermove", e => e.stopImmediatePropagation(), true)')
+  await moveInView(20, 90)
   await wait(320)
   assert.deepEqual(await viewport(), normal)
-  await guest('home', 'window.dispatchEvent(new PointerEvent("pointermove",{clientY:20}))')
+  await moveInView(20)
   await until(async () => (await viewport())?.clip === 44, 'Native view covered the title bar')
   assert.deepEqual(await viewport(), { ...normal, clip: 44 })
   await page.mouse.move(80, 22)
   await page.mouse.move(180, 200)
   await until(async () => (await viewport())?.clip === 2, 'Title bar did not retract')
+  await visibleProgress()
   assert.deepEqual(
     await guest(
       'home',
@@ -399,11 +429,12 @@ try {
   )
   await page.waitForSelector('.auto-status[data-state=hover] svg')
   assert.equal(await auto.getAttribute('title'), 'ポインターを外すと新着を表示')
-  const progress = page.locator('.column > .reload-progress').first()
   assert.equal(await progress.evaluate((el) => el.max), 5)
   assert.equal(await progress.evaluate((el) => el.getBoundingClientRect().height), 2)
   assert.equal(await fetchTimeline(), 'ok')
   await until(async () => await progress.evaluate((el) => el.value === 0), 'No pending update while hovered')
+  assert.equal(await progress.getAttribute('aria-valuetext'), '更新待ち')
+  await visibleProgress()
   assert.equal(await guest('home', 'document.body.dataset.newPosts || ""'), '')
   assert.equal(await guest('home', 'scrollY'), 54)
   assert.equal(await guest('home', 'document.body.dataset.noticeClicked || ""'), '')
@@ -511,7 +542,6 @@ try {
     () => guest('home', 'document.querySelector("[data-testid=like]").textContent==="Liked"'),
     'Like not triggered',
   )
-  await page.keyboard.press('F10')
   await click('アカウント')
   await click('X アカウントを追加')
   await click('ホームを追加して開始')
@@ -535,9 +565,29 @@ try {
   await click('ポストする')
   await page.waitForSelector('dialog', { state: 'detached' })
   await page.keyboard.press('Control+k')
-  await page.locator('.search-form input').fill('test #deck')
-  await click('検索')
+  const quick = page.locator('.searchbox input')
+  await quick.fill('test #deck')
+  await quick.press('Enter')
   await until(() => guest('search', '!!document.body'), 'Search missing')
+  assert.equal(await page.locator('dialog').count(), 0)
+  assert.equal(await page.locator('.column').count(), 2)
+  assert.equal(await guest('search', 'new URL(location.href).searchParams.get("f")'), 'live')
+  assert.equal(await guest('search', 'new URL(location.href).searchParams.get("q")'), 'test #deck')
+  const right = await page.locator('.quick-results').evaluate((el) => Math.round(el.getBoundingClientRect().left))
+  await until(
+    () =>
+      app.evaluate(({ BrowserWindow }, right) => {
+        const views = BrowserWindow.getAllWindows()[0].contentView.children.filter((h) => h.getVisible())
+        return (
+          views.length >= 2 &&
+          views.every((h) => {
+            const box = h.getBounds()
+            return box.x >= right || box.x + box.width <= right
+          })
+        )
+      }, right),
+    'Native timeline overlapped the search pane',
+  )
   await click('カラムに追加')
   assert.equal(await page.locator('.col-title').last().textContent(), 'test #deck')
   console.log('Composer, account switch, auto-close and pinning search passed')
@@ -594,9 +644,35 @@ try {
     return view?.left === edge && view.offset === -65
   }, 'Native view did not reach the scrolled position at the hover edge')
   const before = await firstNativeView()
+  const track = page.locator('.deck-scroll-x')
+  await track.waitFor({ state: 'hidden' })
+  // Repeat after a background reload, with no sidebar toggle to repair the layout.
+  for (const target of [100, -85]) {
+    await moveInView(100, 20)
+    await until(async () => (await viewport())?.clip === 44, 'Native title stopped responding')
+    await moveInView(110)
+    await until(async () => (await viewport())?.clip !== 44, 'Title stayed open')
+    await moveInView((await viewport()).height - 5)
+    await track.waitFor()
+    const box = await track.locator('div').boundingBox()
+    const scroll = () => page.locator('.surface').evaluate((el) => el.scrollLeft)
+    const start = await scroll()
+    await page.mouse.move(box.x + 40, box.y + 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 40 + target, box.y + 2, { steps: 5 })
+    await page.mouse.up()
+    assert.ok(((await scroll()) - start) * target > 0)
+    await page.mouse.move(300, 200)
+    await track.waitFor({ state: 'hidden' })
+    await page.locator('.surface').evaluate((el) => (el.scrollLeft = 65))
+    await track.waitFor({ state: 'hidden' })
+  }
+  console.log('Native hover and horizontal scrolling still respond after refresh and repeated drags')
   await page.locator('.drawer-edge').hover()
-  const right = await page.locator('#navigation').evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
-  await until(async () => (await firstNativeView())?.left === right, 'Guest covered the preview')
+  const drawerRight = await page
+    .locator('#navigation')
+    .evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
+  await until(async () => (await firstNativeView())?.left === drawerRight, 'Guest covered the preview')
   assert.equal((await firstNativeView()).width, before.width)
   await page.mouse.move(600, 50)
   await until(async () => (await firstNativeView())?.left === edge, 'Guest not restored on pointer leave')

@@ -554,27 +554,8 @@ function start() {
   })
   document.documentElement.addEventListener('mouseleave', () => {
     hovering = false
-    if (config?.mode === 'column') changed('edge', 'leave')
     pointerChanged()
   })
-  // Native views receive pointer events before the renderer underneath them.
-  window.addEventListener(
-    'pointermove',
-    (e) => {
-      if (
-        config?.mode !== 'column' ||
-        e.buttons ||
-        e.pointerType === 'touch' ||
-        document.fullscreenElement ||
-        get('#deck-media')
-      )
-        return
-      const edge =
-        e.clientY < 14 ? 'top' : e.clientY < 30 ? 'title' : e.clientY >= innerHeight - 12 ? 'bottom' : 'body'
-      changed('edge', e.clientY < 30 ? edge + ':' + Math.round(e.clientX / 4) * 4 : edge)
-    },
-    { passive: true },
-  )
 }
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
   ipc.on('config', (_, c: Config) => {
@@ -635,11 +616,14 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
   window.addEventListener(
     'wheel',
     (e) => {
-      if (e.deltaY > 0 && !e.shiftKey && !e.ctrlKey && !position) readingOlder = true
-      if (e.shiftKey && !e.ctrlKey) {
+      const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY)
+      if (!e.ctrlKey && config?.mode === 'column' && !position && (e.shiftKey || horizontal)) {
         e.preventDefault()
-        send('wheel', String(e.deltaY || e.deltaX))
-      } else if (Date.now() - lastWheel > 200) {
+        send('wheel', String(horizontal ? e.deltaX : e.deltaY))
+        return
+      }
+      if (e.deltaY > 0 && !e.shiftKey && !e.ctrlKey && !position) readingOlder = true
+      if (Date.now() - lastWheel > 200) {
         send('focus')
         lastWheel = Date.now()
       }

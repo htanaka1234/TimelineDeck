@@ -259,7 +259,7 @@ export function Help({ close }: { close: () => void }) {
     ['Ctrl + N', t('新規投稿', 'Compose')],
     ['Ctrl + P / Ctrl + Shift + P', t('投稿アカウントを切り替え', 'Cycle posting accounts')],
     ['Ctrl + Enter', t('投稿する', 'Send post')],
-    ['Ctrl + K / F3', t('検索', 'Search')],
+    ['Ctrl + K / F3', t('検索欄に移動', 'Focus search box')],
     ['Ctrl + 1–9 / ← →', t('カラムを選択', 'Focus column')],
     ['Ctrl + Shift + ← →', t('カラムを移動', 'Move column')],
     ['Shift + Wheel', t('横スクロール', 'Scroll horizontally')],

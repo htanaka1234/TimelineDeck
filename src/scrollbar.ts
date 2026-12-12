@@ -1,5 +1,9 @@
 // Shared by the deck, demo feeds and the isolated X page. Never reserve a scrollbar gutter.
-export function overlayScrollbar(scroller: HTMLElement, horizontal = false) {
+export function overlayScrollbar(
+  scroller: HTMLElement,
+  horizontal = false,
+  onVisibility?: (visible: boolean) => void,
+) {
   const page = scroller === document.scrollingElement
   const parent = page ? document.body : scroller.parentElement!
   const track = document.createElement('div')
@@ -10,25 +14,34 @@ export function overlayScrollbar(scroller: HTMLElement, horizontal = false) {
     'touch-action:none;user-select:none;position:' +
     (page ? 'fixed' : 'absolute') +
     (horizontal
-      ? ';left:0;right:0;bottom:0;height:10px;grid-area:2/2;z-index:12'
+      ? ';left:0;right:0;bottom:0;height:var(--scroll-hit);grid-area:2/2;z-index:12'
       : ';top:0;bottom:0;right:0;width:10px;z-index:' + (page ? '9999' : '1'))
   thumb.style.cssText =
     'position:absolute;border-radius:6px;background:rgba(128,144,160,.58);' +
-    (horizontal ? 'height:5px;top:2px' : 'width:5px;left:2px')
+    (horizontal ? 'height:6px;top:2px' : 'width:5px;left:2px')
   track.hidden = true
   track.append(thumb)
   parent.append(track)
   let timer = 0
   let grip = 0
+  let pointer: number | null = null
   function hide() {
-    if (track.matches(':hover') || track.hasPointerCapture(pointer)) return
-    track.hidden = true
-    if (horizontal) parent.removeAttribute('data-scroll-x')
+    clearTimeout(timer)
+    if (!track.hidden) {
+      track.hidden = true
+      onVisibility?.(false)
+    }
+  }
+  function hideLater() {
+    clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      if (pointer === null && !track.matches(':hover')) hide()
+    }, 1000)
   }
   function metrics() {
     const size = horizontal ? scroller.clientWidth : scroller.clientHeight
     const full = horizontal ? scroller.scrollWidth : scroller.scrollHeight
-    const length = Math.max(28, (size * size) / full)
+    const length = full ? Math.max(28, (size * size) / full) : 0
     return { length, travel: size - length, range: full - size }
   }
   function show() {
@@ -37,32 +50,54 @@ export function overlayScrollbar(scroller: HTMLElement, horizontal = false) {
     const offset = horizontal ? scroller.scrollLeft : scroller.scrollTop
     thumb.style[horizontal ? 'width' : 'height'] = length + 'px'
     thumb.style[horizontal ? 'left' : 'top'] = (offset * travel) / range + 'px'
-    track.hidden = false
-    if (horizontal) parent.setAttribute('data-scroll-x', '')
-    clearTimeout(timer)
-    timer = window.setTimeout(hide, 1000)
+    if (track.hidden) {
+      track.hidden = false
+      onVisibility?.(true)
+    }
+    hideLater()
   }
   const position = (e: PointerEvent, el: HTMLElement) => {
     const r = el.getBoundingClientRect()
     return horizontal ? e.clientX - r.left : e.clientY - r.top
   }
-  let pointer = -1
+  function release() {
+    if (pointer === null) return
+    if (track.hasPointerCapture(pointer)) track.releasePointerCapture(pointer)
+    pointer = null
+    hideLater()
+  }
   function drag(e: PointerEvent) {
-    if (!track.hasPointerCapture(e.pointerId)) return
+    if (pointer !== e.pointerId) return
+    if (!(e.buttons & 1)) return release()
     const { travel, range } = metrics()
-    if (travel > 0)
+    if (travel > 0 && range > 0) {
       scroller[horizontal ? 'scrollLeft' : 'scrollTop'] = ((position(e, track) - grip) * range) / travel
+      show()
+    }
   }
   track.onpointerdown = (e) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || !e.isPrimary) return
     e.preventDefault()
     pointer = e.pointerId
     track.setPointerCapture(pointer)
-    grip = e.target === thumb ? position(e, thumb) : metrics().length / 2
+    // Use the full thickness of the track as the hit area for the thin thumb.
+    const offset = position(e, thumb)
+    const { length } = metrics()
+    grip = offset >= 0 && offset <= length ? offset : length / 2
     drag(e)
   }
   track.onpointermove = drag
-  track.onlostpointercapture = track.onpointerleave = show
+  track.onpointerup = track.onpointercancel = track.onlostpointercapture = release
+  track.onpointerleave = hideLater
+  window.addEventListener('blur', release)
+  // The track sits beside the scroller, so wheel events here never reach the deck.
+  if (horizontal)
+    track.onwheel = (e) => {
+      if (e.ctrlKey) return
+      e.preventDefault()
+      scroller.scrollLeft += e.deltaX || e.deltaY
+      show()
+    }
   const nearEdge = (e: PointerEvent) => {
     if (e.buttons || e.pointerType === 'touch') return
     const edge = page
@@ -70,23 +105,25 @@ export function overlayScrollbar(scroller: HTMLElement, horizontal = false) {
       : horizontal
         ? scroller.getBoundingClientRect().bottom
         : scroller.getBoundingClientRect().right
-    if (edge - (horizontal ? e.clientY : e.clientX) <= 12) show()
+    if (edge - (horizontal ? e.clientY : e.clientX) <= (horizontal ? 18 : 12)) show()
   }
   const source = page ? document : scroller
   source.addEventListener('scroll', show, { passive: true })
   scroller.addEventListener('pointermove', nearEdge, { passive: true })
-  const observer = new ResizeObserver(() => {
+  function refresh() {
     if (!track.hidden) show()
-  })
+  }
+  const observer = new ResizeObserver(refresh)
   observer.observe(scroller)
   return {
     show,
+    refresh,
     dispose() {
+      window.removeEventListener('blur', release)
       clearTimeout(timer)
       observer.disconnect()
       source.removeEventListener('scroll', show)
       scroller.removeEventListener('pointermove', nearEdge)
-      if (horizontal) parent.removeAttribute('data-scroll-x')
       track.remove()
     },
   }
