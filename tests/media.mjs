@@ -161,8 +161,14 @@ export async function testMedia(app, guest, until) {
   await close()
   assert.equal(await inspect('document.querySelectorAll("article video").length'), 2)
   await inspect(
-    'clearInterval(drawFrame); fixtureVideo.srcObject.getTracks().forEach(track=>track.stop()); document.querySelector("article").style.marginTop="";window.scrollTo(0,0); document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))',
+    'clearInterval(drawFrame); fixtureVideo.srcObject.getTracks().forEach(track=>track.stop()); document.querySelector("article").style.marginTop="";window.scrollTo(0,0)',
   )
+  // Move the native pointer off the Close button. A synthetic DOM event
+  // alone lets Chromium replay a hover when the column widens again.
+  await app.evaluate(({ webContents }) => {
+    const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
+    wc.sendInputEvent({ type: 'mouseLeave', x: -1, y: -1 })
+  })
   console.log('Media paused only its own timeline and restored the post after reflow')
   console.log('Enlarged video frames, delayed playback, mixed media navigation and player restore passed')
 }
