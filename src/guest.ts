@@ -22,6 +22,7 @@ import {
 } from './model'
 import { scanMedia, closeMedia } from './media'
 import { overlayScrollbar } from './scrollbar'
+import { layoutPostText } from './post-layout'
 
 type Config = Omit<Mount, 'box'> & {
   prefs: Preferences
@@ -77,12 +78,13 @@ function readingPosition(target?: Element) {
 let position: ReturnType<typeof readingPosition> | undefined
 let clicked: typeof position
 let held: typeof position
-let wheelOrigin: typeof position
+let refreshOrigin: typeof position
 let anchoredTop = 0
 // X can finish an earlier request after the pointer enters. Anchor the
 // visible post, not the page's scroll offset, across insertions and reflow.
 function rememberPost(target?: Element) {
-  if ((!hovering && !overHeader) || position || wheelOrigin || config?.mode !== 'column' || config.expanded) return
+  if ((!hovering && !overHeader) || position || refreshOrigin || config?.mode !== 'column' || config.expanded)
+    return
   held = readingPosition(target)
 }
 function postFor(saved: NonNullable<typeof held>) {
@@ -91,7 +93,7 @@ function postFor(saved: NonNullable<typeof held>) {
   if (saved.link) return Array.from(document.querySelectorAll('article')).find((el) => link(el) === saved.link)
 }
 function keepPostInPlace() {
-  if (wheelOrigin || position || config?.expanded || (!hovering && !overHeader)) return
+  if (refreshOrigin || position || config?.expanded || (!hovering && !overHeader)) return
   if (held?.top === undefined || held.url !== location.href) return rememberPost()
   const el = postFor(held)
   if (!el) return
@@ -220,6 +222,15 @@ function listName() {
 
 let activeList: string | undefined
 let scrollbar: ReturnType<typeof overlayScrollbar> | undefined
+let textFrame = 0
+function scheduleTextLayout() {
+  if (textFrame || !config || !['column', 'search'].includes(config.mode)) return
+  textFrame = requestAnimationFrame(() => {
+    textFrame = 0
+    layoutPostText(!!config?.prefs.widePostText)
+    keepPostInPlace()
+  })
+}
 
 function applyDisplay() {
   if (!config || !document.head) return
@@ -233,6 +244,7 @@ function applyDisplay() {
   } else if (column) markHomeHeader()
   // Remove only our own hiding rules when a switch is on. X owns its responsive layout.
   const css = [
+    '[data-deck-wide]{margin-left:calc(-1 * var(--deck-indent))!important;width:calc(100% + var(--deck-indent))!important;padding-top:var(--deck-gap)!important}',
     '[data-deck-active]{outline:2px solid #1d9bf0!important;outline-offset:-2px}',
     column
       ? 'html{scrollbar-width:none!important;scrollbar-gutter:auto!important} [data-testid=primaryColumn]{border-inline-width:0!important}'
@@ -274,6 +286,7 @@ function applyDisplay() {
     document.head.append(sheet)
   }
   if (sheet.textContent !== css) sheet.textContent = css
+  scheduleTextLayout()
 }
 
 // Resolve only named controls offered by X. Never read the contents of login or verification fields.
@@ -321,10 +334,40 @@ function loginChoices() {
   return options
 }
 
+// Only use X's account switcher, never an author in the timeline. The shell
+// receives a small local image and keeps its existing image security policy.
+let avatarSource = ''
+function scanAvatar(handle: string) {
+  const avatar = document.querySelector<HTMLImageElement>(
+    `[data-testid=SideNav_AccountSwitcher_Button] [data-testid="UserAvatar-Container-${handle}" i] img`,
+  )
+  const src = avatar?.currentSrc || avatar?.src
+  if (!src || src === avatarSource || !src.startsWith('https://pbs.twimg.com/profile_images/')) return
+  avatarSource = src
+  const image = new Image()
+  image.crossOrigin = 'anonymous'
+  image.referrerPolicy = 'no-referrer'
+  image.onload = () => {
+    if (avatarSource !== src || last.get('identity') !== handle) return
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 32
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.drawImage(image, 0, 0, 32, 32)
+    changed('avatar', handle + ' ' + canvas.toDataURL())
+  }
+  image.onerror = () => {
+    if (avatarSource === src && last.get('identity') === handle) changed('avatar', handle + ' ')
+  }
+  image.src = src
+}
+
 function scan() {
   scheduled = false
   if (!config || !document.body) return
   const { mode, prefs, en } = config
+  // Virtualized rows may have had no size on their first animation frame.
+  if (prefs.widePostText && (mode === 'column' || mode === 'search')) layoutPostText(true)
   if (config.staging) {
     // The load event can precede the first timeline response on X.
     if (document.readyState !== 'complete' || last.has('rendered')) return
@@ -352,7 +395,10 @@ function scan() {
   const handle =
     get('a[data-testid=AppTabBar_Profile_Link]')?.getAttribute('href')?.split('/')[1] ||
     get('[data-testid=SideNav_AccountSwitcher_Button]')?.innerText.match(/@(\w+)/)?.[1]
-  if (handle && isHandle(handle)) changed('identity', handle)
+  if (handle && isHandle(handle)) {
+    changed('identity', handle)
+    if (mode === 'column' || mode === 'login') scanAvatar(handle)
+  }
   if (mode === 'login') {
     const methods = loginChoices()
     const keyPrompt = [...document.querySelectorAll('h1,h2,[role=heading]')].some((el) =>
@@ -447,10 +493,10 @@ function showTop() {
   firstAtTop = next
 }
 function settleTop() {
-  if (performance.now() >= settleUntil || !scrollY || wheelOrigin || readingOlder) return
+  if (performance.now() >= settleUntil || !scrollY || refreshOrigin || readingOlder) return
   clearTimeout(settleTimer)
   settleTimer = window.setTimeout(() => {
-    if (performance.now() < settleUntil && !wheelOrigin && !readingOlder && timelineAvailable()) showTop()
+    if (performance.now() < settleUntil && !refreshOrigin && !readingOlder && timelineAvailable()) showTop()
   }, 120)
 }
 function timelineScroll(button: HTMLElement | null) {
@@ -464,11 +510,11 @@ function timelineScroll(button: HTMLElement | null) {
   // Track the previous first post even after its virtualized row is replaced.
   if (firstAtTop?.top !== undefined && firstAtTop.url === location.href) {
     const post = postFor(firstAtTop)
-    // Partial compensation leaves the previous post *below* its old
-    // screen position. A simple scroll down would move it above that point.
+    // Compare document coordinates too. X may compensate for more
+    // than the new rows' height and put the old post above the viewport.
     if (post) {
       const delta = post.getBoundingClientRect().top - firstAtTop.top
-      if (Math.abs(delta) <= 5 || (delta > 5 && get('article') !== post)) return 0
+      if (Math.abs(delta) <= 5 || (get('article') !== post && delta + scrollY > 5)) return 0
     }
     // A large batch can unmount the previous first row completely.
     if (!post && firstAtTop.link && get('article time') && !selected?.isConnected) return 0
@@ -509,31 +555,73 @@ function timelineReady() {
 function wheelReady() {
   return timelineReady() && document.documentElement.scrollHeight > innerHeight && !!get('article')
 }
-function finishWheel(cancelled: boolean) {
-  const saved = wheelOrigin
+// Keep the deck's captured frame in place while X commits its response.
+// Virtualized rows can change height and move the scroll origin repeatedly.
+let finishVersion = 0
+let resumeAfter = 0
+function finishRefresh(cancelled: boolean, waitForLayout = true) {
+  const saved = refreshOrigin
   if (!saved) return send('incremental', 'done')
+  const version = ++finishVersion
+  const active = () => refreshOrigin === saved && version === finishVersion
+  const start = performance.now()
+  let stableSince = start
+  let previous = ''
   const restore = () => {
     if (!atBase(location.href, saved.url)) return
-    // On interruption pin the old post. At an unattended top, allow new posts to appear.
-    restoreScroll(saved, cancelled)
+    if (cancelled) {
+      restoreScroll(saved, true)
+      if (saved.y <= 5) anchoredTop = scrollY
+    } else if (scrollY !== 0) window.scrollTo({ top: 0, behavior: 'instant' })
     scrollbar?.resetAfterRestore()
   }
-  restore()
   const done = () => {
-    if (wheelOrigin !== saved) return
+    if (!active()) return
     restore()
-    wheelOrigin = undefined
-    if (!cancelled && atBase(location.href, saved.url)) showTop()
+    refreshOrigin = undefined
+    // Give the native view time to receive mouseenter after the shell
+    // removes its cover. A timer tick during the handoff must not jump.
+    if (cancelled) resumeAfter = performance.now() + 350
+    if (!cancelled && atBase(location.href, saved.url)) {
+      showTop()
+      followBatch()
+    }
     rememberPost()
     send('incremental', 'done')
   }
-  const timeout = window.setTimeout(done, 300)
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      clearTimeout(timeout)
-      done()
-    }),
-  )
+  const check = () => {
+    if (!active()) return
+    const now = performance.now()
+    const moved = scrollY !== 0
+    restore()
+    if (!cancelled && now - start < 3000 && atBase(location.href, saved.url)) {
+      const first = get('main article')
+      const rect = first?.getBoundingClientRect()
+      const layout = [
+        first?.querySelector('time')?.closest('a')?.href,
+        rect?.top,
+        rect?.height,
+        document.documentElement.scrollHeight,
+      ].join('|')
+      if (moved || layout !== previous) stableSince = now
+      previous = layout
+      if (now - start < (waitForLayout ? 1450 : 450) || now - stableSince < 400) {
+        window.setTimeout(check, 65)
+        return
+      }
+    }
+    // Allow the corrected frame to reach the compositor before exposing it.
+    const timeout = window.setTimeout(done, 300)
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(timeout)
+        if (!active()) return
+        if (!cancelled && scrollY !== 0 && performance.now() - start < 3000) check()
+        else done()
+      }),
+    )
+  }
+  check()
 }
 function tick() {
   if (
@@ -541,7 +629,8 @@ function tick() {
     config.mode !== 'column' ||
     config.paused ||
     config.staging ||
-    wheelOrigin ||
+    refreshOrigin ||
+    performance.now() < resumeAfter ||
     config.expanded ||
     position ||
     !document.body
@@ -572,35 +661,33 @@ function tick() {
   }
   if (scheduled) send('refresh-tick', !ready ? 'paused' : notice && notice !== lastNotice ? 'notice' : 'ready')
 }
+function homeLink() {
+  return location.pathname === '/home'
+    ? get('a[data-testid=AppTabBar_Home_Link], nav[data-testid=BottomBar] a[href="/home"]')
+    : null
+}
+function latestTab() {
+  if (location.pathname !== '/search') return null
+  const tab = get('main [role=tablist] a[role=tab][aria-selected=true][href]')
+  return tab instanceof HTMLAnchorElement && atBase(tab.href, location.href) && !tab.closest('article')
+    ? tab
+    : null
+}
 function refreshTimeline(retry: boolean) {
   if (!timelineReady()) return
   const notice = newPostsButton()
-  if (notice && notice !== lastNotice) {
-    lastNotice = notice
-    followBatch()
-    notice.click()
-    return
-  }
-  const link =
-    location.pathname === '/home' &&
-    get('a[data-testid=AppTabBar_Home_Link], nav[data-testid=BottomBar] a[href="/home"]')
-  if (link) {
-    send('incremental', 'home')
-    link.click()
-    return
-  }
-  // A short result cannot trigger a scroll. On an unresponsive long
-  // search, also try X's selected Latest tab on the next scheduled turn.
-  const scrollable = wheelReady()
-  if (retry && location.pathname === '/search') {
-    const tab = get('main [role=tablist] a[role=tab][aria-selected=true][href]')
-    if (tab instanceof HTMLAnchorElement && atBase(tab.href, location.href) && !tab.closest('article')) {
-      send('incremental', 'tab')
-      tab.click()
-      return
-    }
-  }
-  send('incremental', scrollable ? 'capture' : 'short')
+  if (notice && notice !== lastNotice) send('incremental', 'notice')
+  else if (homeLink()) send('incremental', 'home')
+  else if (retry && latestTab()) send('incremental', 'tab')
+  else send('incremental', wheelReady() ? 'capture' : 'short')
+}
+function activateTimeline(key: string) {
+  if (!refreshOrigin || !timelineAvailable()) return finishRefresh(true)
+  // Recheck after capture. X can remove or replace the control in the meantime.
+  const button = key === 'activate-home' ? homeLink() : key === 'activate-tab' ? latestTab() : newPostsButton()
+  if (!button) return finishRefresh(false, false)
+  if (key === 'activate-notice') lastNotice = button
+  button.click()
 }
 function navigate(step: number) {
   stopFollowing()
@@ -664,16 +751,20 @@ function action(key: string) {
     refreshTimeline(key === 'retry-timeline')
     return true
   }
-  if (key === 'wheel-check') {
-    if (wheelReady()) {
+  if (key === 'refresh-check' || key === 'wheel-check') {
+    if ((key === 'wheel-check' ? wheelReady() : timelineReady()) && !readingOlder) {
       stopFollowing()
-      wheelOrigin = readingPosition()
+      refreshOrigin = readingPosition()
       send('incremental', 'ready')
     } else send('incremental', 'done')
     return true
   }
-  if (key === 'wheel-finish' || key === 'wheel-cancel') {
-    finishWheel(key === 'wheel-cancel')
+  if (key === 'activate-home' || key === 'activate-tab' || key === 'activate-notice') {
+    activateTimeline(key)
+    return true
+  }
+  if (key === 'refresh-settle' || key === 'refresh-quiet' || key === 'refresh-cancel') {
+    finishRefresh(key === 'refresh-cancel', key !== 'refresh-quiet')
     return true
   }
   if (config?.mode === 'login' && key === 'list-auth-options') {
@@ -727,8 +818,9 @@ function action(key: string) {
   return true
 }
 function start() {
-  new MutationObserver(() => {
+  new MutationObserver((mutations) => {
     schedule()
+    if (config?.prefs.widePostText && mutations.some((m) => m.type === 'childList')) scheduleTextLayout()
     keepPostInPlace()
   }).observe(document.documentElement, {
     childList: true,
@@ -737,6 +829,8 @@ function start() {
   })
   applyDisplay()
   scan()
+  window.addEventListener('resize', scheduleTextLayout)
+  document.addEventListener('scrollend', scheduleTextLayout)
   const reflow = new ResizeObserver(keepPostInPlace)
   reflow.observe(document.body)
   document.addEventListener('load', keepPostInPlace, true)
@@ -824,7 +918,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     'wheel',
     (e) => {
       // These two inputs must not select a different column or mark it as being read.
-      if (wheelOrigin) return
+      if (refreshOrigin) return
       const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY)
       if (!e.ctrlKey && config?.mode === 'column' && !position && (e.shiftKey || horizontal)) {
         e.preventDefault()

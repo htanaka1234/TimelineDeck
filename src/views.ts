@@ -29,6 +29,7 @@ import { Extensions } from './extensions'
 import { watchVisibility } from './visibility'
 import { watchCaption } from './windows'
 
+type RefreshMethod = 'capture' | 'home' | 'notice' | 'tab'
 type Pane = {
   spec: Mount
   owner: BrowserWindow
@@ -45,13 +46,17 @@ type Pane = {
   viewer?: boolean
   rendered?: boolean
   timeout?: NodeJS.Timeout
-  homeFallback?: NodeJS.Timeout
   clock: RefreshClock
   lastTimer?: string
   operation?: string
   missedUpdates: number
   recovery?: boolean
-  refresh?: { phase: 'capture' | 'check' | 'down' | 'up' | 'restore'; timer: NodeJS.Timeout }
+  refresh?: {
+    method: RefreshMethod
+    phase: 'capture' | 'check' | 'click' | 'down' | 'up' | 'waiting' | 'settle' | 'cancel'
+    request?: number
+    timer: NodeJS.Timeout
+  }
 }
 export function isXPage(url: string) {
   const u = webUrl(url)
@@ -125,20 +130,16 @@ export class Views {
       if (typeof value !== 'string' || value.length > 8192) return
       if (type === 'refresh-tick') this.refreshTick(pane, value)
       else if (type === 'incremental') {
-        if (value === 'home' && this.canRefresh(pane)) {
-          // X can ignore a click on the already selected Home tab. Give it one chance
-          // to start its own request before using the same gesture as lists and searches.
-          clearTimeout(pane.homeFallback)
-          pane.homeFallback = setTimeout(() => void this.captureTimeline(pane), 1200)
-        } else if (value === 'capture' || value === 'short') void this.captureTimeline(pane, value === 'short')
-        else if (value === 'tab' && this.canRefresh(pane)) pane.missedUpdates++
-        else if (value === 'ready' && pane.refresh?.phase === 'check') this.turnWheel(pane, 'down')
+        if (value === 'home' || value === 'notice' || value === 'capture' || value === 'short' || value === 'tab')
+          void this.captureTimeline(pane, value)
+        else if (value === 'ready') this.beginRefresh(pane)
         else if (value === 'done') this.uncover(pane)
       } else if (type === 'reading') {
+        if (pane.refresh) this.stopRefresh(pane)
         if (this.pending.get(pane.spec.key)?.recovery) this.cancelReload(pane.spec.key)
       } else if (type === 'pointed') {
         pane.pointed = value === '1'
-        if (pane.pointed) this.stopWheel(pane)
+        if (pane.pointed) this.stopRefresh(pane)
         else {
           pane.nativeHover = false
           this.finishReload(pane.spec.key)
@@ -149,13 +150,15 @@ export class Views {
         this.configure()
       } else if (type === 'auth-options' && pane.spec.mode === 'login') this.report(pane, type, value)
       else if (type === 'identity' && isHandle(value)) this.report(pane, type, value)
+      else if (type === 'avatar' && /^\w{1,15} (?:data:image\/png;base64,[A-Za-z0-9+/]+={0,2})?$/.test(value))
+        this.report(pane, type, value)
       else if (type === 'listName' && listId(e.sender.getURL()) && value.length <= 160)
         this.report(pane, type, value)
       else if (type === 'external' && xUrl(value)) void this.open(xUrl(value))
       else if (type === 'expand' && pane.spec.mode === 'column') {
         pane.viewer = value === '1'
         if (pane.viewer) {
-          this.stopWheel(pane)
+          this.stopRefresh(pane)
           this.cancelReload(pane.spec.key)
         }
         this.report(pane, type, value)
@@ -252,7 +255,22 @@ export class Views {
         if (operation) this.limits.end(profile + '/' + operation, details.id)
         return operation
       }
-      ses.webRequest.onErrorOccurred(filter, finish)
+      const completed = (details: { id: number; webContentsId?: number }) => {
+        for (const pane of this.panes.values()) {
+          const refresh = pane.refresh
+          if (
+            refresh?.phase === 'waiting' &&
+            refresh.request === details.id &&
+            pane.view.webContents.id === details.webContentsId
+          )
+            return this.stopRefresh(pane, false)
+        }
+      }
+      ses.webRequest.onCompleted(filter, completed)
+      ses.webRequest.onErrorOccurred(filter, (details) => {
+        finish(details)
+        completed(details)
+      })
       ses.webRequest.onBeforeRedirect(filter, finish)
       ses.webRequest.onResponseStarted(filter, (details) => {
         const operation = finish(details)
@@ -291,15 +309,27 @@ export class Views {
         // Columns can share an account/session. Stop only the originating timeline.
         const source = [...this.panes.values()].find((p) => p.view.webContents.id === request.webContentsId)
         const inPanel = this.coveredOnly && source && source.owner !== this.win && source.owner.isVisible()
-        if (source?.homeFallback && /\/(?:Home(?:Latest)?Timeline|home_timeline\.json)\/?$/i.test(path)) {
-          clearTimeout(source.homeFallback)
-          source.homeFallback = undefined
-        }
         const cancel = (this.paused && !inPanel) || !!source?.viewer || !!source?.spec.expanded
         if (!cancel && operation) {
           // An empty response is still a successful attempt. Count only the
           // expected operation in this exact column, never a sibling's traffic.
-          if (source?.operation === operation) source.missedUpdates = 0
+          if (
+            source &&
+            (source.operation === operation ||
+              (defaultOperation(source.spec.url) === 'HomeTimeline' &&
+                /^Home(?:Latest)?Timeline$/.test(operation)))
+          ) {
+            source.missedUpdates = 0
+            // Wait for the actual response, which can outlast the wheel gesture.
+            // Bound the wait so an interrupted connection cannot trap the cover.
+            const refresh = source.refresh
+            if (refresh && (refresh.phase === 'click' || refresh.phase === 'up')) {
+              clearTimeout(refresh.timer)
+              refresh.phase = 'waiting'
+              refresh.request = request.id
+              refresh.timer = setTimeout(() => this.stopRefresh(source, false), 7000)
+            }
+          }
           this.limits.begin(profile + '/' + operation, request.id, request.webContentsId)
         }
         respond({ cancel })
@@ -399,7 +429,7 @@ export class Views {
           return
         }
         if (type !== 'mouseMove' || modifiers?.some((m) => m.toLowerCase().endsWith('buttondown'))) return
-        if (pane.refresh) this.stopWheel(pane)
+        if (pane.refresh) this.stopRefresh(pane)
         // Clipping a native view under a title or scrollbar can itself send a
         // move. Only the exposed part of the timeline owns pointer movement.
         if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
@@ -417,16 +447,13 @@ export class Views {
       this.report(pane, 'loading', '0')
       if (this.pending.get(spec.key) === pane) this.finishReload(spec.key)
     })
-    wc.on('did-start-navigation', (_e, _u, inPlace, main) => {
+    wc.on('did-start-navigation', (_e, url, inPlace, main) => {
       if (main && this.panes.get(spec.key) === pane) this.cancelReload(spec.key)
-      if (main && pane.refresh) {
-        if (inPlace) this.stopWheel(pane)
+      if (main && pane.refresh && !(inPlace && atBase(url, pane.spec.url))) {
+        if (inPlace) this.stopRefresh(pane)
         else this.uncover(pane)
       }
       if (main && !inPlace) {
-        // Re-selecting Home can change history without requesting any posts.
-        clearTimeout(pane.homeFallback)
-        pane.homeFallback = undefined
         if (pane.viewer) this.report(pane, 'expand', '0')
         pane.viewer = false
         pane.rendered = false
@@ -491,7 +518,7 @@ export class Views {
     return pane
   }
   private refreshTick(p: Pane, state: string) {
-    if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || this.paused) return
+    if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || p.refresh || this.paused) return
     const { url, display, profile } = p.spec
     const { prefs } = this.layout
     const home = prefs.auto && new URL(url).pathname === '/home' ? prefs.interval : 0
@@ -549,26 +576,24 @@ export class Views {
       atBase(wc.getURL(), spec.url)
     )
   }
-  private async captureTimeline(p: Pane, short = false) {
-    clearTimeout(p.homeFallback)
-    p.homeFallback = undefined
+  // Start every automatic action, including Home and the new-post banner,
+  // only after the renderer has painted the previous frame.
+  private async captureTimeline(p: Pane, method: RefreshMethod | 'short') {
     if (p.refresh || !this.canRefresh(p)) return
-    // Only recover on a later, rate-limited timer tick after two attempts
-    // produced no request. A quiet wheel never triggers an immediate reload.
     const monitored = p.operation === 'SearchTimeline' || p.operation === 'ListLatestTweetsTimeline'
-    if (monitored && p.missedUpdates >= 2) {
+    if (monitored && (method === 'capture' || method === 'short') && p.missedUpdates >= 2) {
       p.missedUpdates = 0
       const next = this.create(p.spec, p)
       next.recovery = true
       this.configure()
       return
     }
-    if (short) {
+    if (method === 'short') {
       if (monitored) p.missedUpdates++
       return
     }
     const wc = p.view.webContents
-    const refresh = (p.refresh = { phase: 'capture', timer: setTimeout(() => this.stopWheel(p), 5000) })
+    const refresh = (p.refresh = { method, phase: 'capture', timer: setTimeout(() => this.stopRefresh(p), 5000) })
     try {
       const image = await wc.capturePage()
       if (p.refresh !== refresh) return
@@ -578,23 +603,45 @@ export class Views {
       if (p.refresh === refresh) this.uncover(p)
     }
   }
+  private beginRefresh(p: Pane) {
+    const refresh = p.refresh
+    if (!refresh || refresh.phase !== 'check') return
+    if (!this.canRefresh(p)) return this.stopRefresh(p)
+    clearTimeout(refresh.timer)
+    refresh.phase = 'click'
+    const wc = p.view.webContents
+    wc.setBackgroundThrottling(false)
+    this.position(p)
+    if (refresh.method === 'capture') return this.turnWheel(p, 'down')
+    if (refresh.method === 'tab') p.missedUpdates++
+    // Re-selecting Home sometimes changes history without starting a request.
+    // In that case reuse the current cover for the wheel gesture.
+    refresh.timer = setTimeout(
+      () => {
+        if (refresh.method === 'home') this.turnWheel(p, 'down')
+        else this.stopRefresh(p, false)
+      },
+      refresh.method === 'home' ? 1200 : 650,
+    )
+    wc.send('command', 'activate-' + refresh.method)
+  }
   private turnWheel(p: Pane, direction: 'down' | 'up') {
     const refresh = p.refresh
-    if (!refresh || refresh.phase !== (direction === 'down' ? 'check' : 'down')) return
-    if (!this.canRefresh(p)) return this.stopWheel(p)
+    if (!refresh || refresh.phase !== (direction === 'down' ? 'click' : 'down')) return
+    if (!this.canRefresh(p)) return this.stopRefresh(p)
     const wc = p.view.webContents
     clearTimeout(refresh.timer)
     refresh.phase = direction
     const down = direction === 'down'
-    if (down) {
-      wc.setBackgroundThrottling(false)
-      this.position(p)
-    }
     const { width, height } = p.view.getBounds()
     const distance = Math.max(980, height + 80)
-    if (down && (p.operation === 'SearchTimeline' || p.operation === 'ListLatestTweetsTimeline'))
-      p.missedUpdates++
-    // Let X use its own timeline cursor. A quiet response is not a reason to reload.
+    if (down && (p.operation === 'SearchTimeline' || p.operation === 'ListLatestTweetsTimeline')) p.missedUpdates++
+    refresh.timer = setTimeout(
+      () => (down ? this.turnWheel(p, 'up') : this.stopRefresh(p, false)),
+      // The offscreen view can dispatch the final scroll event a frame
+      // or more than a second after sendInputEvent. A request ends this wait early.
+      down ? 1800 : 2400,
+    )
     wc.sendInputEvent({
       type: 'mouseWheel',
       x: Math.floor(width / 2),
@@ -604,23 +651,18 @@ export class Views {
       canScroll: true,
       hasPreciseScrollingDeltas: true,
     })
-    refresh.timer = setTimeout(
-      () => (down ? this.turnWheel(p, 'up') : this.stopWheel(p, false)),
-      down ? 1800 : 350,
-    )
   }
-  private stopWheel(p: Pane, interrupted = true) {
-    clearTimeout(p.homeFallback)
-    p.homeFallback = undefined
+  private stopRefresh(p: Pane, interrupted = true) {
     const refresh = p.refresh
-    if (!refresh || refresh.phase === 'restore') return
+    if (!refresh || refresh.phase === 'cancel' || (!interrupted && refresh.phase === 'settle')) return
     const wc = p.view.webContents
     if (refresh.phase === 'capture' || wc.isDestroyed()) return this.uncover(p)
     if (interrupted && refresh.phase === 'down' && p.missedUpdates) p.missedUpdates--
     clearTimeout(refresh.timer)
-    refresh.phase = 'restore'
-    wc.send('command', interrupted ? 'wheel-cancel' : 'wheel-finish')
-    refresh.timer = setTimeout(() => this.uncover(p), 1500)
+    const quiet = refresh.phase === 'up' && !refresh.request
+    refresh.phase = interrupted ? 'cancel' : 'settle'
+    wc.send('command', interrupted ? 'refresh-cancel' : quiet ? 'refresh-quiet' : 'refresh-settle')
+    refresh.timer = setTimeout(() => this.uncover(p), interrupted ? 1200 : 4000)
   }
   private uncover(p: Pane) {
     if (!p.refresh) return
@@ -690,7 +732,7 @@ export class Views {
     const paused = this.busy()
     for (const p of [...this.panes.values(), ...this.pending.values()]) {
       if (!p.ready || p.view.webContents.isDestroyed()) continue
-      if ((p.refresh || p.homeFallback) && !this.canRefresh(p)) this.stopWheel(p)
+      if (p.refresh && !this.canRefresh(p)) this.stopRefresh(p)
       if (
         this.paused ||
         p.viewer ||
@@ -774,7 +816,7 @@ export class Views {
       const pane = existing || this.create(spec)
       const show = !pane.spec.box && !!spec.box
       if (pane.refresh && (pane.spec.box?.width !== spec.box?.width || pane.spec.box?.height !== spec.box?.height))
-        this.stopWheel(pane)
+        this.stopRefresh(pane)
       pane.spec = spec
       if (spec.expanded) this.cancelReload(spec.key)
       this.position(pane)
@@ -803,7 +845,6 @@ export class Views {
     this.dispose(p)
   }
   private dispose(p: Pane) {
-    clearTimeout(p.homeFallback)
     clearTimeout(p.timeout)
     clearTimeout(p.swap)
     if (!p.owner.isDestroyed()) p.owner.contentView.removeChildView(p.host)
@@ -832,12 +873,12 @@ export class Views {
     if (action === 'still-ready') {
       if (pane.refresh?.phase === 'capture' && this.canRefresh(pane)) {
         pane.refresh.phase = 'check'
-        wc.send('command', 'wheel-check')
+        wc.send('command', pane.refresh.method === 'capture' ? 'wheel-check' : 'refresh-check')
       }
       return
     }
-    if (action === 'still-cancel') return this.stopWheel(pane)
-    if (pane.refresh && !['header-leave', 'header-enter'].includes(action)) this.stopWheel(pane)
+    if (action === 'still-cancel') return this.stopRefresh(pane)
+    if (pane.refresh && !['header-leave', 'header-enter'].includes(action)) this.stopRefresh(pane)
     if (action === 'reload' || action === 'base') {
       if (pane.viewer || pane.spec.expanded) return
       this.report(pane, 'error', '')

@@ -242,6 +242,7 @@ export function Avatar({ name }: { name: string }) {
   )
 }
 export type Interact = {
+  widePostText: boolean
   overlay: boolean
   prior?: (q: string) => void
   react: (p: Post, a: Action) => void
@@ -309,7 +310,7 @@ function Tweet({ p, actions, selected }: { p: Post; actions: Interact; selected?
             onClick={menu}
           />
         </div>
-        <div className="text">
+        <div className={actions.widePostText ? 'text wide' : 'text'}>
           {p.body.split(/([#@][\p{L}\p{N}_]+)/gu).map((part, i) =>
             i % 2 ? (
               <button

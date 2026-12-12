@@ -21,7 +21,7 @@ export function readSettings(file: string, fallback: StoragePaths) {
     const { zoomImage, zoomVideo, overlay, ...prefs } = raw.prefs
     if (!('mediaViewer' in prefs) && [zoomImage, zoomVideo, overlay].every((v) => typeof v === 'boolean'))
       prefs.mediaViewer = zoomImage || zoomVideo || overlay || prefs.download
-    raw.prefs = { alwaysOnTop: false, ...prefs }
+    raw.prefs = { alwaysOnTop: false, widePostText: true, ...prefs }
   }
   if (!validState(raw)) throw Error('Invalid TimelineDeck settings')
   const { storage, ...state } = raw

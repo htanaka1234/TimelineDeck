@@ -15,6 +15,28 @@ function control(name: string) {
     'font:600 14px system-ui;cursor:pointer;color:white;background:#141820dc;border:1px solid #ffffff55;border-radius:30px;padding:8px 16px;z-index:2'
   return button
 }
+// A glyph's baseline and side bearings vary with the system font. These
+// paths are symmetric around (12,12), including the chevrons' tips.
+function iconControl(label: string, path: string, diameter: number, size: number) {
+  const button = control(label)
+  button.setAttribute('aria-label', label)
+  button.style.cssText += `;display:grid;place-items:center;box-sizing:border-box;padding:0;width:${diameter}px;height:${diameter}px`
+  const ns = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(ns, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.style.cssText = `display:block;pointer-events:none;width:${size}px;height:${size}px`
+  const shape = document.createElementNS(ns, 'path')
+  shape.setAttribute('d', path)
+  shape.setAttribute('fill', 'none')
+  shape.setAttribute('stroke', 'currentColor')
+  shape.setAttribute('stroke-width', '2')
+  shape.setAttribute('stroke-linecap', 'round')
+  shape.setAttribute('stroke-linejoin', 'round')
+  svg.append(shape)
+  button.replaceChildren(svg)
+  return button
+}
 async function videoData(video: HTMLVideoElement) {
   const v = video as HTMLVideoElement & { captureStream(): MediaStream }
   if (!isFinite(v.duration) || v.duration > 600 || !MediaRecorder.isTypeSupported('video/mp4')) throw Error()
@@ -241,22 +263,17 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
   const bar = document.createElement('div')
   bar.style.cssText =
     'position:absolute;top:12px;left:12px;right:12px;display:flex;gap:8px;align-items:center;z-index:2'
-  const close = control('✕')
-  close.setAttribute('aria-label', en ? 'Close' : '閉じる')
+  const close = iconControl(en ? 'Close' : '閉じる', 'M6 6L18 18M18 6L6 18', 36, 18)
   close.style.marginLeft = 'auto'
   close.onclick = closeMedia
   const counter = document.createElement('output')
   counter.style.cssText =
     'padding:6px 12px;border-radius:18px;background:#141820dc;color:white;font:600 14px system-ui'
-  const prev = control('‹'),
-    next = control('›')
   const both = items.some(isVideo)
-  prev.title = en ? 'Previous' : both ? '前のメディア' : '前の画像'
-  next.title = en ? 'Next' : both ? '次のメディア' : '次の画像'
+  const prev = iconControl(en ? 'Previous' : both ? '前のメディア' : '前の画像', 'M15.5 5L8.5 12L15.5 19', 46, 26)
+  const next = iconControl(en ? 'Next' : both ? '次のメディア' : '次の画像', 'M8.5 5L15.5 12L8.5 19', 46, 26)
   for (const button of [prev, next]) {
-    button.setAttribute('aria-label', button.title)
-    button.style.cssText +=
-      ';position:absolute;top:50%;transform:translateY(-50%);font-size:30px;line-height:1;width:46px;height:46px'
+    button.style.cssText += ';position:absolute;top:50%;transform:translateY(-50%)'
   }
   prev.style.left = next.style.right = '14px'
   layer.append(bar)
@@ -363,12 +380,15 @@ export function scanMedia(en: boolean, download: boolean, expand: Expand) {
     const options = String(en) + String(download)
     if (existing?.dataset.options === options) continue
     existing?.remove()
-    const button = control('⛶')
-    button.title = en ? 'Enlarge' : 'メディアを拡大'
-    button.setAttribute('aria-label', button.title)
+    const button = iconControl(
+      en ? 'Enlarge' : 'メディアを拡大',
+      'M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15',
+      34,
+      20,
+    )
     button.className = 'deck-enlarge'
     button.dataset.options = options
-    button.style.cssText += ';position:absolute;right:8px;top:8px;padding:3px 8px;font-size:19px;z-index:4'
+    button.style.cssText += ';position:absolute;right:8px;top:8px;z-index:4'
     box.append(button)
     button.onclick = (e) => {
       e.preventDefault()

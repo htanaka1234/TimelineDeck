@@ -44,7 +44,7 @@ test('legacy media options migrate without turning on always-on-top or losing sa
   const file = path.join(dir, 'deck.json')
   const paths = { profile: dir, session: dir }
   const state = initialState()
-  const { mediaViewer, alwaysOnTop, ...defaults } = state.prefs
+  const { mediaViewer, alwaysOnTop, widePostText, ...defaults } = state.prefs
   const flags = { zoomImage: false, zoomVideo: false, overlay: false, download: false }
   try {
     for (const key of ['', ...Object.keys(flags)]) {
@@ -54,6 +54,7 @@ test('legacy media options migrate without turning on always-on-top or losing sa
       assert.deepEqual(readSettings(file, paths).state.prefs, {
         ...state.prefs,
         alwaysOnTop: false,
+        widePostText: true,
         mediaViewer: !!key,
         download: key === 'download',
       })

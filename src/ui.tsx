@@ -221,6 +221,7 @@ function App({ boot }: { boot: Boot }) {
   const { windows: panels, open: setPanel, remove: removePanel } = usePanels()
   const loginPanel = panels.find((p) => p.key === 'login')?.panel
   const [pages, setPages] = useState<Record<string, Page>>({})
+  const [avatars, setAvatars] = useState<Record<string, string>>({})
   const [posts, setPosts] = useState(samplePosts)
   const [focus, setFocus] = useState('')
   const [expanded, setExpanded] = useState('')
@@ -280,6 +281,7 @@ function App({ boot }: { boot: Boot }) {
   )
   const current = columns[index]
   const profile = account(state, current?.profile || state.primary)
+  const avatar = avatars[profile.id + '/' + profile.handle]
   const offline = !state.profiles.length
   const { prefs } = state
   const toolbar = !!prefs.pinToolbar || revealed || !columns.length
@@ -561,6 +563,7 @@ function App({ boot }: { boot: Boot }) {
     setTimeout(() => setPage(key, { loading: '0' }), 580)
   }
   const actions: Interact = {
+    widePostText: prefs.widePostText,
     overlay: prefs.mediaViewer,
     prior: prefs.prior ? (q) => search(q, true) : undefined,
     react: (p, a) =>
@@ -689,6 +692,10 @@ function App({ boot }: { boot: Boot }) {
       setPage('login', { methods })
       if (value.startsWith('prompt,') && !panel.prompted && methods.length)
         setPanel({ ...panel, choose: true, prompted: true })
+    } else if (type === 'avatar' && who) {
+      const [handle, src] = value.split(' ')
+      const id = who + '/' + handle
+      setAvatars((old) => (old[id] === src ? old : { ...old, [id]: src }))
     } else if (type === 'identity') {
       if (!isHandle(value)) return
       if (panel?.mode === 'login' && panel.profile.id === who) {
@@ -1151,7 +1158,7 @@ function App({ boot }: { boot: Boot }) {
           insertion === columns.length && i === columns.length - 1 ? 'insert-after' : '',
           enlarged ? 'expanded' : '',
         ].join(' ')}
-        style={{ flex: c.width ? '0 0 ' + c.width + 'px' : '1 0 var(--column-width)' }}
+        style={c.width ? { flex: '0 0 ' + c.width + 'px' } : undefined}
         onMouseDown={() => setFocus(c.id)}
         onPointerMove={(e) => {
           if (e.buttons || drag || e.pointerType === 'touch') return cancelReveal(c.id)
@@ -1603,7 +1610,7 @@ function App({ boot }: { boot: Boot }) {
                   aria-label={t('アカウント', 'Accounts')}
                   onClick={() => setPanel({ mode: 'settings', page: 2 })}
                 >
-                  <Badge profile={profile} />
+                  {avatar ? <img className="badge" src={avatar} alt="" /> : <Badge profile={profile} />}
                   <span>{profile.name}</span>
                 </button>
               )}
@@ -1631,6 +1638,7 @@ function App({ boot }: { boot: Boot }) {
         </div>
         <main
           ref={surface}
+          data-wide-posts={prefs.widePostText || undefined}
           className={drag ? 'surface reordering' : titlesVisible ? 'surface show-head' : 'surface'}
           onPointerLeave={(e) => {
             if (titlesVisible && !drag && !pointerOver(e, '.col-head')) setTitlesVisible(false)

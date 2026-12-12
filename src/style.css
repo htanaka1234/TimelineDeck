@@ -210,7 +210,7 @@ aside .icon {
 aside button:hover {
   background: var(--over);
 }
-aside button span {
+aside button > span:not(.badge) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -481,6 +481,7 @@ kbd {
   min-height: 0;
 }
 .column {
+  flex: 1 0 var(--column-width);
   --cover: 0px;
   --progress: 0px;
   --marker-left: 0px;
@@ -493,6 +494,10 @@ kbd {
   overflow: hidden;
   background: var(--panel);
   isolation: isolate;
+}
+/* The standard X avatar and gap take up 40 + 8px. Fixed widths use inline flex. */
+.surface[data-wide-posts] .column {
+  flex-basis: calc(var(--column-width) - 48px);
 }
 .column.timed {
   --progress: 3px;
@@ -717,6 +722,10 @@ kbd {
   width: 38px;
   height: 38px;
   margin-top: 1px;
+}
+.post .text.wide {
+  margin-left: -49px;
+  margin-top: 24px;
 }
 .byline {
   display: flex;

@@ -349,6 +349,15 @@ export function Settings({
             />
             <h3>{t('ポスト', 'Posts')}</h3>
             <Switch
+              label={t('ポスト本文を広く表示', 'Widen post text')}
+              detail={t(
+                '本文をアイコンの下まで広げ、自動調整の最小幅を 48 px 縮めます。ツリーは元の配置を保ちます。',
+                'Extend text below the avatar and reduce the minimum auto width by 48 px. Keep threads in their original layout.',
+              )}
+              checked={p.widePostText}
+              change={(widePostText) => pref({ widePostText })}
+            />
+            <Switch
               visibility
               label={t('画像と動画の拡大', 'Enlarge photos and videos')}
               detail={t(

@@ -16,6 +16,19 @@ export async function testMedia(app, guest, until) {
   }
   const timeline = 'fetch("/i/api/graphql/demo/HomeLatestTimeline").then(r=>r.text()).catch(()=>"paused")'
   const width = await inspect('innerWidth')
+  async function centered(selector, count) {
+    const offsets = await inspect(`Array.from(document.querySelectorAll('${selector}'), button => {
+      const box = button.getBoundingClientRect()
+      const icon = button.querySelector('path').getBoundingClientRect()
+      return [icon.width,icon.height,(icon.left+icon.right-box.left-box.right)/2,(icon.top+icon.bottom-box.top-box.bottom)/2]
+    })`)
+    assert.equal(offsets.length, count)
+    for (const [width, height, dx, dy] of offsets)
+      assert.ok(
+        width > 0 && height > 0 && Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5,
+        'Off-center media icon: ' + [dx, dy],
+      )
+  }
   async function input(selector, key) {
     await app.evaluate(
       async ({ webContents }, [selector, key]) => {
@@ -101,9 +114,11 @@ export async function testMedia(app, guest, until) {
     window.originalTop=post.getBoundingClientRect().top
   })()`)
   await until(() => inspect('!!document.querySelector("#second .deck-enlarge")'), 'Second image is missing')
+  await centered('#second .deck-enlarge', 1)
   await input('#second .deck-enlarge')
   await current(2, 3, '#deck-media > img[alt=second]')
   await until(() => inspect(`innerWidth>${width}`), 'Gallery did not expand')
+  await centered('#deck-media > button', 2)
   await hoverDuringMedia()
   assert.equal(await inspect(timeline), 'paused')
   assert.equal(await guest('notifications', timeline), 'ok')
@@ -157,6 +172,7 @@ export async function testMedia(app, guest, until) {
     await inspect('document.querySelector("article video:popover-open")===fixtureVideo && !fixtureVideo.paused'),
     true,
   )
+  await centered('#deck-media > button', 2)
   await input('#deck-media button[aria-label="前のメディア"]')
   await current(1, 4, '#deck-media > img[alt=first]')
   assert.equal(

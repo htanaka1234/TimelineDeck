@@ -61,6 +61,14 @@ try {
       const handle = 'demo_' + ++i
       ses.protocol.handle('https', async (req) => {
         const url = new URL(req.url)
+        if (url.href === 'https://pbs.twimg.com/profile_images/1/avatar.png')
+          return new Response(
+            Buffer.from(
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+              'base64',
+            ),
+            { headers: { 'content-type': 'image/png', 'access-control-allow-origin': '*' } },
+          )
         if (url.hostname !== 'x.com') return new Response('Denied', { status: 403 })
         if (handle === 'demo_1' && url.pathname === '/i/flow/login')
           return new Response(
@@ -104,17 +112,7 @@ try {
   })
   const click = async (name) => {
     if (name === 'カラム設定' || name === '再読み込み') await showTitleBar(page.locator('.column').first())
-    if (
-      [
-        'カラム設定',
-        '再読み込み',
-        'X にログイン',
-        '設定',
-        'サイドバーを固定',
-        'アカウント',
-        'カラムに追加',
-      ].includes(name)
-    )
+    if (['カラム設定', '再読み込み', 'X にログイン', '設定', 'アカウント', 'カラムに追加'].includes(name))
       return page.getByRole('button', { name, exact: true }).first().click()
     if (name === 'ホームを追加して開始') return panelClick(app, name, 'login')
     return panelClick(app, name)
@@ -443,11 +441,37 @@ try {
   await guest('i/lists/12345', 'history.pushState({}, "", "/home")')
   await visible('home', '[data-testid=tweetTextarea_0]', false)
   console.log('Sidebar, composer and page header switches passed on home, mentions and lists')
-  await page.locator('.drawer-edge').hover()
-  await page.waitForSelector('#navigation')
-  await click('サイドバーを固定')
+  const checkBadge = async () => {
+    const { width, height } = await page.locator('.drawer-account .badge').boundingBox()
+    assert.deepEqual([width, height], [24, 24])
+  }
+  await page.locator('.drawer-edge').click()
   await page.waitForSelector('.drawer-open')
-  await page.mouse.move(500, 300)
+  await checkBadge()
+  const initial = page.locator('.drawer-account span.badge')
+  const portrait = page.locator('.drawer-account img.badge')
+  await initial.waitFor()
+  const avatarFixture = (name) =>
+    guest(
+      'home',
+      `(() => {
+    const header = document.querySelector('header[role=banner]')
+    header.querySelector('[data-testid=SideNav_AccountSwitcher_Button]')?.remove()
+    header.insertAdjacentHTML('beforeend',
+      '<div data-testid="SideNav_AccountSwitcher_Button"><div data-testid="UserAvatar-Container-demo_1">' +
+      '<img src="https://pbs.twimg.com/profile_images/1/${name}.png"></div></div>')
+  })()`,
+    )
+  await avatarFixture('avatar')
+  await portrait.waitFor()
+  await portrait.evaluate((image) => image.decode())
+  await checkBadge()
+  await avatarFixture('missing')
+  await initial.waitFor()
+  await checkBadge()
+  console.log('Sidebar shows a round account image or a round initial when unavailable')
+  // The pointer must stay off the captured Home frame when refresh resumes.
+  await page.locator('.drawer-brand').hover()
   const fetchTimeline = () =>
     guest('home', 'fetch("/i/api/graphql/demo/HomeLatestTimeline").then(r=>r.text()).catch(()=>"paused")')
   const event = async (name) =>
@@ -486,12 +510,59 @@ try {
   assert.equal(await guest('home', 'document.body.dataset.newPosts || ""'), '')
   await event('show')
   assert.equal(await fetchTimeline(), 'ok')
-  await until(() => guest('home', 'document.body.dataset.newPosts==="yes"'), 'Refresh failed to resume')
+  await until(() => guest('home', 'document.body.dataset.newPosts==="yes"'), 'Refresh failed to resume', 15000)
   console.log('Timeline reads and automatic refresh paused and resumed across overlapping visibility events')
   await guest('home', 'localStorage.setItem("fixture","1")')
   await click('設定')
   await click('表示')
   await (await panelWindow(app, 'settings')).locator('#post-size').fill('19')
+  // The first and last rows of a thread have stems in different places.
+  // Check actual geometry, including recycled rows and a nested quote.
+  await guest(
+    'home',
+    `(() => {
+    const probe = document.createElement('section')
+    probe.id = 'layout-probe'
+    for (const kind of ['single','parent','reply']) {
+      const post = document.createElement('article')
+      post.dataset.testid = 'tweet'
+      const stem = '<div style="width:2px;height:8px;margin-left:19px"></div>'
+      post.innerHTML = (kind === 'reply' ? stem : '') +
+        '<div style="display:flex;width:300px;gap:8px">' +
+        '<div><div data-testid="Tweet-User-Avatar" style="width:40px;height:40px"></div>' +
+        (kind === 'parent' ? stem : '') + '</div>' +
+        '<div style="flex:1;min-width:0"><div data-testid="User-Name" style="height:21px">Name</div>' +
+        '<div><div data-testid="tweetText">Sample</div></div>' +
+        '<div data-testid="quoteTweet"><div><div data-testid="tweetText">Quote</div></div></div></div></div>'
+      probe.append(post)
+    }
+    document.querySelector('main').append(probe)
+  })()`,
+  )
+  const measurements = `Array.from(document.querySelectorAll('#layout-probe article'), post => {
+    const avatar = post.querySelector('[data-testid=Tweet-User-Avatar]').getBoundingClientRect()
+    const [body, quote] = Array.from(post.querySelectorAll('[data-testid=tweetText]'), el => el.getBoundingClientRect())
+    return [body.left-avatar.left,body.width,body.top-avatar.bottom,quote.left-avatar.left]
+  })`
+  const indented = [48, 252, -19, 48]
+  const wide = [0, 300, 5, 48]
+  const checkLayout = (expected) =>
+    until(
+      async () => JSON.stringify(await guest('home', measurements)) === JSON.stringify(expected),
+      'Incorrect indent or avatar overlap',
+    )
+  await checkLayout([wide, indented, indented])
+  await toggle('ポスト本文を広く表示', false)
+  await checkLayout([indented, indented, indented])
+  await toggle('ポスト本文を広く表示', true)
+  await checkLayout([wide, indented, indented])
+  await guest(
+    'home',
+    'document.querySelector("#layout-probe [data-testid=Tweet-User-Avatar]").after(document.createElement("div"))',
+  )
+  await checkLayout([indented, indented, indented])
+  await guest('home', 'document.querySelector("#layout-probe").remove()')
+  console.log('Widened only standalone text, preserving avatar clearance, threads and quotes')
   await click('閉じる')
   await until(
     () =>
@@ -536,6 +607,7 @@ try {
   await visible('home', '.deck-prior', false)
   await visible('home', '.deck-enlarge', false)
   await until(() => guest('home', 'document.body.dataset.newPosts==="yes"'), 'Home refresh did not run')
+  await page.locator('.refresh-still').waitFor({ state: 'detached' })
   await guest(
     'home',
     `(() => {
@@ -548,6 +620,7 @@ try {
       notice.remove()
     }
     document.querySelector('main').prepend(notice)
+    window.dispatchEvent(new WheelEvent('wheel',{deltaY:600}))
     window.scrollTo(0,600)
   })()`,
   )
@@ -592,6 +665,10 @@ try {
     'No reload countdown',
   )
   await showTitleBar(page.locator('.column').first())
+  await page
+    .locator('.col-head')
+    .first()
+    .hover({ position: { x: 90, y: 20 } })
   await until(
     async () => (await progress.getAttribute('data-paused')) === 'true',
     'Header hover did not pause reload',
@@ -879,6 +956,7 @@ try {
   const drawerRight = await page
     .locator('#navigation')
     .evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
+  await checkBadge()
   await until(async () => (await firstNativeView())?.left === drawerRight, 'Guest covered the preview')
   assert.equal((await firstNativeView()).width, before.width)
   await page.mouse.move(600, 50)

@@ -40,11 +40,12 @@ try {
     globalThis.loads = []
     globalThis.requests = []
     const ses = session.fromPartition('persist:deck-' + profile)
-    ses.protocol.handle('https', (req) => {
+    ses.protocol.handle('https', async (req) => {
       const u = new URL(req.url)
       if (u.origin !== 'https://x.com') return new Response('', { status: 403 })
       if (u.searchParams.has('cursor')) {
         globalThis.requests.push(u.pathname.split('/').at(-1))
+        if (globalThis.requests.length <= 2) await new Promise((resolve) => setTimeout(resolve, 1150))
         return new Response('New post')
       }
       if (u.pathname.endsWith('/SearchTimeline'))
@@ -67,6 +68,21 @@ try {
       </main>
       <script>
       window.events=[]; window.bottom=false; window.updates=0
+      // Simulate X overshooting the new row, then anchoring again on a late media layout.
+      window.renderBatch=(text)=>{
+        const next=document.createElement('article')
+        next.innerHTML='<a href="/fixture/status/1000"><time></time></a>'
+        next.querySelector('time').textContent=text
+        next.style.height='240px'
+        document.querySelector('main').prepend(next)
+        scrollTo(0,325)
+        window.layingOut=true
+        setTimeout(()=>{
+          next.style.height='315px'
+          scrollTo(0,75)
+          window.layingOut=false
+        },1050)
+      }
       addEventListener('wheel',e=>events.push([e.isTrusted,e.deltaY,Date.now()]),{passive:true})
       addEventListener('scroll',async()=>{
         if(scrollY>=900) {bottom=true; window.ignoreGesture=window.quiet}
@@ -76,12 +92,9 @@ try {
             const op=location.pathname==='/search'?'SearchTimeline':'ListLatestTweetsTimeline'
             const r=await fetch(location.pathname==='/home'?'/fixture/new':'/i/api/graphql/fixture/'+op+'?cursor=top')
             updates++
-            if(location.pathname!=='/home' && !window.empty){
-              const next=document.createElement('article')
-              next.innerHTML='<a href="/fixture/status/1000"><time></time></a>'
-              next.querySelector('time').textContent=await r.text()
-              document.querySelector('main').prepend(next)
-            }
+            // Subsequent returns to the top, including a cancelled gesture,
+            // have already received this post.
+            if(location.pathname!=='/home' && !window.empty && updates===1) renderBatch(await r.text())
           }
         }
       })
@@ -122,6 +135,17 @@ try {
   const waitDown = (col, ms) => until(() => guest(col, 'scrollY>=900'), 'No wheel on ' + col.url, ms)
   const restored = (col) =>
     until(async () => (await native(col))?.x > 0 && !(await mask(col).count()), 'Column stayed covered')
+  const revealAtTop = async (col) => {
+    await until(() => guest(col, '!!window.layingOut'), 'No incoming batch on ' + col.url)
+    assert.ok((await native(col)).x < 0, 'Intermediate layout was exposed')
+    assert.equal(await mask(col).count(), 1)
+    await restored(col)
+    assert.deepEqual(await guest(col, '[layingOut,scrollY,document.querySelector("time").textContent]'), [
+      false,
+      0,
+      'New post',
+    ])
+  }
 
   // Run the real one-minute timer. Both long timelines must fetch and display the new post.
   await Promise.all(
@@ -139,7 +163,7 @@ try {
         }),
         [8, 187, 68, 255],
       )
-      await restored(col)
+      await revealAtTop(col)
       const events = await guest(col, 'events')
       assert.equal(await guest(col, '!!window.falseClick'), false, 'A hidden notice consumed a refresh')
       assert.deepEqual(
@@ -283,10 +307,11 @@ try {
     `(() => {
     const link=document.createElement('a')
     link.dataset.testid='AppTabBar_Home_Link'
-    link.onclick=()=>fetch('/i/api/graphql/fixture/HomeLatestTimeline').then(()=>window.linkWorked=true)
+    link.onclick=()=>fetch('/i/api/graphql/fixture/HomeLatestTimeline').then(()=>renderBatch("New post"))
     document.body.append(link)
   })()`,
   )
+  const homeUpdate = revealAtTop(home)
   for (const col of [list, live, home]) await insert(col)
   for (const col of [list, live, home]) {
     await until(
@@ -310,8 +335,7 @@ try {
   })()`,
   )
   await until(() => guest(live, '!!window.opened && scrollY===0'), 'Search did not reveal the new-post notice')
-  await until(() => guest(home, '!!window.linkWorked'), 'Home link did not run')
-  await wait(1800)
+  await homeUpdate
   assert.equal(await guest(home, 'events.length'), 2, 'Home link caused a duplicate wheel request')
   await guest(
     home,

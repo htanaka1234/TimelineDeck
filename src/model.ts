@@ -49,6 +49,7 @@ export interface Preferences {
   theme: Theme
   pinToolbar?: boolean
   alwaysOnTop: boolean
+  widePostText: boolean
   fontSize?: number
   language: Language
   defaults: Display
@@ -77,6 +78,7 @@ export const defaults: Display = { width: 0, sidebar: false, composer: false, he
 export const initialPrefs: Preferences = {
   theme: 'dark',
   alwaysOnTop: false,
+  widePostText: true,
   language: 'ja',
   defaults,
   auto: true,
