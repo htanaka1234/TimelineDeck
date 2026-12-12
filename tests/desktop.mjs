@@ -592,3 +592,24 @@ try {
 } finally {
   await again.app.close()
 }
+
+// Windows may report a zero-sized normal rect when the first bounds
+// already fill the work area. A second launch must still retain the fit.
+const placementFile = path.join(dir, 'window.json')
+await writeFile(placementFile, JSON.stringify({ x: -80000, y: 72600, width: 20000, height: 30000 }))
+const resized = await launch()
+let fitted
+try {
+  const result = await resized.app.evaluate(({ BrowserWindow, screen }) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const actual = win.getBounds()
+    return { actual, area: screen.getDisplayMatching(actual).workArea }
+  })
+  fitted = result.actual
+  assert.deepEqual(fitted, result.area)
+} finally {
+  await resized.app.close()
+}
+const { maximized: wasMaximized, ...storedFit } = JSON.parse(await readFile(placementFile, 'utf8'))
+assert.deepEqual(storedFit, fitted)
+console.log('Offscreen window was fitted to the work area and stored without losing its size')

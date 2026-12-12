@@ -31,6 +31,7 @@ export function windowPlacement(file: string) {
 }
 
 export function rememberWindow(win: BrowserWindow, file: string) {
+  const initial = win.getBounds()
   let maximized = win.isMaximized()
   win.on('maximize', () => {
     maximized = true
@@ -40,7 +41,11 @@ export function rememberWindow(win: BrowserWindow, file: string) {
   })
   win.once('close', () => {
     try {
-      fs.writeFileSync(file, JSON.stringify({ ...win.getNormalBounds(), maximized }))
+      // On Windows an initial rect matching the work area counts as
+      // maximized even before a non-empty normal rect has been recorded.
+      const normal = win.getNormalBounds()
+      const bounds = normal.width > 0 && normal.height > 0 ? normal : initial
+      fs.writeFileSync(file, JSON.stringify({ ...bounds, maximized }))
     } catch {
       console.warn('Could not save the window position')
     }
