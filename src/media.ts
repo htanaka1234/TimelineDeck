@@ -151,17 +151,20 @@ function attachments(scope: Element) {
   )
 }
 
-function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: (open: boolean) => void) {
+type Expand = (open: boolean, post: HTMLElement) => void
+function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: Expand) {
   const scope = box.closest(postScope)
   if (!scope || dismiss) return
   const items = attachments(scope)
   let index = items.indexOf(box)
   if (index < 0) return
+  expand(true, box)
   const layer = document.createElement('div')
   layer.id = 'deck-media'
   layer.setAttribute('role', 'dialog')
   layer.setAttribute('aria-modal', 'true')
   layer.setAttribute('aria-label', en ? 'Post media' : 'ポストの添付メディア')
+  layer.addEventListener('wheel', (event) => event.preventDefault(), { passive: false })
   layer.style.cssText =
     'position:fixed;inset:0;z-index:2147483647;background:#06090d;color:white;display:grid;place-items:center'
   const bar = document.createElement('div')
@@ -282,15 +285,14 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: (
     restore?.(false)
     layer.remove()
     dismiss = undefined
-    expand(false)
+    expand(false, box)
     box.querySelector<HTMLElement>('.deck-enlarge')?.focus({ preventScroll: true })
   }
   void show(index)
-  expand(true)
   close.focus()
 }
 
-export function scanMedia(en: boolean, download: boolean, expand: (open: boolean) => void) {
+export function scanMedia(en: boolean, download: boolean, expand: Expand) {
   if (dismiss) return
   for (const box of document.querySelectorAll<HTMLElement>(`article :is(${attachment})`)) {
     const existing = box.querySelector<HTMLElement>(':scope > .deck-enlarge')

@@ -23,6 +23,7 @@ type Pane = {
   previous?: string
   composerSeen: boolean
   pointed?: boolean
+  viewer?: boolean
   rendered?: boolean
   timeout?: NodeJS.Timeout
 }
@@ -96,8 +97,11 @@ export class Views {
       else if (type === 'listName' && listId(e.sender.getURL()) && value.length <= 160)
         this.report(pane, type, value)
       else if (type === 'external' && xUrl(value)) void this.open(xUrl(value))
-      else if (type === 'expand') this.report(pane, type, value)
-      else if (type === 'prior' || type === 'drop') {
+      else if (type === 'expand' && pane.spec.mode === 'column') {
+        pane.viewer = value === '1'
+        if (pane.viewer) this.cancelReload(pane.spec.key)
+        this.report(pane, type, value)
+      } else if (type === 'prior' || type === 'drop') {
         if (xUrl(value)) this.report(pane, type, xUrl(value))
       } else if (type === 'key' && value === 'reload') this.command(pane.spec.key, value)
       else if (type === 'edge' && pane.spec.mode === 'column' && pane.host.getVisible())
@@ -180,12 +184,17 @@ export class Views {
         { urls: ['https://*.x.com/*', 'https://*.twitter.com/*'] },
         (request, respond) => {
           const timeline =
-            this.paused &&
             (request.method === 'GET' || request.method === 'POST') &&
             /\/timelines?\/|\/statuses\/\w+_timeline\.json$|\/graphql\/[^/]+\/(?:\w*Timeline|UserTweets\w*|UserMedia|Bookmarks|Likes|TweetDetail|Notifications\w*)\/?$/i.test(
               new URL(request.url).pathname,
             )
-          respond({ cancel: timeline })
+          // Columns can share an account/session. Stop only the originating timeline.
+          const viewing =
+            timeline &&
+            [...this.panes.values()].some(
+              (p) => (p.viewer || p.spec.expanded) && p.view.webContents.id === request.webContentsId,
+            )
+          respond({ cancel: timeline && (this.paused || viewing) })
         },
       )
       ses.on('will-download', (e) => e.preventDefault())
@@ -261,6 +270,8 @@ export class Views {
     wc.on('did-start-navigation', (_e, _u, inPlace, main) => {
       if (main && this.panes.get(spec.key) === pane) this.cancelReload(spec.key)
       if (main && !inPlace) {
+        if (pane.viewer) this.report(pane, 'expand', '0')
+        pane.viewer = false
         pane.rendered = false
         pane.ready = false
         pane.editing = false
@@ -305,7 +316,9 @@ export class Views {
     wc.on('enter-html-full-screen', () => {
       if (this.layout?.prefs.zoomVideo) this.report(pane, 'expand', '1')
     })
-    wc.on('leave-html-full-screen', () => this.report(pane, 'expand', '0'))
+    wc.on('leave-html-full-screen', () => {
+      if (!pane.viewer) this.report(pane, 'expand', '0')
+    })
     const history = current?.view.webContents.navigationHistory
     const load =
       history && history.length() > 1
@@ -322,7 +335,16 @@ export class Views {
   private finishReload(key: string) {
     const next = this.pending.get(key)
     const old = this.panes.get(key)
-    if (!next?.rendered || !next.ready || !old || this.paused || next.view.webContents.isLoading()) return
+    if (
+      !next?.rendered ||
+      !next.ready ||
+      !old ||
+      old.viewer ||
+      old.spec.expanded ||
+      this.paused ||
+      next.view.webContents.isLoading()
+    )
+      return
     clearTimeout(next.timeout)
     if (old.pointed && webUrl(old.view.webContents.getURL())?.pathname === '/home') return
     const focused = old.view.webContents.isFocused()
@@ -348,7 +370,7 @@ export class Views {
   private configure() {
     if (!this.layout) return
     const { prefs, en, busy } = this.layout
-    const paused = busy || [...this.panes.values()].some((p) => p.editing)
+    const paused = busy || [...this.panes.values()].some((p) => p.editing && !p.viewer && !p.spec.expanded)
     for (const p of [...this.panes.values(), ...this.pending.values()]) {
       if (!p.ready || p.view.webContents.isDestroyed()) continue
       const { box, ...spec } = p.spec
@@ -404,6 +426,7 @@ export class Views {
       const pane = existing || this.create(spec)
       const show = !pane.spec.box && !!spec.box
       pane.spec = spec
+      if (spec.expanded) this.cancelReload(spec.key)
       this.position(pane)
       const next = this.pending.get(spec.key)
       if (next) {
@@ -452,6 +475,7 @@ export class Views {
     if (!pane) return
     const wc = pane.view.webContents
     if (action === 'reload' || action === 'base') {
+      if (pane.viewer || pane.spec.expanded) return
       this.report(pane, 'error', '')
       if (pane.failed || action === 'base') {
         pane.failed = false

@@ -11,6 +11,7 @@ import {
   LogIn,
   Minus,
   Minimize2,
+  Pause,
   PanelLeft,
   PanelLeftClose,
   Pin,
@@ -115,6 +116,7 @@ function useWebViews(
               url: columnUrl(c, account(state, c.profile)),
               display: c,
               mode: 'column',
+              expanded: expanded === c.id,
               box: active ? rect(c.id) : null,
             })
           }
@@ -552,10 +554,12 @@ function App({ boot }: { boot: Boot }) {
       }
     } else if (type === 'key') keyboard(value, key)
     else if (type === 'focus' && columns.some((c) => c.id === key)) setFocus(key)
-    else if (type === 'wheel') surface.current?.scrollBy({ left: +value })
+    else if (type === 'wheel' && !expanded) surface.current?.scrollBy({ left: +value })
     else if (type === 'edge') edge(key, value)
-    else if (type === 'expand') setExpanded(value === '1' ? key : '')
-    else if (type === 'close' && panel?.mode === 'compose' && panel.profile === who) {
+    else if (type === 'expand') {
+      if (value === '1') setExpanded(key)
+      else if (expanded === key) setExpanded('')
+    } else if (type === 'close' && panel?.mode === 'compose' && panel.profile === who) {
       setState((s) => ({ ...s, last: s.prefs.reset ? s.primary : who! }))
       setPanel(null)
     } else if (type === 'drop') addLink(value, account(state, who!))
@@ -919,9 +923,10 @@ function App({ boot }: { boot: Boot }) {
       enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
     const away = !atBase(currentUrl, columnUrl(c, account(state, c.profile)))
-    const status = offline || !prefs.auto ? 'off' : p.auto || 'away'
+    const status = !prefs.auto ? 'off' : enlarged ? 'media' : p.auto && p.auto !== 'off' ? p.auto : 'away'
+    const autoLabel = t('自動取得', 'Auto refresh') + (prefs.auto ? ' ON' : ' OFF')
     const interval = c.minutes ? c.minutes * 60 : c.kind === 'home' && prefs.auto ? prefs.interval : 0
-    const timed = !offline && interval > 0 && !p.error
+    const timed = !offline && !enlarged && interval > 0 && !p.error
     const seconds = c.minutes ? p.hard : p.countdown
     const remaining = Math.min(interval, Math.max(0, seconds ? Number(seconds) : interval))
     const paused = c.minutes ? p.hardPaused : status !== 'running'
@@ -929,13 +934,14 @@ function App({ boot }: { boot: Boot }) {
     const reloadLabel =
       (paused ? t('一時停止中・残り ', 'Paused · remaining ') : t('再読み込みまで残り ', 'Reload in ')) + time
     const statusLabel: Record<string, string> = {
-      running: t('自動更新中', 'Auto refresh on'),
+      running: t('自動取得中', 'Checking for new posts'),
+      media: t('メディアを閉じると再開', 'Resumes after closing media'),
       hover: t('ポインターを外すと新着を表示', 'Move the pointer away to show new posts'),
       edit: t('編集中のため停止', 'Paused while editing'),
       scroll: t('先頭に戻ると再開', 'Return to top to resume'),
       busy: t('操作中のため停止', 'Paused while busy'),
       away: t('ホーム以外を表示中', 'Away from home'),
-      off: t('自動更新オフ', 'Auto refresh off'),
+      off: t('設定の「全般」で有効にできます', 'Enable in General settings'),
     }
     return (
       <section
@@ -950,7 +956,7 @@ function App({ boot }: { boot: Boot }) {
           insertion === columns.length && i === columns.length - 1 ? 'insert-after' : '',
           enlarged ? 'expanded' : '',
         ].join(' ')}
-        style={!enlarged ? { flex: c.width ? '0 0 ' + c.width + 'px' : '1 0 var(--column-width)' } : undefined}
+        style={{ flex: c.width ? '0 0 ' + c.width + 'px' : '1 0 var(--column-width)' }}
         onMouseDown={() => setFocus(c.id)}
         onPointerMove={(e) => {
           if (e.buttons || drag || e.pointerType === 'touch') return cancelTitle(c.id)
@@ -1042,7 +1048,22 @@ function App({ boot }: { boot: Boot }) {
           >
             {title(c)}
           </button>
-          {c.kind === 'home' && !offline && <span className={'dot ' + status} title={statusLabel[status]} />}
+          {c.kind === 'home' && !offline && (
+            <span
+              className="auto-status"
+              data-state={status}
+              role="status"
+              aria-label={autoLabel + ' · ' + statusLabel[status]}
+              title={statusLabel[status]}
+            >
+              {status === 'hover' ? (
+                <Timer size={13} aria-hidden="true" />
+              ) : (
+                status !== 'running' && <Pause size={12} fill="currentColor" aria-hidden="true" />
+              )}
+              {autoLabel}
+            </span>
+          )}
           {state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
           <div className="head-actions">
             {!offline && c.minutes > 0 && (
@@ -1343,6 +1364,7 @@ function App({ boot }: { boot: Boot }) {
           ref={surface}
           className={drag ? 'surface reordering' : 'surface'}
           onWheel={(e) => {
+            if (expanded) return
             if (e.shiftKey || !(e.target as Element).closest('.feed,.web'))
               surface.current?.scrollBy({ left: e.deltaY })
           }}

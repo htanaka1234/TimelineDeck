@@ -491,10 +491,24 @@ kbd {
   inset: var(--cover) var(--marker-right) var(--scroll-cover, 0px) var(--marker-left);
   pointer-events: none;
 }
+/* Keep the column in the flex row so opening media cannot clamp the deck's scrollLeft. */
 .column.expanded {
+  z-index: 11;
+  overflow: visible;
+}
+.column.expanded .web {
   position: fixed;
   inset: var(--bar) 0 0 var(--rail);
-  z-index: 11;
+}
+.column.expanded .col-head {
+  position: fixed;
+  inset: var(--bar) 0 auto var(--rail);
+}
+.app:has(.expanded) .deck-scroll-x {
+  display: none;
+}
+.column.expanded .web-clip {
+  bottom: 0;
 }
 .col-head {
   position: absolute;
@@ -573,18 +587,26 @@ kbd {
   height: 30px;
   width: 30px;
 }
-.dot {
-  border-radius: 50%;
-  width: 7px;
-  height: 7px;
-  background: #eaaa57;
-  flex-shrink: 0;
+.col-head:has(.auto-status) {
+  gap: 6px;
+  padding-inline: 9px 6px;
 }
-.dot.running {
-  background: var(--green);
+.auto-status {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sub);
+  padding: 3px 6px;
+  background: var(--control);
+  border-radius: 6px;
+  cursor: help;
 }
-.dot.off {
-  background: var(--muted);
+.auto-status[data-state='running'] {
+  color: var(--green);
 }
 .demo-column {
   position: relative;

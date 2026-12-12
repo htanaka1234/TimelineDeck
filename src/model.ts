@@ -281,6 +281,7 @@ export type Mount = {
   url: string
   mode: Mode
   display: Display
+  expanded?: boolean
   box: (Box & { clip?: Box }) | null
 }
 export type Layout = { mounts: Mount[]; left: number; busy: boolean; prefs: Preferences; en: boolean }

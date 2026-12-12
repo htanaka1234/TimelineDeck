@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 
 export async function testMedia(app, guest, until) {
   const inspect = (code) => guest('home', code)
+  const timeline = 'fetch("/i/api/graphql/demo/HomeLatestTimeline").then(r=>r.text()).catch(()=>"paused")'
+  const width = await inspect('innerWidth')
   async function input(selector, key) {
     await app.evaluate(
       async ({ webContents }, [selector, key]) => {
@@ -30,6 +32,14 @@ export async function testMedia(app, guest, until) {
   const close = async () => {
     await input('#deck-media button[aria-label="閉じる"]')
     await until(() => inspect('!document.querySelector("#deck-media")'), 'Gallery did not close')
+    await until(
+      () =>
+        inspect(
+          `innerWidth===${width} && Math.abs(document.querySelector("article").getBoundingClientRect().top-window.originalTop)<1`,
+        ),
+      'Timeline position was not restored',
+    )
+    assert.equal(await inspect(timeline), 'ok')
   }
   await inspect(`(() => {
     const first = document.querySelector('article [data-testid=tweetPhoto]')
@@ -47,10 +57,18 @@ export async function testMedia(app, guest, until) {
     quote.dataset.testid='quoteTweet'
     quote.append(photo('quoted'))
     first.after(photo('second'),photo('third'),quote)
+    const post=first.closest('article')
+    post.style.marginTop='560px'
+    window.scrollTo(0,500)
+    window.originalTop=post.getBoundingClientRect().top
   })()`)
   await until(() => inspect('!!document.querySelector("#second .deck-enlarge")'), 'Second image is missing')
   await input('#second .deck-enlarge')
   await current(2, 3, 'img[alt=second]')
+  await until(() => inspect(`innerWidth>${width}`), 'Gallery did not expand')
+  assert.equal(await inspect(timeline), 'paused')
+  assert.equal(await guest('notifications', timeline), 'ok')
+  await inspect('document.querySelector("article").style.marginTop="650px";window.scrollTo(0,10)')
   await input('#deck-media button[aria-label="次の画像"]')
   await current(3, 3, 'img[alt=third]')
   await input(null, 'Left')
@@ -88,6 +106,7 @@ export async function testMedia(app, guest, until) {
   )
   await input('#second .deck-enlarge')
   await current(2, 4, 'video[controls]')
+  assert.equal(await inspect(timeline), 'paused')
   assert.equal(
     await inspect('document.querySelector("#deck-media video")===fixtureVideo && !fixtureVideo.paused'),
     true,
@@ -106,10 +125,12 @@ export async function testMedia(app, guest, until) {
   await current(3, 4, 'img[alt=third]')
   await input(null, 'Right')
   await current(4, 4, 'video[controls]')
+  await inspect('window.scrollTo(0,0)')
   await close()
   assert.equal(await inspect('document.querySelectorAll("article video").length'), 2)
   await inspect(
-    'fixtureVideo.srcObject.getTracks().forEach(track=>track.stop()); document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))',
+    'fixtureVideo.srcObject.getTracks().forEach(track=>track.stop()); document.querySelector("article").style.marginTop="";window.scrollTo(0,0); document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))',
   )
+  console.log('Media paused only its own timeline and restored the post after reflow')
   console.log('Photo gallery, quote isolation, late player, mixed media navigation and player restore passed')
 }

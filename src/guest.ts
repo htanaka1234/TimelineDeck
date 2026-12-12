@@ -51,6 +51,53 @@ function pointerChanged() {
 let sheet: HTMLStyleElement
 let scheduled = false
 const get = (selector: string, node: ParentNode = document) => node.querySelector<HTMLElement>(selector)
+// The native view temporarily widens for media. Restore the same post after X lays out at column width again.
+function readingPosition(target?: Element) {
+  const article =
+    target?.closest('article') ??
+    Array.from(document.querySelectorAll('article')).find((el) => el.getBoundingClientRect().bottom > 0)
+  return {
+    article,
+    link: article?.querySelector('time')?.closest('a')?.href,
+    top: article?.getBoundingClientRect().top,
+    y: scrollY,
+    time: Date.now(),
+  }
+}
+let position: ReturnType<typeof readingPosition> | undefined
+let clicked: typeof position
+function restorePosition() {
+  const saved = position
+  if (!saved) return
+  const restore = () => {
+    if (position !== saved || config?.expanded) return
+    let article = saved.article
+    if (!article?.isConnected && saved.link)
+      article = Array.from(document.querySelectorAll('article')).find(
+        (el) => el.querySelector('time')?.closest('a')?.href === saved.link,
+      )
+    const top =
+      article?.isConnected && saved.top !== undefined
+        ? scrollY + article.getBoundingClientRect().top - saved.top
+        : saved.y
+    window.scrollTo({ top, behavior: 'instant' })
+  }
+  restore()
+  // Wait for the native resize and X's responsive layout without scrolling again after user input.
+  const finish = () => {
+    if (position !== saved || config?.expanded) return
+    restore()
+    next += Date.now() - saved.time
+    position = undefined
+  }
+  requestAnimationFrame(() => requestAnimationFrame(finish))
+  window.setTimeout(finish, 200)
+}
+function expandMedia(open: boolean, target: HTMLElement) {
+  if (open) position = readingPosition(target)
+  send('expand', open ? '1' : '0')
+  if (!open && !config?.expanded) restorePosition()
+}
 const editing = () => !!get('textarea:focus,input:focus,[contenteditable="true"]:focus,[role="textbox"]:focus')
 const drafting = () =>
   editing() ||
@@ -308,7 +355,7 @@ function scan() {
       }
       anchor.after(button)
     }
-  if (prefs.overlay) scanMedia(en, prefs.download, (expanded) => send('expand', expanded ? '1' : '0'))
+  if (prefs.overlay) scanMedia(en, prefs.download, expandMedia)
 }
 function schedule() {
   if (!scheduled) {
@@ -317,9 +364,18 @@ function schedule() {
   }
 }
 function tick() {
-  if (!config || config.mode !== 'column' || config.paused || config.staging || !document.body) return
+  if (
+    !config ||
+    config.mode !== 'column' ||
+    config.paused ||
+    config.staging ||
+    config.expanded ||
+    position ||
+    !document.body
+  )
+    return
   const { prefs, busy, display, url } = config
-  const input = drafting() || !!get('#deck-media')
+  const input = drafting()
   changed('editing', input ? '1' : '0')
   const base = atBase(location.href, url)
   const home = new URL(url).pathname === '/home'
@@ -467,11 +523,18 @@ function start() {
 }
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
   ipc.on('config', (_, c: Config) => {
+    const wasExpanded = config?.expanded
+    if (c.expanded && !wasExpanded && !position)
+      position = clicked && Date.now() - clicked.time < 2000 ? clicked : readingPosition()
     if (c.display.minutes !== config?.display.minutes) hard = c.display.minutes * 60
     if (c.prefs.interval !== config?.prefs.interval || (config.staging && !c.staging))
       next = Date.now() + c.prefs.interval * 1000
     config = c
     applyDisplay()
+    if (wasExpanded && !c.expanded) {
+      closeMedia()
+      restorePosition()
+    }
     schedule()
   })
   ipc.on('command', (_, key: string) => action(key))
@@ -496,6 +559,13 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     'click',
     (e) => {
       if (!e.isTrusted || !(e.target instanceof Element)) return
+      if (
+        config?.mode === 'column' &&
+        !position &&
+        (config.prefs.zoomImage || config.prefs.zoomVideo) &&
+        e.target.closest('article')
+      )
+        clicked = readingPosition(e.target)
       const a = e.target.closest('a')
       if (config?.prefs.outsideTime && a?.querySelector('time') && xUrl(a.href)) {
         e.preventDefault()
