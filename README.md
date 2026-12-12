@@ -163,8 +163,18 @@ npm start
 | `npm run installer` | Windows x64 版とインストーラー、照合用の `.sha256` ファイルを `out` に出力 |
 | `npm run test:installer` | ビルドしたインストーラーで一時インストール、上書き、設定の復元、アンインストールを検証。既存の登録や同名ショートカットがある場合は中止 |
 | `node tests/desktop.mjs --packaged` | Windows x64 版の実行ファイルでデモと復元を検証 |
+| `node tests/views.mjs --packaged` | Windows x64 版の実行ファイルでローカルの模擬 X ページを操作して検証 |
+| `node tests/portable.mjs` | ZIP の SHA-256 を照合し、展開した各ファイルをビルド元と比較 |
 
 インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1) を取得し、SHA-256 と[発行元の署名](https://jrsoftware.org/inno-setup/downloads/verify)を確認してから `node_modules\.cache` に展開します。サイレントインストールでは対話式の設定復元と自動起動を省略します。
 
 テストの画面キャプチャとプロファイルは `.test-*` に保存します。
 画像の出典と参考実装のライセンスは [NOTICE.txt](NOTICE.txt) を参照してください。
+
+## CI
+
+`main` へのプッシュと `main` 宛てのプルリクエストで CI を実行します。[GitHub Actions](https://github.com/htanaka1234/my-tweetdeck/actions/workflows/ci.yml) から手動でも実行できます。
+Windows Server 2025 と Node.js 24 で型検査、単体テスト、Windows x64 版のビルド、インストールと設定復元、画面操作、ZIP の検証を行います。
+画面操作にはローカルの模擬ページを使います。実際の X に接続する `npm run test:login` は CI の対象外です。
+
+`main` での検証に成功すると、インストーラー、ZIP とそれぞれの `.sha256` を実行結果の `MyTweetDeck-win32-x64` に 1 日間保存します。GitHub Releases への公開は手動です。
