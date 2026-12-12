@@ -101,6 +101,7 @@ await run(false, async ({ app, page, click, snapshot }) => {
   assert.equal(paths[0], profile)
   assert.equal(paths[1], sessionDir)
   assert.equal(path.dirname(path.dirname(paths[2])), sessionDir)
+  await page.keyboard.press('F9')
   await click('設定')
   await click('データ管理')
   assert.equal(await page.locator('.settings .path').textContent(), file)

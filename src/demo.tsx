@@ -1,8 +1,6 @@
-import { useState } from 'react'
 import {
   BadgeCheck,
   Bookmark,
-  Copy,
   Download,
   Ellipsis,
   Heart,
@@ -14,7 +12,7 @@ import {
   UserRoundPlus,
   X,
 } from 'lucide-react'
-import { type Column, demo, priorQuery } from './model'
+import { type Column, demo, priorQuery, selectedPostText } from './model'
 import { IconButton, Modal, useText } from './controls'
 
 export type Post = {
@@ -255,9 +253,20 @@ export type Interact = {
 }
 function Tweet({ p, actions, selected }: { p: Post; actions: Interact; selected?: boolean }) {
   const t = useText()
-  const [menu, setMenu] = useState(false)
+  function menu(e: React.MouseEvent) {
+    e.stopPropagation()
+    e.preventDefault()
+    window.deck.postMenu(selectedPostText(e.currentTarget.closest('article')!) || p.body, p.handle)
+  }
   return (
-    <article className={'post ' + (selected ? 'selected' : '')} data-post={p.id} onClick={() => actions.detail(p)}>
+    <article
+      className={'post ' + (selected ? 'selected' : '')}
+      data-post={p.id}
+      onContextMenu={menu}
+      onClick={(e) => {
+        if (!selectedPostText(e.currentTarget)) actions.detail(p)
+      }}
+    >
       <Avatar name={p.avatar} />
       <div className="post-content">
         <div className="byline">
@@ -289,23 +298,9 @@ function Tweet({ p, actions, selected }: { p: Post; actions: Interact; selected?
             icon={Ellipsis}
             size={17}
             label={t('その他', 'More')}
-            onClick={(e) => {
-              e.stopPropagation()
-              setMenu((v) => !v)
-            }}
-            onBlur={() => setTimeout(() => setMenu(false), 170)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={menu}
           />
-          {menu && (
-            <div className="post-menu" onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => actions.copy(p)}>
-                <Copy size={16} />
-                {t('本文をコピー', 'Copy text')}
-              </button>
-              <button onClick={() => actions.search('@' + p.handle)}>
-                @{p.handle} {t('を検索', 'search')}
-              </button>
-            </div>
-          )}
         </div>
         <div className="text">
           {p.body.split(/([#@][\p{L}\p{N}_]+)/gu).map((part, i) =>

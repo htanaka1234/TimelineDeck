@@ -52,12 +52,55 @@ async function launch() {
 const { app, page, snap, resize, click, titles, errors } = await launch()
 try {
   await resize(1472, 910)
+  await page.mouse.move(420, 10)
   await snap('deck')
   assert.deepEqual(await titles(), ['ホーム', '通知', '#写真部', 'ブックマーク'])
   const columns = page.locator('.column')
   const home = columns.first()
   const toggle = (name, on) => page.getByRole('switch', { name }).setChecked(on)
   const states = () => page.locator('dialog .visibility-state').allTextContents()
+  await page.mouse.move(400, 300)
+  await page.waitForSelector('.app.quiet')
+  await snap('quiet')
+  const left = await home.evaluate((el) => el.getBoundingClientRect().left)
+  await page.locator('.drawer-edge').hover()
+  await page.waitForSelector('#navigation')
+  assert.equal(await home.evaluate((el) => el.getBoundingClientRect().left), left)
+  await page.locator('.drawer-brand').hover()
+  await snap('preview')
+  await page.mouse.move(660, 350)
+  await page.waitForSelector('#navigation', { state: 'detached' })
+  await page.locator('.drawer-edge').hover()
+  await click('サイドバーを固定')
+  await page.mouse.move(660, 350)
+  assert.ok((await home.evaluate((el) => el.getBoundingClientRect().left)) > left + 160)
+  await snap('drawer')
+  await click('サイドバーを閉じる')
+  await page.waitForSelector('#navigation', { state: 'detached' })
+  await page.waitForSelector('.app.quiet')
+  await page.mouse.move(120, 10)
+  await page.waitForSelector('.app.tools-open')
+  await page.locator('#toggle-sidebar').click()
+  await page.waitForSelector('.app.drawer-open')
+  await page.locator('#toggle-sidebar').click()
+  await page.waitForSelector('#navigation', { state: 'detached' })
+  await page.keyboard.press('F10')
+  await page.waitForSelector('#toggle-sidebar:focus')
+  await click('操作バーを常に表示')
+  await page.keyboard.press('F9')
+  await page.waitForSelector('#navigation')
+  await app.evaluate(({ Menu }) => {
+    Menu.prototype.popup = function () {
+      globalThis.postItems = this.items.map((i) => i.label)
+    }
+  })
+  await home.locator('.text').first().click({ button: 'right' })
+  await page.waitForTimeout(180)
+  assert.deepEqual((await app.evaluate(() => globalThis.postItems)).slice(0, 3), [
+    'コピー',
+    'Xで検索',
+    'Webで検索',
+  ])
   for (const on of [true, false]) {
     await home.getByRole('button', { name: 'カラム設定' }).click()
     await toggle('X のサイドバー', on)
@@ -86,6 +129,7 @@ try {
     await click('閉じる')
   }
   console.log('Demo visibility switches and state labels passed')
+  await page.keyboard.press('F9')
   const heads = page.locator('.col-head')
   await heads.first().dragTo(heads.nth(2))
   assert.deepEqual(await titles(), ['通知', '#写真部', 'ホーム', 'ブックマーク'])
@@ -120,15 +164,38 @@ try {
   assert.equal((await titles()).at(-1), '静岡')
   assert.equal(await columns.last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await columns.nth(2).locator('.demo-page-header').isVisible(), true)
+  const original = await titles()
+  await columns.nth(2).getByRole('button', { name: 'カラム設定' }).click()
+  await click('カラムを複製')
+  assert.deepEqual(await titles(), original.toSpliced(3, 0, original[2]))
+  assert.notEqual(await columns.nth(2).getAttribute('id'), await columns.nth(3).getAttribute('id'))
+  await columns.nth(3).getByRole('button', { name: 'カラム設定' }).click()
+  await page.locator('dialog input').first().fill('複製した検索')
+  await toggle('X のページヘッダー', false)
+  await click('適用')
+  assert.equal((await titles())[2], original[2])
+  assert.equal(await columns.nth(2).locator('.demo-page-header').isVisible(), true)
+  assert.equal(await columns.nth(3).locator('.demo-page-header').isVisible(), false)
+  await page.keyboard.press('F9')
   await click('設定')
   await click('表示')
   await page.locator('dialog select').first().selectOption('light')
+  await page.locator('#post-size').fill('22')
+  await click('リセット')
+  await page.locator('#post-size').fill('18')
   await snap('settings')
   await toggle('X のサイドバー', true)
   await toggle('X のページヘッダー', false)
   await page.locator('dialog select').last().selectOption('en')
   assert.deepEqual(await states(), ['Shown', 'Hidden', 'Hidden'])
   await click('Close')
+  assert.equal(
+    await home
+      .locator('.text')
+      .first()
+      .evaluate((el) => getComputedStyle(el).fontSize),
+    '18px',
+  )
   assert.equal((await titles())[0], 'Home')
   await snap('light')
   await page.locator('.surface').evaluate((el) => {
@@ -162,9 +229,20 @@ try {
 const saved = JSON.parse(await readFile(path.join(dir, 'deck.json'), 'utf8'))
 assert.equal(saved.searches.length, 1)
 assert.equal(saved.prefs.language, 'en')
+assert.equal(saved.prefs.pinToolbar, true)
+assert.equal(saved.prefs.fontSize, 18)
 const again = await launch()
 try {
   assert.equal((await again.titles()).at(-1), '静岡')
+  assert.equal((await again.titles())[3], '複製した検索')
+  assert.equal(
+    await again.page
+      .locator('.col-title')
+      .first()
+      .evaluate((el) => getComputedStyle(el).fontSize),
+    '18px',
+  )
+  assert.equal(await again.page.getByRole('button', { name: 'Auto-hide toolbar' }).isVisible(), true)
   assert.equal(await again.page.locator('.column').last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await again.page.locator('.column').nth(2).locator('.demo-page-header').isVisible(), true)
   console.log('Restored settings and deck')

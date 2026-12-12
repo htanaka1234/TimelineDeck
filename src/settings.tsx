@@ -310,6 +310,42 @@ export function Settings({
                 <option value="system">{t('システム', 'System')}</option>
               </select>
             </label>
+            <div className="line font-setting">
+              <label htmlFor="post-size">
+                {t('文字の大きさ', 'Text size')}
+                <small>{t('カラムの見出しとポスト本文', 'Column headings and post text')}</small>
+              </label>
+              <div className="row">
+                <span aria-hidden="true" style={{ fontSize: p.fontSize || 15 }}>
+                  Aa
+                </span>
+                <input
+                  id="post-size"
+                  type="range"
+                  min={12}
+                  max={24}
+                  value={p.fontSize ?? 15}
+                  onChange={(e) => pref({ fontSize: Number(e.target.value) })}
+                />
+                <output htmlFor="post-size">{p.fontSize ? p.fontSize + ' px' : t('標準', 'Default')}</output>
+                <button
+                  className="chip"
+                  disabled={p.fontSize === undefined}
+                  onClick={() => pref({ fontSize: undefined })}
+                >
+                  {t('リセット', 'Reset')}
+                </button>
+              </div>
+            </div>
+            <Switch
+              label={t('操作バーを常に表示', 'Always show toolbar')}
+              detail={t(
+                'オフのときは画面上端にポインターを移動するか F10 で表示',
+                'When off, move to the top edge or press F10 to reveal it',
+              )}
+              checked={!!p.pinToolbar}
+              change={(pinToolbar) => pref({ pinToolbar })}
+            />
             <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
             <DisplayFields
               value={display}

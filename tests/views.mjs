@@ -3,13 +3,26 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
+import { capturePicker } from './auth-picker.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
 const dir = await mkdtemp(path.resolve('.test-views-'))
 console.log('Profile:', dir)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const app = await _electron.launch({ args: ['.', '--test-deck', '--user-data-dir=' + dir], env, timeout: 24000 })
+const executablePath = process.argv.includes('--packaged')
+  ? path.resolve('out/MyTweetDeck-win32-x64/MyTweetDeck.exe')
+  : undefined
+const app = await _electron.launch({
+  executablePath,
+  args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
+  env,
+  timeout: 24000,
+})
 try {
   const page = await app.firstWindow()
+  // The test window stays hidden. Allow Chromium to draw frames for the sign-in picker screenshot.
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false),
+  )
   page.setDefaultTimeout(7000)
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir)
   const extension = path.join(dir, 'extensions', 'fixture')
@@ -24,25 +37,61 @@ try {
     }),
   )
   await writeFile(path.join(extension, 'test.js'), 'document.documentElement.setAttribute("data-extension","ok")')
-  await app.evaluate(({ app }) => {
+  await app.evaluate(({ app, Menu, clipboard, shell }) => {
+    // Inspect the actual native menu without touching the OS clipboard or opening a browser.
+    const copy = (text) => {
+      globalThis.copied = text
+    }
+    const open = async (url) => {
+      globalThis.opened = url
+    }
+    clipboard.writeText = copy
+    shell.openExternal = open
+    if (clipboard.writeText !== copy || shell.openExternal !== open) throw Error('Failed to isolate menu tests')
+    Menu.prototype.popup = function () {
+      globalThis.testMenu = this
+    }
     let i = 0
     app.on('session-created', (ses) => {
       const handle = 'demo_' + ++i
-      ses.protocol.handle('https', (req) => {
+      ses.protocol.handle('https', async (req) => {
         const url = new URL(req.url)
         if (url.hostname !== 'x.com') return new Response('Denied', { status: 403 })
+        if (handle === 'demo_1' && url.pathname === '/i/flow/login')
+          return new Response(
+            `<!doctype html><meta charset="utf-8"><h1>セキュリティキーまたはパスキーを使用</h1>
+           <button>セキュリティキー</button><button>パスキー</button>
+           <button onclick="this.hidden=true;document.querySelector('section').hidden=false">別の方法の2要素認証を選択してください</button>
+           <section hidden><button onclick="location.href='/home'">認証アプリ</button>
+           <button>ショートメール（SMS）</button><button>バックアップコード</button>
+           <button disabled>パスワードでログイン</button></section>`,
+            { headers: { 'content-type': 'text/html' } },
+          )
+        if (url.pathname.startsWith('/i/api/')) return new Response('ok')
+        const reload = url.pathname === '/home' && globalThis.testReload
+        if (reload) {
+          globalThis.testReload = ''
+          if (reload === 'fail') return new Response('Service unavailable', { status: 503 })
+          await new Promise((resolve) => {
+            globalThis.completeRequest = resolve
+          })
+        }
         return new Response(
           `<!doctype html><title>Timeline</title><meta charset="utf-8">
         <style>body{height:2000px}</style><header role="banner">
         <a data-testid="AppTabBar_Profile_Link" href="/${handle}">Profile</a>
         <a data-testid="AppTabBar_Home_Link" onclick="document.body.dataset.newPosts='yes'">Home</a></header>
         <main><div data-testid="primaryColumn">
-        <header data-testid="TopNavBar">Page header</header>
+        <header data-testid="TopNavBar"><h2 role="heading">Page header</h2></header>
+        <div class="home-tools" style="position:sticky;top:0"><nav><div role="tablist">おすすめ</div></nav>
+          <div><button aria-label="タイムラインを追加">タイムライン追加</button></div></div>
         <div data-testid="tweetTextarea_0">What's happening?</div>
         <input placeholder="Search"><article data-testid="tweet"><header>Author</header><a href="/${handle}/status/123"><time datetime="2026-01-01T00:00:00Z">Jan 1</time></a>
+        <div data-testid="tweetText">今朝の<span>東京 &amp; 海</span><img alt="☀️"></div>
         <button data-testid="like" onclick="this.textContent='Liked'">Like</button>
         <div data-testid="tweetPhoto"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E"></div></article>
-        <button data-testid="tweetButton" onclick="history.pushState({},'', '/home')">Post</button></div></main>`,
+        <button data-testid="tweetButton" onclick="history.pushState({},'', '/home')">Post</button></div></main>
+        ${reload ? '<script>window.pendingPost=document.querySelector("article");pendingPost.remove()</script>' : ''}`,
           { headers: { 'content-type': 'text/html' } },
         )
       })
@@ -66,8 +115,27 @@ try {
     }
     throw Error(label)
   }
+  await page.waitForSelector('.app')
+  if (process.platform === 'win32') {
+    assert.ok(
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isWindowMessageHooked(0x218)),
+    )
+  }
+  await page.keyboard.press('F10')
   await click('X にログイン')
+  await click('X で他の認証方法を表示')
+  await page.locator('button[data-auth=app]').waitFor()
+  await capturePicker(app, page, path.join(dir, 'auth-options.png'))
+  assert.deepEqual(await page.locator('[data-auth]').allTextContents(), [
+    '認証アプリ',
+    'ショートメール（SMS）',
+    'バックアップコード',
+  ])
+  await click('X の画面に戻る')
+  await click('別の認証方法')
+  await click('認証アプリ')
   await click('ホームを追加して開始')
+  console.log('Alternate authentication uses only enabled X options; login state survives the picker')
   await until(() => guest('home', '!!document.querySelector("header")'), 'No home timeline')
   assert.equal(await page.locator('.column').count(), 1)
   assert.deepEqual(await guest('home', '[typeof window.deck,typeof require,typeof process]'), [
@@ -76,6 +144,48 @@ try {
     'undefined',
   ])
   assert.equal(await guest('home', 'document.documentElement.dataset.extension'), 'ok')
+  const menu = async (selected) => {
+    await app.evaluate(async ({ webContents }, select) => {
+      globalThis.testMenu = undefined
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
+      const pos = await wc.executeJavaScript(`(() => {
+        const span = document.querySelector("[data-testid=tweetText] span")
+        window.getSelection().removeAllRanges()
+        if (${select}) window.getSelection().selectAllChildren(span)
+        const r = span.getBoundingClientRect()
+        return {x:Math.round(r.left+5),y:Math.round(r.top+r.height/2)}
+      })()`)
+      for (const type of ['mouseDown', 'mouseUp'])
+        wc.sendInputEvent({ type, ...pos, button: 'right', clickCount: 1 })
+    }, selected)
+    await until(() => app.evaluate(() => !!globalThis.testMenu), 'Post menu was not shown', 4000)
+    return app.evaluate(() => globalThis.testMenu.items.map((i) => i.label))
+  }
+  const menuClick = (index) =>
+    app.evaluate((_, i) => {
+      globalThis.testMenu.items[i].click()
+    }, index)
+  assert.deepEqual(await menu(false), ['コピー', 'Xで検索', 'Webで検索'])
+  await menuClick(0)
+  assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
+  await menu(true)
+  await menuClick(2)
+  const web = new URL(await app.evaluate(() => globalThis.opened))
+  assert.equal(web.origin, 'https://www.google.com')
+  assert.equal(web.searchParams.get('q'), '東京 & 海')
+  await menuClick(1)
+  await page.waitForSelector('.search-form input')
+  assert.equal(await page.locator('.search-form input').inputValue(), '東京 & 海')
+  await until(
+    () => guest('search', 'new URL(location.href).searchParams.get("q")==="東京 & 海"'),
+    'Search URL missing',
+  )
+  await click('閉じる')
+  await guest(
+    'home',
+    'window.getSelection().removeAllRanges();document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))',
+  )
+  console.log('Native post menu, body copy and selected-text X and Web searches passed')
   const toggle = (name, on) => page.getByRole('switch', { name }).setChecked(on)
   const visible = (path, selector, shown) =>
     until(
@@ -93,6 +203,19 @@ try {
     await visible('home', 'header[role=banner]', on)
     await visible('home', '[data-testid=tweetTextarea_0]', on)
     await visible('home', '[data-testid=TopNavBar]', !on)
+    await visible('home', '.home-tools', !on)
+    await visible('home', '.home-tools :is(button, span)', !on)
+    await visible('home', 'article header', true)
+    if (on) {
+      await guest(
+        'home',
+        `document.querySelector(".home-tools").outerHTML =
+        '<div class="home-tools"><nav><div role="tablist">おすすめ</div></nav><div><span>タイムライン追加</span></div></div>';
+        document.querySelector("article").insertAdjacentHTML("beforeend", "<span>タイムライン追加</span>")`,
+      )
+      await visible('home', '.home-tools', false)
+      await visible('home', 'article span', true)
+    }
   }
   await guest('home', 'history.pushState({}, "", "/notifications/mentions")')
   await visible('notifications/mentions', '[data-testid=TopNavBar]', true)
@@ -111,7 +234,58 @@ try {
   await guest('i/lists/12345', 'history.pushState({}, "", "/home")')
   await visible('home', '[data-testid=tweetTextarea_0]', false)
   console.log('Sidebar, composer and page header switches passed on home, mentions and lists')
+  await page.locator('.drawer-edge').hover()
+  await page.waitForSelector('#navigation')
+  await click('サイドバーを固定')
+  await page.waitForSelector('.drawer-open')
+  await page.mouse.move(500, 300)
+  const fetchTimeline = () =>
+    guest('home', 'fetch("/i/api/graphql/demo/HomeLatestTimeline").then(r=>r.text()).catch(()=>"paused")')
+  const event = async (name) =>
+    app.evaluate(({ BrowserWindow, powerMonitor }, name) => {
+      if (['lock-screen', 'unlock-screen', 'suspend', 'resume'].includes(name)) powerMonitor.emit(name)
+      else BrowserWindow.getAllWindows()[0].emit(name)
+    }, name)
+  assert.equal(await fetchTimeline(), 'ok')
+  await event('minimize')
+  await event('lock-screen')
+  await event('restore')
+  assert.equal(await fetchTimeline(), 'paused')
+  await event('suspend')
+  await event('unlock-screen')
+  assert.equal(await fetchTimeline(), 'paused')
+  await event('resume')
+  assert.equal(await fetchTimeline(), 'ok')
+  await event('hide')
+  assert.equal(await fetchTimeline(), 'paused')
+  assert.equal(
+    await guest('home', 'fetch("/i/api/graphql/demo/CreateTweet",{method:"POST"}).then(r=>r.text())'),
+    'ok',
+  )
+  assert.equal(
+    await guest(
+      'home',
+      'fetch("/i/api/graphql/demo/SearchTimeline",{method:"POST"}).then(r=>r.text()).catch(()=>"paused")',
+    ),
+    'paused',
+  )
+  await guest('home', 'delete document.body.dataset.newPosts')
+  await wait(9000)
+  assert.equal(await guest('home', 'document.body.dataset.newPosts || ""'), '')
+  await event('show')
+  assert.equal(await fetchTimeline(), 'ok')
+  await until(() => guest('home', 'document.body.dataset.newPosts==="yes"'), 'Refresh failed to resume')
+  console.log('Timeline reads and automatic refresh paused and resumed across overlapping visibility events')
   await guest('home', 'localStorage.setItem("fixture","1")')
+  await click('設定')
+  await click('表示')
+  await page.locator('#post-size').fill('19')
+  await click('閉じる')
+  await until(
+    () =>
+      guest('home', 'getComputedStyle(document.querySelector("[data-testid=tweetText] span")).fontSize==="19px"'),
+    'X text size did not change',
+  )
   await click('設定')
   await click('試験機能')
   await toggle('画像と動画の拡大ボタン', true)
@@ -133,6 +307,108 @@ try {
   await page.waitForSelector('.dot.scroll')
   await guest('home', 'window.scrollTo(0,0)')
   await page.waitForSelector('.dot.running')
+  await guest(
+    'home',
+    'document.documentElement.dispatchEvent(new MouseEvent("mouseenter"));delete document.body.dataset.newPosts',
+  )
+  await page.waitForSelector('.dot.hover')
+  const progress = page.locator('.col-head .reload-progress').first()
+  assert.equal(await progress.evaluate((el) => el.max), 5)
+  assert.equal(await progress.evaluate((el) => el.getBoundingClientRect().height), 2)
+  assert.equal(await fetchTimeline(), 'ok')
+  await until(async () => await progress.evaluate((el) => el.value === 0), 'No pending update while hovered')
+  assert.equal(await guest('home', 'document.body.dataset.newPosts || ""'), '')
+  await guest('home', 'document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
+  await until(() => guest('home', 'document.body.dataset.newPosts==="yes"'), 'Deferred update missing', 3500)
+  await click('カラム設定')
+  await page.locator('dialog input[type=number]').last().fill('1')
+  await click('適用')
+  await page.mouse.move(500, 400)
+  await until(
+    async () => await progress.evaluate((el) => el.max === 60 && el.value > 50 && el.value < 60),
+    'No reload countdown',
+  )
+  await page.locator('.col-head').first().hover()
+  await until(
+    async () => (await progress.getAttribute('data-paused')) === 'true',
+    'Header hover did not pause reload',
+  )
+  const pausedAt = await progress.evaluate((el) => el.value)
+  await wait(1300)
+  assert.equal(await progress.evaluate((el) => el.value), pausedAt)
+  await page.mouse.move(500, 400)
+  await until(async () => (await progress.evaluate((el) => el.value)) < pausedAt, 'Countdown did not resume')
+  console.log('Text size, pending home updates and low-contrast countdown pause/resume passed')
+  const visibleId = () =>
+    app.evaluate(
+      ({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()[0].contentView.children.find((host) => host.getVisible())?.children[0]
+          .webContents.id,
+    )
+  const beforeReload = await visibleId()
+  assert.ok(beforeReload)
+  await app.evaluate(() => {
+    globalThis.testReload = 'slow'
+  })
+  await click('再読み込み')
+  await until(() => app.evaluate(() => !!globalThis.completeRequest), 'No staged navigation')
+  assert.equal(await visibleId(), beforeReload)
+  await page.mouse.move(160, 300)
+  await app.evaluate(
+    ({ webContents }, id) =>
+      webContents
+        .fromId(id)
+        .executeJavaScript('document.documentElement.dispatchEvent(new MouseEvent("mouseenter"))'),
+    beforeReload,
+  )
+  await app.evaluate(() => {
+    globalThis.completeRequest()
+  })
+  const stagedId = () =>
+    app.evaluate(
+      ({ webContents }, id) =>
+        webContents
+          .getAllWebContents()
+          .find((w) => w.id !== id && w.getURL() === 'https://x.com/home' && !w.isLoading())?.id,
+      beforeReload,
+    )
+  await until(stagedId, 'Incoming page did not load')
+  const incoming = await stagedId()
+  await wait(550)
+  assert.equal(await visibleId(), beforeReload)
+  await app.evaluate(({ webContents }, id) => {
+    const wc = webContents.fromId(id)
+    wc.on('ipc-message', (_event, channel, type) => {
+      if (channel === 'guest' && type === 'rendered') globalThis.readyView = id
+    })
+    return wc.executeJavaScript('document.querySelector("[data-testid=primaryColumn]").append(window.pendingPost)')
+  }, incoming)
+  await until(
+    () => app.evaluate((_, id) => globalThis.readyView === id, incoming),
+    'Incoming posts did not render',
+  )
+  assert.equal(await visibleId(), beforeReload)
+  await app.evaluate(
+    ({ webContents }, id) =>
+      webContents
+        .fromId(id)
+        .executeJavaScript('document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))'),
+    beforeReload,
+  )
+  await until(async () => (await visibleId()) === incoming, 'Ready page not swapped after hover')
+  assert.ok(await app.evaluate(({ webContents }, id) => !webContents.fromId(id), beforeReload))
+  assert.ok(
+    await app.evaluate(({ webContents }, id) => webContents.fromId(id).navigationHistory.canGoBack(), incoming),
+  )
+  await app.evaluate(() => {
+    globalThis.testReload = 'fail'
+  })
+  await click('再読み込み')
+  await page.getByText('再読み込みに失敗したため、元の表示を残しました').waitFor()
+  assert.equal(await visibleId(), incoming)
+  await page.mouse.move(160, 300)
+  assert.equal(await guest('home', '!!document.querySelector("article")'), true)
+  console.log('Previous view kept through slow download, delayed rendering, pointer hover and failed reload')
   await page.keyboard.press('Control+ArrowDown')
   await until(() => guest('home', '!!document.querySelector("[data-deck-active]")'), 'No selection')
   await page.keyboard.press('Control+l')
@@ -140,6 +416,7 @@ try {
     () => guest('home', 'document.querySelector("[data-testid=like]").textContent==="Liked"'),
     'Like not triggered',
   )
+  await page.keyboard.press('F10')
   await click('アカウント')
   await click('X アカウントを追加')
   await click('ホームを追加して開始')
@@ -169,6 +446,56 @@ try {
   await click('カラムに追加')
   assert.equal(await page.locator('.col-title').last().textContent(), 'test #deck')
   console.log('Composer, account switch, auto-close and pinning search passed')
+  await page.locator('.surface').evaluate((el) => {
+    const dataTransfer = new DataTransfer()
+    dataTransfer.setData('text/plain', 'https://x.com/i/lists/442211')
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true }))
+  })
+  const list = 'i/lists/442211'
+  await until(() => guest(list, '!!document.querySelector("h2")'), 'Missing list view')
+  await guest(list, 'document.querySelector("h2").textContent="東京の交通情報"')
+  const title = () => page.locator('.col-title').last().textContent()
+  await until(async () => (await title()) === '東京の交通情報', 'List heading missing')
+  await guest(list, 'history.pushState({}, "", "/demo_1/status/123")')
+  await wait(500)
+  assert.equal(await title(), '東京の交通情報')
+  await guest('demo_1/status/123', 'history.back()')
+  await until(() => guest(list, '!!document.querySelector("h2")'), 'List page did not return')
+  await page.locator('.col-head .head-actions button:last-child').last().click()
+  await toggle('X のページヘッダー', false)
+  await click('適用')
+  await visible(list, 'header h2', false)
+  await guest(list, 'document.querySelector("h2").remove(); document.title="(2) 鉄道ニュース / X"')
+  await until(async () => (await title()) === '鉄道ニュース', 'List title fallback missing')
+  await page.locator('.col-head .head-actions button:last-child').last().click()
+  await page.locator('dialog input').first().fill('手動名')
+  await click('適用')
+  await guest(list, 'document.title="新しい名前 / X"')
+  await wait(500)
+  assert.equal(await title(), '手動名')
+  console.log('List title discovery, title fallback and custom name priority passed')
+  await page.keyboard.press('F9')
+  await page.waitForSelector('.drawer-edge')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(810, 660))
+  await page.locator('.surface').evaluate((el) => {
+    el.scrollLeft = 65
+  })
+  const firstNativeView = () =>
+    app.evaluate(({ BrowserWindow }) => {
+      const hosts = BrowserWindow.getAllWindows()[0].contentView.children.filter((host) => host.getVisible())
+      const first = hosts.sort((a, b) => a.getBounds().x - b.getBounds().x)[0]
+      return first && { left: first.getBounds().x, width: first.children[0].getBounds().width }
+    })
+  const edge = await page.locator('.drawer-edge').evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
+  await until(async () => (await firstNativeView())?.left === edge, 'A scrolled guest covered the hover edge')
+  const before = await firstNativeView()
+  await page.locator('.drawer-edge').hover()
+  const right = await page.locator('#navigation').evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
+  await until(async () => (await firstNativeView())?.left === right, 'Guest covered the preview')
+  assert.equal((await firstNativeView()).width, before.width)
+  await page.mouse.move(600, 50)
+  await until(async () => (await firstNativeView())?.left === edge, 'Guest not restored on pointer leave')
+  console.log('Hover edge and overlay stay above horizontally scrolled native views without resizing X')
 } catch (e) {
   console.log(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())))
   console.log((await app.windows()[0].locator('body').innerText()).slice(-550))

@@ -1,7 +1,7 @@
 {
   "name": "my-tweet-deck",
   "productName": "My TweetDeck",
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-alpha.2",
   "description": "A personal multi-column X client for Electron",
   "private": true,
   "type": "module",
@@ -27,6 +27,7 @@
     "@types/yauzl": "3.4.0",
     "electron": "45.7.0",
     "esbuild": "0.28.2",
+    "koffi": "3.5.0",
     "lucide-react": "1.90.0",
     "playwright-core": "1.66.0",
     "png-to-ico": "3.0.2",

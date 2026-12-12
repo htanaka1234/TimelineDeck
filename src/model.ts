@@ -47,6 +47,8 @@ export interface Deck {
 }
 export interface Preferences {
   theme: Theme
+  pinToolbar?: boolean
+  fontSize?: number
   language: Language
   defaults: Display
   auto: boolean
@@ -144,6 +146,9 @@ export function kindOf(url: string): Kind {
 }
 export function hasPageHeader(kind: Kind) {
   return kind !== 'url' && kind !== 'scheduled'
+}
+export function listId(url: string) {
+  return webUrl(url)?.pathname.match(/^\/i\/lists\/(\d+)\/?$/)?.[1]
 }
 export function makeColumn(profile: Profile, kind: Kind, display: Display, value = ''): Column {
   const self = !value && personal.includes(kind)
@@ -252,6 +257,9 @@ export function validState(s: State) {
       ) &&
       s.searches.every((u) => !!xUrl(u)) &&
       validDisplay(pref.defaults) &&
+      (pref.pinToolbar === undefined || typeof pref.pinToolbar === 'boolean') &&
+      (pref.fontSize === undefined ||
+        (Number.isInteger(pref.fontSize) && pref.fontSize >= 12 && pref.fontSize <= 24)) &&
       Object.keys(initialPrefs).every(
         (k) => typeof pref[k as keyof Preferences] === typeof initialPrefs[k as keyof Preferences],
       ) &&
@@ -270,7 +278,7 @@ export type Box = { x: number; y: number; width: number; height: number }
 export type Mount = { key: string; profile: string; url: string; mode: Mode; display: Display; box: Box | null }
 export type Layout = { mounts: Mount[]; left: number; busy: boolean; prefs: Preferences; en: boolean }
 export type Signal = { key: string; type: string; value?: string; profile?: string }
-export type Status = 'off' | 'running' | 'scroll' | 'edit' | 'away' | 'busy'
+export type Status = 'off' | 'running' | 'scroll' | 'edit' | 'away' | 'busy' | 'hover'
 export type StoragePaths = { profile: string; session: string }
 export type RestorePreview = {
   id: string
@@ -324,12 +332,24 @@ export function reloadStatus(
   scroll: number,
   editing: boolean,
   busy: boolean,
+  hovering = false,
 ): Status {
   if (!enabled) return 'off'
   if (!home) return 'away'
   if (editing) return 'edit'
   if (busy) return 'busy'
-  return scroll > 5 ? 'scroll' : 'running'
+  if (scroll > 5) return 'scroll'
+  return hovering ? 'hover' : 'running'
+}
+
+export function selectedPostText(post: Element) {
+  const selection = window.getSelection()
+  return selection &&
+    !selection.isCollapsed &&
+    post.contains(selection.anchorNode) &&
+    post.contains(selection.focusNode)
+    ? selection.toString().trim()
+    : ''
 }
 export function atBase(current: string, base: string) {
   const a = webUrl(current),
@@ -348,6 +368,8 @@ export function keyAction(
   if (e.isComposing || e.altKey) return ''
   const key = e.key.toLowerCase()
   if (key === 'escape') return 'escape'
+  if (key === 'f9') return 'sidebar'
+  if (key === 'f10') return 'toolbar'
   if (key === 'f3') return 'search'
   if (e.ctrlKey || e.metaKey) {
     if (key === 'n') return 'compose'

@@ -1,7 +1,17 @@
-import { BrowserWindow, ipcMain, session, View, WebContentsView, type WebContents } from 'electron'
+import {
+  BrowserWindow,
+  clipboard,
+  ipcMain,
+  Menu,
+  session,
+  View,
+  WebContentsView,
+  type WebContents,
+} from 'electron'
 import path from 'node:path'
-import { isHandle, validId, webUrl, xUrl, type Layout, type Mount, type Signal } from './model'
+import { isHandle, listId, validId, webUrl, xUrl, type Layout, type Mount, type Signal } from './model'
 import { Extensions } from './extensions'
+import { watchVisibility } from './visibility'
 
 type Pane = {
   spec: Mount
@@ -12,6 +22,9 @@ type Pane = {
   failed: boolean
   previous?: string
   composerSeen: boolean
+  pointed?: boolean
+  rendered?: boolean
+  timeout?: NodeJS.Timeout
 }
 export function isXPage(url: string) {
   const u = webUrl(url)
@@ -26,38 +39,69 @@ export function isXPage(url: string) {
 }
 export class Views {
   private panes = new Map<string, Pane>()
+  private pending = new Map<string, Pane>()
   private accounts = new Map<string, Promise<void>>()
   private configured = new Set<string>()
   private loginProfile = ''
   private layout?: Layout
   private sequence = 0
+  private paused = false
 
   constructor(
     private win: BrowserWindow,
     private extensions: Extensions,
     private open: (url: string) => Promise<boolean>,
     private saveMedia: (format: string, data: unknown) => Promise<string>,
+    test = false,
   ) {
+    watchVisibility(
+      win,
+      (paused) => {
+        this.paused = paused
+        if (paused) for (const key of this.pending.keys()) this.cancelReload(key)
+        this.configure()
+        if (!paused && this.layout)
+          void this.sync(this.layout).catch((err) => console.error('Layout:', err.message))
+      },
+      test,
+    )
     ipcMain.on('guest', (e, type: string, value: string) => {
+      if (type === 'rendered' && e.senderFrame === e.sender.mainFrame && isXPage(e.sender.getURL())) {
+        const incoming = [...this.pending.values()].find((p) => p.view.webContents === e.sender)
+        if (incoming) {
+          incoming.rendered = true
+          this.finishReload(incoming.spec.key)
+        }
+        return
+      }
       const pane = this.find(e.sender)
       if (
         !pane ||
         e.senderFrame !== e.sender.mainFrame ||
         !isXPage(e.sender.getURL()) ||
         typeof value !== 'string' ||
-        value.length > 8192
+        value.length > (type === 'post-menu' ? 65536 : 8192)
       )
         return
-      if (type === 'editing') {
+      if (type === 'pointed') {
+        pane.pointed = value === '1'
+        if (!pane.pointed) this.finishReload(pane.spec.key)
+      } else if (type === 'editing') {
         pane.editing = value === '1'
+        if (pane.editing) this.cancelReload(pane.spec.key)
         this.configure()
-      } else if (type === 'identity' && isHandle(value)) this.report(pane, type, value)
+      } else if (type === 'post-menu' && pane.spec.box && pane.host.getVisible()) this.postMenu(value, '', pane)
+      else if (type === 'auth-options' && pane.spec.mode === 'login') this.report(pane, type, value)
+      else if (type === 'identity' && isHandle(value)) this.report(pane, type, value)
+      else if (type === 'listName' && listId(e.sender.getURL()) && value.length <= 160)
+        this.report(pane, type, value)
       else if (type === 'external' && xUrl(value)) void this.open(xUrl(value))
       else if (type === 'expand') this.report(pane, type, value)
       else if (type === 'prior' || type === 'drop') {
         if (xUrl(value)) this.report(pane, type, xUrl(value))
       } else if (type === 'key' && value === 'reload') this.command(pane.spec.key, value)
-      else if (['key', 'focus', 'wheel', 'auto', 'hard'].includes(type)) this.report(pane, type, value)
+      else if (['key', 'focus', 'wheel', 'auto', 'hard', 'countdown'].includes(type))
+        this.report(pane, type, value)
     })
     ipcMain.handle('save-media', async (e, format: string, data: unknown) => {
       const pane = this.find(e.sender)
@@ -75,8 +119,42 @@ export class Views {
   private find(wc: WebContents) {
     return [...this.panes.values()].find((p) => p.view.webContents === wc)
   }
+  postMenu(text: string, author: string, pane?: Pane) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 65536 || this.paused) return
+    const en = this.layout?.en
+    const search = (value: string) => {
+      if (!this.win.isDestroyed())
+        this.win.webContents.send('signal', {
+          key: pane?.spec.key || '',
+          profile: pane?.spec.profile,
+          type: 'post-search',
+          value,
+        } satisfies Signal)
+    }
+    const menu = Menu.buildFromTemplate([
+      { label: en ? 'Copy' : 'コピー', click: () => clipboard.writeText(text) },
+      { label: en ? 'Search X' : 'Xで検索', click: () => search(text) },
+      {
+        label: en ? 'Search the web' : 'Webで検索',
+        click: () => {
+          const url = new URL('https://www.google.com/search')
+          url.searchParams.set('q', text)
+          void this.open(url.href)
+        },
+      },
+      ...(typeof author === 'string' && isHandle(author)
+        ? [
+            {
+              label: en ? 'Search @' + author : '@' + author + ' を検索',
+              click: () => search('@' + author),
+            },
+          ]
+        : []),
+    ])
+    menu.popup({ window: this.win })
+  }
   private report(p: Pane, type: string, value = '') {
-    if (!this.win.isDestroyed())
+    if (!this.win.isDestroyed() && this.panes.get(p.spec.key) === p)
       this.win.webContents.send('signal', {
         key: p.spec.key,
         type,
@@ -95,6 +173,19 @@ export class Views {
       this.configured.add(profile)
       ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'))
       ses.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen')
+      // X also polls independently of our own home and full-page timers. Leave writes and sign-in alone.
+      ses.webRequest.onBeforeRequest(
+        { urls: ['https://*.x.com/*', 'https://*.twitter.com/*'] },
+        (request, respond) => {
+          const timeline =
+            this.paused &&
+            (request.method === 'GET' || request.method === 'POST') &&
+            /\/timelines?\/|\/statuses\/\w+_timeline\.json$|\/graphql\/[^/]+\/(?:\w*Timeline|UserTweets\w*|UserMedia|Bookmarks|Likes|TweetDetail|Notifications\w*)\/?$/i.test(
+              new URL(request.url).pathname,
+            )
+          respond({ cancel: timeline })
+        },
+      )
       ses.on('will-download', (e) => e.preventDefault())
       ses.setUserAgent(ses.getUserAgent().replace(/\s(?:Electron|my-tweet-deck|MyTweetDeck)\/[^\s]+/gi, ''))
     }
@@ -110,7 +201,7 @@ export class Views {
     this.loginProfile = ''
     if (id && !registered.includes(id)) await this.forget(id)
   }
-  private create(spec: Mount) {
+  private create(spec: Mount, current?: Pane) {
     const view = new WebContentsView({
       webPreferences: {
         session: this.sessionFor(spec.profile),
@@ -129,8 +220,15 @@ export class Views {
     view.setBackgroundColor('#10151c')
     const wc = view.webContents
     const pane: Pane = { spec, host, view, editing: false, failed: false, ready: false, composerSeen: false }
-    this.panes.set(spec.key, pane)
+    if (current) {
+      this.pending.set(spec.key, pane)
+      wc.setBackgroundThrottling(false)
+      this.position(pane)
+      pane.timeout = setTimeout(() => this.cancelReload(spec.key, true), 45000)
+    } else this.panes.set(spec.key, pane)
     const fail = (msg: string) => {
+      if (this.pending.get(spec.key) === pane) return this.cancelReload(spec.key, true)
+      if (this.panes.get(spec.key) !== pane) return
       pane.failed = true
       pane.editing = false
       host.setVisible(false)
@@ -154,9 +252,14 @@ export class Views {
     })
     wc.on('focus', () => this.report(pane, 'focus'))
     wc.on('did-start-loading', () => this.report(pane, 'loading', '1'))
-    wc.on('did-stop-loading', () => this.report(pane, 'loading', '0'))
+    wc.on('did-stop-loading', () => {
+      this.report(pane, 'loading', '0')
+      if (this.pending.get(spec.key) === pane) this.finishReload(spec.key)
+    })
     wc.on('did-start-navigation', (_e, _u, inPlace, main) => {
+      if (main && this.panes.get(spec.key) === pane) this.cancelReload(spec.key)
       if (main && !inPlace) {
+        pane.rendered = false
         pane.ready = false
         pane.editing = false
         this.configure()
@@ -181,7 +284,10 @@ export class Views {
       pane.previous = undefined
       this.configure()
     }
-    wc.on('did-navigate', location)
+    wc.on('did-navigate', (_e, _url, status) => {
+      if (this.pending.get(spec.key) === pane && status >= 400) return fail('HTTP ' + status)
+      location()
+    })
     wc.on('did-navigate-in-page', (_e, _u, main) => {
       if (main) location()
     })
@@ -198,19 +304,60 @@ export class Views {
       if (this.layout?.prefs.zoomVideo) this.report(pane, 'expand', '1')
     })
     wc.on('leave-html-full-screen', () => this.report(pane, 'expand', '0'))
-    void wc.loadURL(spec.url).catch((err) => {
+    const history = current?.view.webContents.navigationHistory
+    const load =
+      history && history.length() > 1
+        ? wc.navigationHistory.restore({ entries: history.getAllEntries(), index: history.getActiveIndex() })
+        : current
+          ? wc.loadURL(current.view.webContents.getURL(), { extraHeaders: 'Cache-Control: no-cache\r\n' })
+          : wc.loadURL(spec.url)
+    void load.catch((err) => {
       if (!wc.isDestroyed() && err.code !== 'ERR_ABORTED') fail(err.code || err.message)
     })
     return pane
+  }
+  // Keep the current page interactive until both the navigation and X's asynchronous render have finished.
+  private finishReload(key: string) {
+    const next = this.pending.get(key)
+    const old = this.panes.get(key)
+    if (!next?.rendered || !next.ready || !old || this.paused || next.view.webContents.isLoading()) return
+    clearTimeout(next.timeout)
+    if (old.pointed && webUrl(old.view.webContents.getURL())?.pathname === '/home') return
+    const focused = old.view.webContents.isFocused()
+    this.pending.delete(key)
+    this.panes.set(key, next)
+    this.position(next)
+    next.view.webContents.setBackgroundThrottling(true)
+    this.dispose(old)
+    this.report(next, 'location', next.view.webContents.getURL())
+    this.report(next, 'loading', '0')
+    this.configure()
+    if (focused && next.host.getVisible()) next.view.webContents.focus()
+  }
+  private cancelReload(key: string, failed = false) {
+    const next = this.pending.get(key)
+    if (!next) return
+    this.pending.delete(key)
+    this.dispose(next)
+    const current = this.panes.get(key)
+    if (failed && current) this.report(current, 'reloadFailed')
+    this.configure()
   }
   private configure() {
     if (!this.layout) return
     const { prefs, en, busy } = this.layout
     const paused = busy || [...this.panes.values()].some((p) => p.editing)
-    for (const p of this.panes.values()) {
+    for (const p of [...this.panes.values(), ...this.pending.values()]) {
       if (!p.ready || p.view.webContents.isDestroyed()) continue
       const { box, ...spec } = p.spec
-      const config = { ...spec, prefs, en, busy: paused }
+      const config = {
+        ...spec,
+        prefs,
+        en,
+        busy: paused || this.pending.has(spec.key),
+        paused: this.paused,
+        staging: this.pending.get(spec.key) === p,
+      }
       const encoded = JSON.stringify(config)
       if (p.previous !== encoded) {
         p.previous = encoded
@@ -233,14 +380,15 @@ export class Views {
     }
     p.host.setBounds({ x: left, y: b.y, width: visible, height: Math.min(height - b.y, b.height) })
     p.view.setBounds({ x: b.x - left, y: 0, width: b.width, height: b.height })
-    p.host.setVisible(true)
+    p.host.setVisible(this.panes.get(p.spec.key) === p)
   }
   async sync(data: Layout) {
     const ticket = ++this.sequence
+    this.layout = data
+    if (this.paused) return
     const mounts = data.mounts.filter((m) => validId(m.profile) && isXPage(m.url))
     await Promise.all(mounts.map((m) => this.prepare(m.profile, m.mode === 'login')))
-    if (ticket !== this.sequence || this.win.isDestroyed()) return
-    this.layout = data
+    if (ticket !== this.sequence || this.win.isDestroyed() || this.paused) return
     for (const [key, p] of this.panes) {
       if (!mounts.some((m) => key === m.key && p.spec.url === m.url && p.spec.profile === m.profile))
         this.remove(key)
@@ -251,6 +399,11 @@ export class Views {
       const show = !pane.spec.box && !!spec.box
       pane.spec = spec
       this.position(pane)
+      const next = this.pending.get(spec.key)
+      if (next) {
+        next.spec = spec
+        this.position(next)
+      }
       if (spec.mode === 'compose') {
         const wc = pane.view.webContents
         if (show) wc.focus()
@@ -264,8 +417,13 @@ export class Views {
     this.configure()
   }
   private remove(key: string) {
+    this.cancelReload(key)
     const p = this.panes.get(key)!
     this.panes.delete(key)
+    this.dispose(p)
+  }
+  private dispose(p: Pane) {
+    clearTimeout(p.timeout)
     this.win.contentView.removeChildView(p.host)
     if (!p.view.webContents.isDestroyed()) p.view.webContents.close()
   }
@@ -283,6 +441,7 @@ export class Views {
     await ses.clearCache()
   }
   command(key: string, action: string) {
+    if (this.paused && action !== 'header-leave') return
     const pane = this.panes.get(key)
     if (!pane) return
     const wc = pane.view.webContents
@@ -291,11 +450,18 @@ export class Views {
       if (pane.failed || action === 'base') {
         pane.failed = false
         void wc.loadURL(pane.spec.url).catch(() => {})
-      } else wc.reloadIgnoringCache()
+      } else if (pane.spec.mode === 'column' && pane.ready && isXPage(wc.getURL())) {
+        if (this.pending.has(key)) return
+        this.create(pane.spec, pane)
+        this.configure()
+      } else if (!wc.isLoading()) wc.reloadIgnoringCache()
     } else if (action === 'back') {
       if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack()
       else this.command(key, 'base')
     } else if (action === 'focus') wc.focus()
-    else wc.send('command', action)
+    else {
+      if (action.startsWith('auth:') && pane.spec.mode === 'login') wc.focus()
+      wc.send('command', action)
+    }
   }
 }

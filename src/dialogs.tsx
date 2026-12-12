@@ -1,5 +1,23 @@
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, Check, ChevronRight, ImagePlus, Plus, Trash2, X } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CopyPlus,
+  ImagePlus,
+  KeyRound,
+  Mail,
+  MessageSquareText,
+  Plus,
+  ShieldCheck,
+  Smartphone,
+  Ticket,
+  Trash2,
+  UserRound,
+  X,
+} from 'lucide-react'
 import { DisplayFields, IconButton, kinds, Modal, Profiles, ProfileFields, useText } from './controls'
 import {
   demo,
@@ -18,6 +36,55 @@ import {
   type Deck,
 } from './model'
 import { Avatar, type Post } from './demo'
+
+const authOptions = [
+  ['app', ShieldCheck, '認証アプリ', 'Authenticator app'],
+  ['sms', MessageSquareText, 'ショートメール（SMS）', 'Text message (SMS)'],
+  ['backup', Ticket, 'バックアップコード', 'Backup code'],
+  ['password', KeyRound, 'パスワード', 'Password'],
+  ['email', Mail, 'メールアドレスまたはユーザー名', 'Email or username'],
+  ['phone', Smartphone, '電話番号', 'Phone number'],
+  ['google', UserRound, 'Google で続ける', 'Continue with Google'],
+  ['apple', UserRound, 'Apple で続ける', 'Continue with Apple'],
+  ['other', ChevronDown, 'X で他の認証方法を表示', 'Show more options on X'],
+] as const
+
+export function AuthMethods({ methods, choose }: { methods: string[]; choose: (method: string) => void }) {
+  const t = useText()
+  const available = authOptions.filter(([id]) => methods.includes(id))
+  return (
+    <div className="auth-methods">
+      <p>
+        {available.length
+          ? t(
+              'X が現在提示している方法です。入力は X の画面で行います。',
+              'These methods are available on X. Enter your details on X.',
+            )
+          : t(
+              '現在の X の画面では他の認証方法を確認できません。X に戻ってログインを進めるか、X のヘルプをご確認ください。',
+              'No other methods were found on this screen. Continue on X or visit X Help.',
+            )}
+      </p>
+      {available.map(([id, Icon, ja, en]) => (
+        <button key={id} data-auth={id} onClick={() => choose(id)}>
+          <Icon size={19} />
+          <span>{t(ja, en)}</span>
+          <ChevronRight size={16} />
+        </button>
+      ))}
+      <button
+        className="link"
+        onClick={() =>
+          window.deck.link(
+            'https://help.x.com/' + t('ja', 'en') + '/managing-your-account/issues-with-login-authentication',
+          )
+        }
+      >
+        {t('X の2要素認証のヘルプ', 'X two-factor authentication help')}
+      </button>
+    </div>
+  )
+}
 
 export function AddColumn({
   state,
@@ -126,6 +193,7 @@ export function EditColumn({
   current,
   close,
   save,
+  duplicate,
   remove,
   shift,
   position,
@@ -136,6 +204,7 @@ export function EditColumn({
   current?: string
   close: () => void
   save: (c: Column) => void
+  duplicate: (c: Column) => void
   remove: () => void
   shift: (i: number) => void
   position: number
@@ -145,6 +214,8 @@ export function EditColumn({
   const [v, set] = useState(column)
   const [confirm, setConfirm] = useState(false)
   const url = xUrl(v.url)
+  const valid = !!url && validDisplay(v)
+  const result = () => ({ ...v, url, kind: v.self ? v.kind : kindOf(url) })
   const changeUrl = (value: string) => set({ ...v, self: false, url: value })
   return (
     <Modal
@@ -169,15 +240,15 @@ export function EditColumn({
               label={t('カラムを削除', 'Remove column')}
               onClick={() => setConfirm(true)}
             />
+            <button className="secondary" disabled={!valid} onClick={() => duplicate(result())}>
+              <CopyPlus size={16} />
+              {t('カラムを複製', 'Duplicate column')}
+            </button>
             <div className="grow" />
             <button className="secondary" onClick={close}>
               {t('キャンセル', 'Cancel')}
             </button>
-            <button
-              className="primary"
-              disabled={!url || !validDisplay(v)}
-              onClick={() => save({ ...v, url, kind: v.self ? v.kind : kindOf(url) })}
-            >
+            <button className="primary" disabled={!valid} onClick={() => save(result())}>
               {t('適用', 'Apply')}
             </button>
           </>

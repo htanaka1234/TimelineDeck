@@ -268,6 +268,7 @@ export function Help({ close }: { close: () => void }) {
     ['Ctrl + R / Ctrl + B', t('リポスト / ブックマーク', 'Repost / bookmark')],
     ['Home / End', t('先頭 / 末尾', 'Top / bottom')],
     ['F5', t('再読み込み', 'Reload')],
+    ['F9 / F10', t('サイドバー切り替え / 操作バーを表示', 'Toggle sidebar / Reveal toolbar')],
     ['Backspace', t('戻る', 'Go back')],
     ['? / Esc', t('ヘルプ / 閉じる', 'Help / close')],
   ]

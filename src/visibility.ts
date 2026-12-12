@@ -1,0 +1,140 @@
+import type { BrowserWindow } from 'electron'
+import path from 'node:path'
+
+// Keep independent causes: restoring the window cannot undo a screen lock or a sleeping display.
+export function watchVisibility(win: BrowserWindow, change: (paused: boolean) => void, test: boolean) {
+  const { app, powerMonitor, screen }: typeof import('electron') = require('electron')
+  const reasons = new Set<string>()
+  function set(reason: string, blocked: boolean) {
+    const before = reasons.size > 0
+    if (blocked) reasons.add(reason)
+    else reasons.delete(reason)
+    const paused = reasons.size > 0
+    if (before !== paused) change(paused)
+  }
+  const lock = () => set('lock', true)
+  const unlock = () => set('lock', false)
+  const suspend = () => set('sleep', true)
+  const resume = () => set('sleep', false)
+  powerMonitor.on('lock-screen', lock).on('unlock-screen', unlock).on('suspend', suspend).on('resume', resume)
+  win.on('minimize', () => set('minimized', true))
+  win.on('restore', () => set('minimized', false))
+  win.on('hide', () => set('hidden', true))
+  win.on('show', () => set('hidden', false))
+  if (!test) {
+    set('hidden', !win.isVisible())
+    set('minimized', win.isMinimized())
+    set('lock', powerMonitor.getSystemIdleState(1) === 'locked')
+  }
+  const windows =
+    process.platform === 'win32' ? watchDisplay(win, app.isPackaged, (off) => set('display', off)) : null
+  function check() {
+    if (test || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
+    const bounds = win.getBounds()
+    const onScreen = screen
+      .getAllDisplays()
+      .some(
+        ({ bounds: b }) =>
+          bounds.x < b.x + b.width &&
+          bounds.y < b.y + b.height &&
+          bounds.x + bounds.width > b.x &&
+          bounds.y + bounds.height > b.y,
+      )
+    set('covered', !onScreen || (!win.isFocused() && !!windows?.covered()))
+  }
+  win.on('focus', check).on('blur', check).on('restore', check).on('show', check)
+  check()
+  const timer = setInterval(check, 1200)
+  win.once('closed', () => {
+    clearInterval(timer)
+    powerMonitor
+      .off('lock-screen', lock)
+      .off('unlock-screen', unlock)
+      .off('suspend', suspend)
+      .off('resume', resume)
+  })
+}
+
+type Rect = { left: number; top: number; right: number; bottom: number }
+
+// Only visible bounds matter. A partially visible deck must keep updating even without focus.
+export function subtractRect(a: Rect, b: Rect): Rect[] {
+  const left = Math.max(a.left, b.left),
+    right = Math.min(a.right, b.right)
+  const top = Math.max(a.top, b.top),
+    bottom = Math.min(a.bottom, b.bottom)
+  if (right <= left || bottom <= top) return [a]
+  const parts = []
+  if (top > a.top) parts.push({ ...a, bottom: top })
+  if (bottom < a.bottom) parts.push({ ...a, top: bottom })
+  if (left > a.left) parts.push({ left: a.left, top, right: left, bottom })
+  if (right < a.right) parts.push({ left: right, top, right: a.right, bottom })
+  return parts
+}
+
+// GUID_SESSION_DISPLAY_STATUS in Windows GUID byte order.
+const guid = Buffer.from('0ec2842b23addf4d93db05ffbd7efca5', 'hex')
+type Koffi = typeof import('koffi')
+export function displayOff(koffi: Koffi, ptr: bigint) {
+  if (!ptr) return
+  const bytes = Buffer.from(koffi.decode(ptr, 'uint8_t', 20))
+  if (!bytes.subarray(0, 16).equals(guid) || bytes.readUInt32LE(16) !== 4) return
+  const state = koffi.decode(ptr, 20, 'uint32_t')
+  if (state === 0 || state === 1 || state === 2) return state === 0 // off, on, dimmed
+}
+
+function watchDisplay(win: BrowserWindow, packaged: boolean, display: (off: boolean) => void) {
+  const koffi: Koffi = packaged ? require(path.join(process.resourcesPath, 'koffi.node')) : require('koffi')
+  const user = koffi.load('user32.dll')
+  const dwm = koffi.load('dwmapi.dll')
+  const register = user.func(
+    'void *RegisterPowerSettingNotification(void *hwnd, const void *setting, uint32_t flags)',
+  )
+  const unregister = user.func('int UnregisterPowerSettingNotification(void *handle)')
+  const hwnd = win.getNativeWindowHandle().readBigUInt64LE()
+  const wmPowerBroadcast = 0x218
+  win.hookWindowMessage(wmPowerBroadcast, (wParam, lParam) => {
+    if (wParam.readUInt32LE() !== 0x8013) return // PBT_POWERSETTINGCHANGE
+    const off = displayOff(koffi, lParam.readBigUInt64LE())
+    if (off !== undefined) display(off)
+  })
+  const handle = register(hwnd, guid, 0)
+  if (!handle) console.warn('Display power notification registration failed')
+  win.once('closed', () => {
+    if (handle) unregister(handle)
+  })
+
+  const previous = user.func('void *GetWindow(void *hwnd, uint32_t cmd)')
+  const visible = user.func('int IsWindowVisible(void *hwnd)')
+  const iconic = user.func('int IsIconic(void *hwnd)')
+  const style = user.func('int GetWindowLongW(void *hwnd, int index)')
+  const attribute = dwm.func('int DwmGetWindowAttribute(void *hwnd, uint32_t key, void *data, uint32_t size)')
+  const buffer = Buffer.alloc(16)
+  const cloaked = (h: bigint) => attribute(h, 14, buffer, 4) === 0 && buffer.readUInt32LE() !== 0
+  const rect = (h: bigint) =>
+    attribute(h, 9, buffer, 16) === 0
+      ? {
+          left: buffer.readInt32LE(),
+          top: buffer.readInt32LE(4),
+          right: buffer.readInt32LE(8),
+          bottom: buffer.readInt32LE(12),
+        }
+      : null
+  function covered() {
+    if (cloaked(hwnd)) return true
+    const own = rect(hwnd)
+    if (!own) return false
+    let remaining = [own]
+    const seen = new Set<bigint>()
+    for (let h = previous(hwnd, 3); h && !seen.has(h); h = previous(h, 3)) {
+      seen.add(h)
+      // Ignore transparent, layered, minimized and other virtual desktop windows.
+      if (!visible(h) || iconic(h) || style(h, -20) & 0x80020 || cloaked(h)) continue
+      const b = rect(h)
+      if (b) remaining = remaining.flatMap((a) => subtractRect(a, b))
+      if (!remaining.length) return true
+    }
+    return false
+  }
+  return { covered }
+}

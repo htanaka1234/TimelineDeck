@@ -76,6 +76,8 @@ test('reload pauses while reading, composing, searching or off the home page', (
   assert.equal(reloadStatus(true, false, 0, false, false), 'away')
   assert.equal(reloadStatus(true, true, 0, true, false), 'edit')
   assert.equal(reloadStatus(true, true, 0, false, true), 'busy')
+  assert.equal(reloadStatus(true, true, 0, false, false, true), 'hover')
+  assert.equal(reloadStatus(true, true, 20, false, false, true), 'scroll')
 })
 test('movement preserves identity and keyboard shortcuts respect editing and IME', () => {
   const a = [1, 2, 3]

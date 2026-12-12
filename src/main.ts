@@ -28,6 +28,12 @@ const installer = process.argv.includes('--setup-storage')
 const installDir = app.isPackaged ? path.dirname(process.execPath) : __dirname
 let storageError = false
 let closing = false
+// A user can close the last window while a cancelled login is still clearing Chromium storage.
+const clearingSessions = new Set<Promise<void>>()
+function clearSession(operation: Promise<void>) {
+  clearingSessions.add(operation)
+  return operation.finally(() => clearingSessions.delete(operation))
+}
 const metadata = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8'))
 const feed = webUrl(metadata.updateFeed)?.protocol === 'https:' && metadata.updateFeed
 const repository = githubRepo(metadata.repository?.url || '')
@@ -51,11 +57,6 @@ const english = () =>
   state.prefs.language === 'en' || (state.prefs.language === 'system' && !app.getLocale().startsWith('ja'))
 const dark = () =>
   state.prefs.theme === 'dark' || (state.prefs.theme === 'system' && nativeTheme.shouldUseDarkColors)
-const overlay = () => ({
-  color: dark() ? '#0e1218' : '#f4f6f9',
-  symbolColor: dark() ? '#b9c4d1' : '#323d4d',
-  height: 55,
-})
 function readState() {
   if (fs.existsSync(file)) {
     try {
@@ -196,10 +197,10 @@ async function launch() {
     minWidth: setup ? 510 : 780,
     minHeight: 560,
     show: !test,
-    backgroundColor: overlay().color,
+    backgroundColor: dark() ? '#0e1218' : '#f4f6f9',
     icon: path.join(__dirname, 'app.ico'),
     title: 'My TweetDeck',
-    ...(isWin && !setup ? { titleBarStyle: 'hidden', titleBarOverlay: overlay() } : {}),
+    frame: !isWin || setup,
     webPreferences: {
       ...(setup ? { partition: 'setup' } : {}),
       preload: path.join(__dirname, 'preload.cjs'),
@@ -223,11 +224,9 @@ async function launch() {
     })
   const theme = () => {
     nativeTheme.themeSource = state.prefs.theme
-    if (isWin && !setup && !win.isDestroyed()) win.setTitleBarOverlay(overlay())
   }
   nativeTheme.on('updated', () => {
     if (win.isDestroyed()) return
-    if (isWin && !setup) win.setTitleBarOverlay(overlay())
     wc.send('signal', { type: 'theme', key: '', value: dark() ? 'dark' : 'light' })
   })
   theme()
@@ -297,7 +296,10 @@ async function launch() {
     return
   }
   const extensions = new Extensions(path.join(storage.profile, 'extensions'), win)
-  const views = new Views(win, extensions, open, saveMedia)
+  const views = new Views(win, extensions, open, saveMedia, test)
+  const updateMaximized = () =>
+    wc.send('signal', { type: 'maximized', key: '', value: win.isMaximized() ? '1' : '0' })
+  win.on('maximize', updateMaximized).on('unmaximize', updateMaximized)
   handle('save', (value: State) => {
     if (closing) return false
     const before = state
@@ -307,7 +309,9 @@ async function launch() {
     if (value.prefs.theme !== before.prefs.theme) theme()
     for (const p of before.profiles)
       if (!value.profiles.some((a) => a.id === p.id)) {
-        void views.forget(p.id).catch(() => wc.send('signal', { type: 'clearFailed', key: '' }))
+        void clearSession(views.forget(p.id)).catch(() => {
+          if (!wc.isDestroyed()) wc.send('signal', { type: 'clearFailed', key: '' })
+        })
       }
     return true
   })
@@ -317,18 +321,24 @@ async function launch() {
   ipcMain.on('command', (e, key, action) => {
     if (local(e)) views.command(key, action)
   })
+  ipcMain.on('post-menu', (e, text, author) => {
+    if (local(e)) views.postMenu(text, author)
+  })
   handle('open', open)
   handle('extensions', async (cmd: AddonCommand) => {
     await Promise.all(state.profiles.map((p) => views.prepare(p.id)))
     return extensions.run(cmd, english())
   })
   handle('tools', async (action: string) => {
+    if (action === 'minimize') return win.minimize()
+    if (action === 'maximize') return win.isMaximized() ? win.unmaximize() : win.maximize()
+    if (action === 'close-window') return win.close()
     if (action === 'notices') {
       const dest = path.join(storage.profile, 'notices.txt')
       fs.copyFileSync(path.join(__dirname, 'notices.txt'), dest)
       return shell.openPath(dest)
     }
-    if (action === 'cancel-login') await views.cancelLogin(state.profiles.map((p) => p.id))
+    if (action === 'cancel-login') await clearSession(views.cancelLogin(state.profiles.map((p) => p.id)))
     if (action === 'folder') return shell.openPath(configDir)
     if (action === 'export') {
       const file = await dialog.showSaveDialog(win, {
@@ -431,5 +441,8 @@ if (!app.requestSingleInstanceLock()) {
       console.error(err)
       app.exit(1)
     })
-  app.on('window-all-closed', () => app.quit())
+  app.on('window-all-closed', async () => {
+    await Promise.allSettled(clearingSessions)
+    app.quit()
+  })
 }
