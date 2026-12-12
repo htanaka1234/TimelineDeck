@@ -15,6 +15,7 @@ import {
   Pencil,
 } from 'lucide-react'
 import { Badge, DisplayFields, IconButton, Modal, ProfileFields, Switch, useText } from './controls'
+import { StorageForm } from './storage-form'
 import {
   validDisplay,
   removeProfile,
@@ -159,6 +160,7 @@ export function Settings({
 }) {
   const t = useText()
   const [page, setPage] = useState(first)
+  const [storageOpen, setStorageOpen] = useState(false)
   const [edit, setEdit] = useState<Profile>()
   const [deleting, setDeleting] = useState(false)
   const [display, setDisplay] = useState(state.prefs.defaults)
@@ -200,10 +202,20 @@ export function Settings({
     ['reset', '投稿後はメインアカウントに戻す', 'Return to primary after posting'],
     ['zoomImage', '画像を開いたカラムを一時的に拡大', 'Expand column when viewing images'],
     ['zoomVideo', '動画の全画面表示に合わせてカラムを拡大', 'Expand column for fullscreen video'],
-    ['overlay', '画像・動画に拡大ボタンを表示', 'Show media viewer button'],
-    ['download', '拡大時に画像・動画・フレームを保存', 'Allow media and frame saving in viewer'],
-    ['prior', '投稿時刻の横に直前のポスト・リポスト検索を表示', 'Show earlier posts and reposts button'],
+    ['overlay', '画像と動画の拡大ボタン', 'Media viewer button'],
+    ['download', '拡大時の保存ボタン（画像、動画、フレーム）', 'Save buttons in the media viewer'],
+    ['prior', '投稿時刻の横の検索ボタン（直前のポストとリポスト）', 'Earlier posts and reposts button'],
   ] as const
+  if (storageOpen)
+    return (
+      <Modal
+        title={t('保存先と設定の復元', 'Storage and restore')}
+        close={() => setStorageOpen(false)}
+        className="storage-dialog"
+      >
+        <StorageForm info={info} cancel={() => setStorageOpen(false)} />
+      </Modal>
+    )
   return (
     <Modal title={t('設定', 'Settings')} close={close} className="settings">
       <nav>
@@ -404,6 +416,7 @@ export function Settings({
             {flags.map(([k, ja, en]) => (
               <Switch
                 key={k}
+                visibility={k === 'overlay' || k === 'prior' || k === 'download'}
                 label={t(ja, en)}
                 checked={p[k]}
                 change={(v) =>
@@ -430,7 +443,7 @@ export function Settings({
         {page === 5 && (
           <>
             <h3>{t('設定ファイル', 'Settings')}</h3>
-            <p className="hint path">{info.data}</p>
+            <p className="hint path">{info.settingsFile}</p>
             <div className="row">
               <button className="secondary" onClick={() => tool('folder')}>
                 <FolderOpen size={16} />
@@ -438,6 +451,9 @@ export function Settings({
               </button>
               <button className="secondary" onClick={() => tool('export')}>
                 {t('エクスポート', 'Export')}
+              </button>
+              <button className="secondary" onClick={() => setStorageOpen(true)}>
+                {t('保存先と設定の復元', 'Storage and restore')}
               </button>
             </div>
             <h3>{t('保存済み検索', 'Saved searches')}</h3>

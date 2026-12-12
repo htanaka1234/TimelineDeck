@@ -83,13 +83,15 @@ export function portableAsset(
 ) {
   const tag = release.tag_name
   if (!/^v?\d+\.\d+\.\d+$/.test(tag)) throw Error('Invalid release version')
-  const previous = current.split('.').map(Number)
+  const [core, channel] = current.split('-')
+  const previous = core.split('.').map(Number)
   const delta = tag
     .replace(/^v/, '')
     .split('.')
     .map((n, i) => Number(n) - previous[i])
     .find((n) => n !== 0)
-  if (!delta || delta < 0) return null
+  // A stable release supersedes an alpha with the same major, minor and patch.
+  if (delta === undefined ? !channel : delta < 0) return null
   const name = 'MyTweetDeck-win32-' + arch + '.zip'
   const url = 'https://github.com/' + repo + '/releases/download/' + tag + '/' + name
   const file = release.assets.find((a) => a.name === name && a.browser_download_url === url)

@@ -411,6 +411,33 @@ kbd {
 .dot.off {
   background: var(--muted);
 }
+.demo-column {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.demo-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 3px;
+  border-right: 1px solid var(--lightline);
+}
+.demo-sidebar [aria-current] {
+  color: var(--accent);
+}
+.demo-page-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 15px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--lightline);
+  font-size: 12px;
+}
+.demo-page-header strong {
+  color: var(--text);
+}
 .feed,
 .demo-results {
   min-height: 0;
@@ -490,6 +517,10 @@ small,
   white-space: nowrap;
   flex-shrink: 0;
 }
+.demo-prior {
+  height: 21px;
+  width: 20px;
+}
 .more {
   height: 21px;
   width: 23px;
@@ -551,6 +582,15 @@ small,
   height: 100%;
   object-fit: cover;
   display: block;
+}
+.demo-enlarge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 5px;
+  color: white;
+  background: #141820dc;
+  border-radius: 50%;
 }
 .post-picture img[src$='fuji.jpg'] {
   object-position: 50% 78%;
@@ -763,6 +803,13 @@ input.short {
 input[type='checkbox'] {
   accent-color: var(--accent);
 }
+.visibility-state {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.visibility-state:has(+ input:checked) {
+  color: var(--accent);
+}
 input[role='switch'] {
   appearance: none;
   border: 0;
@@ -887,6 +934,68 @@ footer > span {
   padding: 12px 22px 19px;
   overflow: auto;
   min-height: 0;
+}
+.setup-window,
+.storage-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--panel);
+}
+.setup-window > header {
+  padding: 18px 26px;
+  border-bottom: 1px solid var(--line);
+}
+.storage-form {
+  flex: 1;
+}
+.storage-dialog {
+  width: min(640px, 95vw);
+}
+.storage-dialog .modal-body {
+  padding: 0;
+}
+.storage-content {
+  padding: 20px 26px;
+  overflow-y: auto;
+  flex: 1;
+}
+.storage-import {
+  background: var(--tint);
+  border-radius: 10px;
+  padding: 12px 16px;
+  display: grid;
+  gap: 8px;
+}
+.storage-import .path {
+  min-width: 0;
+  max-width: 55%;
+}
+.storage-field {
+  margin: 20px 0;
+}
+.storage-field label {
+  font-weight: 600;
+}
+.storage-field .row {
+  margin: 7px 0 4px;
+  gap: 6px;
+}
+.storage-field input {
+  flex: 1;
+}
+.storage-content .path {
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.storage-content .error {
+  margin-top: 10px;
+}
+.storage-actions {
+  justify-content: flex-end;
+  padding: 16px 26px;
+  border-top: 1px solid var(--line);
 }
 .settings {
   width: min(760px, 95vw);
@@ -1079,13 +1188,18 @@ textarea {
   aspect-ratio: 1.63;
   height: auto;
 }
-.lightbox > button {
+.lightbox > .icon {
   position: absolute;
   top: 18px;
   right: 18px;
   color: white;
   background: #ffffff24;
   z-index: 2;
+}
+.lightbox > a {
+  display: grid;
+  place-items: center;
+  right: 60px;
 }
 .toast {
   position: fixed;

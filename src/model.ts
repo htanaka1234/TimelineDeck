@@ -122,6 +122,9 @@ export function queryUrl(query: string, live = false) {
     x + '/search?' + new URLSearchParams({ q: query.trim(), src: 'typed_query', ...(live ? { f: 'live' } : {}) })
   )
 }
+export function priorQuery(handle: string, time: number) {
+  return 'from:' + handle + ' include:nativeretweets until_time:' + time
+}
 export function savedSearch(url: string, saved: string[]) {
   const u = new URL(url)
   if (u.pathname !== '/search' || !u.searchParams.get('q')?.trim()) return saved
@@ -138,6 +141,9 @@ export function kindOf(url: string): Kind {
     if (path && (p === path || (personal.includes(key) && p.endsWith(path)))) return key as Kind
   }
   return isHandle(p.slice(1)) ? 'profile' : 'url'
+}
+export function hasPageHeader(kind: Kind) {
+  return kind !== 'url' && kind !== 'scheduled'
 }
 export function makeColumn(profile: Profile, kind: Kind, display: Display, value = ''): Column {
   const self = !value && personal.includes(kind)
@@ -224,6 +230,7 @@ export function validState(s: State) {
           typeof p.name === 'string' &&
           typeof p.badge === 'string' &&
           /^#[a-f0-9]{6}$/i.test(p.color) &&
+          typeof p.handle === 'string' &&
           (!p.handle || isHandle(p.handle)),
       ) &&
       (!s.profiles.length || (has(s.last) && has(s.primary))) &&
@@ -238,6 +245,7 @@ export function validState(s: State) {
               (s.profiles.length ? has(c.profile) : c.profile === demo.id) &&
               validDisplay(c) &&
               typeof c.title === 'string' &&
+              typeof c.self === 'boolean' &&
               Object.hasOwn(destinations, c.kind) &&
               !!xUrl(c.url),
           ),
@@ -263,6 +271,14 @@ export type Mount = { key: string; profile: string; url: string; mode: Mode; dis
 export type Layout = { mounts: Mount[]; left: number; busy: boolean; prefs: Preferences; en: boolean }
 export type Signal = { key: string; type: string; value?: string; profile?: string }
 export type Status = 'off' | 'running' | 'scroll' | 'edit' | 'away' | 'busy'
+export type StoragePaths = { profile: string; session: string }
+export type RestorePreview = {
+  id: string
+  file: string
+  profiles: number
+  decks: number
+  storage: StoragePaths
+}
 export type Info = {
   version: string
   electron: string
@@ -271,6 +287,10 @@ export type Info = {
   dark: boolean
   english: boolean
   data: string
+  settingsFile: string
+  storage: StoragePaths
+  setup: boolean
+  storageError: boolean
   edge: string[]
   feed: boolean
   winget: boolean

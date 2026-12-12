@@ -114,6 +114,9 @@ test('portable updates pin the release repository, version, architecture and che
   const digest = 'sha256:' + '0'.repeat(64)
   const release = { tag_name: 'v1.10.0', assets: [{ name, browser_download_url: url, digest }] }
   assert.equal(portableAsset('owner/app', '1.9.9', 'x64', release).url, url)
+  assert.equal(portableAsset('owner/app', '1.10.0-alpha.1', 'x64', release).url, url)
+  assert.equal(portableAsset('owner/app', '1.10.0', 'x64', release), null)
+  assert.equal(portableAsset('owner/app', '1.10.1-alpha.1', 'x64', release), null)
   assert.equal(portableAsset('owner/app', '1.11.0', 'x64', release), null)
   assert.throws(() => portableAsset('other/app', '1.9.0', 'x64', release))
   assert.throws(() => portableAsset('owner/app', '1.9.0', 'arm64', release))

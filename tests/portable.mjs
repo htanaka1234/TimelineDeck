@@ -8,6 +8,7 @@ const name = 'MyTweetDeck-win32-x64'
 const src = path.resolve('out', name)
 const zip = await readFile(src + '.zip')
 const checksum = 'sha256:' + createHash('sha256').update(zip).digest('hex')
+assert.equal((await readFile(src + '.zip.sha256', 'utf8')).trim(), checksum.slice(7) + '  ' + name + '.zip')
 const dir = await mkdtemp(path.resolve('.test-portable-'))
 const root = await unpackPortable(zip, checksum, dir)
 async function hash(file) {

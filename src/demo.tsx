@@ -3,15 +3,18 @@ import {
   BadgeCheck,
   Bookmark,
   Copy,
+  Download,
   Ellipsis,
   Heart,
+  History,
+  Maximize2,
   MessageCircle,
   Repeat2,
   Upload,
   UserRoundPlus,
   X,
 } from 'lucide-react'
-import { type Column, demo } from './model'
+import { type Column, demo, priorQuery } from './model'
 import { IconButton, Modal, useText } from './controls'
 
 export type Post = {
@@ -177,11 +180,16 @@ export const samplePosts: Post[] = [
     stats: [0, 0, 2],
   },
 ]
+const demoTime = Math.floor(Date.now() / 1000)
+const postTime = (p: Post) => demoTime - p.minutes * 60
+
 export function getPosts(column: Pick<Column, 'kind' | 'url'>, posts: Post[]) {
   const u = new URL(column.url)
   switch (column.kind) {
     case 'search': {
       const q = (u.searchParams.get('q') || '').toLowerCase().replace(/^from:/, '')
+      const prior = q.match(/^(\w+) include:nativeretweets until_time:(\d+)$/)
+      if (prior) return posts.filter((p) => p.handle.toLowerCase() === prior[1] && postTime(p) < +prior[2])
       return posts.filter((p) => (p.body + p.name + '@' + p.handle).toLowerCase().includes(q))
     }
     case 'bookmarks':
@@ -207,6 +215,8 @@ export function getPosts(column: Pick<Column, 'kind' | 'url'>, posts: Post[]) {
       return posts.filter((p) => !['13', '14'].includes(p.id))
   }
 }
+const imageUrl = (src: string) => (src.startsWith('blob:') ? src : 'assets/' + src + '.jpg')
+
 export function Picture({ src }: { src: string }) {
   if (src === 'design')
     return (
@@ -222,7 +232,7 @@ export function Picture({ src }: { src: string }) {
         </div>
       </div>
     )
-  return <img src={src.startsWith('blob:') ? src : 'assets/' + src + '.jpg'} alt="" />
+  return <img src={imageUrl(src)} alt="" />
 }
 export function Avatar({ name }: { name: string }) {
   return name === 'design' ? (
@@ -234,6 +244,8 @@ export function Avatar({ name }: { name: string }) {
   )
 }
 export type Interact = {
+  overlay: boolean
+  prior?: (q: string) => void
   react: (p: Post, a: Action) => void
   reply: (p: Post) => void
   zoom: (url: string) => void
@@ -260,6 +272,18 @@ function Tweet({ p, actions, selected }: { p: Post; actions: Interact; selected?
                 ? p.minutes + t('分', 'm')
                 : t('今', 'now')}
           </span>
+          {actions.prior && (
+            <IconButton
+              className="demo-prior"
+              icon={History}
+              size={15}
+              label={t('直前のポスト・リポストを検索', 'Find preceding posts and reposts')}
+              onClick={(e) => {
+                e.stopPropagation()
+                actions.prior?.(priorQuery(p.handle, postTime(p)))
+              }}
+            />
+          )}
           <IconButton
             className="more"
             icon={Ellipsis}
@@ -311,6 +335,7 @@ function Tweet({ p, actions, selected }: { p: Post; actions: Interact; selected?
             }}
           >
             <Picture src={p.image} />
+            {actions.overlay && <Maximize2 className="demo-enlarge" aria-hidden="true" size={26} />}
           </button>
         )}
         <div className="post-actions" onClick={(e) => e.stopPropagation()}>
@@ -449,10 +474,21 @@ export function DemoDetail({ post, actions, close }: { post: Post; actions: Inte
     </Modal>
   )
 }
-export function Lightbox({ src, close }: { src: string; close: () => void }) {
+export function Lightbox({ src, download, close }: { src: string; download: boolean; close: () => void }) {
   const t = useText()
   return (
     <div className="lightbox" onClick={close}>
+      {download && src !== 'design' && (
+        <a
+          className="icon"
+          href={imageUrl(src)}
+          download
+          title={t('画像を保存', 'Save image')}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <Download size={18} />
+        </a>
+      )}
       <IconButton icon={X} label={t('閉じる', 'Close')} />
       <Picture src={src} />
     </div>

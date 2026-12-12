@@ -148,18 +148,26 @@ export function Switch({
   checked,
   change,
   detail,
+  visibility = false,
 }: {
   label: string
   checked: boolean
   change: (v: boolean) => void
   detail?: string
+  visibility?: boolean
 }) {
+  const t = useText()
   return (
     <label className="line">
       <span>
         {label}
         {detail && <small>{detail}</small>}
       </span>
+      {visibility && (
+        <small className="visibility-state" aria-hidden="true">
+          {checked ? t('表示', 'Shown') : t('非表示', 'Hidden')}
+        </small>
+      )}
       <input type="checkbox" role="switch" checked={checked} onChange={(e) => change(e.target.checked)} />
     </label>
   )
@@ -185,17 +193,20 @@ export function DisplayFields({ value: v, set }: { value: Display; set: (v: Disp
         </div>
       </label>
       <Switch
+        visibility
         label={t('X のサイドバー', 'X sidebar')}
         checked={v.sidebar}
         change={(sidebar) => set({ ...v, sidebar })}
       />
       <Switch
+        visibility
         label={t('ホームの投稿ボックス', 'Inline home composer')}
         checked={v.composer}
         change={(composer) => set({ ...v, composer })}
       />
       <Switch
-        label={t('通知・検索・リストなどのヘッダー', 'Page headers')}
+        visibility
+        label={t('X のページヘッダー', 'X page header')}
         checked={v.header}
         change={(header) => set({ ...v, header })}
       />

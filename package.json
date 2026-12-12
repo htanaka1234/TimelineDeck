@@ -1,7 +1,7 @@
 {
   "name": "my-tweet-deck",
   "productName": "My TweetDeck",
-  "version": "1.0.0",
+  "version": "1.0.0-alpha.1",
   "description": "A personal multi-column X client for Electron",
   "private": true,
   "type": "module",
@@ -13,8 +13,11 @@
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:ui": "npm run build && node tests/desktop.mjs && node tests/views.mjs",
     "test:login": "npm run build && node tests/login.mjs",
+    "test:storage": "npm run build && node tests/storage.mjs",
+    "test:installer": "pwsh -NoProfile -File tests/installer.ps1",
     "package": "npm run check && npm run build && node scripts/package.mjs",
-    "zip": "pwsh -NoProfile -File scripts/portable.ps1"
+    "zip": "pwsh -NoProfile -File scripts/portable.ps1",
+    "installer": "npm run package && pwsh -NoProfile -File scripts/installer.ps1"
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",

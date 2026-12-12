@@ -2,8 +2,11 @@
 import { ipcRenderer as ipc } from 'electron'
 import {
   atBase,
+  hasPageHeader,
   isHandle,
   keyAction,
+  kindOf,
+  priorQuery,
   queryUrl,
   reloadStatus,
   shortcut,
@@ -39,24 +42,33 @@ const drafting = () =>
 function applyDisplay() {
   if (!config || !document.head) return
   const { display, mode, prefs } = config
-  const path = location.pathname
   const column = mode === 'column'
-  const hideTop =
-    column &&
-    !display.header &&
-    /^\/(?:notifications|search|explore|bookmarks|i\/(?:history|bookmarks|lists)|[\w]+(?:\/(?:media|likes|lists))?)\/?$/.test(
-      path,
-    )
+  const kind = kindOf(location.href)
+  // Remove only our own hiding rules when a switch is on. X owns its responsive layout.
   const css = [
     'html{scrollbar-width:thin} [data-deck-active]{outline:2px solid #1d9bf0!important;outline-offset:-2px}',
-    !display.sidebar && mode !== 'login'
-      ? 'header[role=banner],[data-testid=sidebarColumn],nav[data-testid=BottomBar]{display:none!important} main[role=main],main[role=main]>div,[data-testid=primaryColumn]{width:100%!important;max-width:100%!important;min-width:0!important}'
+    mode !== 'login' && !display.sidebar
+      ? `header[role=banner], [data-testid=sidebarColumn], nav[data-testid=BottomBar] {
+          display:none!important
+        }
+        main[role=main], main[role=main]>div, [data-testid=primaryColumn] {
+          width:100%!important;max-width:100%!important;min-width:0!important
+        }`
       : '',
-    column && !display.composer && path === '/home'
-      ? 'main .r-1h8ys4a:not([role=dialog] *),main [data-testid=toolBar]:not([role=dialog] *),main div:has(>div>div>div>div>[data-testid=tweetTextarea_0]):not([role=dialog] *),main [data-testid=tweetTextarea_0]:not([role=dialog] *){display:none!important}'
+    column && !display.composer && kind === 'home'
+      ? `main :is(.r-1h8ys4a, [data-testid=toolBar], [data-testid=tweetTextarea_0],
+          div:has(>div>div>div>div>[data-testid=tweetTextarea_0])):not([role=dialog] *, article *) {
+          display:none!important
+        }`
       : '',
-    hideTop
-      ? '[data-testid=primaryColumn] div:has(>div>div>div>div>div>:is([data-testid=settingsAppBar],[data-testid=app-bar-back])),[data-testid=cellInnerDiv]:has(a[href*="/i/lists/"][href$="/members"]),div:has(>a[href$="/header_photo"]){display:none!important}'
+    column && !display.header && hasPageHeader(kind)
+      ? `:is(main, [data-testid=primaryColumn]) :is(header, [data-testid=TopNavBar], nav:has([role=tablist]),
+          [data-testid=primaryColumn] div:has(>div>div>div>div>div>:is([data-testid=settingsAppBar],[data-testid=app-bar-back])),
+          [data-testid=cellInnerDiv]:has(a[href*="/i/lists/"][href$="/members"]),
+          div:has(>a[href$="/header_photo"])):not(article *, [role=dialog] *, [role=banner],
+          [data-testid=sidebarColumn] *, [data-testid=primaryColumn]) {
+          display:none!important
+        }`
       : '',
     '.deck-prior{margin-left:5px;padding:0 4px;border:none;cursor:pointer;color:inherit;background:transparent;font-size:15px;opacity:.6}.deck-prior:hover{color:#1d9bf0;opacity:1}',
     !prefs.prior ? '.deck-prior{display:none}' : '',
@@ -92,8 +104,7 @@ function scan() {
       button.onclick = (e) => {
         e.stopPropagation()
         e.preventDefault()
-        if (e.isTrusted)
-          send('prior', queryUrl('from:' + name + ' include:nativeretweets until_time:' + time, true))
+        if (e.isTrusted) send('prior', queryUrl(priorQuery(name, time), true))
       }
       anchor.after(button)
     }

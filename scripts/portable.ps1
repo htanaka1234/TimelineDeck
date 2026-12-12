@@ -10,4 +10,6 @@ $target = Join-Path $base "$name.zip"
 $work = Join-Path $base "$name-$([guid]::NewGuid()).tmp"
 [System.IO.Compression.ZipFile]::CreateFromDirectory($directory.Path, $work, [System.IO.Compression.CompressionLevel]::Fastest, $true)
 Move-Item -LiteralPath $work -Destination $target -Force
-Get-FileHash -LiteralPath $target -Algorithm SHA256
+$hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -LiteralPath "$target.sha256" -Value "$hash  $name.zip" -Encoding ascii
+Write-Output "$target  SHA256 $hash"

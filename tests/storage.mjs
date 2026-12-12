@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
+import { _electron } from 'playwright-core'
+import { initialState } from '../src/model.ts'
+
+const root = await mkdtemp(path.resolve('.test-storage-'))
+const config = path.join(root, '固定')
+const file = path.join(config, 'deck.json')
+const profile = path.join(root, 'My プロファイル')
+const sessionDir = path.join(root, 'セッション')
+const source = path.join(root, 'backup.json')
+const exported = path.join(root, 'export.json')
+const executablePath = process.argv[2] ? path.resolve(process.argv[2]) : undefined
+const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
+console.log('Profile:', root)
+await mkdir(config)
+const original = JSON.stringify(initialState())
+await writeFile(file, original)
+const imported = initialState()
+imported.decks[0].title = '復元したデッキ'
+imported.decks[0].columns[0].title = '復元したホーム'
+await writeFile(source, JSON.stringify({ ...imported, storage: { profile, session: sessionDir } }))
+const load = async (name) => JSON.parse(await readFile(name, 'utf8'))
+async function run(setup, test) {
+  const args = [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + config]
+  if (setup) args.push('--setup-storage')
+  const app = await _electron.launch({ args, executablePath, env, timeout: 30000 })
+  try {
+    assert.equal(await app.evaluate(({ app }) => app.getVersion()), (await load('package.json')).version)
+    const page = await app.firstWindow({ timeout: 15000 })
+    page.setDefaultTimeout(12000)
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false),
+    )
+    const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
+    const snapshot = async (name) => {
+      const image = await app.evaluate(async ({ BrowserWindow }) => {
+        const wc = BrowserWindow.getAllWindows()[0].webContents
+        wc.invalidate()
+        await wc.executeJavaScript(
+          'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))',
+        )
+        return (await wc.capturePage()).toDataURL()
+      })
+      await writeFile(path.join(root, name + '.png'), Buffer.from(image.split(',')[1], 'base64'))
+    }
+    await test({ app, page, click, snapshot })
+  } finally {
+    await app.close().catch(() => {})
+  }
+}
+
+await run(true, async ({ app, page, click, snapshot }) => {
+  await page.waitForSelector('.setup-window')
+  assert.equal(await page.locator('#profile').inputValue(), config)
+  assert.equal(await page.locator('#session').inputValue(), config)
+  await page.locator('#profile').fill('relative')
+  await click('保存して完了')
+  await page.getByRole('alert').waitFor()
+  assert.equal(await readFile(file, 'utf8'), original)
+  const invalid = path.join(root, 'invalid.json')
+  await writeFile(invalid, '{}')
+  await app.evaluate(
+    ({ dialog }, files) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [files.shift()] })
+    },
+    [invalid, source],
+  )
+  await click('JSON を選択')
+  await page.getByText(/復元できません/).waitFor()
+  assert.equal(await readFile(file, 'utf8'), original)
+  await click('JSON を選択')
+  await page.getByText('backup.json').waitFor()
+  assert.equal(await page.locator('#profile').inputValue(), profile)
+  assert.equal(await page.locator('#session').inputValue(), sessionDir)
+  await snapshot('restore')
+  await Promise.all([app.waitForEvent('close'), click('復元して完了')])
+})
+assert.equal((await load(file)).decks[0].title, imported.decks[0].title)
+const bak = (await readdir(config)).find((name) => name.endsWith('.bak'))
+assert.equal(await readFile(path.join(config, bak), 'utf8'), original)
+console.log('Invalid data rejected, settings restored with backup')
+
+const partition = 'persist:deck-' + imported.decks[0].id
+await run(false, async ({ app, page, click, snapshot }) => {
+  await page.waitForSelector('.col-title')
+  assert.equal(await page.locator('.col-title').first().textContent(), '復元したホーム')
+  const paths = await app.evaluate(async ({ app, session }, partition) => {
+    const s = session.fromPartition(partition)
+    await s.cookies.set({
+      url: 'https://example.invalid',
+      name: 'test-deck',
+      value: 'isolated',
+      expirationDate: Date.now() / 1000 + 3600,
+    })
+    await s.cookies.flushStore()
+    return [app.getPath('userData'), app.getPath('sessionData'), s.storagePath, app.getName()]
+  }, partition)
+  console.log('Storage:', paths)
+  assert.equal(paths[0], profile)
+  assert.equal(paths[1], sessionDir)
+  assert.equal(path.dirname(path.dirname(paths[2])), sessionDir)
+  await click('設定')
+  await click('データ管理')
+  assert.equal(await page.locator('.settings .path').textContent(), file)
+  await app.evaluate(({ dialog }, output) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: output })
+  }, exported)
+  await click('エクスポート')
+  await page.getByText('設定を保存しました').waitFor()
+  await click('保存先と設定の復元')
+  await page.locator('#profile').waitFor()
+  await snapshot('storage')
+  await click('キャンセル')
+  await click('表示')
+  await page.locator('dialog select').first().selectOption('light')
+  await click('閉じる')
+})
+assert.deepEqual((await load(exported)).storage, { profile, session: sessionDir })
+assert.equal((await load(file)).prefs.theme, 'light')
+assert.deepEqual((await load(file)).storage, { profile, session: sessionDir })
+assert.equal((await readdir(profile)).includes('deck.json'), false)
+await run(false, async ({ app, page }) => {
+  await page.waitForSelector('.app')
+  const value = await app.evaluate(async ({ session }, partition) => {
+    const [item] = await session.fromPartition(partition).cookies.get({ name: 'test-deck' })
+    return item?.value
+  }, partition)
+  assert.equal(value, 'isolated')
+})
+console.log('Fixed settings, custom profile and session directories, export and session persistence passed')

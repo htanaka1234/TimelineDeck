@@ -1,9 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AddonCommand, Addon, Boot, Layout, Signal, State } from './model'
+import type { AddonCommand, Addon, Boot, Layout, Signal, State, RestorePreview, StoragePaths } from './model'
 
 const api = {
   boot: (): Promise<Boot> => ipcRenderer.invoke('boot'),
   save: (state: State): Promise<boolean> => ipcRenderer.invoke('save', state),
+  pickSettings: (): Promise<RestorePreview | 'invalid' | null> => ipcRenderer.invoke('pick-settings'),
+  pickDirectory: (): Promise<string | null> => ipcRenderer.invoke('pick-directory'),
+  applyStorage: (paths: StoragePaths, restore?: string): Promise<boolean> =>
+    ipcRenderer.invoke('apply-storage', paths, restore),
   sync: (layout: Layout) => ipcRenderer.send('sync', layout),
   command: (key: string, action: string) => ipcRenderer.send('command', key, action),
   onSignal: (listener: (ev: Signal) => void) => {

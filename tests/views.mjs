@@ -36,10 +36,13 @@ try {
         <style>body{height:2000px}</style><header role="banner">
         <a data-testid="AppTabBar_Profile_Link" href="/${handle}">Profile</a>
         <a data-testid="AppTabBar_Home_Link" onclick="document.body.dataset.newPosts='yes'">Home</a></header>
-        <main><input placeholder="Search"><article data-testid="tweet"><a href="/${handle}/status/123"><time datetime="2026-01-01T00:00:00Z">Jan 1</time></a>
+        <main><div data-testid="primaryColumn">
+        <header data-testid="TopNavBar">Page header</header>
+        <div data-testid="tweetTextarea_0">What's happening?</div>
+        <input placeholder="Search"><article data-testid="tweet"><header>Author</header><a href="/${handle}/status/123"><time datetime="2026-01-01T00:00:00Z">Jan 1</time></a>
         <button data-testid="like" onclick="this.textContent='Liked'">Like</button>
         <div data-testid="tweetPhoto"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E"></div></article>
-        <button data-testid="tweetButton" onclick="history.pushState({},'', '/home')">Post</button></main>`,
+        <button data-testid="tweetButton" onclick="history.pushState({},'', '/home')">Post</button></div></main>`,
           { headers: { 'content-type': 'text/html' } },
         )
       })
@@ -72,23 +75,59 @@ try {
     'undefined',
     'undefined',
   ])
-  await until(
-    () => guest('home', 'getComputedStyle(document.querySelector("header")).display==="none"'),
-    'X sidebar still visible',
-  )
   assert.equal(await guest('home', 'document.documentElement.dataset.extension'), 'ok')
+  const toggle = (name, on) => page.getByRole('switch', { name }).setChecked(on)
+  const visible = (path, selector, shown) =>
+    until(
+      () => guest(path, `document.querySelector("${selector}")?.checkVisibility() === ${shown}`),
+      `${path} expected ${selector} visibility to be ${shown}`,
+    )
+  await visible('home', 'header[role=banner]', false)
+  await visible('home', '[data-testid=tweetTextarea_0]', false)
+  for (const on of [true, false]) {
+    await click('カラム設定')
+    await toggle('X のサイドバー', on)
+    await toggle('ホームの投稿ボックス', on)
+    await toggle('X のページヘッダー', !on)
+    await click('適用')
+    await visible('home', 'header[role=banner]', on)
+    await visible('home', '[data-testid=tweetTextarea_0]', on)
+    await visible('home', '[data-testid=TopNavBar]', !on)
+  }
+  await guest('home', 'history.pushState({}, "", "/notifications/mentions")')
+  await visible('notifications/mentions', '[data-testid=TopNavBar]', true)
+  await click('カラム設定')
+  await toggle('X のページヘッダー', false)
+  await click('適用')
+  await visible('notifications/mentions', '[data-testid=TopNavBar]', false)
+  await guest('notifications/mentions', 'history.pushState({}, "", "/i/lists/12345")')
+  await visible('i/lists/12345', '[data-testid=TopNavBar]', false)
+  await visible('i/lists/12345', 'article header', true)
+  await click('カラム設定')
+  await toggle('X のページヘッダー', true)
+  await click('適用')
+  await visible('i/lists/12345', '[data-testid=TopNavBar]', true)
+  await visible('i/lists/12345', 'header[role=banner]', false)
+  await guest('i/lists/12345', 'history.pushState({}, "", "/home")')
+  await visible('home', '[data-testid=tweetTextarea_0]', false)
+  console.log('Sidebar, composer and page header switches passed on home, mentions and lists')
   await guest('home', 'localStorage.setItem("fixture","1")')
   await click('設定')
   await click('試験機能')
-  await page.locator('input[role=switch]').nth(4).check()
-  await page.locator('input[role=switch]').last().check()
+  await toggle('画像と動画の拡大ボタン', true)
+  await toggle('投稿時刻の横の検索ボタン', true)
   await click('全般')
   await page.locator('input[type=number]').fill('5')
   await click('閉じる')
-  await until(
-    () => guest('home', '!!document.querySelector(".deck-prior")&&!!document.querySelector(".deck-enlarge")'),
-    'Missing media or prior-search control',
-  )
+  await visible('home', '.deck-prior', true)
+  await visible('home', '.deck-enlarge', true)
+  await click('設定')
+  await click('試験機能')
+  await toggle('画像と動画の拡大ボタン', false)
+  await toggle('投稿時刻の横の検索ボタン', false)
+  await click('閉じる')
+  await visible('home', '.deck-prior', false)
+  await visible('home', '.deck-enlarge', false)
   await until(() => guest('home', 'document.body.dataset.newPosts==="yes"'), 'Home refresh did not run')
   await guest('home', 'window.scrollTo(0,600)')
   await page.waitForSelector('.dot.scroll')

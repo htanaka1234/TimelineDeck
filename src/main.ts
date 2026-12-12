@@ -3,15 +3,31 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
-import { initialState, validState, webUrl, type Boot, type State, type AddonCommand } from './model'
+import {
+  initialState,
+  webUrl,
+  type Boot,
+  type State,
+  type AddonCommand,
+  type StoragePaths,
+  type RestorePreview,
+} from './model'
+import { readSettings, prepareStorage, writeSettings } from './storage'
 import { Extensions } from './extensions'
 import { Views } from './views'
 import { fetchBytes, githubRepo, portableAsset, unpackPortable } from './archive'
 
 const index = path.join(__dirname, 'index.html')
 const isWin = process.platform === 'win32'
-const data = app.getPath('userData')
-const file = path.join(data, 'deck.json')
+// Capture the original path before applying the user's Electron directory choices.
+const configDir = app.getPath('userData')
+const file = path.join(configDir, 'deck.json')
+let storage: StoragePaths = { profile: configDir, session: configDir }
+let hasStorage = false
+const installer = process.argv.includes('--setup-storage')
+const installDir = app.isPackaged ? path.dirname(process.execPath) : __dirname
+let storageError = false
+let closing = false
 const metadata = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8'))
 const feed = webUrl(metadata.updateFeed)?.protocol === 'https:' && metadata.updateFeed
 const repository = githubRepo(metadata.repository?.url || '')
@@ -43,8 +59,10 @@ const overlay = () => ({
 function readState() {
   if (fs.existsSync(file)) {
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
-      if (validState(parsed)) return parsed
+      const parsed = readSettings(file, storage)
+      storage = parsed.storage
+      hasStorage = parsed.hasStorage
+      return parsed.state
     } catch {}
     const backup = file + '.' + Date.now() + '.bak'
     fs.copyFileSync(file, backup)
@@ -170,19 +188,20 @@ async function portableUpdate(install: boolean) {
   }
 }
 async function launch() {
-  state = readState()
+  const setup = installer || storageError
   Menu.setApplicationMenu(null)
   win = new BrowserWindow({
-    width: 1510,
-    height: 952,
-    minWidth: 780,
+    width: setup ? 660 : 1510,
+    height: setup ? 700 : 952,
+    minWidth: setup ? 510 : 780,
     minHeight: 560,
     show: !test,
     backgroundColor: overlay().color,
     icon: path.join(__dirname, 'app.ico'),
     title: 'My TweetDeck',
-    ...(isWin ? { titleBarStyle: 'hidden', titleBarOverlay: overlay() } : {}),
+    ...(isWin && !setup ? { titleBarStyle: 'hidden', titleBarOverlay: overlay() } : {}),
     webPreferences: {
+      ...(setup ? { partition: 'setup' } : {}),
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -195,8 +214,6 @@ async function launch() {
   wc.setWindowOpenHandler(() => ({ action: 'deny' }))
   wc.on('will-navigate', (e) => e.preventDefault())
   wc.session.setPermissionRequestHandler((_wc, _p, callback) => callback(false))
-  const extensions = new Extensions(path.join(data, 'extensions'), win)
-  const views = new Views(win, extensions, open, saveMedia)
   const local = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) =>
     e.sender === wc && e.senderFrame === wc.mainFrame && e.senderFrame.url === pathToFileURL(index).href
   const handle = (channel: string, handler: (...args: any[]) => unknown) =>
@@ -206,11 +223,11 @@ async function launch() {
     })
   const theme = () => {
     nativeTheme.themeSource = state.prefs.theme
-    if (isWin && !win.isDestroyed()) win.setTitleBarOverlay(overlay())
+    if (isWin && !setup && !win.isDestroyed()) win.setTitleBarOverlay(overlay())
   }
   nativeTheme.on('updated', () => {
     if (win.isDestroyed()) return
-    if (isWin) win.setTitleBarOverlay(overlay())
+    if (isWin && !setup) win.setTitleBarOverlay(overlay())
     wc.send('signal', { type: 'theme', key: '', value: dark() ? 'dark' : 'light' })
   })
   theme()
@@ -221,7 +238,11 @@ async function launch() {
       win: isWin,
       dark: dark(),
       english: !app.getLocale().startsWith('ja'),
-      data,
+      data: configDir,
+      settingsFile: file,
+      storage,
+      setup,
+      storageError,
       version: app.getVersion(),
       arch: process.arch,
       electron: process.versions.electron,
@@ -231,11 +252,57 @@ async function launch() {
       repository,
     },
   }))
+  let pending: { id: string; state: State } | undefined
+  handle('pick-settings', async (): Promise<RestorePreview | 'invalid' | null> => {
+    const selected = await dialog.showOpenDialog(win, {
+      properties: ['openFile'],
+      filters: [{ name: 'My TweetDeck', extensions: ['json'] }],
+    })
+    if (selected.canceled) return null
+    const source = selected.filePaths[0]
+    pending = undefined
+    try {
+      if (fs.statSync(source).size > 16 * 1024 * 1024) return 'invalid'
+      const imported = readSettings(source, storage)
+      pending = { id: crypto.randomUUID(), state: imported.state }
+      return {
+        id: pending.id,
+        file: path.basename(source),
+        profiles: pending.state.profiles.length,
+        decks: pending.state.decks.length,
+        storage: imported.storage,
+      }
+    } catch {
+      return 'invalid'
+    }
+  })
+  handle('pick-directory', async () => {
+    const selected = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] })
+    return selected.canceled ? null : selected.filePaths[0]
+  })
+  handle('apply-storage', (paths: StoragePaths, restore?: string) => {
+    if (closing || (restore && restore !== pending?.id)) return false
+    const next = prepareStorage(paths, installDir)
+    const restored = restore ? pending!.state : state
+    if (restore || !hasStorage || storage.profile !== next.profile || storage.session !== next.session) {
+      writeSettings(file, restored, next, true)
+    }
+    closing = true
+    if (!installer && !test) app.relaunch()
+    setImmediate(() => app.quit())
+    return true
+  })
+  if (setup) {
+    await win.loadFile(index)
+    return
+  }
+  const extensions = new Extensions(path.join(storage.profile, 'extensions'), win)
+  const views = new Views(win, extensions, open, saveMedia)
   handle('save', (value: State) => {
-    if (!validState(value)) return false
+    if (closing) return false
     const before = state
-    fs.writeFileSync(file + '.tmp', JSON.stringify(value, null, 2))
-    fs.renameSync(file + '.tmp', file)
+    writeSettings(file, value, storage)
+    hasStorage = true
     state = value
     if (value.prefs.theme !== before.prefs.theme) theme()
     for (const p of before.profiles)
@@ -257,19 +324,19 @@ async function launch() {
   })
   handle('tools', async (action: string) => {
     if (action === 'notices') {
-      const dest = path.join(data, 'notices.txt')
+      const dest = path.join(storage.profile, 'notices.txt')
       fs.copyFileSync(path.join(__dirname, 'notices.txt'), dest)
       return shell.openPath(dest)
     }
     if (action === 'cancel-login') await views.cancelLogin(state.profiles.map((p) => p.id))
-    if (action === 'folder') return shell.openPath(data)
+    if (action === 'folder') return shell.openPath(configDir)
     if (action === 'export') {
       const file = await dialog.showSaveDialog(win, {
         defaultPath: 'my-tweet-deck.json',
         filters: [{ name: 'JSON', extensions: ['json'] }],
       })
       if (!file.canceled) {
-        await fs.promises.writeFile(file.filePath, JSON.stringify(state, null, 2))
+        writeSettings(file.filePath, state, storage)
         return 'saved'
       }
     }
@@ -332,8 +399,25 @@ async function launch() {
   wc.on('render-process-gone', () => views.clear())
   await win.loadFile(index)
 }
-if (!app.requestSingleInstanceLock()) app.quit()
-else {
+if (!app.requestSingleInstanceLock()) {
+  if (installer && !test)
+    dialog.showErrorBox(
+      'My TweetDeck',
+      '実行中のアプリで「設定」→「データ管理」→「保存先と設定の復元」を開いてください。\nOpen Settings → Data → Storage and restore in the running app.',
+    )
+  app.quit()
+} else {
+  if (isWin) app.setAppUserModelId('htanaka1234.MyTweetDeck')
+  state = readState()
+  if (!installer) {
+    try {
+      storage = prepareStorage(storage, installDir)
+      app.setPath('userData', storage.profile)
+      app.setPath('sessionData', storage.session)
+    } catch {
+      storageError = true
+    }
+  }
   app.on('second-instance', () => {
     if (win) {
       if (win.isMinimized()) win.restore()

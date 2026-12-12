@@ -18,6 +18,6 @@ const dirs = await packager({
   prune: false,
   electronVersion: devDependencies.electron,
   overwrite: true,
-  win32metadata: { ProductName: productName, FileDescription: description },
+  win32metadata: { CompanyName: 'htanaka1234', ProductName: productName, FileDescription: description },
 })
 console.log(dirs.join('\n'))

@@ -24,6 +24,7 @@ import {
   composeUrl,
   defaults,
   demo,
+  hasPageHeader,
   id,
   isHandle,
   keyAction,
@@ -45,6 +46,7 @@ import { Badge, English, Help, IconButton, kinds, Modal, Profiles, titleOf } fro
 import { AddColumn, Decks, DemoCompose, EditColumn, Setup } from './dialogs'
 import { DemoDetail, DemoFeed, Lightbox, samplePosts, type Interact, type Post } from './demo'
 import { Settings } from './settings'
+import { StorageForm } from './storage-form'
 
 type Panel =
   | { mode: 'login' | 'setup'; profile: Profile }
@@ -310,6 +312,8 @@ function App({ boot }: { boot: Boot }) {
     setTimeout(() => setPage(key, { loading: '0' }), 580)
   }
   const actions: Interact = {
+    overlay: prefs.overlay,
+    prior: prefs.prior ? (q) => search(q, true) : undefined,
     react: (p, a) =>
       setPosts((posts) => posts.map((item) => (item.id === p.id ? { ...item, [a]: !item[a] } : item))),
     reply: (p) => compose(p),
@@ -521,7 +525,7 @@ function App({ boot }: { boot: Boot }) {
       case 'help':
         return <Help close={close} />
       case 'picture':
-        return <Lightbox src={panel.src} close={close} />
+        return <Lightbox src={panel.src} download={prefs.download} close={close} />
       case 'detail':
         return <DemoDetail post={posts.find((p) => p.id === panel.post)!} actions={actions} close={close} />
       case 'login':
@@ -719,6 +723,14 @@ function App({ boot }: { boot: Boot }) {
       }
     }
   }
+  function demoHeading(c: Column) {
+    if (c.kind === 'home') return t('タイムライン', 'Timeline')
+    if (c.kind === 'notifications') return t('すべての通知', 'All notifications')
+    if (c.kind === 'bookmarks') return t('保存したポスト', 'Saved posts')
+    if (c.kind === 'search')
+      return new URL(c.url).searchParams.get('f') === 'live' ? t('最新', 'Latest') : t('話題', 'Top')
+    return kinds[c.kind][en ? 2 : 1]
+  }
   function columnView(c: Column, i: number) {
     const Icon = kinds[c.kind][0],
       p = page(c.id)
@@ -846,13 +858,38 @@ function App({ boot }: { boot: Boot }) {
           </div>
         </header>
         {offline ? (
-          <div className="feed" tabIndex={0} id={'feed-' + c.id} onWheel={() => setFocus(c.id)}>
-            {c.composer && c.kind === 'home' && (
-              <button className="inline-compose" onClick={() => compose()}>
-                {t('いまどうしてる？', 'What’s happening?')}
-              </button>
+          <div className="demo-column">
+            {c.sidebar && (
+              <nav className="demo-sidebar" aria-label={t('X のサイドバー', 'X sidebar')}>
+                {(['home', 'notifications', 'bookmarks'] as const).map((kind) => (
+                  <IconButton
+                    key={kind}
+                    icon={kinds[kind][0]}
+                    label={kinds[kind][en ? 2 : 1]}
+                    aria-current={c.kind === kind ? 'page' : undefined}
+                    onClick={() => {
+                      const target = columns.find((col) => col.kind === kind)
+                      if (target) go(target.id, true)
+                      else add(makeColumn(demo, kind, prefs.defaults))
+                    }}
+                  />
+                ))}
+              </nav>
             )}
-            <DemoFeed column={c} actions={actions} posts={posts} selected={selected[c.id]} login={login} />
+            <div className="feed" tabIndex={0} id={'feed-' + c.id} onWheel={() => setFocus(c.id)}>
+              {c.header && hasPageHeader(c.kind) && (
+                <header className="demo-page-header">
+                  <strong>{demoHeading(c)}</strong>
+                  <span>@{demo.handle}</span>
+                </header>
+              )}
+              {c.composer && c.kind === 'home' && (
+                <button className="inline-compose" onClick={() => compose()}>
+                  {t('いまどうしてる？', 'What’s happening?')}
+                </button>
+              )}
+              <DemoFeed column={c} actions={actions} posts={posts} selected={selected[c.id]} login={login} />
+            </div>
           </div>
         ) : (
           guest(c.id)
@@ -994,5 +1031,24 @@ function App({ boot }: { boot: Boot }) {
 const root = createRoot(document.getElementById('root')!)
 window.deck
   .boot()
-  .then((boot) => root.render(<App boot={boot} />))
+  .then((boot) => {
+    if (!boot.info.setup) return root.render(<App boot={boot} />)
+    const en = boot.state.prefs.language === 'en' || (boot.state.prefs.language === 'system' && boot.info.english)
+    document.documentElement.lang = en ? 'en' : 'ja'
+    document.documentElement.dataset.theme = boot.info.dark ? 'dark' : 'light'
+    root.render(
+      <English.Provider value={en}>
+        <main className="setup-window">
+          <header className="row">
+            <img width={40} src="mark-64.png" alt="" />
+            <div>
+              <small>My TweetDeck</small>
+              <h2>{en ? 'Storage and restore' : '保存先と設定の復元'}</h2>
+            </div>
+          </header>
+          <StorageForm info={boot.info} cancel={() => window.close()} />
+        </main>
+      </English.Provider>,
+    )
+  })
   .catch((err) => root.render(<div role="alert">{String(err)}</div>))
