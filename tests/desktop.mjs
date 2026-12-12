@@ -78,7 +78,7 @@ try {
     assert.equal(gap, 0, 'The space between controls should always be transparent')
     assert.ok(
       [sidebar, search, controls].every((a) => a > 0 && a < 255),
-      'Controls should be translucent',
+      `Expected translucent controls, got alpha values ${JSON.stringify({ sidebar, search, controls })}`,
     )
     assert.equal(column, 255, 'Timeline should remain opaque')
   }
@@ -219,6 +219,9 @@ try {
   await page.mouse.move(635, 20)
   await page.waitForTimeout(350)
   assert.equal(await page.locator('.topbar').isVisible(), true)
+  // The hidden CI window can report visible DOM before Chromium repaints.
+  // Flush two frames just as we do for the initial and hidden captures.
+  await snap('revealed')
   await checkGlass()
   await page.mouse.move(450, 300)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
