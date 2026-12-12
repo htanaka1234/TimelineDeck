@@ -237,10 +237,28 @@ try {
   await click('サイドバーを閉じる')
   await page.waitForSelector('#navigation', { state: 'detached' })
   await page.waitForSelector('.app.quiet')
+  // Measure the pointer event and the reveal on the same clock. The
+  // Playwright round trip can itself outlast the hover delay on CI.
+  await page.locator('.reveal-tools').evaluate((edge) => {
+    const app = edge.closest('.app')
+    edge.addEventListener(
+      'pointermove',
+      () => {
+        const start = performance.now()
+        const observer = new MutationObserver(() => {
+          if (!app.classList.contains('tools-open')) return
+          window.toolbarDelay = performance.now() - start
+          observer.disconnect()
+        })
+        observer.observe(app, { attributes: true, attributeFilter: ['class'] })
+      },
+      { once: true },
+    )
+  })
   await page.mouse.move(120, 10)
-  await page.waitForTimeout(225)
-  assert.equal(await page.locator('.topbar').isVisible(), false)
   await page.waitForSelector('.app.tools-open')
+  const delay = await page.evaluate(() => window.toolbarDelay)
+  assert.ok(delay >= 280, 'Toolbar revealed too soon: ' + delay + ' ms')
   await page.mouse.move(400, 300)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
   await page.mouse.move(630, 10)
