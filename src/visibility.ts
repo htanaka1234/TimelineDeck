@@ -1,4 +1,5 @@
 import type { BrowserWindow } from 'electron'
+import type { Box } from './model'
 import path from 'node:path'
 
 // Keep independent causes: restoring the window cannot undo a screen lock or a sleeping display.
@@ -62,6 +63,39 @@ export function watchVisibility(
 }
 
 type Rect = { left: number; top: number; right: number; bottom: number }
+
+const rectOf = ({ x, y, width, height }: Box) => ({ left: x, top: y, right: x + width, bottom: y + height })
+
+// Preserve intentional spans across monitors. Otherwise prefer moving the
+// window intact, then minimize the lost area and the distance moved.
+export function fitWindow(saved: Box, areas: Box[]): Box {
+  const fits = (box: Box) => {
+    let uncovered = [rectOf(box)]
+    for (const area of areas) uncovered = uncovered.flatMap((part) => subtractRect(part, rectOf(area)))
+    return !uncovered.length
+  }
+  if (!areas.length || fits(saved)) return saved
+  const candidates = areas.map((area) => {
+    const width = Math.min(saved.width, area.width)
+    const height = Math.min(saved.height, area.height)
+    const x = Math.max(area.x, Math.min(saved.x, area.x + area.width - width))
+    const y = Math.max(area.y, Math.min(saved.y, area.y + area.height - height))
+    return { x, y, width, height }
+  })
+  // A taskbar or resolution change can push a wide, two-monitor window
+  // slightly out of bounds. Try sliding it along display edges first.
+  if (areas.length > 1) {
+    const xs = new Set([saved.x, ...areas.flatMap((a) => [a.x, a.x + a.width - saved.width])])
+    const ys = new Set([saved.y, ...areas.flatMap((a) => [a.y, a.y + a.height - saved.height])])
+    for (const x of xs)
+      for (const y of ys) {
+        const moved = { ...saved, x, y }
+        if (fits(moved)) candidates.push(moved)
+      }
+  }
+  const distance = (b: Box) => Math.hypot(b.x - saved.x, b.y - saved.y)
+  return candidates.sort((a, b) => b.width * b.height - a.width * a.height || distance(a) - distance(b))[0]
+}
 
 // Only visible bounds matter. A partially visible deck must keep updating even without focus.
 export function subtractRect(a: Rect, b: Rect): Rect[] {

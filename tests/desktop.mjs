@@ -205,6 +205,35 @@ try {
   await page.mouse.move(660, 350)
   assert.ok((await home.evaluate((el) => el.getBoundingClientRect().left)) > left + 160)
   await snap('drawer')
+  const railRows = page.locator('.rail-nav [data-column]')
+  async function reorderOnRail(from, to, cancel = false) {
+    const before = await titles()
+    const target = await railRows.nth(to).boundingBox()
+    await railRows.nth(from).hover()
+    await page.mouse.down()
+    await page.mouse.move(target.x + 22, target.y + (to > from ? target.height - 4 : 4), { steps: 6 })
+    await page.waitForSelector('.column.drag-source')
+    assert.equal(
+      await columns.nth(from).evaluate((el) => getComputedStyle(el, '::before').boxShadow !== 'none'),
+      true,
+    )
+    const expected = to > from ? to + 1 : to
+    assert.equal(
+      await columns
+        .nth(Math.min(3, expected))
+        .evaluate((el, slot) => el.classList.contains('insert-' + (slot === 4 ? 'after' : 'before')), expected),
+      true,
+    )
+    if (cancel) await page.keyboard.press('Escape')
+    else if (from === 0) await snap('rail-drag')
+    await page.mouse.up()
+    await page.waitForSelector('.column.drag-source', { state: 'detached' })
+    if (!cancel) before.splice(to, 0, ...before.splice(from, 1))
+    assert.deepEqual(await titles(), before)
+  }
+  await reorderOnRail(1, 3, true)
+  await reorderOnRail(0, 2)
+  await reorderOnRail(2, 0)
   await click('サイドバーを閉じる')
   await page.waitForSelector('#navigation', { state: 'detached' })
   await page.waitForSelector('.app.quiet')
@@ -223,6 +252,9 @@ try {
   // Flush two frames just as we do for the initial and hidden captures.
   await snap('revealed')
   await checkGlass()
+  await page.locator('.searchbox input').click()
+  assert.equal(await page.locator('.searchbox input').evaluate((el) => getComputedStyle(el).outlineStyle), 'none')
+  assert.equal(await page.locator('.searchbox button').last().textContent(), '検索')
   await page.mouse.move(450, 300)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
   const quick = page.getByRole('searchbox', { name: 'X を検索' })
@@ -241,7 +273,7 @@ try {
   await snap('search')
   await page.keyboard.press('F3')
   await quick.fill('海')
-  await quick.press('Enter')
+  await page.locator('.quick-submit').click()
   assert.equal(await results.locator('strong').textContent(), '海')
   await page.keyboard.press('Escape')
   await results.waitFor({ state: 'detached' })
@@ -501,6 +533,15 @@ try {
   await panelClick(app, 'Remove column')
   await panelClick(app, 'Remove')
   assert.equal((await titles()).at(-1), '静岡')
+  await app.evaluate(({ BrowserWindow, screen }) => {
+    const { x, y, width, height } = screen.getPrimaryDisplay().workArea
+    BrowserWindow.getAllWindows()[0].setBounds({
+      x: x + 9,
+      y: y + 8,
+      width: Math.min(859, width - 9),
+      height: Math.min(628, height - 8),
+    })
+  })
   assert.deepEqual(errors, [])
   console.log('Demo, drag, shortcuts, column deletion, navigation, actions, settings, search passed')
 } catch (error) {
@@ -516,6 +557,8 @@ try {
   await app.close()
 }
 const saved = JSON.parse(await readFile(path.join(dir, 'deck.json'), 'utf8'))
+const { maximized, ...bounds } = JSON.parse(await readFile(path.join(dir, 'window.json'), 'utf8'))
+assert.equal(maximized, false)
 assert.equal(saved.searches.length, 1)
 assert.equal(new URL(saved.searches[0]).searchParams.get('q'), '富士山')
 assert.equal(new URL(saved.searches[0]).searchParams.has('f'), false)
@@ -525,6 +568,10 @@ assert.equal(saved.prefs.alwaysOnTop, true)
 assert.equal(saved.prefs.fontSize, 18)
 const again = await launch()
 try {
+  assert.deepEqual(
+    await again.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getNormalBounds()),
+    bounds,
+  )
   assert.equal(
     await again.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isAlwaysOnTop()),
     true,

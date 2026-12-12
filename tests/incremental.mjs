@@ -56,6 +56,10 @@ try {
             'x-rate-limit-reset': String(Math.ceil(Date.now() / 1000) + Number(u.searchParams.get('t'))),
           },
         })
+      if (u.pathname.endsWith('/HomeLatestTimeline') && u.searchParams.has('slow')) {
+        await new Promise((resolve) => setTimeout(resolve, 10000))
+        return new Response('ok')
+      }
       if (u.pathname.endsWith('/HomeLatestTimeline') || u.pathname === '/fixture/new') return new Response('ok')
       globalThis.loads.push(req.url)
       return new Response(
@@ -97,7 +101,15 @@ try {
             if(location.pathname==='/home' && updates===1){
               const link=document.createElement('a')
               link.dataset.testid='AppTabBar_Home_Link'
-              link.onclick=()=>fetch('/i/api/graphql/fixture/HomeLatestTimeline').then(()=>renderBatch('New post'))
+              link.onclick=()=>{
+                const pending=fetch('/i/api/graphql/fixture/HomeLatestTimeline?slow')
+                const btn=document.createElement('button')
+                btn.textContent='12 件のポストを表示'
+                btn.id='intermediate'
+                btn.onclick=()=>{window.consumed=true;btn.remove();renderBatch('New post')}
+                document.querySelector('main').prepend(btn)
+                pending.then(()=>{window.response=true})
+              }
               document.body.append(link)
             }
             // Subsequent returns to the top, including a cancelled gesture,
@@ -297,7 +309,20 @@ try {
     16000,
   )
   // Verify each Home action separately before exercising unsolicited insertions.
+  await until(() => guest(home, '!!document.querySelector("#intermediate")'), 'No delayed notice', 16000)
+  assert.deepEqual(
+    await guest(
+      home,
+      '[getComputedStyle(document.querySelector("#intermediate")).clipPath,document.querySelector("article").getBoundingClientRect().top]',
+    ),
+    ['inset(100%)', 0],
+  )
+  await wait(8900)
+  assert.equal(await mask(home).count(), 1, 'Slow update lost the original frame before the response')
+  assert.ok((await native(home)).x < 0)
   await revealAtTop(home)
+  assert.equal(await guest(home, '!!window.consumed && !!window.response'), true)
+  console.log('Slow Home fetch kept the original frame through the new-post prompt and layout')
   assert.equal(await guest(home, 'events.length'), 2, 'Home link caused a duplicate wheel request')
   await guest(
     home,
@@ -352,10 +377,12 @@ try {
     btn.textContent="3 件のポストを表示"
     btn.onclick=()=>{window.opened=true;btn.remove()}
     document.querySelector('main').prepend(btn)
+    requestAnimationFrame(()=>{window.noticePaint= [getComputedStyle(btn).clipPath,document.querySelector('article').getBoundingClientRect().top]})
   })()`,
   )
   await until(() => guest(live, '!!window.opened && scrollY===0'), 'Search did not reveal the new-post notice')
   await restored(live)
+  assert.deepEqual(await guest(live, 'window.noticePaint'), ['inset(100%)', 0])
   console.log('Home startup, fallback, delayed insertions, notice and hover handling passed')
 
   // X first compensates part of a batch, then recomputes the height again

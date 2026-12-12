@@ -128,6 +128,7 @@ function useWebViews(
             mounts.push({
               key: c.id,
               profile: c.profile,
+              snoozedTopics: c.kind === 'home' ? account(state, c.profile).snoozedTopics : undefined,
               url: columnUrl(c, account(state, c.profile)),
               display: c,
               mode: 'column',
@@ -253,10 +254,17 @@ function App({ boot }: { boot: Boot }) {
   }
   const [drag, setDrag] = useState('')
   const [insertion, setInsertion] = useState<number | null>(null)
-  const [grab, setGrab] = useState<{ key: string; x: number; y: number; pointer: number } | null>(null)
+  const [grab, setGrab] = useState<{
+    key: string
+    x: number
+    y: number
+    pointer: number
+    fromRail: boolean
+  } | null>(null)
   const dragged = useRef(false)
   const [toast, setToast] = useState('')
   const searchInput = useRef<HTMLInputElement>(null)
+  const composing = useRef(false)
   const [quickText, setQuickText] = useState('')
   const [results, setResults] = useState<Column | null>(null)
   const [query, setQuery] = useState('')
@@ -288,9 +296,14 @@ function App({ boot }: { boot: Boot }) {
   const hideLater = useCallback((delay = 160) => {
     overToolbar.current = false
     window.clearTimeout(hideTimer.current)
-    hideTimer.current = window.setTimeout(() => {
-      if (document.activeElement !== searchInput.current) setRevealed(false)
-    }, delay)
+    const search = searchInput.current
+    const grace = search && document.activeElement === search ? (search.value ? 4200 : 900) : 0
+    hideTimer.current = window.setTimeout(
+      () => {
+        if (!composing.current) setRevealed(false)
+      },
+      Math.max(grace, delay),
+    )
   }, [])
   const holdToolbar = useCallback(() => {
     setRevealed(true)
@@ -532,6 +545,66 @@ function App({ boot }: { boot: Boot }) {
     }
     return columns.length
   }
+  function dragHandlers(key: string, i: number, fromRail = false): React.HTMLAttributes<HTMLElement> {
+    function slotAt(x: number, y: number) {
+      if (fromRail) {
+        const nav = rail.current?.querySelector('.rail-nav')
+        const box = nav?.getBoundingClientRect()
+        if (nav && box && x >= box.left && x <= box.right) {
+          if (y < box.top || y > box.bottom) return null
+          if (y < box.top + 20) nav.scrollTop -= 16
+          if (y > box.bottom - 20) nav.scrollTop += 16
+          for (const [index, row] of nav.querySelectorAll('[data-column]').entries()) {
+            const r = row.getBoundingClientRect()
+            if (y < r.top + r.height / 2) return index
+          }
+          return columns.length
+        }
+      }
+      return boundary(x, y)
+    }
+    return {
+      onPointerDown(e) {
+        dragged.current = false
+        if (
+          expanded ||
+          e.button !== 0 ||
+          !e.isPrimary ||
+          (!fromRail && (e.target as Element).closest('button:not(.col-title)'))
+        )
+          return
+        const target = (e.target as Element).closest('.col-title') || e.currentTarget
+        target.setPointerCapture(e.pointerId)
+        setGrab({ key, x: e.clientX, y: e.clientY, pointer: e.pointerId, fromRail })
+      },
+      onPointerMove(e) {
+        if (grab?.key !== key || grab.pointer !== e.pointerId || !e.buttons) return
+        if (!dragged.current && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 5) return
+        dragged.current = true
+        setDrag(key)
+        setInsertion(slotAt(e.clientX, e.clientY))
+      },
+      onPointerUp(e) {
+        if (grab?.key !== key || grab.pointer !== e.pointerId) return
+        if (dragged.current) {
+          const slot = slotAt(e.clientX, e.clientY)
+          // The slot is measured before removing the source column.
+          if (slot !== null) shift(key, slot > i ? slot - 1 : slot)
+          setTitlesVisible(false)
+        }
+        stopDrag()
+      },
+      onLostPointerCapture: stopDrag,
+      onPointerCancel: stopDrag,
+    }
+  }
+  useLayoutEffect(() => {
+    if (!grab?.fromRail || !drag) return
+    const source = document.getElementById('col-' + drag)
+    const target = surface.current?.querySelector('.insert-before,.insert-after')
+    source?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' })
+    target?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' })
+  }, [grab, drag, insertion])
   function stopDrag() {
     setGrab(null)
     setDrag('')
@@ -1154,6 +1227,7 @@ function App({ boot }: { boot: Boot }) {
           'column',
           active ? 'active' : '',
           timed ? 'timed' : '',
+          drag === c.id ? 'drag-source' : '',
           insertion === i ? 'insert-before' : '',
           insertion === columns.length && i === columns.length - 1 ? 'insert-after' : '',
           enlarged ? 'expanded' : '',
@@ -1200,38 +1274,7 @@ function App({ boot }: { boot: Boot }) {
           onPointerLeave={() => {
             if (!offline) command(c.id, 'header-leave')
           }}
-          onPointerDown={(e) => {
-            dragged.current = false
-            if (
-              expanded ||
-              e.button !== 0 ||
-              !e.isPrimary ||
-              (e.target as Element).closest('button:not(.col-title)')
-            )
-              return
-            const target = (e.target as Element).closest('.col-title') || e.currentTarget
-            target.setPointerCapture(e.pointerId)
-            setGrab({ key: c.id, x: e.clientX, y: e.clientY, pointer: e.pointerId })
-          }}
-          onPointerMove={(e) => {
-            if (grab?.key !== c.id || grab.pointer !== e.pointerId || !e.buttons) return
-            if (!dragged.current && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 5) return
-            dragged.current = true
-            setDrag(c.id)
-            setInsertion(boundary(e.clientX, e.clientY))
-          }}
-          onPointerUp={(e) => {
-            if (grab?.key !== c.id || grab.pointer !== e.pointerId) return
-            if (dragged.current) {
-              const slot = boundary(e.clientX, e.clientY)
-              // The insertion slot is measured before removing the source column.
-              if (slot !== null) shift(c.id, slot > i ? slot - 1 : slot)
-              setTitlesVisible(false)
-            }
-            stopDrag()
-          }}
-          onLostPointerCapture={stopDrag}
-          onPointerCancel={stopDrag}
+          {...dragHandlers(c.id, i)}
           onClick={() => go(c.id)}
           onDoubleClick={(e) => {
             if (!(e.target as Element).closest('button')) reload(c.id)
@@ -1368,7 +1411,11 @@ function App({ boot }: { boot: Boot }) {
   return (
     <English.Provider value={en}>
       <div
-        className={['app', sidebar ? 'drawer-open' : '', toolbar ? 'tools-open' : 'quiet'].join(' ')}
+        className={[
+          'app',
+          sidebar || (drag && grab?.fromRail) ? 'drawer-open' : '',
+          toolbar ? 'tools-open' : 'quiet',
+        ].join(' ')}
         data-scroll-x={scrolling || undefined}
         onPointerMoveCapture={(e) => {
           // The edge trigger disappears on reveal and may never receive a leave.
@@ -1387,8 +1434,8 @@ function App({ boot }: { boot: Boot }) {
           onPointerLeave={(e) => {
             if (!pointerOver(e, '.topbar')) hideLater()
           }}
-          onKeyDown={holdToolbar}
-          onFocus={holdToolbar}
+          onKeyDown={reveal}
+          onFocus={reveal}
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget) && !overToolbar.current) hideLater()
           }}
@@ -1420,7 +1467,7 @@ function App({ boot }: { boot: Boot }) {
               quickSearch()
             }}
           >
-            <IconButton type="submit" icon={Search} size={17} label={t('検索', 'Search')} />
+            <Search className="search-leading" size={16} aria-hidden />
             <input
               ref={searchInput}
               type="search"
@@ -1428,7 +1475,20 @@ function App({ boot }: { boot: Boot }) {
               placeholder={t('X を検索', 'Search X')}
               title={t('キーワード、@ユーザー名、X の URL', 'Keywords, @user, X link')}
               value={quickText}
-              onChange={(e) => setQuickText(e.target.value)}
+              onChange={(e) => {
+                setQuickText(e.target.value)
+                reveal()
+              }}
+              onCompositionStart={() => {
+                composing.current = true
+              }}
+              onCompositionEnd={() => {
+                composing.current = false
+                reveal()
+              }}
+              onBlur={() => {
+                composing.current = false
+              }}
             />
             {!quickText && <kbd>Ctrl K</kbd>}
             <IconButton
@@ -1437,6 +1497,9 @@ function App({ boot }: { boot: Boot }) {
               label={t('詳細検索と保存済み検索', 'Advanced and saved searches')}
               onClick={searchOptions}
             />
+            <button className="quick-submit" type="submit">
+              {t('検索', 'Search')}
+            </button>
           </form>
           <div className="window-group">
             {offline && (
@@ -1492,7 +1555,9 @@ function App({ boot }: { boot: Boot }) {
         )}
         <div
           className="drawer-zone"
-          onPointerLeave={() => setPreview(false)}
+          onPointerLeave={() => {
+            if (!grab?.fromRail) setPreview(false)
+          }}
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget)) setPreview(false)
           }}
@@ -1586,8 +1651,19 @@ function App({ boot }: { boot: Boot }) {
                       <button
                         key={c.id}
                         title={title(c)}
+                        data-column={c.id}
+                        data-moving={drag === c.id || undefined}
+                        data-insert={
+                          insertion === i
+                            ? 'before'
+                            : insertion === columns.length && i === columns.length - 1
+                              ? 'after'
+                              : undefined
+                        }
+                        {...dragHandlers(c.id, i, true)}
                         aria-current={current?.id === c.id ? 'page' : undefined}
-                        onClick={() => {
+                        onClick={(e) => {
+                          if (e.detail && dragged.current) return
                           if (current?.id === c.id) keyboard('top')
                           setExpanded('')
                           setPreview(false)

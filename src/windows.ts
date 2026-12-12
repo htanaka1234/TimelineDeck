@@ -1,6 +1,51 @@
 import { app, BrowserWindow, nativeTheme, screen } from 'electron'
 import path from 'node:path'
-import { loadKoffi } from './visibility'
+import fs from 'node:fs'
+import { fitWindow, loadKoffi } from './visibility'
+
+export function windowPlacement(file: string) {
+  const primary = screen.getPrimaryDisplay().workArea
+  const width = Math.min(1510, primary.width)
+  const height = Math.min(952, primary.height)
+  let bounds = {
+    x: primary.x + Math.floor((primary.width - width) / 2),
+    y: primary.y + Math.floor((primary.height - height) / 2),
+    width,
+    height,
+  }
+  let maximized = false
+  try {
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const { x, y, width, height } = saved
+    if ([x, y, width, height].every(Number.isSafeInteger) && width > 0 && height > 0) {
+      bounds = fitWindow(
+        { x, y, width: Math.max(780, width), height: Math.max(560, height) },
+        screen.getAllDisplays().map((d) => d.workArea),
+      )
+      maximized = saved.maximized === true
+    }
+  } catch {
+    // First launch or an unreadable local placement file.
+  }
+  return { bounds, maximized }
+}
+
+export function rememberWindow(win: BrowserWindow, file: string) {
+  let maximized = win.isMaximized()
+  win.on('maximize', () => {
+    maximized = true
+  })
+  win.on('unmaximize', () => {
+    if (!win.isMinimized()) maximized = false
+  })
+  win.once('close', () => {
+    try {
+      fs.writeFileSync(file, JSON.stringify({ ...win.getNormalBounds(), maximized }))
+    } catch {
+      console.warn('Could not save the window position')
+    }
+  })
+}
 
 // Only the local deck renderer can create a panel. X views have their own
 // deny-by-default window handler and never receive the deck's preload API.

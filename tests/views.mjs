@@ -533,7 +533,9 @@ try {
         (kind === 'parent' ? stem : '') + '</div>' +
         '<div style="flex:1;min-width:0"><div data-testid="User-Name" style="height:21px">Name</div>' +
         '<div><div data-testid="tweetText">Sample</div></div>' +
-        '<div data-testid="quoteTweet"><div><div data-testid="tweetText">Quote</div></div></div></div></div>'
+        '<div data-testid="quoteTweet"><div><div data-testid="tweetText">Quote</div></div></div>'+
+        '<div><div data-testid="card.wrapper">Link</div></div><div><div data-testid="tweetPhoto">Photo</div></div>'+
+        '<div><div data-testid="videoPlayer">Video</div></div><div><div role="group">Actions</div></div></div></div>'
       probe.append(post)
     }
     document.querySelector('main').append(probe)
@@ -542,10 +544,11 @@ try {
   const measurements = `Array.from(document.querySelectorAll('#layout-probe article'), post => {
     const avatar = post.querySelector('[data-testid=Tweet-User-Avatar]').getBoundingClientRect()
     const [body, quote] = Array.from(post.querySelectorAll('[data-testid=tweetText]'), el => el.getBoundingClientRect())
-    return [body.left-avatar.left,body.width,body.top-avatar.bottom,quote.left-avatar.left]
+    const attachments=Array.from(post.querySelectorAll('[data-testid="card.wrapper"],[data-testid=tweetPhoto],[data-testid=videoPlayer],[role=group]'),el=>el.getBoundingClientRect().left-avatar.left)
+    return [body.left-avatar.left,body.width,body.top-avatar.bottom,quote.left-avatar.left,...attachments]
   })`
-  const indented = [48, 252, -19, 48]
-  const wide = [0, 300, 5, 48]
+  const indented = [48, 252, -19, 48, 48, 48, 48, 48]
+  const wide = [0, 300, 5, 0, 0, 0, 0, 0]
   const checkLayout = (expected) =>
     until(
       async () => JSON.stringify(await guest('home', measurements)) === JSON.stringify(expected),
@@ -561,8 +564,31 @@ try {
     'document.querySelector("#layout-probe [data-testid=Tweet-User-Avatar]").after(document.createElement("div"))',
   )
   await checkLayout([indented, indented, indented])
+  await guest(
+    'home',
+    `(()=>{
+    const post=document.querySelector('#layout-probe article')
+    post.querySelector('[data-testid=Tweet-User-Avatar]').nextElementSibling.remove()
+    post.querySelector('[data-testid=tweetText]').parentElement.remove()
+    post.querySelector('[data-testid=quoteTweet]').remove()
+    post.querySelector('[data-testid="card.wrapper"]').parentElement.remove()
+  })()`,
+  )
+  await until(
+    () =>
+      guest(
+        'home',
+        `(()=>{
+    const post=document.querySelector('#layout-probe article')
+    const avatar=post.querySelector('[data-testid=Tweet-User-Avatar]').getBoundingClientRect()
+    const photo=post.querySelector('[data-testid=tweetPhoto]').getBoundingClientRect()
+    return avatar.left===photo.left && photo.top>=avatar.bottom+5
+  })()`,
+      ),
+    'A media-only post overlapped its avatar',
+  )
   await guest('home', 'document.querySelector("#layout-probe").remove()')
-  console.log('Widened only standalone text, preserving avatar clearance, threads and quotes')
+  console.log('Expanded standalone posts, quotes, links, media and actions while preserving threads')
   await click('閉じる')
   await until(
     () =>

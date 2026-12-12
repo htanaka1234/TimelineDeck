@@ -1,11 +1,25 @@
 export type Theme = 'dark' | 'light' | 'system'
 export type Language = 'ja' | 'en' | 'system'
+export const snoozeTopics = {
+  politics: ['政治', 'Politics'],
+  sports: ['スポーツ', 'Sports'],
+  business: ['ビジネス・金融', 'Business & Finance'],
+  science: ['科学・テクノロジー', 'Science & Technology'],
+  entertainment: ['エンターテイメント・アート', 'Entertainment & Arts'],
+  ai: ['AI', 'AI'],
+  gaming: ['ゲーム', 'Gaming'],
+  crypto: ['暗号通貨', 'Crypto'],
+  videos: ['動画', 'Videos'],
+} as const
+export type Topic = keyof typeof snoozeTopics
+
 export interface Profile {
   id: string
   name: string
   badge: string
   color: string
   handle: string
+  snoozedTopics?: Topic[]
 }
 export const destinations = {
   home: '/home',
@@ -252,7 +266,11 @@ export function validState(s: State) {
           typeof p.badge === 'string' &&
           /^#[a-f0-9]{6}$/i.test(p.color) &&
           typeof p.handle === 'string' &&
-          (!p.handle || isHandle(p.handle)),
+          (!p.handle || isHandle(p.handle)) &&
+          (p.snoozedTopics === undefined ||
+            (Array.isArray(p.snoozedTopics) &&
+              new Set(p.snoozedTopics).size === p.snoozedTopics.length &&
+              p.snoozedTopics.every((id) => typeof id === 'string' && Object.hasOwn(snoozeTopics, id)))),
       ) &&
       (!s.profiles.length || (has(s.last) && has(s.primary))) &&
       s.decks.some((d) => d.id === s.active) &&
@@ -292,6 +310,7 @@ export function validState(s: State) {
 export type Mode = 'column' | 'login' | 'compose' | 'search'
 export type Box = { x: number; y: number; width: number; height: number }
 export type Mount = {
+  snoozedTopics?: Topic[]
   key: string
   profile: string
   url: string

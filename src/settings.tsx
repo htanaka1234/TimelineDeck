@@ -15,6 +15,8 @@ import {
 import { Badge, DisplayFields, IconButton, Modal, ProfileFields, Switch, useText } from './controls'
 import {
   validDisplay,
+  snoozeTopics,
+  type Topic,
   removeProfile,
   type Addon,
   type AddonCommand,
@@ -164,6 +166,8 @@ export function Settings({
   const [display, setDisplay] = useState(state.prefs.defaults)
   const [interval, setInterval] = useState(String(state.prefs.interval))
   const [update, setUpdate] = useState('')
+  const [snoozeAccount, setSnoozeAccount] = useState(state.primary)
+  const selected = state.profiles.find((profile) => profile.id === snoozeAccount) ?? state.profiles[0]
   const p = state.prefs
   const pref = (patch: Partial<Preferences>) => setState((s) => ({ ...s, prefs: { ...s.prefs, ...patch } }))
   const tabs = [
@@ -252,6 +256,56 @@ export function Settings({
                 onBlur={() => setInterval(String(p.interval))}
               />
             </label>
+            <details className="snooze">
+              <summary>{t('スヌーズするトピック', 'Snoozed topics')}</summary>
+              {selected ? (
+                <>
+                  <p className="hint">
+                    {t(
+                      'ホームの「おすすめ」で、選択したトピックのスヌーズが切れるたびに再設定します。Xのアカウント全体に反映されます。チェックを外すと次回から再設定しません。',
+                      'When a snooze expires, renew it on the Home For you tab. This affects your entire X account. Uncheck to stop future renewals.',
+                    )}
+                  </p>
+                  <label className="line">
+                    {t('アカウント', 'Account')}
+                    <select value={selected.id} onChange={(e) => setSnoozeAccount(e.target.value)}>
+                      {state.profiles.map((profile) => (
+                        <option value={profile.id} key={profile.id}>
+                          {profile.name}
+                          {profile.handle && profile.name !== '@' + profile.handle && ' @' + profile.handle}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="topics">
+                    {(Object.keys(snoozeTopics) as Topic[]).map((id) => (
+                      <label key={id}>
+                        <input
+                          type="checkbox"
+                          checked={selected.snoozedTopics?.includes(id) ?? false}
+                          onChange={(e) => {
+                            const checked = e.target.checked
+                            setState((s) => ({
+                              ...s,
+                              profiles: s.profiles.map((profile) => {
+                                if (profile.id !== selected.id) return profile
+                                const topics = new Set(profile.snoozedTopics)
+                                if (checked) topics.add(id)
+                                else topics.delete(id)
+                                return { ...profile, snoozedTopics: [...topics] }
+                              }),
+                            }))
+                          }}
+                        />
+                        {t(snoozeTopics[id][0], snoozeTopics[id][1])}
+                      </label>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="hint">{t('X にログインすると設定できます。', 'Sign in to X to choose topics.')}</p>
+              )}
+            </details>
             <h3>{t('投稿', 'Posting')}</h3>
             <Switch
               label={t('投稿画面を事前に読み込む', 'Preload composer')}
@@ -351,8 +405,8 @@ export function Settings({
             <Switch
               label={t('ポスト本文を広く表示', 'Widen post text')}
               detail={t(
-                '本文をアイコンの下まで広げ、自動調整の最小幅を 48 px 縮めます。ツリーは元の配置を保ちます。',
-                'Extend text below the avatar and reduce the minimum auto width by 48 px. Keep threads in their original layout.',
+                '本文・添付・操作ボタンと通知をアイコンの下まで広げ、自動調整の最小幅を 48 px 縮めます。ツリーは元の配置を保ちます。',
+                'Extend text, attachments, actions and notifications below the icon and reduce the minimum auto width by 48 px. Keep threads in their original layout.',
               )}
               checked={p.widePostText}
               change={(widePostText) => pref({ widePostText })}

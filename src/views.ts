@@ -23,9 +23,11 @@ import {
   type Layout,
   type Mount,
   type Signal,
+  type Topic,
 } from './model'
 import { defaultOperation, RateLimits, RefreshClock, timelineOperation } from './refresh'
 import { Extensions } from './extensions'
+import { Snoozes } from './snooze-scheduler'
 import { watchVisibility } from './visibility'
 import { watchCaption } from './windows'
 
@@ -72,6 +74,7 @@ export function isXPage(url: string) {
 export class Views {
   private panes = new Map<string, Pane>()
   private limits = new RateLimits()
+  private snoozes = new Snoozes((profile) => this.sessionFor(profile))
   private pending = new Map<string, Pane>()
   private accounts = new Map<string, Promise<void>>()
   private configured = new Set<string>()
@@ -128,7 +131,8 @@ export class Views {
         return
       }
       if (typeof value !== 'string' || value.length > 8192) return
-      if (type === 'refresh-tick') this.refreshTick(pane, value)
+      if (type === 'snooze-change' && pane.spec.snoozedTopics?.length) this.snoozes.recheck(pane.spec.profile)
+      else if (type === 'refresh-tick') this.refreshTick(pane, value)
       else if (type === 'incremental') {
         if (value === 'home' || value === 'notice' || value === 'capture' || value === 'short' || value === 'tab')
           void this.captureTimeline(pane, value)
@@ -327,7 +331,7 @@ export class Views {
               clearTimeout(refresh.timer)
               refresh.phase = 'waiting'
               refresh.request = request.id
-              refresh.timer = setTimeout(() => this.stopRefresh(source, false), 7000)
+              refresh.timer = setTimeout(() => this.stopRefresh(source, false), 18000)
             }
           }
           this.limits.begin(profile + '/' + operation, request.id, request.webContentsId)
@@ -730,6 +734,24 @@ export class Views {
     if (!this.layout) return
     const { prefs, en } = this.layout
     const paused = this.busy()
+    const topics = new Map<string, Topic[]>()
+    const visible = new Set<string>()
+    for (const p of this.panes.values()) {
+      const { spec } = p
+      if (spec.mode !== 'column' || !spec.snoozedTopics?.length || new URL(spec.url).pathname !== '/home') continue
+      topics.set(spec.profile, spec.snoozedTopics)
+      if (
+        !this.paused &&
+        p.ready &&
+        !p.failed &&
+        !p.viewer &&
+        !spec.expanded &&
+        p.host.getVisible() &&
+        atBase(p.view.webContents.getURL(), spec.url)
+      )
+        visible.add(spec.profile)
+    }
+    this.snoozes.sync(topics, visible)
     for (const p of [...this.panes.values(), ...this.pending.values()]) {
       if (!p.ready || p.view.webContents.isDestroyed()) continue
       if (p.refresh && !this.canRefresh(p)) this.stopRefresh(p)
@@ -851,12 +873,14 @@ export class Views {
     if (!p.view.webContents.isDestroyed()) p.view.webContents.close()
   }
   clear() {
+    this.snoozes.sync(new Map(), new Set())
     ++this.sequence
     for (const key of this.panes.keys()) this.remove(key)
   }
   async forget(id: string) {
     ++this.sequence
     for (const [key, p] of this.panes) if (p.spec.profile === id) this.remove(key)
+    this.configure()
     this.extensions.detach(id)
     this.accounts.delete(id)
     this.limits.forget(id)

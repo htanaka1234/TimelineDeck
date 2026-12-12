@@ -23,6 +23,7 @@ import {
 import { scanMedia, closeMedia } from './media'
 import { overlayScrollbar } from './scrollbar'
 import { layoutPostText } from './post-layout'
+import { acknowledgeNotifications } from './notifications'
 
 type Config = Omit<Mount, 'box'> & {
   prefs: Preferences
@@ -275,7 +276,8 @@ function applyDisplay() {
   } else if (column) markHomeHeader()
   // Remove only our own hiding rules when a switch is on. X owns its responsive layout.
   const css = [
-    '[data-deck-wide]{margin-left:calc(-1 * var(--deck-indent))!important;width:calc(100% + var(--deck-indent))!important;padding-top:var(--deck-gap)!important}',
+    '[data-deck-wide]{margin-left:calc(-1 * var(--deck-indent))!important;width:calc(100% + var(--deck-indent))!important;max-width:calc(100% + var(--deck-indent))!important;padding-top:var(--deck-gap)!important}',
+    '[data-deck-notice]{clip-path:inset(100%)!important;pointer-events:none!important}[data-deck-notice=row]{position:absolute!important}',
     '[data-deck-active]{outline:2px solid #1d9bf0!important;outline-offset:-2px}',
     column
       ? 'html{scrollbar-width:none!important;scrollbar-gutter:auto!important} [data-testid=primaryColumn]{border-inline-width:0!important}'
@@ -317,6 +319,7 @@ function applyDisplay() {
     document.head.append(sheet)
   }
   if (sheet.textContent !== css) sheet.textContent = css
+  maskNotices()
   scheduleTextLayout()
 }
 
@@ -477,19 +480,61 @@ function schedule() {
 }
 const noticeText =
   /^(?:(?:[\d,]+\+?件の(?:新しい|新着)?|新しい|新着)ポストを表示(?:する)?|[\d,]+件のポスト|Show(?:[\d,]+\+?)?(?:new)?posts?)$/i
+const noticeSelector = '[role=button],button'
+function isNotice(button: HTMLElement) {
+  return (
+    !button.closest('article,[role=dialog]') &&
+    [button.textContent, button.getAttribute('aria-label')].some(
+      (text) => text && noticeText.test(text.normalize('NFKC').replace(/[\s\u200e\u200f]/g, '')),
+    )
+  )
+}
+
+// The notice can appear before capturePage(), or partway through a slow
+// request. Suppress it before paint, without disabling X's own click handler
+// or making the site's already-transparent placeholder look active.
+function maskNotices(mutations?: MutationRecord[]) {
+  const enabled =
+    config?.mode === 'column' &&
+    followsTimeline(config.url, config.display.minutes, config.prefs.auto) &&
+    atBase(location.href, config.url) &&
+    (!readingOlder || !!refreshOrigin)
+  if (!enabled) {
+    if (!mutations)
+      for (const el of document.querySelectorAll('[data-deck-notice]')) el.removeAttribute('data-deck-notice')
+    return
+  }
+  const mark = (button: HTMLElement) => {
+    if (!button.closest('main') || !isNotice(button)) {
+      button.removeAttribute('data-deck-notice')
+      return
+    }
+    if (!button.hasAttribute('data-deck-notice')) {
+      const flow = ['static', 'relative'].includes(getComputedStyle(button).position)
+      button.setAttribute('data-deck-notice', flow ? 'row' : 'overlay')
+    }
+  }
+  if (!mutations) {
+    document.querySelectorAll<HTMLElement>('main [role=button],main button').forEach(mark)
+    return
+  }
+  for (const mutation of mutations) {
+    const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement
+    const button = target?.closest<HTMLElement>(noticeSelector)
+    if (button) mark(button)
+    for (const node of mutation.addedNodes) {
+      if (!(node instanceof HTMLElement) || node.closest('article')) continue
+      if (node.matches(noticeSelector)) mark(node)
+      else node.querySelectorAll<HTMLElement>(noticeSelector).forEach(mark)
+    }
+  }
+}
 function newPostsButton() {
   for (const button of document.querySelectorAll<HTMLElement>('main [role=button],main button')) {
-    // X keeps a transparent "show posts" button mounted even when there
-    // are no updates. The default checkVisibility() still accepts it.
     if (
-      button.closest('article,[role=dialog],[aria-hidden=true],[aria-disabled=true],:disabled') ||
-      !button.checkVisibility({ opacityProperty: true, visibilityProperty: true })
-    )
-      continue
-    if (
-      [button.textContent, button.getAttribute('aria-label')].some(
-        (text) => text && noticeText.test(text.normalize('NFKC').replace(/[\s\u200e\u200f]/g, '')),
-      )
+      isNotice(button) &&
+      !button.closest('[aria-hidden=true],[aria-disabled=true],:disabled') &&
+      button.checkVisibility({ opacityProperty: true, visibilityProperty: true })
     )
       return button
   }
@@ -513,6 +558,7 @@ function readOlder() {
   stopFollowing()
   if (!readingOlder) send('reading')
   readingOlder = true
+  maskNotices()
 }
 function showTop() {
   if (scrollY > 0) {
@@ -626,6 +672,14 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
     const moved = scrollY !== 0
     restore()
     if (!cancelled && now - start < 3000 && atBase(location.href, saved.url)) {
+      // A batch may arrive as a notice while a Home/wheel update is
+      // already covered. Apply it before revealing the corrected frame.
+      const notice = newPostsButton()
+      if (notice && notice !== lastNotice && timelineAvailable()) {
+        lastNotice = notice
+        notice.click()
+        stableSince = now
+      }
       const first = get('main article')
       const rect = first?.getBoundingClientRect()
       const layout = [
@@ -671,6 +725,8 @@ function tick() {
   const input = drafting()
   changed('editing', input ? '1' : '0')
   const base = atBase(location.href, url)
+  if (!busy && config.visible && !input && base && /^\/notifications(?:\/mentions)?$/.test(location.pathname))
+    acknowledgeNotifications()
   const home = new URL(url).pathname === '/home'
   const pointed = last.get('pointed') === '1'
   const follows = base && followsTimeline(url, display.minutes, prefs.auto)
@@ -850,12 +906,14 @@ function action(key: string) {
 }
 function start() {
   new MutationObserver((mutations) => {
+    maskNotices(mutations)
     schedule()
     if (config?.prefs.widePostText && mutations.some((m) => m.type === 'childList')) scheduleTextLayout()
     keepPostInPlace()
   }).observe(document.documentElement, {
     childList: true,
     characterData: true,
+    attributeFilter: ['aria-label'],
     subtree: true,
   })
   applyDisplay()
@@ -872,8 +930,12 @@ function start() {
       undoRepeatedShift()
       if (scrollY !== anchoredTop) anchoredTop = 0
       rememberPost()
-      if (scrollY <= 5) readingOlder = false
-      else settleTop()
+      if (scrollY <= 5) {
+        if (readingOlder) {
+          readingOlder = false
+          maskNotices()
+        }
+      } else settleTop()
     },
     { passive: true },
   )
@@ -937,6 +999,11 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     'click',
     (e) => {
       if (!e.isTrusted || !(e.target instanceof Element)) return
+      if (config?.snoozedTopics?.length) {
+        const dialog = e.target.closest('[role=dialog]')
+        if (dialog && /スヌーズするトピック|snooze topics|topics to snooze/i.test(dialog.textContent ?? ''))
+          send('snooze-change')
+      }
       if (config?.mode === 'column' && !position && config.prefs.mediaViewer && e.target.closest('article'))
         clicked = readingPosition(e.target)
       const a = e.target.closest('a')

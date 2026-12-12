@@ -1,7 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import koffi from 'koffi'
-import { displayOff, subtractRect } from '../src/visibility.ts'
+import { displayOff, fitWindow, subtractRect } from '../src/visibility.ts'
+
+test('keep visible spans, move into a work area before resizing, and handle an unplugged monitor', () => {
+  const main = { x: 0, y: 30, width: 1440, height: 870 }
+  const left = { x: -1280, y: 0, width: 1280, height: 1024 }
+  const span = { x: -900, y: 30, width: 1900, height: 700 }
+  assert.deepEqual(fitWindow(span, [main, left]), span)
+  assert.deepEqual(fitWindow({ ...span, y: 0 }, [main, left]), span)
+  assert.deepEqual(fitWindow({ ...span, width: 950 }, [main]), { x: 0, y: 30, width: 950, height: 700 })
+  assert.deepEqual(fitWindow({ ...span, x: -1150, y: -30, width: 1330 }, [main, left]), {
+    x: -1150,
+    y: 30,
+    width: 1330,
+    height: 700,
+  })
+  assert.deepEqual(fitWindow({ ...span, width: 2100, height: 1400 }, [main]), main)
+})
 
 test('Windows display broadcasts pause only on off, ignoring unrelated power settings', () => {
   // POWERBROADCAST_SETTING with a four-byte display state.

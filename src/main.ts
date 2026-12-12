@@ -15,7 +15,7 @@ import {
 import { importPreviousSettings, readSettings, prepareStorage, writeSettings } from './storage'
 import { Extensions } from './extensions'
 import { Views } from './views'
-import { PanelWindows } from './windows'
+import { PanelWindows, rememberWindow, windowPlacement } from './windows'
 import { fetchBytes, githubRepo, portableAsset, unpackPortable } from './archive'
 
 const index = path.join(__dirname, 'index.html')
@@ -193,12 +193,14 @@ async function portableUpdate(install: boolean) {
 async function launch() {
   const setup = installer || storageError
   const transparent = isWin && !setup
+  const placementFile = path.join(storage.profile, 'window.json')
+  const placement = setup ? null : windowPlacement(placementFile)
+  const bounds = placement?.bounds ?? { width: 660, height: 700 }
   Menu.setApplicationMenu(null)
   win = new BrowserWindow({
-    width: setup ? 660 : 1510,
-    height: setup ? 700 : 952,
-    minWidth: setup ? 510 : 780,
-    minHeight: 560,
+    ...bounds,
+    minWidth: setup ? 510 : Math.min(780, bounds.width),
+    minHeight: Math.min(560, bounds.height),
     show: !test,
     alwaysOnTop: !setup && state.prefs.alwaysOnTop,
     transparent,
@@ -303,6 +305,7 @@ async function launch() {
     return
   }
   const windows = new PanelWindows(win, test, (child) => views.detach(child))
+  rememberWindow(win, placementFile)
   panels = windows
   const extensions = new Extensions(path.join(storage.profile, 'extensions'), () => windows.settings)
   const views = new Views(win, windows.children, extensions, open, saveMedia, test)
@@ -417,7 +420,9 @@ async function launch() {
   updates()
   win.on('close', () => views.clear())
   wc.on('render-process-gone', () => views.clear())
+  if (placement?.maximized) win.maximize()
   await win.loadFile(index)
+  updateMaximized()
 }
 if (!app.requestSingleInstanceLock()) {
   if (installer && !test)

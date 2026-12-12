@@ -225,6 +225,57 @@ aside button > span:not(.badge) {
   padding: 4px 0;
   overflow-y: auto;
 }
+.snooze {
+  padding: 10px 0;
+}
+.snooze summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.snooze .hint {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.topics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 6px 14px;
+  margin-top: 10px;
+}
+.topics label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.topics input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.rail-nav [data-column] {
+  touch-action: none;
+  user-select: none;
+}
+.rail-nav [data-moving] {
+  cursor: grabbing;
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.rail-nav [data-insert] {
+  position: relative;
+}
+.rail-nav [data-insert]::after {
+  content: '';
+  position: absolute;
+  inset: -2px 1px auto;
+  height: 3px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.rail-nav [data-insert='after']::after {
+  inset: auto 1px -2px;
+}
 .rail-nav small {
   color: var(--muted);
   margin: 3px 10px;
@@ -368,6 +419,28 @@ aside button > span:not(.badge) {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--bg) 86%, transparent);
 }
+.search-leading {
+  flex: none;
+  margin-left: 9px;
+  color: var(--muted);
+}
+.topbar .quick-submit {
+  flex: none;
+  color: var(--accent);
+  height: 26px;
+  margin-right: 3px;
+  padding: 0 10px;
+  font-weight: 600;
+  border-radius: 7px;
+  background: var(--tint);
+}
+.topbar .quick-submit:hover {
+  color: white;
+  background: #0669bc;
+}
+.searchbox input:focus {
+  outline: none;
+}
 .searchbox input {
   padding: 0;
   flex: 1;
@@ -505,6 +578,21 @@ kbd {
 }
 .surface:is(.show-head, .reordering, :has(.col-head :focus-visible)) .column {
   --cover: 44px;
+}
+.column.drag-source {
+  --marker-left: 3px;
+  --marker-right: 3px;
+}
+.column.drag-source::before {
+  position: absolute;
+  content: '';
+  inset: 0;
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--accent) 65%, var(--panel));
+  pointer-events: none;
+  z-index: 5;
+}
+.column.drag-source .web-clip {
+  bottom: max(3px, var(--scroll-cover, 0px));
 }
 .column.insert-before {
   --marker-left: 3px;
@@ -727,6 +815,13 @@ kbd {
   margin-left: -49px;
   margin-top: 24px;
 }
+.post .text.wide ~ .post-picture {
+  margin-left: -49px;
+  width: calc(100% + 49px);
+}
+.post .text.wide ~ .post-actions {
+  margin-left: -52px;
+}
 .byline {
   display: flex;
   align-items: center;
@@ -750,7 +845,7 @@ kbd {
 .when,
 .hint,
 small,
-.alert .grow > div:not(.row) {
+.alert .summary {
   color: var(--muted);
 }
 .handle,
@@ -883,10 +978,13 @@ small,
   margin-left: auto;
   align-self: flex-start;
 }
-.alert .grow > div:not(.row) {
+.alert .summary {
   margin-top: 4px;
   font-size: 13px;
   line-height: 1.5;
+}
+.alert .wide {
+  margin-left: -49px;
 }
 .alert b {
   color: var(--text);

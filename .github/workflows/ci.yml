@@ -48,6 +48,9 @@ jobs:
       - name: Test the packaged X views with local fixtures
         run: node tests/views.mjs --packaged
 
+      - name: Test topic snoozing and notification columns
+        run: node tests/topics.mjs --packaged
+
       - name: Test incremental refresh and scroll restoration
         run: node tests/incremental.mjs --packaged
 

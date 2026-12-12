@@ -12,7 +12,7 @@ for (const pkg of ['electron', 'react', 'react-dom', 'scheduler', 'lucide-react'
 await writeFile('dist/notices.txt', notices.join('\n\n'))
 await Promise.all([
   build({
-    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/guest.ts'],
+    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/guest.ts', 'src/snooze.ts'],
     outdir: 'dist',
     bundle: true,
     platform: 'node',

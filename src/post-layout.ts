@@ -17,27 +17,67 @@ function threaded(post: Element, rail: Element, avatar: DOMRect) {
   return false
 }
 
-// Style only the outer text row. Keep names, quoted posts, attachments
-// and action targets in the site's own layout. Read before writing so
-// a full screen of posts requires just one layout pass.
+// The first row (author and timestamp) stays beside the avatar. Move
+// complete sibling rows, including attachments and the action bar, so
+// quoted posts and media keep their internal layouts.
 export function layoutPostText(enabled: boolean) {
   const old = new Set(document.querySelectorAll<HTMLElement>('[data-deck-wide]'))
   const next = new Map<HTMLElement, { indent: number; gap: number }>()
-  if (enabled)
+  if (enabled) {
     for (const post of document.querySelectorAll('main article[data-testid=tweet]')) {
       if (post.closest('[role=dialog],[data-testid=quoteTweet]')) continue
       const avatar = post.querySelector('[data-testid=Tweet-User-Avatar]')
       const rail = avatar?.parentElement
       const content = rail?.nextElementSibling
-      const body = content?.querySelector<HTMLElement>(':scope > div > [data-testid=tweetText]')?.parentElement
-      if (!avatar || !rail || !content || !body || !content.querySelector('[data-testid=User-Name]')) continue
+      const header = content?.firstElementChild
+      if (
+        !avatar ||
+        !rail ||
+        !content ||
+        !header ||
+        !(header.matches('[data-testid=User-Name]') || header.querySelector('[data-testid=User-Name]'))
+      )
+        continue
       const box = avatar.getBoundingClientRect()
       const indent = content.getBoundingClientRect().left - box.left
       if (!box.width || indent < box.width || indent > box.width * 2 || threaded(post, rail, box)) continue
-      const gap = Math.max(0, box.bottom + 5 - body.getBoundingClientRect().top)
-      next.set(body, { indent, gap })
-      old.delete(body)
+      let first = true
+      for (let row = header.nextElementSibling; row; row = row.nextElementSibling) {
+        if (!(row instanceof HTMLElement) || !row.getClientRects().length) continue
+        const gap = first ? Math.max(0, box.bottom + 5 - row.getBoundingClientRect().top) : 0
+        first = false
+        next.set(row, { indent, gap })
+        old.delete(row)
+      }
     }
+    // X renders likes, follows, etc. with the event icon on a separate
+    // rail. Leave the row of profile pictures next to the event icon.
+    for (const entry of document.querySelectorAll('main [data-testid=notification]')) {
+      if (entry.closest('[role=dialog],[data-testid=quoteTweet]')) continue
+      const rail = entry.firstElementChild?.firstElementChild
+      const icon = rail?.querySelector('svg')
+      const content = rail?.nextElementSibling
+      const body = content?.firstElementChild
+      if (!rail || !icon || !content || !body) continue
+      const box = rail.getBoundingClientRect()
+      const indent = content.getBoundingClientRect().left - box.left
+      if (!box.width || indent < box.width || indent > box.width * 2) continue
+      for (const line of body.children) {
+        if (!(line instanceof HTMLElement)) continue
+        if (
+          line === body.firstElementChild &&
+          line.querySelector(
+            'img[src*="/profile_images/"], [data-testid^=UserAvatar], [data-testid=UserAvatar-Container]',
+          ) &&
+          !line.querySelector('time')
+        )
+          continue
+        const gap = Math.max(0, icon.getBoundingClientRect().bottom + 5 - line.getBoundingClientRect().top)
+        next.set(line, { indent, gap })
+        old.delete(line)
+      }
+    }
+  }
   for (const el of old) {
     el.removeAttribute('data-deck-wide')
     el.style.removeProperty('--deck-indent')

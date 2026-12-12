@@ -438,12 +438,14 @@ export function DemoFeed({
                     {t('分', 'm')}
                   </span>
                 </div>
-                <b>
-                  {name}
-                  {min === '1' ? t('さん、他2人', ' and 2 others') : ''}
-                </b>
-                {min === '1' ? msg.replace(/^さん/, '') : msg}
-                {body && <div>{body}</div>}
+                <div className={actions.widePostText ? 'wide' : ''}>
+                  <b>
+                    {name}
+                    {min === '1' ? t('さん、他2人', ' and 2 others') : ''}
+                  </b>
+                  {min === '1' ? msg.replace(/^さん/, '') : msg}
+                  {body && <div className="summary">{body}</div>}
+                </div>
               </div>
             </div>
           )
