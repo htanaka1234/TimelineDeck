@@ -630,4 +630,17 @@ try {
 }
 const { maximized: wasMaximized, ...storedFit } = JSON.parse(await readFile(placementFile, 'utf8'))
 assert.deepEqual(storedFit, fitted)
-console.log('Offscreen window was fitted to the work area and stored without losing its size')
+const smaller = await launch()
+let adjusted
+try {
+  adjusted = await smaller.app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0]
+    const initial = win.getBounds()
+    win.setBounds({ ...initial, width: initial.width - 96, height: initial.height - 60 })
+    return { ...win.getNormalBounds(), maximized: win.isMaximized() }
+  })
+} finally {
+  await smaller.app.close()
+}
+assert.deepEqual(JSON.parse(await readFile(placementFile, 'utf8')), adjusted)
+console.log('Offscreen window was fitted to the work area, then resized and saved with its actual state')

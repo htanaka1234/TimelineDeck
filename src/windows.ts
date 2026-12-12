@@ -33,16 +33,17 @@ export function windowPlacement(file: string) {
 export function rememberWindow(win: BrowserWindow, file: string) {
   const initial = win.getBounds()
   let maximized = win.isMaximized()
-  win.on('maximize', () => {
-    maximized = true
-  })
-  win.on('unmaximize', () => {
-    if (!win.isMinimized()) maximized = false
-  })
+  // A frameless window can leave the work-area size without emitting
+  // unmaximize. Keep the last real state through minimization.
+  function readMaximized() {
+    if (!win.isMinimized()) maximized = win.isMaximized()
+  }
+  win.on('maximize', readMaximized).on('unmaximize', readMaximized).on('resize', readMaximized)
   win.once('close', () => {
     try {
       // On Windows an initial rect matching the work area counts as
       // maximized even before a non-empty normal rect has been recorded.
+      readMaximized()
       const normal = win.getNormalBounds()
       const bounds = normal.width > 0 && normal.height > 0 ? normal : initial
       fs.writeFileSync(file, JSON.stringify({ ...bounds, maximized }))
