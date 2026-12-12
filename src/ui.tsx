@@ -208,7 +208,7 @@ function App({ boot }: { boot: Boot }) {
   }
   const [drag, setDrag] = useState('')
   const [insertion, setInsertion] = useState<number | null>(null)
-  const grab = useRef<{ x: number; y: number; pointer: number } | null>(null)
+  const [grab, setGrab] = useState<{ key: string; x: number; y: number; pointer: number } | null>(null)
   const dragged = useRef(false)
   const [toast, setToast] = useState('')
   const [query, setQuery] = useState('')
@@ -395,7 +395,7 @@ function App({ boot }: { boot: Boot }) {
     return columns.length
   }
   function stopDrag() {
-    grab.current = null
+    setGrab(null)
     setDrag('')
     setInsertion(null)
   }
@@ -451,7 +451,7 @@ function App({ boot }: { boot: Boot }) {
   }
   function keyboard(action: string, key = current?.id) {
     if (action === 'escape') {
-      if (grab.current) {
+      if (grab) {
         stopDrag()
         return
       }
@@ -984,7 +984,7 @@ function App({ boot }: { boot: Boot }) {
           />
         )}
         <header
-          className="col-head"
+          className={grab?.key === c.id ? 'col-head grabbed' : 'col-head'}
           onPointerEnter={() => {
             if (!offline) command(c.id, 'header-enter')
           }}
@@ -1003,19 +1003,17 @@ function App({ boot }: { boot: Boot }) {
               return
             const target = (e.target as Element).closest('.col-title') || e.currentTarget
             target.setPointerCapture(e.pointerId)
-            grab.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId }
+            setGrab({ key: c.id, x: e.clientX, y: e.clientY, pointer: e.pointerId })
           }}
           onPointerMove={(e) => {
-            const g = grab.current
-            if (!g || g.pointer !== e.pointerId || !e.buttons) return
-            if (!dragged.current && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 5) return
+            if (grab?.key !== c.id || grab.pointer !== e.pointerId || !e.buttons) return
+            if (!dragged.current && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 5) return
             dragged.current = true
             setDrag(c.id)
             setInsertion(boundary(e.clientX, e.clientY))
           }}
           onPointerUp={(e) => {
-            const g = grab.current
-            if (!g || g.pointer !== e.pointerId) return
+            if (grab?.key !== c.id || grab.pointer !== e.pointerId) return
             if (dragged.current) {
               const slot = boundary(e.clientX, e.clientY)
               // The insertion slot is measured before removing the source column.

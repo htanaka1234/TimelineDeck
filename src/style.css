@@ -521,7 +521,7 @@ kbd {
   padding: 0 10px 0 15px;
   background: var(--head);
   box-shadow: 0 3px 12px #0002;
-  cursor: grab;
+  cursor: default;
   touch-action: none;
   opacity: 0;
   pointer-events: none;
@@ -530,6 +530,7 @@ kbd {
   opacity: 1;
   pointer-events: auto;
 }
+.col-head.grabbed,
 .reordering .col-head,
 .reordering .col-title {
   cursor: grabbing;
@@ -573,7 +574,7 @@ kbd {
   min-width: 0;
   font-size: var(--post-size, 15px);
   font-weight: 680;
-  cursor: grab;
+  cursor: inherit;
   color: var(--text);
 }
 .head-actions {
@@ -603,7 +604,6 @@ kbd {
   padding: 3px 6px;
   background: var(--control);
   border-radius: 6px;
-  cursor: help;
 }
 .auto-status[data-state='running'] {
   color: var(--green);

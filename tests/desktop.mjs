@@ -193,8 +193,16 @@ try {
   await page.keyboard.press('F9')
   async function dragToBoundary(from, slot, cancel = false) {
     await showTitleBar(columns.nth(from))
+    const cursors = () =>
+      columns
+        .nth(from)
+        .locator('.col-head,.col-title')
+        .evaluateAll((els) => els.map((el) => getComputedStyle(el).cursor))
+    assert.deepEqual(await cursors(), ['default', 'default'])
     const target = await columns.nth(Math.min(3, slot)).boundingBox()
     await page.mouse.down()
+    assert.deepEqual(await cursors(), ['grabbing', 'grabbing'])
+    assert.equal(await page.locator('.insert-before,.insert-after').count(), 0)
     await page.mouse.move(target.x + (slot === 4 ? target.width - 6 : 6), target.y + 120, { steps: 6 })
     const line = page.locator('.insert-before,.insert-after')
     await line.waitFor()
@@ -209,10 +217,13 @@ try {
     assert.equal(marker.x, target.x + (slot === 4 ? target.width - 3 : 0))
     assert.equal(marker.width, '3px')
     assert.equal(marker.outline, 'none')
-    if (cancel) await page.keyboard.press('Escape')
-    else if (slot === 3) await snap('insert')
+    if (cancel) {
+      await page.keyboard.press('Escape')
+      assert.deepEqual(await cursors(), ['default', 'default'])
+    } else if (slot === 3) await snap('insert')
     await page.mouse.up()
     await line.waitFor({ state: 'detached' })
+    assert.deepEqual(await cursors(), ['default', 'default'])
   }
   await dragToBoundary(0, 4, true)
   assert.deepEqual(await titles(), ['ホーム', '通知', '#写真部', 'ブックマーク'])
