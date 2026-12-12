@@ -623,6 +623,8 @@ try {
   console.log('List title discovery, title fallback and custom name priority passed')
   await page.keyboard.press('F9')
   await page.waitForSelector('.drawer-edge')
+  // The last dialog's Apply button can land on the bottom edge after resizing.
+  await page.mouse.move(300, 200)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(810, 660))
   await page.waitForFunction(() => {
     const surface = document.querySelector('.surface')
@@ -645,6 +647,7 @@ try {
   }, 'Native view did not reach the scrolled position at the hover edge')
   const before = await firstNativeView()
   const track = page.locator('.deck-scroll-x')
+  await moveInView(200)
   await track.waitFor({ state: 'hidden' })
   // Repeat after a background reload, with no sidebar toggle to repair the layout.
   for (const target of [100, -85]) {
@@ -657,13 +660,17 @@ try {
     const box = await track.locator('div').boundingBox()
     const scroll = () => page.locator('.surface').evaluate((el) => el.scrollLeft)
     const start = await scroll()
-    await page.mouse.move(box.x + 40, box.y + 2)
+    await page.mouse.move(box.x + 140, box.y + 2)
     await page.mouse.down()
-    await page.mouse.move(box.x + 40 + target, box.y + 2, { steps: 5 })
+    await page.mouse.move(box.x + 140 + target, box.y + 2, { steps: 5 })
     await page.mouse.up()
     assert.ok(((await scroll()) - start) * target > 0)
-    await page.mouse.move(300, 200)
+    // Enter X directly: the shell can still believe the thumb is hovered.
+    await wait(1200)
+    assert.equal(await track.isVisible(), true)
+    await moveInView(200)
     await track.waitFor({ state: 'hidden' })
+    await page.mouse.move(300, 200)
     await page.locator('.surface').evaluate((el) => (el.scrollLeft = 65))
     await track.waitFor({ state: 'hidden' })
   }

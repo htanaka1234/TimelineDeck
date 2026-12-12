@@ -280,7 +280,7 @@ export class Views {
         const edge =
           y < 30 ? (y < 14 ? 'top:' : 'title:') + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
         const now = Date.now()
-        if (edge === previous && (edge === 'body' || now - lastSent < 150)) return
+        if (edge === previous && now - lastSent < 150) return
         previous = edge
         lastSent = now
         this.report(pane, 'edge', edge)

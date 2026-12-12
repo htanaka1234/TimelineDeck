@@ -497,6 +497,7 @@ function App({ boot }: { boot: Boot }) {
     if (panel || drag) return
     const [where, position] = location.split(':')
     if (where === 'leave') return cancelTitle(key)
+    if (where !== 'bottom') scrollX.current?.resetPointer()
     if (where === 'body' || where === 'bottom') {
       cancelTitle()
       setHead('')
