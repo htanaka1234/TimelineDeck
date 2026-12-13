@@ -107,7 +107,7 @@ try {
         <div data-testid="tweetText">今朝の<span>東京 &amp; 海</span><img alt="☀️"></div>
         <button data-testid="like" onclick="this.textContent='Liked'">Like</button>
         <div data-testid="tweetPhoto"><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E"></div></article>
-        <button data-testid="tweetButton" onclick="history.pushState({},'', '/home')">Post</button></div></main>
+        <button data-testid="tweetButton" onclick="window.finishPost=()=>history.pushState({},'', '/home')">Post</button></div></main>
         ${reload ? '<script>window.pendingPost=document.querySelector("article");pendingPost.remove()</script>' : ''}`,
           { headers: { 'content-type': 'text/html' } },
         )
@@ -1040,7 +1040,12 @@ try {
   assert.equal(await composeAvatar.getAttribute('src'), avatarSrc)
   assert.equal(await composer.getByRole('button', { name: 'ポストする' }).count(), 0)
   assert.equal(await guest('compose', 'document.querySelectorAll("[data-testid=tweetButton]").length'), 1)
+  // A synchronous success on keydown can destroy the target before Playwright
+  // releases Enter and Control. Complete the simulated post only after keyup.
   await composer.keyboard.press('Control+Enter')
+  await until(() => guest('compose', '!!window.finishPost'), 'Shortcut did not activate the post button')
+  assert.equal(composer.isClosed(), false, 'The composer closed before the post succeeded')
+  await guest('compose', 'window.finishPost()')
   await until(() => composer.isClosed(), 'Composer did not close')
   await page.keyboard.press('Control+k')
   const quick = page.locator('.searchbox input')
