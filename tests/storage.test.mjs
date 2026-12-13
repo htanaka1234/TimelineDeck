@@ -237,3 +237,23 @@ test('storage rejects relative paths, drive roots and files inside the installat
     assert.throws(() => prepareStorage({ profile: value, session: value }, install))
   }
 })
+
+test('per-deck sidebar and on-top options become app-wide, keeping what the active deck showed', () => {
+  const dir = fs.mkdtempSync(path.resolve('.test-legacy-'))
+  const file = path.join(dir, 'deck.json')
+  const paths = { profile: dir, session: dir }
+  const state = initialState()
+  const other = { ...state.decks[0], id: id(), columns: [], pinSidebar: false, alwaysOnTop: false }
+  state.decks[0] = { ...state.decks[0], pinSidebar: true, narrowSidebar: true }
+  state.decks.push(other)
+  state.prefs = { ...state.prefs, alwaysOnTop: true, pinSidebar: false }
+  try {
+    fs.writeFileSync(file, JSON.stringify(state))
+    const { prefs, decks } = readSettings(file, paths).state
+    assert.deepEqual([prefs.alwaysOnTop, prefs.pinSidebar, prefs.narrowSidebar], [true, true, true])
+    assert.ok(decks.every((d) => !['alwaysOnTop', 'pinSidebar', 'narrowSidebar'].some((k) => k in d)))
+  } finally {
+    fs.unlinkSync(file)
+    fs.rmdirSync(dir)
+  }
+})

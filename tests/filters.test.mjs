@@ -9,7 +9,7 @@ import {
   updateFilter,
   validFilter,
 } from '../src/filters.ts'
-import { defaults, filtersPosts, id, makeColumn } from '../src/model.ts'
+import { columnDisplay, defaults, filtersPosts, id, initialState, makeColumn, register } from '../src/model.ts'
 
 test('region and language limits apply independently to quotes and replies', () => {
   for (const [field, other, selected, excluded, free] of [
@@ -61,13 +61,16 @@ test('public region labels and post languages are independent, unknown values re
   assert.equal(validFilter({ ...filter, regions: ['unknown', 'zz'] }), false)
 })
 
-test('new columns use account overrides even when the override removes all restrictions', () => {
+test('columns follow account overrides live, even when the override removes all restrictions', () => {
   const filter = { regions: ['JP'], languages: ['ja'], showRegion: true }
-  const display = { ...defaults, filter }
   const profile = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
-  const old = makeColumn(profile, 'home', display)
-  profile.filter = { regions: [], languages: [], showRegion: false }
-  assert.deepEqual(makeColumn(profile, 'home', display).filter, profile.filter)
-  assert.deepEqual(old.filter, filter)
-  assert.deepEqual(display.filter, filter)
+  const state = register(initialState(), profile)
+  state.prefs = { ...state.prefs, defaults: { ...defaults, filter } }
+  const column = makeColumn(profile, 'home', state.prefs.defaults)
+  assert.equal(column.filter, undefined)
+  assert.deepEqual(columnDisplay(state, column).filter, filter)
+  state.profiles[0].filter = { regions: [], languages: [], showRegion: false }
+  assert.deepEqual(columnDisplay(state, column).filter, state.profiles[0].filter)
+  assert.deepEqual(columnDisplay(state, { ...column, filter: allPosts }).filter, allPosts)
+  assert.deepEqual(state.prefs.defaults.filter, filter)
 })

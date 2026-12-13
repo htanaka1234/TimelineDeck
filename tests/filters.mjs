@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { id, initialState, register, makeColumn, defaults } from '../src/model.ts'
+import { columnDisplay, id, initialState, register, makeColumn, defaults } from '../src/model.ts'
 import { paintHiddenWindow, panelWindow, closePanel, setIdleSeconds, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-filter-'))
@@ -159,14 +159,14 @@ try {
     originalZoom,
   )
   console.log('Isolated 235% host zoom, live column zoom and reset passed')
+  const filterBox = settings.locator('.timeline-filter')
   const langs = await choices(settings, 1)
   await check(langs, '日本語')
   await until(
     async () => (await saved()).prefs.defaults.filter?.languages.includes('ja'),
     'Language default not saved',
   )
-  assert.equal(await posts(left), all)
-  await button(settings, '上書き保存').click()
+  // Columns without their own selection follow the default immediately.
   await expectPosts(left, 'p1:,p2:,p4:')
   await expectPosts(right, 'p1:,p2:,p4:')
   assert.deepEqual(await visits(), [])
@@ -178,12 +178,12 @@ try {
   const areas = await choices(settings, 0)
   await check(areas, '日本')
   await settings.getByRole('switch', { name: '投稿者の国・地域を表示' }).check()
-  await button(settings, '上書き保存').click()
   await expectPosts(left, 'p1:日本,p4:日本')
   await expectPosts(right, 'p1:日本,p4:日本')
   const defaultsAfter = (await saved()).prefs.defaults.filter
   assert.deepEqual(defaultsAfter, { regions: ['JP'], languages: ['ja'], showRegion: true })
-  assert.deepEqual((await saved()).decks[1].columns[0].filter, defaultsAfter)
+  assert.equal((await saved()).decks[1].columns[0].filter, undefined)
+  assert.deepEqual(columnDisplay(await saved(), (await saved()).decks[1].columns[0]).filter, defaultsAfter)
   assert.equal(await editor.locator('dialog input').first().inputValue(), 'テスト')
   const local = await choices(editor, 0)
   await local.getByRole('checkbox', { name: '日本', exact: true }).uncheck()
@@ -196,26 +196,28 @@ try {
   await button(areas, '指定を解除').click()
   await button(langs, '指定を解除').click()
   await settings.getByRole('switch', { name: '投稿者の国・地域を表示' }).uncheck()
-  await button(settings, '上書き保存').click()
-  await expectPosts(left, all)
   await expectPosts(right, all)
+  assert.equal(await posts(left), 'p2:アメリカ合衆国')
+  await button(filterBox, '全てのカラムに適用').click()
+  await expectPosts(left, all)
+  assert.equal((await saved()).decks[0].columns[0].filter, undefined)
   await button(settings, 'アカウント').click()
   await button(settings, '編集').first().click()
   const language = await choices(settings, 1)
   await check(language, '英語')
-  await button(settings, '上書き保存').click()
+  await button(filterBox, 'このアカウントの全カラムに適用').click()
   await expectPosts(left, 'p3:')
   await expectPosts(right, 'p3:')
   const after = await saved()
   assert.deepEqual(after.profiles[0].filter.languages, ['en'])
   assert.deepEqual(after.prefs.defaults.filter.languages, [])
   assert.deepEqual(
-    after.decks[1].columns.map((c) => c.filter.languages),
+    after.decks[1].columns.map((c) => columnDisplay(after, c).filter.languages),
     [['en'], []],
   )
-  assert.deepEqual(makeColumn(after.profiles[0], 'home', after.prefs.defaults).filter.languages, ['en'])
-  await button(settings, '既定値に戻す').click()
-  await button(settings, '上書き保存').click()
+  assert.equal(makeColumn(after.profiles[0], 'home', after.prefs.defaults).filter, undefined)
+  await button(filterBox, '「表示」の既定値に戻す').click()
+  await button(filterBox, 'このアカウントの全カラムに適用').click()
   await expectPosts(left, all)
   assert.equal((await saved()).profiles[0].filter, undefined)
   const images = settings.locator('.image-settings')
@@ -227,22 +229,26 @@ try {
   await until(async () => (await saved()).profiles[0].images?.blur, 'Image preference not saved')
   const scoped = await saved()
   assert.deepEqual(
-    scoped.decks[1].columns.map((c) => c.images?.blur),
+    scoped.decks[1].columns.map((c) => columnDisplay(scoped, c).images?.blur),
     [true, undefined],
   )
   await button(settings, '保存').click()
   await button(settings, '表示').click()
   await shrink.check()
   await until(async () => (await saved()).prefs.defaults.images?.shrink, 'Missing image default')
-  assert.equal((await saved()).decks[0].columns[0].images.blur, true)
+  const before = await saved()
+  assert.equal(columnDisplay(before, before.decks[0].columns[0]).images.blur, true)
+  assert.equal(columnDisplay(before, before.decks[1].columns[1]).images.shrink, true)
   await button(images, '全てのカラムに適用').click()
-  await until(
-    async () => (await saved()).decks.every((d) => d.columns.every((c) => c.images?.shrink && !c.images.blur)),
-    'Missing all-deck image overwrite',
-  )
+  await until(async () => !(await saved()).profiles[0].images, 'Account image setting not cleared')
   const overrides = await saved()
-  assert.equal(makeColumn(overrides.profiles[0], 'home', overrides.prefs.defaults).images.blur, true)
-  assert.equal(makeColumn(overrides.profiles[1], 'home', overrides.prefs.defaults).images.shrink, true)
+  assert.ok(
+    overrides.decks.every((d) =>
+      d.columns.every(
+        (c) => columnDisplay(overrides, c).images.shrink && !columnDisplay(overrides, c).images.blur,
+      ),
+    ),
+  )
   assert.deepEqual(
     overrides.decks[1].columns.map((c) => c.filter),
     scoped.decks[1].columns.map((c) => c.filter),
@@ -320,7 +326,7 @@ try {
   console.log('Quote authors, reply context, independent scope choices and live column filtering passed')
 
   // Delay the first author even though a later match is already cached.
-  const home = makeColumn(account, 'home', { ...defaults, refreshSeconds: 60, filter: defaultsAfter })
+  const home = { ...makeColumn(account, 'home', { ...defaults, refreshSeconds: 60 }), filter: defaultsAfter }
   deck.columns = [home]
   await app.evaluate(() => {
     globalThis.hold = {}

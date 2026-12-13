@@ -448,7 +448,6 @@ export function Settings({
   const [reserve, setReserve] = useState<string>()
   const [update, setUpdate] = useState('')
   const p = state.prefs
-  const deck = state.decks.find((d) => d.id === state.active)!
   const pref = (patch: Partial<Preferences>) => change({ type: 'preferences', patch })
   const tabs = [
     [Globe, t('全般', 'General')],
@@ -508,8 +507,8 @@ export function Settings({
           <>
             <Switch
               label={t('常に手前に表示', 'Always on top')}
-              detail={t('対象のデッキ', 'Deck') + ' · ' + (deck.title || t('メインデッキ', 'Main deck'))}
-              checked={deckOptions(deck, p).alwaysOnTop}
+              detail={t('すべてのデッキに適用します', 'Applies to every deck')}
+              checked={deckOptions(p).alwaysOnTop}
               change={(alwaysOnTop) => change({ type: 'window', patch: { alwaysOnTop } })}
             />
             <label className="line">
@@ -678,6 +677,21 @@ export function Settings({
               checked={!!p.pinToolbar}
               change={(pinToolbar) => pref({ pinToolbar })}
             />
+            <Switch
+              label={t('サイドバーを固定', 'Pin sidebar')}
+              detail={t(
+                'オフのときは左端にポインターを移動するか F9 で表示',
+                'When off, move to the left edge or press F9 to reveal it',
+              )}
+              checked={deckOptions(p).pinSidebar}
+              change={(pinSidebar) => change({ type: 'window', patch: { pinSidebar } })}
+            />
+            <Switch
+              label={t('サイドバーをアイコン表示', 'Icon-only sidebar')}
+              detail={t('すべてのデッキに適用します', 'Applies to every deck')}
+              checked={deckOptions(p).narrowSidebar}
+              change={(narrowSidebar) => change({ type: 'window', patch: { narrowSidebar } })}
+            />
             <h3>{t('ポスト', 'Posts')}</h3>
             <Switch
               label={t('ポスト本文を広く表示', 'Widen post text')}
@@ -690,7 +704,10 @@ export function Settings({
             />
             <Switch
               label={t('タイムラインと返信欄の広告を非表示', 'Hide ads in timelines and replies')}
-              detail={t('X が広告と明示したポストを非表示にします。', 'Hide posts marked as ads by X.')}
+              detail={t(
+                'X の広告表示を識別できたポストを隠します。X の画面構成や表示言語によっては残ることがあります。',
+                'Hide posts that X labels as ads. Some ads may remain depending on X’s layout and language.',
+              )}
               checked={p.hideAds}
               change={(hideAds) => pref({ hideAds })}
             />
@@ -725,15 +742,13 @@ export function Settings({
                 notify={notify}
               />
             ))}
-            <ImageFields
-              value={p.defaults.images}
-              set={(images) => pref({ defaults: { ...p.defaults, images } })}
-              apply={async (images) => {
-                if (await change({ type: 'apply-images', images }))
-                  notify(t('全カラムに画像設定を適用しました', 'Applied image settings to all columns'))
-              }}
-            />
-            <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
+            <h3>{t('新しいカラムの初期値', 'New column initial settings')}</h3>
+            <p className="hint">
+              {t(
+                'カラムを作成するときに使います。既存のカラムは「カラム設定」で変更します。',
+                'Used when a column is created. Change existing columns in Column settings.',
+              )}
+            </p>
             <DisplayFields
               defaults
               value={display}
@@ -751,10 +766,20 @@ export function Settings({
                 )}
               </small>
             )}
+            <ImageFields
+              level="default"
+              value={p.defaults.images}
+              set={(images) => pref({ defaults: { ...p.defaults, images } })}
+              apply={async (images) => {
+                if (await change({ type: 'apply-images', images }))
+                  notify(t('全カラムに画像設定を適用しました', 'Applied image settings to all columns'))
+              }}
+            />
             <FilterFields
+              level="default"
               value={p.defaults.filter}
               set={(filter) => pref({ defaults: { ...p.defaults, filter } })}
-              overwrite={async (filter) => {
+              apply={async (filter) => {
                 if (await change({ type: 'apply-filters', filter }))
                   notify(
                     t(
@@ -764,31 +789,6 @@ export function Settings({
                   )
               }}
             />
-            <h3>{t('スヌーズするトピックの既定値', 'Default snoozed topics')}</h3>
-            <SnoozeTopics
-              value={p.defaultSnoozedTopics}
-              set={(defaultSnoozedTopics) => pref({ defaultSnoozedTopics })}
-            />
-            <div className="line">
-              <small>
-                {t(
-                  '新規アカウントに使います。全アカウントに適用すると個別設定を上書きします。',
-                  'Used for new accounts. Applying to all overwrites individual selections.',
-                )}
-              </small>
-              <button
-                type="button"
-                className="secondary"
-                disabled={!state.profiles.length}
-                onClick={() => {
-                  void change({ type: 'apply-topics' }).then((ok) => {
-                    if (ok) notify(t('全アカウントに適用しました', 'Applied to all accounts'))
-                  })
-                }}
-              >
-                {t('全アカウントに適用', 'Apply to all accounts')}
-              </button>
-            </div>
           </>
         )}
         {page === 2 &&
@@ -828,6 +828,7 @@ export function Settings({
                     value={edit}
                     set={setEdit}
                     defaults={p.defaults}
+                    topics={p.defaultSnoozedTopics}
                     applyImages={async (images) => {
                       if (await change({ type: 'apply-images', profile: edit.id, images, inherit: !edit.images }))
                         notify(
@@ -837,7 +838,7 @@ export function Settings({
                           ),
                         )
                     }}
-                    overwrite={async (filter) => {
+                    applyFilter={async (filter) => {
                       if (await change({ type: 'apply-filters', profile: edit.id, filter, inherit: !edit.filter }))
                         notify(
                           t('このアカウントの全カラムに適用しました', 'Applied to all columns for this account'),
@@ -888,6 +889,32 @@ export function Settings({
                   'Each account has a separate browser session.',
                 )}
               </p>
+              <h3>{t('スヌーズするトピックの既定値', 'Default snoozed topics')}</h3>
+              <SnoozeTopics
+                value={p.defaultSnoozedTopics}
+                set={(defaultSnoozedTopics) => pref({ defaultSnoozedTopics })}
+              />
+              <div className="line">
+                <small>
+                  {t(
+                    '個別に設定していないアカウントは、変更がすぐに反映されます。全アカウントに適用すると個別設定を解除します。',
+                    'Accounts without their own selection follow changes immediately. Applying to all clears individual selections.',
+                  )}
+                </small>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!state.profiles.length}
+                  onClick={() => {
+                    void change({ type: 'apply-topics' }).then((ok) => {
+                      if (ok) notify(t('全アカウントに適用しました', 'Applied to all accounts'))
+                    })
+                  }}
+                >
+                  {t('全アカウントに適用', 'Apply to all accounts')}
+                </button>
+              </div>
+              {!state.profiles.length && <SavedSearches state={state} profile={demo.id} change={change} />}
             </>
           ))}
         {page === 3 && (
@@ -918,7 +945,6 @@ export function Settings({
                 {t('保存先と設定の復元', 'Storage and restore')}
               </button>
             </div>
-            {!state.profiles.length && <SavedSearches state={state} profile={demo.id} change={change} />}
           </>
         )}
         {page === 6 && (

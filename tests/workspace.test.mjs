@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   browserFor,
+  columnDisplay,
+  defaults,
   id,
   initialState,
   makeColumn,
@@ -54,12 +56,12 @@ test('one column plus the persistent part of the sidebar sets the minimum width'
     prefs,
   } = initialState()
   assert.equal(minimumWidth(deck, prefs), 262 + 12)
-  assert.equal(minimumWidth({ ...deck, narrowSidebar: true }, { ...prefs, widePostText: false }), 310 + 56)
-  deck.pinSidebar = true
-  assert.equal(minimumWidth(deck, prefs), 262 + 204)
+  assert.equal(minimumWidth(deck, { ...prefs, narrowSidebar: true, widePostText: false }), 310 + 56)
+  const pinned = { ...prefs, pinSidebar: true }
+  assert.equal(minimumWidth(deck, pinned), 262 + 204)
   for (const width of [380, 1000, 1130, 1600]) {
     deck.columns[0].width = width
-    const min = minimumWidth(deck, prefs)
+    const min = minimumWidth(deck, pinned)
     const available = (w) => w - Math.min(240, Math.max(204, w * 0.17))
     assert.ok(available(min) >= width && available(min - 1) < width)
   }
@@ -73,24 +75,58 @@ test('choosing a main account for a new deck preserves existing decks and the de
   const next = applyChange(state, state.active, create)
   assert.ok(validState(next))
   assert.equal(next.primary, first.id)
-  assert.deepEqual(next.decks.map((d) => d.primary), [first.id, second.id])
+  assert.deepEqual(
+    next.decks.map((d) => d.primary),
+    [first.id, second.id],
+  )
   assert.deepEqual(next.decks[1].columns, [])
   const removed = applyChange(state, state.active, { type: 'remove-profile', id: second.id })
   assert.throws(() => applyChange(removed, removed.active, create), /Unknown account/)
 })
 
-test('old sidebar and on-top preferences are inherited once and false overrides remain local', () => {
+test('sidebar and on-top options apply to every deck', () => {
   const old = initialState()
-  const previous = { pinSidebar: true, narrowSidebar: true, alwaysOnTop: true }
-  old.prefs = { ...old.prefs, ...previous }
   const other = id()
   const created = applyChange(old, old.active, { type: 'create-deck', id: other, title: 'Work' })
-  const next = applyChange(created, other, { type: 'window', patch: { pinSidebar: false, alwaysOnTop: false } })
-  assert.deepEqual(deckOptions(next.decks[0], next.prefs), previous)
-  assert.deepEqual(deckOptions(next.decks[1], next.prefs), { ...previous, pinSidebar: false, alwaysOnTop: false })
+  const next = applyChange(created, other, { type: 'window', patch: { pinSidebar: true, alwaysOnTop: true } })
+  assert.deepEqual(deckOptions(next.prefs), { pinSidebar: true, narrowSidebar: false, alwaysOnTop: true })
+  assert.ok(next.decks.every((d) => !('pinSidebar' in d) && !('alwaysOnTop' in d)))
   assert.ok(validState(next))
-  next.decks[1].pinSidebar = 'false'
-  assert.equal(validState(next), false)
+})
+
+test('applying images or filters stores the value at its level and clears every override below it', () => {
+  const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
+  const b = { ...a, id: id(), handle: 'two' }
+  let state = register(register(initialState(), a), b)
+  const shrink = { shrink: true, blur: false }
+  const blur = { shrink: false, blur: true }
+  const jp = { regions: ['JP'], languages: [], showRegion: false }
+  state.profiles[1] = { ...state.profiles[1], images: blur, filter: jp }
+  state.decks[0].columns = [
+    { ...makeColumn(a, 'home', defaults), images: blur, filter: jp },
+    { ...makeColumn(b, 'home', defaults), images: shrink },
+  ]
+  const account = applyChange(state, state.active, { type: 'apply-images', profile: b.id, images: shrink })
+  assert.deepEqual(account.profiles[1].images, shrink)
+  assert.deepEqual(account.decks[0].columns[0].images, blur)
+  assert.equal(account.decks[0].columns[1].images, undefined)
+  const inherit = applyChange(state, state.active, {
+    type: 'apply-filters',
+    profile: b.id,
+    filter: jp,
+    inherit: true,
+  })
+  assert.ok(!('filter' in inherit.profiles[1]))
+  const all = applyChange(state, state.active, { type: 'apply-filters', filter: jp })
+  assert.deepEqual(all.prefs.defaults.filter, jp)
+  assert.ok(all.profiles.every((p) => !('filter' in p)))
+  assert.ok(all.decks[0].columns.every((c) => !('filter' in c)))
+  assert.deepEqual(all.profiles[1].images, blur)
+  assert.deepEqual(columnDisplay(all, all.decks[0].columns[1]).filter, jp)
+  assert.ok(validState(all))
+  state.profiles[0].snoozedTopics = ['ai']
+  const topics = applyChange(state, state.active, { type: 'apply-topics' })
+  assert.ok(topics.profiles.every((p) => !('snoozedTopics' in p)))
 })
 
 test('a late editor cannot restore a removed column, a deleted deck or a previous primary account', () => {

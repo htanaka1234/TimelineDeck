@@ -163,18 +163,30 @@ try {
   await page.keyboard.press('F9')
   await page.getByRole('button', { name: '設定', exact: true }).first().click()
   const settings = await panelWindow(app, 'settings')
-  await panelClick(app, '表示', 'settings')
+  await panelClick(app, 'アカウント', 'settings')
+  // Accounts without their own selection follow the default as it changes.
   const selections = async () =>
-    page.evaluate(async () => (await window.deck.boot()).state.profiles.map((p) => p.snoozedTopics))
+    page.evaluate(async () => {
+      const { profiles, prefs } = (await window.deck.boot()).state
+      return profiles.map((p) => [!!p.snoozedTopics, (p.snoozedTopics ?? prefs.defaultSnoozedTopics).join()])
+    })
   const applyAll = settings.getByRole('button', { name: '全アカウントに適用' })
   assert.equal(await settings.locator('.topics input').count(), 9)
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).check()
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).check()
-  assert.deepEqual(await selections(), [[], ['gaming']])
+  await until(
+    async () =>
+      JSON.stringify(await selections()) ===
+      JSON.stringify([
+        [false, 'sports,ai'],
+        [true, 'gaming'],
+      ]),
+    'The account without a selection did not follow the default',
+  )
   await applyAll.click()
   await until(
-    async () => (await selections()).every((s) => s.join() === 'sports,ai'),
-    'Defaults did not overwrite all accounts',
+    async () => (await selections()).every(([own, topics]) => !own && topics === 'sports,ai'),
+    'Defaults did not replace all account selections',
   )
   const history = () => guest(home, 'localStorage.history||""')
   await until(async () => (await history()) === 'AI', 'Only the expired selected switch should be enabled', 20000)
@@ -197,15 +209,18 @@ try {
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
   await panelClick(app, '保存', 'settings')
-  await until(async () => (await selections())[0].length === 0, 'Per-account selections did not save')
-  assert.deepEqual(await selections(), [[], ['sports', 'ai']])
-  await panelClick(app, '表示', 'settings')
+  await until(async () => (await selections())[0][0], 'Per-account selections did not save')
+  assert.deepEqual(await selections(), [
+    [true, ''],
+    [false, 'sports,ai'],
+  ])
+  await panelClick(app, 'アカウント', 'settings')
   assert.equal(await settings.locator('.topics input:checked').count(), 2)
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
   await applyAll.click()
   await until(
-    async () => (await selections()).every((s) => s.length === 0),
+    async () => (await selections()).every(([own, topics]) => !own && topics === ''),
     'An empty default did not clear all selections',
   )
   await closePanel(app, '閉じる', 'settings')

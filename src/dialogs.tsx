@@ -43,6 +43,7 @@ import {
   type Display,
   type Kind,
   type State,
+  type Topic,
 } from './model'
 import { Avatar, type Post } from './demo'
 import type { WordList, WordRule } from './words'
@@ -200,6 +201,7 @@ export function AddColumn({
 }
 export function EditColumn({
   column,
+  defaults,
   words = [],
   allowed = [],
   addWord,
@@ -214,6 +216,7 @@ export function EditColumn({
   count,
 }: {
   column: Column
+  defaults: Display
   words?: WordRule[]
   allowed?: WordRule[]
   addWord: (list: WordList) => void
@@ -252,6 +255,9 @@ export function EditColumn({
     wordIds: wordIds.length ? wordIds : undefined,
   })
   const changeUrl = (value: string) => set({ ...v, self: false, url: value })
+  // Unset values follow the selected account, then Appearance defaults.
+  const owner = profiles.find((p) => p.id === v.profile)
+  const inherited = { images: owner?.images ?? defaults.images, filter: owner?.filter ?? defaults.filter }
   return (
     <Modal
       title={t('カラム設定', 'Column settings')}
@@ -368,8 +374,18 @@ export function EditColumn({
           </select>
         </label>
       )}
-      <DisplayFields value={v} notifications={notifications} set={(d) => set({ ...v, ...d })} />
-      <ImageFields value={v.images} set={(images) => set({ ...v, images })} />
+      <DisplayFields
+        value={v}
+        kind={url ? kindOf(url) : v.kind}
+        notifications={notifications}
+        set={(d) => set({ ...v, ...d })}
+      />
+      <ImageFields
+        level="column"
+        value={v.images ?? inherited.images}
+        set={(images) => set({ ...v, images })}
+        reset={v.images ? () => set({ ...v, images: undefined }) : undefined}
+      />
       {[words, allowed].map((list, index) => (
         <section className="column-words" key={index}>
           <div className="row">
@@ -395,18 +411,25 @@ export function EditColumn({
           ))}
         </section>
       ))}
-      <FilterFields value={v.filter} set={(filter) => set({ ...v, filter })} />
+      <FilterFields
+        level="column"
+        value={v.filter ?? inherited.filter}
+        set={(filter) => set({ ...v, filter })}
+        reset={v.filter ? () => set({ ...v, filter: undefined }) : undefined}
+      />
     </Modal>
   )
 }
 export function Setup({
   profile,
   defaults,
+  topics,
   done,
   close,
 }: {
   profile: Profile
   defaults: Display
+  topics: Topic[]
   done: (profile: Profile, next: 'finish' | 'column' | 'deck') => Promise<void>
   close: () => void
 }) {
@@ -462,7 +485,7 @@ export function Setup({
           />
         </label>
       )}
-      <ProfileFields value={p} set={setP} defaults={defaults} />
+      <ProfileFields value={p} set={setP} defaults={defaults} topics={topics} />
     </Modal>
   )
 }

@@ -90,7 +90,7 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     await button(work, first.title).click()
     assert.equal((await boot(work)).state.active, second.id)
     assert.equal(app.windows().length, 2)
-    // Both renderers may have the same old snapshot. Only their own deltas should be committed.
+    // Both renderers may have the same old snapshot. Both deltas apply to every deck.
     const apply = (page, id, patch) =>
       page.evaluate(([id, patch]) => window.deck.change(id, { type: 'window', patch }), [id, patch])
     assert.deepEqual(
@@ -101,11 +101,14 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
       [true, true],
     )
     await work.mouse.move(560, 340)
+    await page.mouse.move(560, 340)
     await work.waitForSelector('#navigation.narrow')
-    await page.waitForSelector('#navigation:not(.narrow)')
+    await page.waitForSelector('#navigation.narrow')
     const pinned = async (page) => (await app.browserWindow(page)).evaluate((win) => win.isAlwaysOnTop())
-    assert.ok(await pinned(page))
-    assert.ok(!(await pinned(work)))
+    await until(
+      async () => (await pinned(page)) && (await pinned(work)),
+      'Always on top did not apply to every deck',
+    )
     await button(page, '設定').click()
     const settings = await panelWindow(app, 'settings')
     await work.locator('#navigation').hover()
@@ -116,10 +119,7 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     )
     assert.ok(await pinned(settings))
     assert.equal(app.windows().length, 3)
-    await until(
-      async () => !(await settings.getByRole('switch', { name: '常に手前に表示' }).isChecked()),
-      'Wrong on-top preference for second deck',
-    )
+    assert.ok(await settings.getByRole('switch', { name: '常に手前に表示' }).isChecked())
     await button(settings, 'デッキの管理').click()
     const highlighted = () => settings.locator('.deck-target.on .switch-deck').getAttribute('aria-label')
     const focusDeck = async (p) =>
@@ -127,9 +127,9 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
         w.emit('focus')
       })
     await focusDeck(work)
-    assert.equal(await highlighted(), first.title, 'An always-on-top deck remains above an ordinary deck')
+    await until(async () => (await highlighted()) === second.title, 'Highlight did not follow focus on top')
     await apply(page, first.id, { alwaysOnTop: false })
-    await until(async () => (await highlighted()) === second.title, 'Unpinning did not reveal the focused deck')
+    await until(async () => !(await pinned(page)) && !(await pinned(work)), 'Always on top was not cleared')
     await focusDeck(page)
     await until(async () => (await highlighted()) === first.title, 'Highlight did not follow focus')
     await focusDeck(work)
@@ -182,8 +182,9 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
       ['検索0', '検索1'],
     )
     assert.equal(updated.searches.length, 2)
-    assert.equal(updated.decks[0].alwaysOnTop, true)
-    assert.equal(updated.decks[1].pinSidebar, false)
+    assert.equal(updated.prefs.alwaysOnTop, true)
+    assert.equal(updated.prefs.pinSidebar, false)
+    assert.ok(updated.decks.every((d) => !('alwaysOnTop' in d) && !('pinSidebar' in d)))
     await minimize(page)
     assert.equal(await draft.locator('textarea').inputValue(), '残す下書き')
     assert.equal(await parentId(draft), undefined)
@@ -435,7 +436,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
   const a = group.decks[0]
   a.title = '日常'
   group.prefs = { ...group.prefs, pinToolbar: true, pinSidebar: false }
-  const b = { ...initialState().decks[0], title: '仕事', pinSidebar: true }
+  const b = { ...initialState().decks[0], title: '仕事' }
   b.columns[0].width = 350
   const c = { ...initialState().decks[0], title: '予備' }
   group.decks.push(b, c)
@@ -462,7 +463,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
       await button(w, d.title).click()
       await until(async () => (await boot(w)).state.active === d.id, 'Deck switch did not complete')
       await w.waitForFunction((title) => document.title.startsWith(title + ' ·'), d.title)
-      await w.locator(d.pinSidebar ? '.app.drawer-open .deck-select' : '.drawer-edge').waitFor()
+      await w.locator('.drawer-edge').waitFor()
     }
     await page.locator('.drawer-edge').hover()
     await button(page, '設定').click()
@@ -510,8 +511,8 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
         .evaluateAll((items) => items.every((item) => item.getBoundingClientRect().right <= innerWidth)),
     )
     await select(page, b)
-    assert.equal(await min(page), 554)
-    assert.deepEqual(await position(app, page), { ...compact, width: 554 })
+    assert.equal(await min(page), 362)
+    assert.deepEqual(await position(app, page), { ...compact, width: 362 })
     const workSize = { ...compact, x: 50, y: 28, width: 640, height: 590 }
     await setBounds(app, page, workSize)
     await select(page, a)

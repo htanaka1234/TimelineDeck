@@ -23,9 +23,11 @@ export interface Profile {
   badge: string
   color: string
   handle: string
+  // Missing values follow the default snoozed topics as they change.
   snoozedTopics?: Topic[]
   // Missing inherits General, an empty string explicitly selects the OS default.
   edge?: string
+  // Missing values follow Appearance defaults as they change.
   images?: ImageOptions
   searches?: string[]
   filter?: TimelineFilter
@@ -54,6 +56,7 @@ function validImages(value?: ImageOptions) {
   return value === undefined || (typeof value?.shrink === 'boolean' && typeof value.blur === 'boolean')
 }
 export interface Display {
+  // On a column, missing images and filter follow the account, then Appearance defaults.
   images?: ImageOptions
   filter?: TimelineFilter
   wordIds?: string[]
@@ -87,7 +90,8 @@ export interface DeckOptions {
   pinSidebar?: boolean
   narrowSidebar?: boolean
 }
-export interface Deck extends DeckOptions {
+// Sidebar and always-on-top options live in Preferences. Older files stored them per deck.
+export interface Deck {
   id: string
   title: string
   primary: string
@@ -198,6 +202,18 @@ export function searchesFor(state: State, profile: string) {
   if (!state.profiles.length && profile === demo.id) return state.searches
   return state.profiles.find((p) => p.id === profile)?.searches ?? []
 }
+// Resolve inherited values: column, then account, then Appearance defaults.
+export function inheritedDisplay(state: State, profile: string): Pick<Display, 'images' | 'filter'> {
+  const p = state.profiles.find((a) => a.id === profile)
+  return { images: p?.images ?? state.prefs.defaults.images, filter: p?.filter ?? state.prefs.defaults.filter }
+}
+export function columnDisplay(state: State, column: Column): Column {
+  const inherited = inheritedDisplay(state, column.profile)
+  return { ...column, images: column.images ?? inherited.images, filter: column.filter ?? inherited.filter }
+}
+export function snoozedTopicsOf(state: State, profile: Profile) {
+  return profile.snoozedTopics ?? state.prefs.defaultSnoozedTopics
+}
 export function browserFor(state: State, profile?: string) {
   return state.profiles.find((p) => p.id === profile)?.edge ?? state.prefs.edge
 }
@@ -229,14 +245,14 @@ export function incrementalTimeline(url: string) {
 export function followsTimeline(url: string, refreshSeconds: number) {
   return refreshSeconds > 0 && incrementalTimeline(url)
 }
+// New columns inherit images and filters from their account until edited.
 export function makeColumn(profile: Profile, kind: Kind, display: Display, value = ''): Column {
   const self = !value && personal.includes(kind)
   const url = value || x + (self ? '/' + profile.handle : '') + destinations[kind]
   if (!xUrl(url)) throw new Error('X URL')
+  const { images, filter, ...initial } = display
   return {
-    ...display,
-    ...(profile.images && { images: profile.images }),
-    ...(profile.filter && { filter: profile.filter }),
+    ...initial,
     id: id(),
     profile: profile.id,
     kind: value ? kindOf(url) : kind,
@@ -291,7 +307,7 @@ export function register(state: State, p: Profile): State {
       {
         ...p,
         searches: state.profiles.length ? [] : state.searches,
-        snoozedTopics: [...(p.snoozedTopics ?? state.prefs.defaultSnoozedTopics)],
+        ...(p.snoozedTopics && { snoozedTopics: [...p.snoozedTopics] }),
       },
     ],
     decks: state.profiles.length
@@ -357,7 +373,6 @@ export function validState(s: State) {
         (d) =>
           once(d.id) &&
           typeof d.title === 'string' &&
-          [d.alwaysOnTop, d.pinSidebar, d.narrowSidebar].every((v) => v === undefined || typeof v === 'boolean') &&
           (s.profiles.length ? has(d.primary) : d.primary === '') &&
           (d.lastPoster === undefined || has(d.lastPoster)) &&
           d.columns.every(

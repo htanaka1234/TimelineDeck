@@ -959,7 +959,7 @@ try {
   assert.equal(await editor.getByRole('textbox', { name: '表示名' }).inputValue(), '@demo_1')
   await panelClick(app, '全般', 'settings')
   await panelSwitch(app, '常に手前に表示', true)
-  await panelClick(app, '表示', 'settings')
+  await panelClick(app, 'アカウント', 'settings')
   await editor.getByRole('checkbox', { name: 'AI', exact: true }).check()
   await panelClick(app, '閉じる', 'settings')
   await until(() => editor.isClosed(), 'Editor still open')

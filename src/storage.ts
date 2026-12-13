@@ -55,6 +55,20 @@ export function readSettings(file: string, fallback: StoragePaths) {
     }
   }
   if (Array.isArray(raw?.decks)) {
+    // Earlier 1.0 alphas stored these per deck. They now apply to every deck,
+    // so keep what the active deck showed.
+    const active = raw.decks.find((d: { id?: unknown }) => d?.id === raw.active) ?? raw.decks[0]
+    if (raw.prefs && typeof raw.prefs === 'object')
+      for (const key of ['alwaysOnTop', 'pinSidebar', 'narrowSidebar'] as const) {
+        if (typeof active?.[key] === 'boolean') raw.prefs[key] = active[key]
+      }
+    for (const deck of raw.decks) {
+      if (deck && typeof deck === 'object') {
+        delete deck.alwaysOnTop
+        delete deck.pinSidebar
+        delete deck.narrowSidebar
+      }
+    }
     // Older files shared one primary and one last-used posting account.
     for (const deck of raw.decks) {
       if (!Object.hasOwn(deck, 'primary')) {
