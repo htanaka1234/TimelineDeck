@@ -614,8 +614,14 @@ export function Settings({
             </div>
             <p>
               {t(
-                '複数の X タイムラインを並べて使える非公式クライアントです。',
-                'An independent multi-column desktop client for X.',
+                'X公式Webサイトをマルチカラムで閲覧・管理するためのデスクトップアプリ',
+                'A desktop app for browsing and managing the official X website in multiple columns.',
+              )}
+            </p>
+            <p className="hint">
+              {t(
+                '本アプリはX Corp.が提供・公認する製品ではありません。',
+                'X Corp. does not provide or endorse this app.',
               )}
             </p>
             {info.feed ? (

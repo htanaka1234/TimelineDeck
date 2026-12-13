@@ -2,7 +2,7 @@
   "name": "timelinedeck",
   "productName": "TimelineDeck",
   "version": "1.0.0-alpha.4.1.1",
-  "description": "A personal multi-column X client for Electron",
+  "description": "TimelineDeckは、X公式Webサイトの表示レイアウトをカスタマイズし、複数のタイムラインを一画面で閲覧・管理できるデスクトップアプリです。本アプリはX Corp.が提供・公認する製品ではありません。",
   "homepage": "https://github.com/htanaka1234/TimelineDeck",
   "private": true,
   "type": "module",
