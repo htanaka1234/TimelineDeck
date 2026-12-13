@@ -39,8 +39,8 @@ try {
   await page.getByRole('button', { name: 'X にログイン' }).click()
   const login = await panelWindow(app, 'login')
   await login.waitForSelector('#web-login')
-  const visible = await app.evaluate(async ({ BrowserWindow }) => {
-    const win = BrowserWindow.getAllWindows().find((w) => w.getParentWindow())
+  const nativeLogin = await app.browserWindow(login)
+  const visible = await nativeLogin.evaluate(async (win) => {
     for (let i = 0; i < 60; ++i) {
       const child = win.contentView.children.find((c) => c.children.length)
       const wc = child?.children[0].webContents
@@ -78,9 +78,8 @@ try {
   await capturePicker(app, login, path.join(dir, 'auth-options.png'))
   await login.locator('button[data-auth=email]').click()
   await login.waitForSelector('#web-login')
-  const focused = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows().find((w) => w.getParentWindow()).contentView.children[0].children[0]
-      .webContents
+  const focused = await nativeLogin.evaluate(async (win) => {
+    const wc = win.contentView.children[0].children[0].webContents
     for (let i = 0; i < 20; i++) {
       if (await wc.executeJavaScript('document.activeElement instanceof HTMLInputElement')) return true
       await new Promise((resolve) => setTimeout(resolve, 100))
@@ -88,18 +87,20 @@ try {
     return false
   })
   assert.equal(focused, true, 'X input not focused')
-  await app.evaluate(({ BrowserWindow, app }) => {
-    const session = BrowserWindow.getAllWindows().find((w) => w.getParentWindow()).contentView.children[0]
-      .children[0].webContents.session
-    const clear = session.clearCache.bind(session)
-    let done = false
-    session.clearCache = async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      await clear()
-      done = true
-    }
-    app.once('will-quit', () => console.error('shutdown:', done ? 'cleared before quit' : 'cleanup incomplete'))
-  })
+  await app.evaluate(
+    ({ BrowserWindow, app }, id) => {
+      const session = BrowserWindow.fromId(id).contentView.children[0].children[0].webContents.session
+      const clear = session.clearCache.bind(session)
+      let done = false
+      session.clearCache = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        await clear()
+        done = true
+      }
+      app.once('will-quit', () => console.error('shutdown:', done ? 'cleared before quit' : 'cleanup incomplete'))
+    },
+    await nativeLogin.evaluate((win) => win.id),
+  )
   await login.getByRole('button', { name: '閉じる', exact: true }).click()
   if (!login.isClosed()) await login.waitForEvent('close')
   console.log('Login form opened and closed')

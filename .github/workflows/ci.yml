@@ -45,6 +45,9 @@ jobs:
       - name: Test the packaged desktop UI
         run: node tests/desktop.mjs --packaged
 
+      - name: Test deck windows, shared sessions and restart
+        run: node tests/multiwindow.mjs --packaged
+
       - name: Test the packaged X views with local fixtures
         run: node tests/views.mjs --packaged
 

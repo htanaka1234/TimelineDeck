@@ -54,7 +54,12 @@ export interface Column extends Display {
   title: string
   self: boolean
 }
-export interface Deck {
+export interface DeckOptions {
+  alwaysOnTop?: boolean
+  pinSidebar?: boolean
+  narrowSidebar?: boolean
+}
+export interface Deck extends DeckOptions {
   id: string
   title: string
   primary: string
@@ -286,6 +291,7 @@ export function validState(s: State) {
         (d) =>
           once(d.id) &&
           typeof d.title === 'string' &&
+          [d.alwaysOnTop, d.pinSidebar, d.narrowSidebar].every((v) => v === undefined || typeof v === 'boolean') &&
           (s.profiles.length ? has(d.primary) : d.primary === '') &&
           (d.lastPoster === undefined || has(d.lastPoster)) &&
           d.columns.every(
@@ -331,7 +337,13 @@ export type Mount = {
   expanded?: boolean
   box: (Box & { clip?: Box }) | null
 }
-export type Layout = { mounts: Mount[]; top: number; left: number; busy: boolean; prefs: Preferences; en: boolean }
+export type Layout = {
+  deck: string
+  mounts: Mount[]
+  top: number
+  left: number
+  en: boolean
+}
 export type Signal = { key: string; type: string; value?: string; profile?: string }
 export type Status = 'off' | 'running' | 'scroll' | 'edit' | 'away' | 'busy' | 'hover'
 export type StoragePaths = { profile: string; session: string }
@@ -359,7 +371,16 @@ export type Info = {
   winget: boolean
   repository?: string
 }
-export type Boot = { state: State; info: Info; idle: boolean; maximized: boolean; warning?: string }
+export type Snapshot = { state: State; open: string[] }
+export type Boot = Snapshot & {
+  info: Info
+  idle: boolean
+  maximized: boolean
+  warning?: string
+  panel?: import('./panels').Panel
+  avatars: Record<string, string>
+  demoPosts: import('./demo').Post[]
+}
 export type Addon = {
   key: string
   name: string
@@ -440,6 +461,7 @@ export function keyAction(
   if (key === 'f10') return 'toolbar'
   if (key === 'f3') return 'search'
   if (e.ctrlKey || e.metaKey) {
+    if (key === 'q') return 'quit'
     if (key === 'n') return 'compose'
     if (key === 'k') return 'search'
     if (key === 'p') return e.shiftKey ? 'previousProfile' : 'nextProfile'

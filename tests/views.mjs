@@ -143,7 +143,7 @@ try {
   // Give the auto-hide tests a normal window and wait for the renderer resize.
   const size = { width: 1360, height: 780 }
   const initialWindow = await app.evaluate(({ BrowserWindow, screen }, size) => {
-    const win = BrowserWindow.getAllWindows().find((w) => !w.getParentWindow())
+    const win = globalThis.testDeck
     const area = screen.getPrimaryDisplay().workArea
     const bounds = win.getBounds()
     if (win.isMaximized()) win.unmaximize()
@@ -157,13 +157,7 @@ try {
     size,
   )
   if (process.platform === 'win32') {
-    assert.ok(
-      await app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()
-          .find((w) => !w.getParentWindow())
-          .isWindowMessageHooked(0x218),
-      ),
-    )
+    assert.ok(await app.evaluate(({ BrowserWindow }) => globalThis.testDeck.isWindowMessageHooked(0x218)))
   }
   await page.keyboard.press('F10')
   await click('X にログイン')
@@ -202,9 +196,7 @@ try {
   assert.equal(await guest('home', 'document.documentElement.dataset.extension'), 'ok')
   const viewport = () =>
     app.evaluate(({ BrowserWindow }) => {
-      const host = BrowserWindow.getAllWindows()
-        .find((w) => !w.getParentWindow())
-        .contentView.children.find((h) => h.getVisible())
+      const host = globalThis.testDeck.contentView.children.find((h) => h.getVisible())
       if (!host) return null
       const box = host.children[0].getBounds()
       return { width: box.width, height: box.height, clip: -box.y, top: host.getBounds().y + box.y }
@@ -214,9 +206,7 @@ try {
   const normal = await viewport()
   const moveInView = (...positions) =>
     app.evaluate(({ BrowserWindow }, ys) => {
-      const hosts = BrowserWindow.getAllWindows()
-        .find((w) => !w.getParentWindow())
-        .contentView.children.filter((h) => h.getVisible())
+      const hosts = globalThis.testDeck.contentView.children.filter((h) => h.getVisible())
       const wc = hosts.sort((a, b) => a.getBounds().x - b.getBounds().x)[0].children[0].webContents
       for (const y of ys) wc.sendInputEvent({ type: 'mouseMove', x: 120, y })
     }, positions)
@@ -229,7 +219,7 @@ try {
     await until(
       () =>
         app.evaluate(async ({ BrowserWindow }, rect) => {
-          const win = BrowserWindow.getAllWindows().find((w) => !w.getParentWindow())
+          const win = globalThis.testDeck
           const image = await win.capturePage({
             x: Math.round(rect.x) + 8,
             y: Math.round(rect.y),
@@ -584,10 +574,7 @@ try {
   const event = async (name) =>
     app.evaluate(({ BrowserWindow, powerMonitor }, name) => {
       if (['lock-screen', 'unlock-screen', 'suspend', 'resume'].includes(name)) powerMonitor.emit(name)
-      else
-        BrowserWindow.getAllWindows()
-          .find((w) => !w.getParentWindow())
-          .emit(name)
+      else globalThis.testDeck.emit(name)
     }, name)
   assert.equal(await fetchTimeline(), 'ok')
   await event('minimize')
@@ -668,10 +655,10 @@ try {
   await wideSwitch.waitFor()
   assert.ok(await wideSwitch.isChecked())
   await wideSwitch.press('Space')
-  assert.ok(!(await wideSwitch.isChecked()))
+  await until(async () => !(await wideSwitch.isChecked()), 'Could not turn off wide posts from keyboard')
   await checkLayout([indented, indented, indented, indented])
   await wideSwitch.press('Space')
-  assert.ok(await wideSwitch.isChecked())
+  await until(() => wideSwitch.isChecked(), 'Could not turn on wide posts from keyboard')
   await checkLayout([wide, indented, indented, wide])
   await guest(
     'home',
@@ -841,9 +828,7 @@ try {
   const visibleId = () =>
     app.evaluate(
       ({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()
-          .find((w) => !w.getParentWindow())
-          .contentView.children.find((host) => host.getVisible())?.children[0].webContents.id,
+        globalThis.testDeck.contentView.children.find((host) => host.getVisible())?.children[0].webContents.id,
     )
   const beforeReload = await visibleId()
   assert.ok(beforeReload)
@@ -937,7 +922,6 @@ try {
   await setup.getByRole('heading', { name: 'アカウントの設定' }).waitFor()
   const accountWindow = await app.browserWindow(setup)
   const settingsWindow = await app.browserWindow(settings)
-  const mainWindow = await app.browserWindow(page)
   const owner = () => accountWindow.evaluate((win) => win.getParentWindow()?.id)
   assert.equal(await owner(), await settingsWindow.evaluate((win) => win.id))
   assert.ok(await accountWindow.evaluate((win) => win.isAlwaysOnTop() && !win.isModal()))
@@ -950,8 +934,7 @@ try {
   await panelClick(app, '表示', 'settings')
   await settings.locator('#refresh-seconds').fill('81')
   await panelClick(app, '閉じる', 'settings')
-  const mainId = await mainWindow.evaluate((win) => win.id)
-  await until(async () => (await owner()) === mainId, 'Setup did not survive closing settings')
+  await until(async () => (await owner()) === undefined, 'Setup did not survive closing settings')
   assert.equal(await initialTopic.isChecked(), false)
   await panelClick(app, '設定を完了してカラムを追加', 'login')
   await until(() => setup.isClosed(), 'Account setup did not close')
@@ -1061,9 +1044,7 @@ try {
   await until(
     () =>
       app.evaluate(({ BrowserWindow }, right) => {
-        const views = BrowserWindow.getAllWindows()
-          .find((w) => !w.getParentWindow())
-          .contentView.children.filter((h) => h.getVisible())
+        const views = globalThis.testDeck.contentView.children.filter((h) => h.getVisible())
         return (
           views.length >= 2 &&
           views.every((h) => {
@@ -1075,7 +1056,10 @@ try {
     'Native timeline overlapped the search pane',
   )
   await click('カラムに追加')
-  assert.equal(await page.locator('.col-title').last().textContent(), 'test #deck')
+  await until(
+    async () => (await page.locator('.col-title').last().textContent()) === 'test #deck',
+    'The added search did not appear in the deck',
+  )
   console.log('Composer, account switch, auto-close and pinning search passed')
   await page.locator('.surface').evaluate((el) => {
     const dataTransfer = new DataTransfer()
@@ -1117,9 +1101,7 @@ try {
   // This makes the native mouse event race the swap without relying on network timing.
   const oldList = await app.evaluate(({ webContents, ipcMain, BrowserWindow }, part) => {
     const old = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/' + part)
-    const host = BrowserWindow.getAllWindows()
-      .find((w) => !w.getParentWindow())
-      .contentView.children.find((v) => v.children[0]?.webContents === old)
+    const host = globalThis.testDeck.contentView.children.find((v) => v.children[0]?.webContents === old)
     if (!host?.getVisible()) throw Error('List outside the viewport before reload')
     const onRender = (e, kind) => {
       if (kind !== 'rendered' || e.sender.id === old.id || e.sender.getURL() !== old.getURL()) return
@@ -1160,11 +1142,7 @@ try {
   await page.waitForSelector('.drawer-edge')
   // The last dialog's Apply button can land on the bottom edge after resizing.
   await page.mouse.move(300, 200)
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()
-      .find((w) => !w.getParentWindow())
-      .setContentSize(810, 660),
-  )
+  await app.evaluate(({ BrowserWindow }) => globalThis.testDeck.setContentSize(810, 660))
   await page.waitForFunction(() => {
     const surface = document.querySelector('.surface')
     return innerWidth <= 811 && surface.scrollWidth > surface.clientWidth + 65
@@ -1174,9 +1152,7 @@ try {
   })
   const firstNativeView = () =>
     app.evaluate(({ BrowserWindow }) => {
-      const hosts = BrowserWindow.getAllWindows()
-        .find((w) => !w.getParentWindow())
-        .contentView.children.filter((host) => host.getVisible())
+      const hosts = globalThis.testDeck.contentView.children.filter((host) => host.getVisible())
       const first = hosts.sort((a, b) => a.getBounds().x - b.getBounds().x)[0]
       const child = first?.children[0].getBounds()
       return first && { left: first.getBounds().x, width: child.width, offset: child.x }
@@ -1190,9 +1166,7 @@ try {
   const track = page.locator('.deck-scroll-x')
   const nativeTitles = () =>
     app.evaluate(({ BrowserWindow }) => {
-      const hosts = BrowserWindow.getAllWindows()
-        .find((w) => !w.getParentWindow())
-        .contentView.children.filter((host) => host.getVisible())
+      const hosts = globalThis.testDeck.contentView.children.filter((host) => host.getVisible())
       return hosts.filter((host) => host.children[0].getBounds().y === -44).length
     })
   await moveInView(200)
@@ -1304,7 +1278,10 @@ try {
   await page.locator('.drawer-account').hover()
   await page.locator('.deck-select').click()
   await page.getByRole('button', { name: 'メインデッキ', exact: true }).click()
-  assert.equal(await page.locator('.drawer-account').getAttribute('title'), two.name)
+  await until(
+    async () => (await page.locator('.drawer-account').getAttribute('title')) === two.name,
+    'Wrong primary account after switching decks',
+  )
   console.log('Sidebar switches only this deck. Settings affect new decks and choices survive a reload.')
 } catch (e) {
   console.log(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())))

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createPortal } from 'react-dom'
 import {
   ArrowLeft,
   Check,
@@ -13,6 +12,9 @@ import {
   Feather,
   Keyboard,
   Layers,
+  AppWindow,
+  BringToFront,
+  Power,
   LogIn,
   Minus,
   Minimize2,
@@ -42,26 +44,24 @@ import {
   keyAction,
   listId,
   makeColumn,
-  move,
   queryUrl,
-  register,
-  savedSearch,
   shortcut,
   xUrl,
   type Boot,
   type Column,
-  type Deck,
+  type Snapshot,
   type Mount,
   type Signal,
   type State,
 } from './model'
 import { AccountMenu, Badge, UiContext, Help, IconButton, kinds, Modal, Profiles, titleOf } from './controls'
 import { AddColumn, AuthMethods, Decks, DemoCompose, EditColumn, Setup } from './dialogs'
-import { DemoDetail, DemoFeed, Lightbox, samplePosts, type Interact, type Post } from './demo'
+import { DemoDetail, DemoFeed, Lightbox, type Interact, type Post } from './demo'
 import { Settings } from './settings'
 import { StorageForm } from './storage-form'
 import { overlayScrollbar } from './scrollbar'
-import { PanelContents, usePanels, type Panel, type PanelWindow } from './panels'
+import { keyOf, type Panel } from './panels'
+import { applyChange, deckOptions, type Change } from './workspace'
 
 import type { RefreshTimer } from './refresh'
 
@@ -84,8 +84,7 @@ function pointerOver(e: React.PointerEvent, selector: string) {
 
 function useWebViews(
   state: State,
-  postingAccount: string,
-  panels: PanelWindow[],
+  panel: Panel | undefined,
   en: boolean,
   expanded: string,
   results: Column | null,
@@ -101,6 +100,7 @@ function useWebViews(
 ) {
   const { preview, titlesVisible, drag, scrolling, insertion } = overlays
   useLayoutEffect(() => {
+    if (panel && !['login', 'setup', 'search', 'compose', 'detail'].includes(panel.mode)) return
     function bounds(el: Element) {
       const r = el.getBoundingClientRect()
       const x = Math.round(r.left),
@@ -109,8 +109,7 @@ function useWebViews(
       return { x, y, width: Math.round(r.right) - x, height: Math.round(r.bottom) - y }
     }
     function rect(key: string) {
-      const host = panels.find((p) => p.key === key)?.body.ownerDocument ?? document
-      const el = host.getElementById('web-' + key)
+      const el = document.getElementById('web-' + key)
       if (!el) return null
       const box = bounds(el)
       const cutout = el.querySelector('.web-clip')
@@ -121,21 +120,20 @@ function useWebViews(
     }
     function sync() {
       const mounts: Mount[] = []
-      if (state.profiles.length)
-        for (const deck of state.decks)
-          for (const c of deck.columns) {
-            const active = deck.id === state.active && (!expanded || expanded === c.id)
-            mounts.push({
-              key: c.id,
-              profile: c.profile,
-              snoozedTopics: c.kind === 'home' ? account(state, c.profile).snoozedTopics : undefined,
-              url: columnUrl(c, account(state, c.profile)),
-              display: c,
-              mode: 'column',
-              expanded: expanded === c.id,
-              box: active ? rect(c.id) : null,
-            })
-          }
+      if (!panel && state.profiles.length)
+        for (const c of state.decks.find((d) => d.id === state.active)!.columns) {
+          const active = !expanded || expanded === c.id
+          mounts.push({
+            key: c.id,
+            profile: c.profile,
+            snoozedTopics: c.kind === 'home' ? account(state, c.profile).snoozedTopics : undefined,
+            url: columnUrl(c, account(state, c.profile)),
+            display: c,
+            mode: 'column',
+            expanded: expanded === c.id,
+            box: active ? rect(c.id) : null,
+          })
+        }
       if (results && state.profiles.some((p) => p.id === results.profile))
         mounts.push({
           key: 'quick',
@@ -145,7 +143,7 @@ function useWebViews(
           display: defaults,
           box: !expanded ? rect('quick') : null,
         })
-      for (const { panel } of panels) {
+      if (panel) {
         if (panel.mode === 'login')
           mounts.push({
             key: 'login',
@@ -164,42 +162,31 @@ function useWebViews(
             display: defaults,
             box: rect('search'),
           })
-      }
-      const composer = panels.find(
-        ({ panel }) => panel.mode === 'compose' && state.profiles.some((p) => p.id === panel.profile),
-      )?.panel
-      if (
-        state.profiles.length &&
-        (composer?.mode === 'compose' || (state.prefs.warm && !state.prefs.outsideCompose))
-      ) {
-        mounts.push({
-          key: 'compose',
-          profile: composer?.mode === 'compose' ? composer.profile : postingAccount,
-          url: composeUrl,
-          mode: 'compose',
-          display: defaults,
-          box: rect('compose'),
-        })
+        if (panel.mode === 'compose' && state.profiles.some((p) => p.id === panel.profile)) {
+          mounts.push({
+            key: 'compose',
+            profile: panel.profile,
+            url: composeUrl,
+            mode: 'compose',
+            display: defaults,
+            box: rect('compose'),
+          })
+        }
       }
       // Native X views sit above the renderer, including when a column scrolls under the left edge.
       const boundary = rail.current || document.querySelector('.drawer-edge')
       window.deck.sync({
+        deck: state.active,
         mounts,
         top: Math.round(node.getBoundingClientRect().top),
         left: Math.ceil(boundary?.getBoundingClientRect().right || 0),
-        busy: panels.some(({ panel }) => panel.mode === 'search'),
-        prefs: state.prefs,
         en,
       })
     }
-    const node = surface.current!
+    const node = surface.current ?? document.getElementById('root')!
     const observer = new ResizeObserver(sync)
     observer.observe(node)
     document.querySelectorAll('.web,.web-clip').forEach((el) => observer.observe(el))
-    for (const { win, body } of panels) {
-      body.querySelectorAll('.web').forEach((el) => observer.observe(el))
-      win.addEventListener('resize', sync)
-    }
     node.addEventListener('scroll', sync)
     window.addEventListener('resize', sync)
     // Clip native views as soon as controls appear, even if no resize is delivered.
@@ -209,25 +196,31 @@ function useWebViews(
       cancelAnimationFrame(frame)
       node.removeEventListener('scroll', sync)
       window.removeEventListener('resize', sync)
-      for (const { win } of panels) win.removeEventListener('resize', sync)
       observer.disconnect()
     }
-  }, [state, postingAccount, panels, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion])
+  }, [state, panel, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion])
 }
-
 function App({ boot }: { boot: Boot }) {
   const { info } = boot
-  const [state, setState] = useState(boot.state)
+  const [{ state: committed, open }, setSnapshot] = useState<Snapshot>(boot)
+  // Keep controlled inputs and drag feedback responsive while an IPC write is
+  // outstanding. Only replay idempotent edits, on top of newer peer snapshots.
+  const [edits, setEdits] = useState<{ deck: string; action: Change }[]>([])
+  const state = React.useMemo(
+    () =>
+      edits.reduce((s, edit) => (edit.deck === s.active ? applyChange(s, edit.deck, edit.action) : s), committed),
+    [committed, edits],
+  )
+  const [panel, show] = useState(boot.panel)
+  const loginPanel = panel?.mode === 'login' ? panel : undefined
   const [systemDark, setDark] = useState(info.dark)
-  const { windows: panels, open: setPanel, remove: removePanel } = usePanels()
-  const loginPanel = panels.find((p) => p.key === 'login')?.panel
+  const deck = state.decks.find((d) => d.id === state.active)!
+  const { pinSidebar: pinned, narrowSidebar: preferNarrow } = deckOptions(deck, state.prefs)
+  const [avatars, setAvatars] = useState(boot.avatars)
+  const [posts, setPosts] = useState(boot.demoPosts)
   const [pages, setPages] = useState<Record<string, Page>>({})
-  const [avatars, setAvatars] = useState<Record<string, string>>({})
-  const [posts, setPosts] = useState(samplePosts)
   const [focus, setFocus] = useState('')
   const [expanded, setExpanded] = useState('')
-  const pinned = !!state.prefs.pinSidebar
-  const preferNarrow = !!state.prefs.narrowSidebar
   const sidebar = pinned || preferNarrow
   const [preview, setPreview] = useState(false)
   const narrow = preferNarrow && !preview
@@ -236,11 +229,39 @@ function App({ boot }: { boot: Boot }) {
   useEffect(() => {
     if (!drawer || narrow) setNavigation('columns')
   }, [drawer, narrow])
-  useEffect(() => {
-    setPreview(false)
-  }, [panels.length])
+  useLayoutEffect(() => {
+    const snapshot = window.deck.onSnapshot(setSnapshot)
+    const updates = window.deck.onPanel((next) => {
+      show(next)
+      if (next.mode === 'search' && next.query !== undefined) {
+        setQuery(next.query)
+        setLatest(next.latest ?? true)
+        setPage('search', { location: '', error: '' })
+      }
+    })
+    const demo = window.deck.onPosts(setPosts)
+    return () => {
+      snapshot()
+      updates()
+      demo()
+    }
+  }, [])
+  async function change(action: Change) {
+    const edit = { deck: state.active, action }
+    const immediate = ['preferences', 'window', 'move-column', 'primary', 'default-profile'].includes(action.type)
+    if (immediate) setEdits((queue) => [...queue, edit])
+    const ok = await window.deck.change(state.active, action).catch(() => false)
+    if (immediate) setEdits((queue) => queue.filter((item) => item !== edit))
+    if (!ok) notify(t('設定を保存できませんでした', 'Could not save settings'))
+    return ok
+  }
+  function setPanel(next: Panel) {
+    if (!panel) setPreview(false)
+    void window.deck.panel(next)
+  }
+  const closePanel = () => void window.deck.tools('close-window')
   function setSidebar(pinSidebar: boolean) {
-    setState((s) => ({ ...s, prefs: { ...s.prefs, pinSidebar } }))
+    void change({ type: 'window', patch: { pinSidebar } })
   }
   function toggleSidebar() {
     if (preferNarrow) return setPreview(!preview)
@@ -277,20 +298,20 @@ function App({ boot }: { boot: Boot }) {
   const composing = useRef(false)
   const [quickText, setQuickText] = useState('')
   const [results, setResults] = useState<Column | null>(null)
-  const [query, setQuery] = useState('')
-  const [latest, setLatest] = useState(true)
+  const [query, setQuery] = useState(panel?.mode === 'search' ? (panel.query ?? '') : '')
+  const [latest, setLatest] = useState(panel?.mode === 'search' ? (panel.latest ?? true) : true)
   const [pending, setPending] = useState('')
   const rail = useRef<HTMLElement>(null)
   const surface = useRef<HTMLDivElement>(null)
   const scrollX = useRef<ReturnType<typeof overlayScrollbar> | null>(null)
   const [scrolling, setScrolling] = useState(false)
   useLayoutEffect(() => {
+    if (!surface.current) return
     const bar = overlayScrollbar(surface.current!, true, setScrolling)
     scrollX.current = bar
     return () => bar.dispose()
   }, [])
   const toastTimer = useRef(0)
-  const deck = state.decks.find((d) => d.id === state.active)!
   const { columns } = deck
   useLayoutEffect(() => scrollX.current?.refresh(), [columns])
   const index = Math.max(
@@ -400,8 +421,7 @@ function App({ boot }: { boot: Boot }) {
   const command = window.deck.command
   useWebViews(
     state,
-    postingAccount,
-    panels,
+    panel,
     en,
     expanded,
     results,
@@ -426,19 +446,31 @@ function App({ boot }: { boot: Boot }) {
       window.removeEventListener('blur', cancelInteraction)
       cancelReveal()
     }
-  }, [panels.length, expanded, state.active, drag])
+  }, [expanded, state.active, drag])
+  useEffect(() => {
+    setExpanded('')
+    setFocus('')
+    setResults(null)
+    setNavigation('columns')
+    setPreview(false)
+    surface.current?.scrollTo({ left: 0 })
+  }, [state.active])
   useEffect(() => {
     if (results && account(state, results.profile).id !== results.profile) setResults(null)
-    // Another window can remove a column or sign out while its editor is still open.
-    for (const { panel } of panels) {
-      if (panel.mode === 'edit' && !columns.some((c) => c.id === panel.column)) removePanel(panel)
-      if (
-        (panel.mode === 'compose' || panel.mode === 'search') &&
-        account(state, panel.profile).id !== panel.profile
-      )
-        removePanel(panel)
-    }
-  }, [state.profiles, results, panels, columns])
+    if (panel?.mode === 'edit' && !columns.some((c) => c.id === panel.column)) closePanel()
+    if (
+      (panel?.mode === 'compose' || panel?.mode === 'search') &&
+      account(state, panel.profile).id !== panel.profile
+    )
+      closePanel()
+    if (expanded && !columns.some((c) => c.id === expanded)) setExpanded('')
+  }, [state.profiles, results, panel, columns, expanded])
+  useLayoutEffect(() => {
+    document.title =
+      (panel
+        ? document.querySelector('h2')?.textContent || t('メディア', 'Media')
+        : deck.title || t('メインデッキ', 'Main deck')) + ' · TimelineDeck'
+  }, [deck.title, panel, en])
   useEffect(() => {
     document.documentElement.lang = en ? 'en' : 'ja'
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
@@ -448,24 +480,12 @@ function App({ boot }: { boot: Boot }) {
     if (boot.warning)
       notify(t('設定を復元できませんでした。バックアップ ', 'Could not restore settings. Backup ') + boot.warning)
   }, [])
-  useEffect(() => {
-    const error = () => notify(t('設定を保存できませんでした', 'Could not save settings'))
-    if (state !== boot.state)
-      window.deck.save(state).then((ok) => {
-        if (!ok) error()
-      }, error)
-  }, [state])
   useLayoutEffect(() => {
     if (pending) {
       go(pending)
       setPending('')
     }
   }, [pending, columns])
-  const update = (fn: (columns: Column[]) => Column[]) =>
-    setState((s) => ({
-      ...s,
-      decks: s.decks.map((d) => (d.id === s.active ? { ...d, columns: fn(d.columns) } : d)),
-    }))
   const getElement = (key: string) => document.getElementById('col-' + key)
   const feed = (key: string) => document.getElementById('feed-' + key)
   function go(key: string, keyboard = false) {
@@ -477,16 +497,8 @@ function App({ boot }: { boot: Boot }) {
       else command(key, 'focus')
     }
   }
-  function closePanel(panel: Panel) {
-    if (panel.mode === 'login' || panel.mode === 'setup')
-      void window.deck
-        .tools('cancel-login')
-        .catch(() => notify(t('ログイン情報を消去できませんでした', 'Could not clear login data')))
-    removePanel(panel)
-  }
   function login() {
     if (loginPanel) return setPanel(loginPanel)
-    setPage('login', { error: '', loading: '1', location: '', methods: [] })
     setPanel({
       mode: 'login',
       profile: {
@@ -499,22 +511,23 @@ function App({ boot }: { boot: Boot }) {
     })
   }
   function compose(reply?: Post) {
-    const composer = panels.find((p) => p.key === 'compose')
-    if (composer) return composer.win.focus()
     if (!offline && prefs.outsideCompose) {
       void window.deck.link(composeUrl)
       return
     }
-    setPage('compose', { error: '', location: '' })
     setPanel({ mode: 'compose', profile: postingAccount, deck: deck.id, primary: deck.primary, reply })
   }
   function search(text = '', prior = false, url = '', who = profile.id) {
     const q = url ? new URL(url).searchParams.get('q') || text : text
     const isLatest = url ? new URL(url).searchParams.get('f') === 'live' : true
-    setQuery(q)
-    setLatest(isLatest)
-    setPage('search', { location: '', error: '' })
-    setPanel({ mode: 'search', profile: who, url: url || (q ? xUrl(q) || queryUrl(q, true) : ''), prior })
+    setPanel({
+      mode: 'search',
+      profile: who,
+      url: url || (q ? xUrl(q) || queryUrl(q, true) : ''),
+      prior,
+      query: q,
+      latest: isLatest,
+    })
   }
   function quickSearch() {
     const q = quickText.trim()
@@ -528,42 +541,26 @@ function App({ boot }: { boot: Boot }) {
     searchInput.current?.blur()
   }
   function searchOptions() {
-    setQuery(quickText.trim())
-    setLatest(true)
-    setPanel({ mode: 'search', profile: profile.id, url: '' })
+    setPanel({ mode: 'search', profile: profile.id, url: '', query: quickText.trim() })
   }
-  function saveDecks(decks: Deck[], active: string) {
-    setState({ ...state, decks, active })
-    if (expanded) command(expanded, 'escape')
-    setExpanded('')
-    setFocus('')
-    setResults(null)
+  async function navigate(id: string, separate = false) {
     setNavigation('columns')
     if (!sidebar) setPreview(false)
-    surface.current?.scrollTo({ left: 0 })
-    removePanel({ mode: 'decks' })
+    await window.deck.navigate(id, separate)
+    if (panel?.mode === 'decks') closePanel()
   }
-  function selectAccount(primary: string) {
-    setState((s) => ({
-      ...s,
-      decks: s.decks.map((d) => (d.id === s.active ? { ...d, primary, lastPoster: undefined } : d)),
-    }))
+  function selectAccount(id: string) {
+    void change({ type: 'primary', id })
   }
   function add(column: Column, remember = true) {
-    setState((s) => ({
-      ...s,
-      decks: s.decks.map((d) => (d.id === s.active ? { ...d, columns: [...d.columns, column] } : d)),
-      searches: remember ? savedSearch(column.url, s.searches) : s.searches,
-    }))
-    setExpanded('')
-    setPending(column.id)
+    return change({ type: 'add-column', column, remember })
   }
   function addLink(url: string, who = profile, remember = true) {
     if (!xUrl(url)) {
       notify(t('X の URL を指定してください', 'Enter a valid X link'))
       return
     }
-    add(makeColumn(who, 'url', prefs.defaults, xUrl(url)), remember)
+    return add(makeColumn(who, 'url', prefs.defaults, xUrl(url)), remember)
   }
   async function drop(e: React.DragEvent) {
     e.preventDefault()
@@ -575,8 +572,7 @@ function App({ boot }: { boot: Boot }) {
   function shift(key: string, to: number) {
     const from = columns.findIndex((c) => c.id === key)
     if (to < 0 || to >= columns.length || from < 0 || to === from) return
-    update((cols) => move(cols, from, to))
-    setPending(key)
+    void change({ type: 'move-column', id: key, to })
   }
   function boundary(x: number, y: number) {
     const node = surface.current!
@@ -683,8 +679,7 @@ function App({ boot }: { boot: Boot }) {
     widePostText: prefs.widePostText,
     overlay: prefs.mediaViewer,
     prior: prefs.prior ? (q) => search(q, true) : undefined,
-    react: (p, a) =>
-      setPosts((posts) => posts.map((item) => (item.id === p.id ? { ...item, [a]: !item[a] } : item))),
+    react: (p, action) => void window.deck.demo(p, action),
     reply: (p) => compose(p),
     zoom: (src) => setPanel({ mode: 'picture', src }),
     search: (q) => search(q),
@@ -699,12 +694,13 @@ function App({ boot }: { boot: Boot }) {
     },
   }
   function keyboard(action: string, key = current?.id, panel?: Panel) {
+    if (action === 'quit') return void window.deck.tools('quit')
     if (action === 'escape') {
       if (grab) {
         stopDrag()
         return
       }
-      if (panel) closePanel(panel)
+      if (panel) closePanel()
       else if (document.activeElement === searchInput.current) {
         searchInput.current?.blur()
         setResults(null)
@@ -786,7 +782,22 @@ function App({ boot }: { boot: Boot }) {
     }
   }
   function signal({ key, type, value = '', profile: who }: Signal) {
-    const panel = panels.find((entry) => entry.key === key)?.panel
+    const target = panel && keyOf(panel) === key ? panel : undefined
+    if (type === 'reveal-column') {
+      if (expanded) command(expanded, 'escape')
+      setExpanded('')
+      setPending(key)
+      return
+    }
+    if (type === 'demo-post') {
+      const home = columns.find((c) => c.kind === 'home')
+      if (home) {
+        go(home.id)
+        feed(home.id)?.scrollTo({ top: 0 })
+      } else void add(makeColumn(demo, 'home', prefs.defaults))
+      notify(t('デモのホームに追加しました', 'Added to demo home'))
+      return
+    }
     if (type === 'captionDoubleClick') {
       if (toolbar) void window.deck.tools('maximize')
     } else if (type === 'caption') {
@@ -802,43 +813,35 @@ function App({ boot }: { boot: Boot }) {
         t('再読み込みに失敗したため、元の表示を残しました', 'Reload failed. The previous page is still visible.'),
       )
     else if (type === 'clearFailed') notify(t('ログイン情報を消去できませんでした', 'Could not clear login data'))
-    else if (type === 'auth-options' && panel?.mode === 'login' && who === panel.profile.id) {
+    else if (type === 'auth-options' && target?.mode === 'login' && who === target.profile.id) {
       const methods = value.split(',').filter((v) => v && v !== 'prompt')
       setPage('login', { methods })
-      if (value.startsWith('prompt,') && !panel.prompted && methods.length)
-        setPanel({ ...panel, choose: true, prompted: true })
+      if (value.startsWith('prompt,') && !target.prompted && methods.length)
+        setPanel({ ...target, choose: true, prompted: true })
     } else if (type === 'avatar' && who) {
       const [handle, src] = value.split(' ')
       const id = who + '/' + handle
       setAvatars((old) => (old[id] === src ? old : { ...old, [id]: src }))
     } else if (type === 'identity') {
       if (!isHandle(value)) return
-      if (panel?.mode === 'login' && panel.profile.id === who) {
+      if (target?.mode === 'login' && target.profile.id === who) {
         setPanel({
           mode: 'setup',
-          profile: { ...panel.profile, name: '@' + value, handle: value, badge: value.slice(0, 1).toUpperCase() },
+          profile: { ...target.profile, name: '@' + value, handle: value, badge: value.slice(0, 1).toUpperCase() },
         })
       } else if (state.profiles.some((p) => p.id === who && p.handle !== value)) {
-        setState((s) => ({ ...s, profiles: s.profiles.map((p) => (p.id === who ? { ...p, handle: value } : p)) }))
+        void change({ type: 'profile', id: who!, patch: { handle: value } })
       }
-    } else if (type === 'key') keyboard(value, key, panel)
+    } else if (type === 'key') keyboard(value, key, target)
     else if (type === 'focus' && columns.some((c) => c.id === key)) setFocus(key)
     else if (type === 'wheel' && !expanded) surface.current?.scrollBy({ left: +value })
     else if (type === 'edge') edge(key, value)
     else if (type === 'expand') {
       if (value === '1') setExpanded(key)
       else if (expanded === key) setExpanded('')
-    } else if (type === 'close' && panel?.mode === 'compose' && panel.profile === who) {
+    } else if (type === 'close' && target?.mode === 'compose' && target.profile === who) {
       // A draft can outlive a deck switch or an explicit account change.
-      setState((s) => ({
-        ...s,
-        decks: s.decks.map((d) =>
-          d.id === panel.deck && d.primary === panel.primary
-            ? { ...d, lastPoster: s.prefs.reset || who === d.primary ? undefined : who }
-            : d,
-        ),
-      }))
-      removePanel(panel)
+      void change({ type: 'posted', deck: target.deck, primary: target.primary, profile: who }).then(closePanel)
     } else if (type === 'drop') addLink(value, account(state, who!))
     else if (type === 'post-search') search(value, false, queryUrl(value, true), who)
     else if (type === 'prior') search('', true, value, who)
@@ -868,7 +871,7 @@ function App({ boot }: { boot: Boot }) {
     const key = keyAction(e, edit)
     if (
       !key ||
-      (panel && key !== 'escape' && panel.mode !== 'compose') ||
+      (panel && key !== 'escape' && key !== 'quit' && panel.mode !== 'compose') ||
       (offline && panel?.mode === 'compose' && key === 'submit')
     )
       return
@@ -876,7 +879,7 @@ function App({ boot }: { boot: Boot }) {
     keyboard(key, undefined, panel)
   }
   useEffect(() => {
-    const listener = (e: KeyboardEvent) => onKey(e)
+    const listener = (e: KeyboardEvent) => onKey(e, panel)
     window.addEventListener('keydown', listener)
     return () => window.removeEventListener('keydown', listener)
   })
@@ -921,7 +924,7 @@ function App({ boot }: { boot: Boot }) {
     )
   }
   function renderPanel(panel: Panel) {
-    const close = () => closePanel(panel)
+    const close = closePanel
     switch (panel.mode) {
       case 'add':
         return (
@@ -930,40 +933,31 @@ function App({ boot }: { boot: Boot }) {
             close={close}
             selected={account(state, panel.profile)}
             setProfile={(profile) => setPanel({ ...panel, profile })}
-            add={(c) => {
-              add(c)
-              close()
+            add={async (c) => {
+              if (await add(c)) close()
             }}
           />
         )
       case 'decks':
-        return <Decks state={state} close={close} save={saveDecks} />
+        return <Decks state={state} close={close} change={change} navigate={navigate} open={open} />
       case 'edit': {
         const c = columns.find((c) => c.id === panel.column)
         return c ? (
           <EditColumn
             column={{ ...c, url: columnUrl(c, account(state, c.profile)) }}
             profiles={state.profiles}
-            current={page(c.id).location}
+            current={panel.current}
             close={close}
             position={columns.indexOf(c)}
             count={columns.length}
-            save={(v) => {
-              update((cols) => cols.map((o) => (o.id === v.id ? v : o)))
-              close()
-              setPending(v.id)
+            save={async (patch) => {
+              if (await change({ type: 'edit-column', id: c.id, patch })) close()
             }}
-            duplicate={(v) => {
-              const copy = { ...v, id: id() }
-              update((cols) => cols.toSpliced(cols.findIndex((o) => o.id === c.id) + 1, 0, copy))
-              setExpanded('')
-              close()
-              setPending(copy.id)
+            duplicate={async (v) => {
+              if (await change({ type: 'add-column', column: { ...v, id: id() }, after: c.id })) close()
             }}
-            remove={() => {
-              update((cols) => cols.filter((o) => o.id !== c.id))
-              setExpanded('')
-              close()
+            remove={async () => {
+              if (await change({ type: 'remove-column', id: c.id })) close()
             }}
             shift={(delta) => shift(c.id, columns.indexOf(c) + delta)}
           />
@@ -979,7 +973,7 @@ function App({ boot }: { boot: Boot }) {
         return (
           <Settings
             state={state}
-            setState={setState}
+            change={change}
             close={close}
             login={login}
             storage={() => setPanel({ mode: 'storage' })}
@@ -1040,10 +1034,10 @@ function App({ boot }: { boot: Boot }) {
           <Setup
             profile={{ ...panel.profile, snoozedTopics: prefs.defaultSnoozedTopics }}
             close={close}
-            done={(p, openColumns) => {
-              setState((s) => register(s, p))
-              removePanel(panel)
-              if (openColumns) setPanel({ mode: 'add', profile: p.id })
+            done={async (p, openColumns) => {
+              if (!(await change({ type: 'register', profile: p }))) return
+              if (openColumns) await window.deck.panel({ mode: 'add', profile: p.id })
+              close()
             }}
           />
         )
@@ -1052,7 +1046,7 @@ function App({ boot }: { boot: Boot }) {
           <DemoCompose
             reply={panel.reply}
             close={close}
-            send={(body, image) => {
+            send={async (body, image) => {
               const post: Post = {
                 id: id(),
                 name: demo.name,
@@ -1063,14 +1057,8 @@ function App({ boot }: { boot: Boot }) {
                 body,
                 image,
               }
-              setPosts([post, ...posts])
+              await window.deck.demo(post)
               close()
-              const home = columns.find((c) => c.kind === 'home')
-              if (home) {
-                go(home.id)
-                feed(home.id)?.scrollTo({ top: 0 })
-              } else add(makeColumn(demo, 'home', prefs.defaults))
-              notify(t('デモのホームに追加しました', 'Added to demo home'))
             }}
           />
         ) : (
@@ -1098,7 +1086,9 @@ function App({ boot }: { boot: Boot }) {
       case 'search': {
         const url = panel.url
         const displayUrl = page('search').location || url
-        const changed = () => setPanel({ ...panel, url: '' })
+        // Only a search opened from outside should replace the user's text.
+        const update = (patch: Partial<typeof panel>) => setPanel({ ...panel, query: undefined, ...patch })
+        const changed = () => update({ url: '' })
         return (
           <Modal
             title={t('検索', 'Search')}
@@ -1110,14 +1100,13 @@ function App({ boot }: { boot: Boot }) {
                   <Profiles
                     items={state.profiles}
                     value={panel.profile}
-                    change={(profile) => setPanel({ ...panel, profile })}
+                    change={(profile) => update({ profile })}
                   />
                   <div className="grow" />
                   <button
                     className="primary"
-                    onClick={() => {
-                      addLink(displayUrl, account(state, panel.profile), !panel.prior)
-                      close()
+                    onClick={async () => {
+                      if (await addLink(displayUrl, account(state, panel.profile), !panel.prior)) close()
                     }}
                   >
                     <Plus size={16} />
@@ -1133,7 +1122,7 @@ function App({ boot }: { boot: Boot }) {
                 e.preventDefault()
                 if (!query.trim()) return
                 setPage('search', { location: '', error: '' })
-                setPanel({ ...panel, url: xUrl(query) || queryUrl(query, latest) })
+                update({ url: xUrl(query) || queryUrl(query, latest) })
               }}
             >
               <input
@@ -1152,7 +1141,7 @@ function App({ boot }: { boot: Boot }) {
                   setLatest(e.target.value === 'live')
                   if (url) {
                     setPage('search', { location: '' })
-                    setPanel({ ...panel, url: xUrl(query) || queryUrl(query, e.target.value === 'live') })
+                    update({ url: xUrl(query) || queryUrl(query, e.target.value === 'live') })
                   }
                 }}
               >
@@ -1199,7 +1188,7 @@ function App({ boot }: { boot: Boot }) {
                       <IconButton
                         icon={Trash2}
                         label={t('削除', 'Delete')}
-                        onClick={() => setState({ ...state, searches: state.searches.filter((s) => s !== u) })}
+                        onClick={() => change({ type: 'forget-search', url: u })}
                       />
                     </div>
                   ))}
@@ -1323,11 +1312,7 @@ function App({ boot }: { boot: Boot }) {
               `自動更新を開始（${enableSeconds} 秒ごと）`,
               `Enable auto refresh every ${enableSeconds} seconds`,
             )}
-            onClick={() =>
-              update((cols) =>
-                cols.map((item) => (item.id === c.id ? { ...item, refreshSeconds: enableSeconds } : item)),
-              )
-            }
+            onClick={() => change({ type: 'edit-column', id: c.id, patch: { refreshSeconds: enableSeconds } })}
           />
         )}
         {enlarged && (
@@ -1359,7 +1344,7 @@ function App({ boot }: { boot: Boot }) {
           icon={SlidersHorizontal}
           size={17}
           label={t('カラム設定', 'Column settings')}
-          onClick={() => setPanel({ mode: 'edit', column: c.id })}
+          onClick={() => setPanel({ mode: 'edit', column: c.id, current: p.location })}
         />
       </div>
     )
@@ -1488,6 +1473,18 @@ function App({ boot }: { boot: Boot }) {
   const settingsTitle = t('設定', 'Settings')
   const reloadTitle = t('全カラムを更新', 'Reload all')
   const addPanel = () => setPanel({ mode: 'add', profile: profile.id })
+  const message = toast && (
+    <div className="toast" role="status">
+      {toast}
+    </div>
+  )
+  if (panel)
+    return (
+      <UiContext.Provider value={{ en, avatars }}>
+        {renderPanel(panel)}
+        {message}
+      </UiContext.Provider>
+    )
   return (
     <UiContext.Provider value={{ en, avatars }}>
       <div
@@ -1602,7 +1599,7 @@ function App({ boot }: { boot: Boot }) {
                       ? t('操作バーを自動で隠す', 'Auto-hide toolbar')
                       : t('操作バーを常に表示', 'Pin toolbar')
                 }
-                onClick={() => setState((s) => ({ ...s, prefs: { ...s.prefs, pinToolbar: !s.prefs.pinToolbar } }))}
+                onClick={() => change({ type: 'preferences', patch: { pinToolbar: !prefs.pinToolbar } })}
               />
               {info.win && (
                 <div className="window-buttons">
@@ -1702,7 +1699,7 @@ function App({ boot }: { boot: Boot }) {
                       }
                       onClick={() => {
                         setPreview(preferNarrow && !pinned)
-                        setState((s) => ({ ...s, prefs: { ...s.prefs, narrowSidebar: !s.prefs.narrowSidebar } }))
+                        void change({ type: 'window', patch: { narrowSidebar: !preferNarrow } })
                       }}
                     />
                   </>
@@ -1748,19 +1745,37 @@ function App({ boot }: { boot: Boot }) {
               )}
               {navigation === 'decks' ? (
                 <nav className="rail-nav" aria-label={t('デッキ', 'Decks')}>
-                  {state.decks.map((d) => (
-                    <button
-                      key={d.id}
-                      aria-current={d.id === state.active ? 'page' : undefined}
-                      onClick={() => saveDecks(state.decks, d.id)}
-                    >
-                      <span>{d.title || t('メインデッキ', 'Main deck')}</span>
-                      {d.id === state.active && <Check size={16} />}
-                    </button>
-                  ))}
+                  {state.decks.map((d) => {
+                    const title = d.title || t('メインデッキ', 'Main deck')
+                    const active = d.id === state.active
+                    const opened = open.includes(d.id)
+                    return (
+                      <div className="deck-row" key={d.id}>
+                        <button aria-current={active ? 'page' : undefined} onClick={() => navigate(d.id)}>
+                          <span>{title}</span>
+                          {active && <Check size={16} />}
+                        </button>
+                        {!active && (
+                          <IconButton
+                            icon={opened ? BringToFront : AppWindow}
+                            label={
+                              opened
+                                ? t(title + ' を前面に表示', 'Bring ' + title + ' to front')
+                                : t(title + ' を別ウィンドウで開く', 'Open ' + title + ' in a new window')
+                            }
+                            onClick={() => navigate(d.id, true)}
+                          />
+                        )}
+                      </div>
+                    )
+                  })}
                   <button onClick={() => setPanel({ mode: 'decks' })}>
                     <SettingsIcon size={16} />
                     {t('デッキの管理', 'Manage decks')}
+                  </button>
+                  <button onClick={() => window.deck.tools('quit')}>
+                    <Power size={16} />
+                    {t('すべてのウィンドウを終了', 'Quit TimelineDeck')}
                   </button>
                 </nav>
               ) : navigation === 'add' ? (
@@ -1953,26 +1968,7 @@ function App({ boot }: { boot: Boot }) {
             )}
           </section>
         )}
-        {panels.map((entry) => (
-          <PanelContents
-            key={entry.key}
-            entry={entry}
-            en={en}
-            dark={dark}
-            fontSize={prefs.fontSize}
-            close={() => closePanel(entry.panel)}
-            keydown={(e) => onKey(e, entry.panel)}
-          >
-            {renderPanel(entry.panel)}
-          </PanelContents>
-        ))}
-        {toast &&
-          createPortal(
-            <div className="toast" role="status">
-              {toast}
-            </div>,
-            panels.find((p) => p.key === 'settings')?.body || document.body,
-          )}
+        {message}
       </div>
     </UiContext.Provider>
   )
@@ -1981,6 +1977,10 @@ const root = createRoot(document.getElementById('root')!)
 window.deck
   .boot()
   .then((boot) => {
+    if (boot.panel) {
+      window.name = 'deck-' + keyOf(boot.panel)
+      document.getElementById('root')!.className = 'panel-window'
+    }
     if (!boot.info.setup) return root.render(<App boot={boot} />)
     const en = boot.state.prefs.language === 'en' || (boot.state.prefs.language === 'system' && boot.info.english)
     document.documentElement.lang = en ? 'en' : 'ja'

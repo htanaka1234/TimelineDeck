@@ -89,15 +89,14 @@ try {
       })
     })
   }, profile.id)
-  assert.ok(await page.evaluate((s) => window.deck.save(s), state))
+  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
   await page.reload()
   await page.waitForSelector('#web-' + notices.id)
   const guest = (col, expr) =>
     app.evaluate(
       ({ BrowserWindow }, [url, code]) => {
-        const wc = BrowserWindow.getAllWindows()
-          .find((w) => !w.getParentWindow())
-          .contentView.children.map((v) => v.children[0]?.webContents)
+        const wc = globalThis.testDeck.contentView.children
+          .map((v) => v.children[0]?.webContents)
           .find((w) => w?.getURL() === url)
         if (!wc || wc.isLoading()) return null
         return wc.executeJavaScript(code)
@@ -231,9 +230,7 @@ try {
   watched.decks[0].columns = [inbox, source, separate, disabled]
   await app.evaluate(
     ({ session, BrowserWindow }, ids) => {
-      BrowserWindow.getAllWindows()
-        .find((w) => !w.getParentWindow())
-        .setContentSize(1400, 700)
+      globalThis.testDeck.setContentSize(1400, 700)
       for (const id of ids) {
         const visits = new Map()
         session.fromPartition('persist:deck-' + id).protocol.handle('https', (req) => {
@@ -258,7 +255,7 @@ try {
     },
     [a.id, b.id],
   )
-  assert.ok(await page.evaluate((s) => window.deck.save(s), watched))
+  assert.ok(await page.evaluate((s) => window.deck.seed(s), watched))
   await page.reload()
   await page.waitForSelector('#web-' + inbox.id)
   // Read the displayed page's revision synchronously. An asynchronous
@@ -266,7 +263,7 @@ try {
   const visits = () =>
     app.evaluate(
       ({ BrowserWindow }, urls) => {
-        const hosts = BrowserWindow.getAllWindows().find((w) => !w.getParentWindow()).contentView.children
+        const hosts = globalThis.testDeck.contentView.children
         const contents = hosts.filter((v) => v.getVisible()).map((v) => v.children[0]?.webContents)
         return urls.map((url) => Number(contents.find((w) => w?.getURL() === url)?.getTitle()))
       },

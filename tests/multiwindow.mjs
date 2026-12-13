@@ -1,0 +1,311 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { _electron } from 'playwright-core'
+import { defaults, id, initialState, makeColumn, queryUrl, register } from '../src/model.ts'
+import { paintHiddenWindow, panelWindow, until, setIdleSeconds } from './windows.mjs'
+
+const executablePath = process.argv.includes('--packaged')
+  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
+  : undefined
+const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
+const dir = await mkdtemp(path.resolve('.test-windows-'))
+const file = path.join(dir, 'deck.json')
+console.log('Profile:', dir)
+const state = initialState()
+const first = state.decks[0]
+first.title = '日常'
+state.prefs = { ...state.prefs, pinSidebar: true, pinToolbar: true }
+const second = { id: id(), title: '仕事', primary: '', columns: [] }
+state.decks.push(second)
+await writeFile(file, JSON.stringify(state))
+const launch = async () => {
+  const app = await _electron.launch({
+    executablePath,
+    args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
+    env,
+  })
+  const page = await app.firstWindow()
+  assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir)
+  await setIdleSeconds(app, 0)
+  await paintHiddenWindow(app, page)
+  await page.waitForSelector('.app')
+  return { app, page }
+}
+const button = (page, name) => page.getByRole('button', { name, exact: true })
+const boot = (page) => page.evaluate(() => window.deck.boot())
+async function deckPage(app, deck) {
+  let found
+  await until(async () => {
+    for (const page of app.windows()) {
+      if (
+        page.isClosed() ||
+        !(await page
+          .locator('.app')
+          .count()
+          .catch(() => 0))
+      )
+        continue
+      if ((await boot(page)).state.active === deck.id) {
+        found = page
+        return true
+      }
+    }
+  }, 'Missing deck ' + deck.title)
+  return found
+}
+async function another(page, deck, opened = false) {
+  await page.locator('.deck-select').click()
+  await button(page, deck.title + (opened ? ' を前面に表示' : ' を別ウィンドウで開く')).click()
+}
+async function close(page) {
+  await Promise.all([page.waitForEvent('close'), page.close()])
+}
+const boundsA = { x: 18, y: 12, width: 822, height: 592 }
+const boundsB = { x: 54, y: 39, width: 794, height: 570 }
+const setBounds = async (app, page, box) =>
+  (await app.browserWindow(page)).evaluate((win, box) => {
+    if (win.isMaximized()) win.unmaximize()
+    win.setBounds(box)
+  }, box)
+const position = async (app, page) => (await app.browserWindow(page)).evaluate((win) => win.getBounds())
+const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON.parse)
+{
+  const { app, page } = await launch()
+  try {
+    await setBounds(app, page, boundsA)
+    await another(page, second)
+    const work = await deckPage(app, second)
+    await setBounds(app, work, boundsB)
+    await another(page, second, true)
+    await work.locator('.deck-select').click()
+    await button(work, first.title).click()
+    assert.equal((await boot(work)).state.active, second.id)
+    assert.equal(app.windows().length, 2)
+    // Both renderers may have the same old snapshot. Only their own deltas should be committed.
+    const apply = (page, id, patch) =>
+      page.evaluate(([id, patch]) => window.deck.change(id, { type: 'window', patch }), [id, patch])
+    assert.deepEqual(
+      await Promise.all([
+        apply(page, first.id, { alwaysOnTop: true }),
+        apply(work, second.id, { narrowSidebar: true, pinSidebar: false }),
+      ]),
+      [true, true],
+    )
+    await work.mouse.move(560, 340)
+    await work.waitForSelector('#navigation.narrow')
+    await page.waitForSelector('#navigation:not(.narrow)')
+    const pinned = async (page) => (await app.browserWindow(page)).evaluate((win) => win.isAlwaysOnTop())
+    assert.ok(await pinned(page))
+    assert.ok(!(await pinned(work)))
+    await button(page, '設定').click()
+    const settings = await panelWindow(app, 'settings')
+    await work.locator('#navigation').hover()
+    await button(work, '設定').click()
+    await until(
+      async () => (await boot(settings)).state.active === second.id,
+      'Settings did not follow its caller',
+    )
+    assert.ok(await pinned(settings))
+    assert.equal(app.windows().length, 3)
+    await until(
+      async () => !(await settings.getByRole('switch', { name: '常に手前に表示' }).isChecked()),
+      'Wrong on-top preference for second deck',
+    )
+    await page.keyboard.press('Control+n')
+    const draft = await panelWindow(app, 'compose')
+    await draft.locator('textarea').fill('残す下書き')
+    await work.keyboard.press('Control+n')
+    assert.equal(app.windows().length, 4)
+    await Promise.all(
+      [page, work].map(async (target, i) => {
+        await target.locator('.searchbox input').fill('検索' + i)
+        await button(target, '詳細検索と保存済み検索').click()
+      }),
+    )
+    await until(
+      async () =>
+        (await Promise.all(app.windows().map((p) => p.locator('.search-form').count()))).filter(Boolean).length ===
+        2,
+      'Expected two independent searches',
+    )
+    const searches = app.windows().filter((p) => p !== settings && p !== draft && p !== work && p !== page)
+    assert.deepEqual(
+      (await Promise.all(searches.map((p) => p.locator('.search-form input').inputValue()))).sort(),
+      ['検索0', '検索1'],
+    )
+    await Promise.all(
+      searches.map(async (search) => {
+        await search.locator('.search-form button').click()
+        await Promise.all([search.waitForEvent('close'), button(search, 'カラムに追加').click()])
+      }),
+    )
+    const updated = (await boot(page)).state
+    assert.deepEqual(
+      updated.decks.map((d) => new URL(d.columns.at(-1).url).searchParams.get('q')),
+      ['検索0', '検索1'],
+    )
+    assert.equal(updated.searches.length, 2)
+    assert.equal(updated.decks[0].alwaysOnTop, true)
+    assert.equal(updated.decks[1].pinSidebar, false)
+    await close(page)
+    assert.equal(await draft.locator('textarea').inputValue(), '残す下書き')
+    assert.ok(!settings.isClosed())
+    assert.equal((await boot(work)).state.decks.length, 2)
+    await work.locator('#navigation').hover()
+    await another(work, first)
+    const recreated = await deckPage(app, first)
+    assert.deepEqual(await position(app, recreated), boundsA)
+    assert.equal(await recreated.locator('.column').count(), 5)
+    assert.ok(await pinned(recreated))
+    await close(draft)
+    await close(settings)
+    await work.evaluate(() => window.deck.tools('maximize'))
+    await work.waitForSelector('.app.maximized')
+    console.log(
+      'Independent deck windows, concurrent column additions, unique settings and a surviving draft passed',
+    )
+  } finally {
+    await app.close()
+  }
+}
+const saved = await snapshot()
+assert.deepEqual(new Set(saved.open), new Set([first.id, second.id]))
+assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
+{
+  const { app } = await launch()
+  try {
+    const daily = await deckPage(app, first)
+    const work = await deckPage(app, second)
+    await work.waitForSelector('#navigation.narrow')
+    await work.waitForSelector('.app.maximized')
+    await work.evaluate(() => window.deck.tools('maximize'))
+    await work.waitForSelector('.app:not(.maximized)')
+    assert.deepEqual(await position(app, work), boundsB)
+    assert.deepEqual(await position(app, daily), boundsA)
+    await close(work)
+    await until(
+      async () => (await snapshot()).open.length === 1,
+      'Closing a deck did not save the remaining open window',
+    )
+    assert.deepEqual((await snapshot()).open, [first.id])
+    console.log(
+      'Closing one deck, preserving its definition and restoring both normal and maximized bounds passed',
+    )
+
+    // A local protocol fixture exercises real session.webRequest without a login.
+    const profile = { id: id(), handle: 'sample', name: 'Sample', badge: 'S', color: '#3388cc' }
+    const online = register(initialState(), profile)
+    const column = (term) => makeColumn(profile, 'url', defaults, queryUrl(term, true))
+    online.prefs = { ...online.prefs, pinSidebar: true, pinToolbar: true }
+    const left = online.decks[0]
+    left.columns = [column('one')]
+    const inbox = makeColumn(profile, 'notifications', { ...defaults, refreshSeconds: 300 })
+    const right = { ...left, id: id(), title: '共有', columns: [column('two'), inbox] }
+    online.decks.push(right)
+    await app.evaluate(({ session }, id) => {
+      const ses = session.fromPartition('persist:deck-' + id)
+      ses.protocol.handle('https', (req) => {
+        const url = new URL(req.url)
+        if (url.origin !== 'https://x.com') return new Response('', { status: 403 })
+        if (url.pathname.endsWith('/SearchTimeline')) {
+          const remaining = url.searchParams.get('remaining')
+          return new Response('ok', {
+            headers:
+              remaining === null
+                ? {}
+                : {
+                    'X-Rate-Limit-Limit': '50',
+                    'X-Rate-Limit-Remaining': remaining,
+                    'X-Rate-Limit-Reset': String(Math.ceil(Date.now() / 1000) + 120),
+                  },
+          })
+        }
+        return new Response(
+          '<!DOCTYPE html><header role="banner"><a href="/notifications" data-testid="AppTabBar_Notifications_Link"><span></span></a></header><main style="height:2300px"><article data-testid="tweet">Fixture</article></main>',
+          { headers: { 'Content-Type': 'text/html' } },
+        )
+      })
+    }, profile.id)
+    assert.ok(await daily.evaluate((s) => window.deck.seed(s), online))
+    await daily.reload()
+    await daily.locator('#web-' + left.columns[0].id).waitFor()
+    await another(daily, right)
+    const other = await deckPage(app, right)
+    const bar = (page) => page.locator('.column > .reload-progress').first()
+    const ready = async (page) =>
+      bar(page)
+        .getAttribute('data-paused')
+        .then((v) => v === 'false')
+    const max = async (page) => Number(await bar(page).getAttribute('max'))
+    const guest = async (deck, code) =>
+      app.evaluate(
+        ({ webContents }, [url, code]) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          return wc?.executeJavaScript(code)
+        },
+        [deck.columns[0].url, code],
+      )
+    await until(async () => (await ready(daily)) && (await ready(other)), 'Timelines did not start')
+    await guest(left, 'localStorage.setItem("marker","shared")')
+    await until(
+      async () => (await guest(right, 'localStorage.getItem("marker")')) === 'shared',
+      'Storage was not shared across deck windows',
+    )
+    const inboxId = () =>
+      app.evaluate(
+        ({ webContents }, url) => webContents.getAllWebContents().find((w) => w.getURL() === url)?.id,
+        inbox.url,
+      )
+    await until(inboxId, 'Notification column did not open')
+    const old = await inboxId()
+    await guest(left, 'document.querySelector("header span").textContent="3"')
+    await until(
+      async () => app.evaluate(({ webContents }, id) => !webContents.fromId(id), old),
+      'An unread increase in the other deck did not refresh notifications',
+    )
+    assert.ok(await inboxId())
+    const read = (deck, params = '') =>
+      guest(
+        deck,
+        'fetch("/i/api/graphql/fixture/SearchTimeline' + params + '").then(r=>r.text()).catch(()=>"paused")',
+      )
+    assert.equal(await read(left, '?remaining=2'), 'ok')
+    await until(
+      async () => (await max(daily)) > 200 && (await max(other)) > 200,
+      'Did not combine both decks in the rate budget',
+    )
+    const win = await app.browserWindow(daily)
+    await win.evaluate((w) => {
+      w.emit('minimize')
+    })
+    assert.equal(await read(left), 'paused')
+    assert.equal(await read(right), 'ok')
+    await until(
+      async () => (await max(other)) <= 121 && (await ready(other)),
+      'Minimized window consumed the shared budget',
+    )
+    await win.evaluate((w) => {
+      w.emit('restore')
+    })
+    await until(async () => (await max(other)) > 180 && (await ready(daily)), 'No shared pacing on restoration')
+    assert.equal(await read(right, '?remaining=0'), 'ok')
+    await until(
+      async () => (await bar(daily).getAttribute('title')).includes('制限解除'),
+      'Limit did not propagate',
+    )
+    await close(other)
+    await another(daily, right)
+    const reopened = await deckPage(app, right)
+    await until(
+      async () => (await bar(reopened).getAttribute('title')).includes('制限解除'),
+      'Reopening discarded the rate limit',
+    )
+    assert.equal(await guest(right, 'localStorage.getItem("marker")'), 'shared')
+    console.log(
+      'One shared login session and rate budget survived window recreation. Minimizing affected only the sender.',
+    )
+  } finally {
+    await app.close()
+  }
+}

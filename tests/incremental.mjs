@@ -124,7 +124,7 @@ try {
       )
     })
   }, profile.id)
-  assert.ok(await page.evaluate((state) => window.deck.save(state), state))
+  assert.ok(await page.evaluate((state) => window.deck.seed(state), state))
   await page.reload()
   await page.waitForSelector('.column .web')
   const guest = (col, expr) =>
@@ -325,7 +325,7 @@ try {
   await app.evaluate(() => {
     deckWin.setContentSize(1320, 640)
   })
-  assert.ok(await page.evaluate((state) => window.deck.save(state), state))
+  assert.ok(await page.evaluate((state) => window.deck.seed(state), state))
   await page.reload()
   await page.waitForSelector('#web-' + home.id)
   await until(
@@ -549,7 +549,7 @@ try {
   const saved = make('https://x.com/i/bookmarks', 5)
   state.decks[0].columns = [saved]
   state.prefs.pinSidebar = true
-  assert.ok(await page.evaluate((state) => window.deck.save(state), state))
+  assert.ok(await page.evaluate((state) => window.deck.seed(state), state))
   await page.reload()
   await page.waitForSelector('#web-' + saved.id)
   await until(() => guest(saved, '!!document.body'), 'Bookmarks not ready')

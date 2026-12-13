@@ -1,9 +1,70 @@
-import { app, BrowserWindow, nativeTheme, screen } from 'electron'
-import path from 'node:path'
+import { app, BrowserWindow, screen } from 'electron'
 import fs from 'node:fs'
 import { fitWindow, loadKoffi } from './visibility'
+import type { State } from './model'
 
-export function windowPlacement(file: string) {
+type Position = Electron.Rectangle & { maximized: boolean }
+
+// Keep the open set separate from the deck definitions. Closing a window
+// removes it from the next launch without deleting its deck or last bounds.
+export class WindowPositions {
+  private positions = new Map<string, Position>()
+  open: string[]
+  constructor(
+    private file: string,
+    state: State,
+  ) {
+    this.open = [state.active]
+    try {
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+      if (!Array.isArray(saved.open)) {
+        this.positions.set(state.active, saved)
+        return
+      }
+      const ids = new Set(state.decks.map((d) => d.id))
+      const open = [...new Set<string>(saved.open)].filter((id) => ids.has(id))
+      if (open.length) this.open = open
+      // A demo-only first launch might not have written deck.json yet.
+      else if (!state.profiles.length && saved.open.length === 1 && saved.positions?.[saved.open[0]])
+        this.positions.set(state.active, saved.positions[saved.open[0]])
+      for (const id of ids) if (saved.positions?.[id]) this.positions.set(id, saved.positions[id])
+    } catch {
+      // First launch or an unreadable local placement file.
+    }
+  }
+  remember(id: string, position: Position) {
+    this.positions.set(id, position)
+  }
+  save(open: string[], state: State) {
+    if (!open.length) return
+    this.open = open
+    for (const id of this.positions.keys()) if (!state.decks.some((d) => d.id === id)) this.positions.delete(id)
+    try {
+      const tmp = this.file + '.tmp'
+      fs.writeFileSync(tmp, JSON.stringify({ open, positions: Object.fromEntries(this.positions) }))
+      fs.renameSync(tmp, this.file)
+    } catch {
+      console.warn('Could not save the window positions')
+    }
+  }
+  placement(id: string, origin?: BrowserWindow) {
+    const saved = this.positions.get(id)
+    if (!saved && origin) {
+      const { x, y, width, height } = origin.getBounds()
+      const area = screen.getDisplayMatching(origin.getBounds()).workArea
+      return windowPlacement({
+        x: x + 32,
+        y: y + 32,
+        width: Math.min(width, Math.round(area.width * 0.85)),
+        height: Math.min(height, Math.round(area.height * 0.85)),
+        maximized: false,
+      })
+    }
+    return windowPlacement(saved)
+  }
+}
+
+function windowPlacement(saved?: Position) {
   const primary = screen.getPrimaryDisplay().workArea
   const width = Math.min(1510, primary.width)
   const height = Math.min(952, primary.height)
@@ -14,8 +75,7 @@ export function windowPlacement(file: string) {
     height,
   }
   let maximized = false
-  try {
-    const saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (saved) {
     const { x, y, width, height } = saved
     if ([x, y, width, height].every(Number.isSafeInteger) && width > 0 && height > 0) {
       bounds = fitWindow(
@@ -24,8 +84,6 @@ export function windowPlacement(file: string) {
       )
       maximized = saved.maximized === true
     }
-  } catch {
-    // First launch or an unreadable local placement file.
   }
   return { bounds, maximized }
 }
@@ -56,7 +114,7 @@ function normalBounds(bounds: Electron.Rectangle) {
   }
 }
 
-export function rememberWindow(win: BrowserWindow, file: string) {
+export function rememberWindow(win: BrowserWindow) {
   const windows = process.platform === 'win32'
   const isZoomed = windows
     ? loadKoffi(app.isPackaged).load('user32.dll').func('int IsZoomed(void *hwnd)')
@@ -89,20 +147,17 @@ export function rememberWindow(win: BrowserWindow, file: string) {
     .on('move', changed)
     .on('restore', changed)
   win.once('closed', () => clearTimeout(settle))
-  win.once('close', () => {
-    try {
-      sync()
-      fs.writeFileSync(file, JSON.stringify({ ...normal, maximized }))
-    } catch {
-      console.warn('Could not save the window position')
-    }
-  })
+  function position() {
+    sync()
+    return { ...normal, maximized }
+  }
   function restore(bounds: Electron.Rectangle) {
     win.unmaximize()
     if (windows) win.setBounds(bounds)
     changed()
   }
   return {
+    position,
     isMaximized: () => (win.isMinimized() ? maximized : current()),
     toggle() {
       sync()
@@ -130,8 +185,6 @@ export function rememberWindow(win: BrowserWindow, file: string) {
   }
 }
 
-// Only the local deck renderer can create a panel. X views have their own
-// deny-by-default window handler and never receive the deck's preload API.
 const sizes: Record<string, [number, number]> = {
   settings: [800, 680],
   storage: [660, 700],
@@ -146,95 +199,27 @@ const sizes: Record<string, [number, number]> = {
   picture: [900, 720],
 }
 
-export class PanelWindows {
-  readonly children = new Map<string, BrowserWindow>()
-  constructor(
-    private main: BrowserWindow,
-    test: boolean,
-    onClose: (win: BrowserWindow) => void,
-  ) {
-    const wc = main.webContents
-    wc.setWindowOpenHandler(({ url, frameName }) => {
-      const key = frameName.slice(5)
-      const kind = key.startsWith('edit-') ? 'edit' : key
-      if (url !== 'about:blank' || !frameName.startsWith('deck-') || !Object.hasOwn(sizes, kind))
-        return { action: 'deny' }
-      // Keep account setup and its optional column picker above Settings.
-      const accountFlow = key === 'login' || (key === 'add' && this.children.has('login'))
-      const parent = accountFlow ? (this.children.get('settings') ?? main) : main
-      const bounds = parent.getBounds()
-      const work = screen.getDisplayMatching(bounds).workArea
-      const [w, h] = sizes[kind]
-      const width = Math.min(w, work.width),
-        height = Math.min(h, work.height)
-      const offset = (this.children.size % 5) * 24
-      const x = Math.max(
-        work.x,
-        Math.min(work.x + work.width - width, bounds.x + Math.round((bounds.width - width) / 2) + offset),
-      )
-      const y = Math.max(
-        work.y,
-        Math.min(work.y + work.height - height, bounds.y + Math.round((bounds.height - height) / 2) + offset),
-      )
-      return {
-        action: 'allow',
-        overrideBrowserWindowOptions: {
-          parent,
-          modal: false,
-          frame: false,
-          show: !test,
-          alwaysOnTop: main.isAlwaysOnTop(),
-          x,
-          y,
-          width,
-          height,
-          minWidth: Math.min(width, kind === 'settings' ? 680 : 480),
-          minHeight: Math.min(height, 360),
-          icon: path.join(__dirname, 'app.ico'),
-          backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1218' : '#f4f6f9',
-          webPreferences: {
-            contextIsolation: true,
-            sandbox: true,
-            nodeIntegration: false,
-            webSecurity: true,
-            navigateOnDragDrop: false,
-          },
-        },
-      }
-    })
-    wc.on('did-create-window', (child, { frameName }) => {
-      const key = frameName.slice(5)
-      this.children.set(key, child)
-      if (key === 'settings') {
-        const login = this.children.get('login')
-        if (login && !login.isDestroyed()) login.setParentWindow(child)
-      }
-      child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-      child.webContents.on('will-navigate', (e) => e.preventDefault())
-      if (test) child.webContents.setBackgroundThrottling(false)
-      const detach = () => {
-        if (this.children.get(key) !== child) return
-        this.children.delete(key)
-        if (main.isDestroyed() || child.isDestroyed()) return
-        if (key === 'settings') {
-          for (const panel of child.getChildWindows()) {
-            if (!panel.isDestroyed()) panel.setParentWindow(main)
-          }
-        }
-        onClose(child)
-      }
-      // A popup closed with window.close() can skip the native close
-      // event. Move its dependents before the owner window is destroyed.
-      child.once('close', detach)
-      child.webContents.once('destroyed', detach)
-    })
-  }
-  setOnTop(value: boolean) {
-    this.main.setAlwaysOnTop(value)
-    for (const child of this.children.values()) child.setAlwaysOnTop(value)
-  }
-  get settings() {
-    return this.children.get('storage') || this.children.get('settings') || this.main
+export function panelBounds(kind: string, origin: BrowserWindow, count: number) {
+  if (!Object.hasOwn(sizes, kind)) throw Error('Invalid panel')
+  const bounds = origin.getBounds()
+  const work = screen.getDisplayMatching(bounds).workArea
+  const [w, h] = sizes[kind]
+  const width = Math.min(w, work.width),
+    height = Math.min(h, work.height)
+  const offset = (count % 5) * 24
+  return {
+    x: Math.max(
+      work.x,
+      Math.min(work.x + work.width - width, bounds.x + Math.round((bounds.width - width) / 2) + offset),
+    ),
+    y: Math.max(
+      work.y,
+      Math.min(work.y + work.height - height, bounds.y + Math.round((bounds.height - height) / 2) + offset),
+    ),
+    width,
+    height,
+    minWidth: Math.min(width, kind === 'settings' ? 680 : 480),
+    minHeight: Math.min(height, 360),
   }
 }
 

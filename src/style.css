@@ -390,7 +390,16 @@ aside button > span:not(.badge, .column-kind) {
 .rail-nav [aria-current] {
   color: var(--accent);
 }
-.rail-nav > [aria-current] {
+.deck-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.deck-row button:first-child {
+  flex: 1;
+}
+.rail-nav > [aria-current],
+.deck-row [aria-current] {
   background: var(--tint);
 }
 .rail-nav .add-button,
@@ -631,7 +640,7 @@ aside button > span:not(.badge, .column-kind) {
 .byline b,
 .handle,
 .quick-results strong,
-.switch-deck {
+.switch-deck span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1500,6 +1509,16 @@ footer > span {
 }
 .settings nav button:hover {
   background: var(--over);
+}
+.switch-deck {
+  flex: 1;
+  min-width: 0;
+}
+.switch-deck ~ button {
+  flex-shrink: 0;
+}
+.switch-deck + .link:has(+ .link) {
+  min-width: 126px;
 }
 .settings-body {
   padding: 23px 24px 32px;

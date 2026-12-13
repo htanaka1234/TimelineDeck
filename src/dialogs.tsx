@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { Change } from './workspace'
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,7 +33,6 @@ import {
   type Column,
   type Kind,
   type State,
-  type Deck,
 } from './model'
 import { Avatar, type Post } from './demo'
 
@@ -202,7 +202,7 @@ export function EditColumn({
   profiles: Profile[]
   current?: string
   close: () => void
-  save: (c: Column) => void
+  save: (c: Partial<Column>) => void
   duplicate: (c: Column) => void
   remove: () => void
   shift: (i: number) => void
@@ -210,6 +210,7 @@ export function EditColumn({
   count: number
 }) {
   const t = useText()
+  const [original] = useState(column)
   const [v, set] = useState(column)
   const [confirm, setConfirm] = useState(false)
   const url = xUrl(v.url)
@@ -247,7 +248,19 @@ export function EditColumn({
             <button className="secondary" onClick={close}>
               {t('キャンセル', 'Cancel')}
             </button>
-            <button className="primary" disabled={!valid} onClick={() => save(result())}>
+            <button
+              className="primary"
+              disabled={!valid}
+              onClick={() => {
+                // Preserve changes made from the title bar while this editor was open.
+                const next = result()
+                save(
+                  Object.fromEntries(
+                    Object.entries(next).filter(([field, value]) => value !== original[field as keyof Column]),
+                  ),
+                )
+              }}
+            >
               {t('適用', 'Apply')}
             </button>
           </>
@@ -361,11 +374,15 @@ export function Setup({
 export function Decks({
   state,
   close,
-  save,
+  change,
+  navigate,
+  open,
 }: {
   state: State
   close: () => void
-  save: (decks: Deck[], active: string) => void
+  change: (action: Change) => Promise<boolean>
+  navigate: (deck: string, separate?: boolean) => void
+  open: string[]
 }) {
   const [title, setTitle] = useState('')
   const [edit, setEdit] = useState<string>()
@@ -377,11 +394,19 @@ export function Decks({
         <div className="line" key={d.id}>
           <button
             className={'switch-deck ' + (state.active === d.id ? 'on' : '')}
-            onClick={() => save(state.decks, d.id)}
+            onClick={() => navigate(d.id)}
+            title={d.title || undefined}
           >
-            {d.title || t('メインデッキ', 'Main deck')}
+            <span>{d.title || t('メインデッキ', 'Main deck')}</span>
             <small>{d.columns.length}</small>
           </button>
+          {d.id !== state.active && confirm !== d.id && (
+            <button className="link" onClick={() => navigate(d.id, true)}>
+              {open.includes(d.id)
+                ? t('前面に表示', 'Bring to front')
+                : t('別ウィンドウで開く', 'Open in new window')}
+            </button>
+          )}
           <button
             className="link"
             onClick={() => {
@@ -396,8 +421,9 @@ export function Decks({
               <button
                 className="danger"
                 onClick={() => {
-                  const rest = state.decks.filter((i) => i.id !== d.id)
-                  save(rest, d.id === state.active ? rest[0].id : state.active)
+                  void change({ type: 'remove-deck', id: d.id }).then((ok) => {
+                    if (ok) close()
+                  })
                 }}
               >
                 {t('カラムごと削除', 'Remove with columns')}
@@ -413,12 +439,11 @@ export function Decks({
           e.preventDefault()
           if (!title.trim()) return
           const key = edit || id()
-          save(
-            edit
-              ? state.decks.map((d) => (d.id === edit ? { ...d, title: title.trim() } : d))
-              : [...state.decks, { id: key, title: title.trim(), primary: state.primary, columns: [] }],
-            key,
-          )
+          void change({ type: edit ? 'rename-deck' : 'create-deck', id: key, title: title.trim() }).then((ok) => {
+            if (!ok) return
+            if (edit) close()
+            else navigate(key)
+          })
         }}
       >
         <input

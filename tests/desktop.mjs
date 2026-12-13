@@ -330,6 +330,11 @@ try {
     await page.mouse.up()
     await page.waitForSelector('.column.drag-source', { state: 'detached' })
     if (!cancel) before.splice(to, 0, ...before.splice(from, 1))
+    if (!cancel)
+      await until(
+        async () => (await titles())[to] === before[to],
+        'Reordered column did not reach its destination',
+      )
     assert.deepEqual(await titles(), before)
   }
   await reorderOnRail(1, 3, true)
@@ -404,9 +409,11 @@ try {
   await click('デッキの管理')
   await (await panelWindow(app, 'decks')).getByPlaceholder('デッキ名').fill('仕事')
   await closePanel(app, '作成')
+  await columns.first().waitFor({ state: 'detached' })
   assert.equal(await columns.count(), 0)
   await page.locator('.deck-select').click()
   await click('メインデッキ')
+  await columns.nth(3).waitFor()
   assert.equal(await columns.count(), 4)
   assert.equal(await page.locator('dialog').count(), 0)
   await page.keyboard.press('F9')
@@ -452,11 +459,10 @@ try {
   const stack = () =>
     app.evaluate(({ BrowserWindow }) => {
       const all = BrowserWindow.getAllWindows()
-      const main = all.find((w) => !w.getParentWindow())
       return [
         all.length,
         all.every((w) => w.isAlwaysOnTop()),
-        all.every((w) => w === main || (!w.isModal() && w.getParentWindow() === main)),
+        all.every((w) => !w.isModal() && w.getParentWindow() === null),
       ]
     })
   assert.deepEqual(await stack(), [3, true, true])
@@ -563,16 +569,19 @@ try {
   await page.locator('.add-button').click()
   await snap('add')
   await click('メンション')
+  await until(async () => (await titles()).at(-1) === 'メンション', 'Added column was not displayed')
   assert.equal((await titles()).at(-1), 'メンション')
   await page.keyboard.press('Control+Shift+ArrowLeft')
+  await until(async () => (await titles())[3] === 'メンション', 'Move was not reflected')
   assert.equal((await titles())[3], 'メンション')
   await page.keyboard.press('Control+1')
   await page.keyboard.press('Control+ArrowDown')
   await page.keyboard.press('Control+f')
-  assert.equal(await page.locator('.post.selected .fav.active').count(), 1)
+  await page.locator('.post.selected .fav.active').waitFor()
   await page.locator('.topbar .write').click()
   await (await panelWindow(app, 'compose')).locator('textarea').fill('ローカルでテスト')
   await closePanel(app, 'ポストする', 'compose')
+  await page.getByText('ローカルでテスト', { exact: true }).first().waitFor()
   assert.equal(await page.locator('.post .text').first().textContent(), 'ローカルでテスト')
   await page.keyboard.press('Control+k')
   await page.waitForSelector('.searchbox input:focus')
@@ -684,14 +693,20 @@ try {
   await app.close()
 }
 const saved = JSON.parse(await readFile(path.join(dir, 'deck.json'), 'utf8'))
-const { maximized, ...bounds } = JSON.parse(await readFile(path.join(dir, 'window.json'), 'utf8'))
+const placementFile = path.join(dir, 'window.json')
+async function savedPosition() {
+  const { open, positions } = JSON.parse(await readFile(placementFile, 'utf8'))
+  assert.deepEqual(open, [saved.active])
+  return positions[saved.active]
+}
+const { maximized, ...bounds } = await savedPosition()
 assert.equal(maximized, false)
 assert.equal(saved.searches.length, 1)
 assert.equal(new URL(saved.searches[0]).searchParams.get('q'), '富士山')
 assert.equal(new URL(saved.searches[0]).searchParams.has('f'), false)
 assert.equal(saved.prefs.language, 'en')
 assert.equal(saved.prefs.pinToolbar, true)
-assert.equal(saved.prefs.alwaysOnTop, true)
+assert.equal(saved.decks[0].alwaysOnTop, true)
 assert.equal(saved.prefs.fontSize, 18)
 assert.equal(saved.prefs.defaults.refreshSeconds, 47)
 assert.equal(saved.decks[0].columns[0].refreshSeconds, 60)
@@ -761,9 +776,8 @@ try {
   await again.app.close()
 }
 
-const placementFile = path.join(dir, 'window.json')
 if (process.platform === 'win32') {
-  assert.deepEqual(JSON.parse(await readFile(placementFile, 'utf8')), { ...bounds, maximized: true })
+  assert.deepEqual(await savedPosition(), { ...bounds, maximized: true })
   const restored = await launch()
   try {
     const { page, app, click } = restored
@@ -805,7 +819,7 @@ try {
 } finally {
   await resized.app.close()
 }
-const { maximized: wasMaximized, ...storedFit } = JSON.parse(await readFile(placementFile, 'utf8'))
+const { maximized: wasMaximized, ...storedFit } = await savedPosition()
 if (process.platform === 'win32') {
   assert.equal(wasMaximized, true)
   assert.ok(storedFit.width < fitted.width && storedFit.height < fitted.height)
@@ -822,5 +836,5 @@ try {
 } finally {
   await smaller.app.close()
 }
-assert.deepEqual(JSON.parse(await readFile(placementFile, 'utf8')), adjusted)
+assert.deepEqual(await savedPosition(), adjusted)
 console.log('Offscreen window was fitted to the work area, then resized and saved with its actual state')

@@ -1,4 +1,5 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useState } from 'react'
+import { deckOptions, type Change } from './workspace'
 import {
   UserRound,
   Globe,
@@ -15,7 +16,6 @@ import {
 import { Badge, DisplayFields, IconButton, Modal, ProfileFields, SnoozeTopics, Switch, useText } from './controls'
 import {
   validDisplay,
-  removeProfile,
   type Addon,
   type AddonCommand,
   type State,
@@ -140,7 +140,7 @@ function Addons({ profiles }: { profiles: Profile[] }) {
 }
 export function Settings({
   state,
-  setState,
+  change,
   info,
   close,
   login,
@@ -149,7 +149,7 @@ export function Settings({
   notify,
 }: {
   state: State
-  setState: Dispatch<SetStateAction<State>>
+  change: (action: Change) => Promise<boolean>
   info: Info
   close: () => void
   login: () => void
@@ -165,7 +165,8 @@ export function Settings({
   const [idleMinutes, setIdleMinutes] = useState(String(state.prefs.idleMinutes))
   const [update, setUpdate] = useState('')
   const p = state.prefs
-  const pref = (patch: Partial<Preferences>) => setState((s) => ({ ...s, prefs: { ...s.prefs, ...patch } }))
+  const deck = state.decks.find((d) => d.id === state.active)!
+  const pref = (patch: Partial<Preferences>) => change({ type: 'preferences', patch })
   const tabs = [
     [Globe, t('全般', 'General')],
     [PanelsTopLeft, t('表示', 'Appearance')],
@@ -223,9 +224,9 @@ export function Settings({
           <>
             <Switch
               label={t('常に手前に表示', 'Always on top')}
-              detail={t('タイムラインをほかのアプリの手前に表示します。', 'Keep the timeline above other apps.')}
-              checked={p.alwaysOnTop}
-              change={(alwaysOnTop) => pref({ alwaysOnTop })}
+              detail={t('対象のデッキ', 'Deck') + ' · ' + (deck.title || t('メインデッキ', 'Main deck'))}
+              checked={deckOptions(deck, p).alwaysOnTop}
+              change={(alwaysOnTop) => change({ type: 'window', patch: { alwaysOnTop } })}
             />
             <label className="line">
               <span>
@@ -417,14 +418,9 @@ export function Settings({
                 className="secondary"
                 disabled={!state.profiles.length}
                 onClick={() => {
-                  setState((s) => ({
-                    ...s,
-                    profiles: s.profiles.map((profile) => ({
-                      ...profile,
-                      snoozedTopics: [...s.prefs.defaultSnoozedTopics],
-                    })),
-                  }))
-                  notify(t('全アカウントに適用しました', 'Applied to all accounts'))
+                  void change({ type: 'apply-topics' }).then((ok) => {
+                    if (ok) notify(t('全アカウントに適用しました', 'Applied to all accounts'))
+                  })
                 }}
               >
                 {t('全アカウントに適用', 'Apply to all accounts')}
@@ -454,7 +450,7 @@ export function Settings({
                     <button
                       className="danger"
                       onClick={() => {
-                        setState((s) => removeProfile(s, edit.id))
+                        void change({ type: 'remove-profile', id: edit.id })
                         setEdit(undefined)
                         setDeleting(false)
                       }}
@@ -474,7 +470,8 @@ export function Settings({
                       className="primary"
                       disabled={!edit.name.trim()}
                       onClick={() => {
-                        setState((s) => ({ ...s, profiles: s.profiles.map((p) => (p.id === edit.id ? edit : p)) }))
+                        const { name, badge, color, snoozedTopics } = edit
+                        void change({ type: 'profile', id: edit.id, patch: { name, badge, color, snoozedTopics } })
                         setEdit(undefined)
                       }}
                     >
@@ -503,7 +500,7 @@ export function Settings({
                   <button
                     className={'chip ' + (state.primary === profile.id ? 'on' : '')}
                     aria-pressed={state.primary === profile.id}
-                    onClick={() => setState((s) => ({ ...s, primary: profile.id }))}
+                    onClick={() => change({ type: 'default-profile', id: profile.id })}
                   >
                     {state.primary === profile.id && <Check size={14} />}
                     {t('既定', 'Default')}
@@ -552,7 +549,7 @@ export function Settings({
                 <IconButton
                   label={t('削除', 'Delete')}
                   icon={Trash2}
-                  onClick={() => setState((s) => ({ ...s, searches: s.searches.filter((v) => v !== u) }))}
+                  onClick={() => change({ type: 'forget-search', url: u })}
                 />
               </div>
             ))}

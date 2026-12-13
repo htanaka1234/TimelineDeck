@@ -13,12 +13,10 @@ import {
   type RestorePreview,
 } from './model'
 import { importPreviousSettings, readSettings, prepareStorage, writeSettings } from './storage'
-import { Extensions } from './extensions'
-import { isSystemIdle, Views } from './views'
-import { PanelWindows, rememberWindow, windowPlacement } from './windows'
+import { isSystemIdle } from './views'
+import { Desktop, index, localWindow, type Surface } from './desktop'
 import { fetchBytes, githubRepo, portableAsset, unpackPortable } from './archive'
 
-const index = path.join(__dirname, 'index.html')
 const isWin = process.platform === 'win32'
 // Capture the original path before applying the user's Electron directory choices.
 const configDir = app.getPath('userData')
@@ -47,8 +45,7 @@ const winget = !!(
 )
 const test = process.argv.includes('--test-deck')
 let state: State
-let win: BrowserWindow
-let panels: PanelWindows | undefined
+let desktop: Desktop | undefined
 let warning = ''
 let checking = false
 let updateReady = false
@@ -102,7 +99,7 @@ async function open(url: string) {
     return false
   }
 }
-async function saveMedia(format: string, input: unknown) {
+async function saveMedia(win: BrowserWindow, format: string, input: unknown) {
   try {
     let bytes: Buffer
     let ext = format
@@ -138,7 +135,7 @@ function updates() {
   const report = (message: string) => {
     checking = false
     updateStatus = message
-    if (!win.isDestroyed()) win.webContents.send('signal', { type: 'updates', key: '', value: message })
+    desktop?.signal({ type: 'updates', key: '', value: message })
   }
   autoUpdater.on('error', () => report('failed'))
   autoUpdater.on('update-not-available', () => report('current'))
@@ -148,7 +145,7 @@ function updates() {
   })
   autoUpdater.setFeedURL({ url: feed })
 }
-async function portableUpdate(install: boolean) {
+async function portableUpdate(win: BrowserWindow, install: boolean) {
   if (checking) return 'checking'
   checking = true
   try {
@@ -161,7 +158,7 @@ async function portableUpdate(install: boolean) {
       return nextPortable ? 'zip ' + nextPortable.tag : 'current'
     }
     const { url, tag, digest } = nextPortable
-    const result = await dialog.showMessageBox(panels?.settings || win, {
+    const result = await dialog.showMessageBox(win, {
       message: english() ? 'Download and restart with ' + tag + '?' : tag + ' をダウンロードして再起動しますか？',
       detail:
         url +
@@ -192,59 +189,40 @@ async function portableUpdate(install: boolean) {
 }
 async function launch() {
   const setup = installer || storageError
-  const transparent = isWin && !setup
-  const placementFile = path.join(storage.profile, 'window.json')
-  const placement = setup ? null : windowPlacement(placementFile)
-  const bounds = placement?.bounds ?? { width: 660, height: 700 }
   Menu.setApplicationMenu(null)
-  win = new BrowserWindow({
-    ...bounds,
-    minWidth: setup ? 510 : Math.min(780, bounds.width),
-    minHeight: Math.min(560, bounds.height),
-    show: !test,
-    alwaysOnTop: !setup && state.prefs.alwaysOnTop,
-    transparent,
-    backgroundColor: transparent ? '#00000000' : dark() ? '#0e1218' : '#f4f6f9',
-    icon: path.join(__dirname, 'app.ico'),
-    title: 'TimelineDeck',
-    frame: !isWin || setup,
-    webPreferences: {
-      ...(setup ? { partition: 'setup' } : {}),
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-      navigateOnDragDrop: false,
-    },
-  })
-  const wc = win.webContents
-  wc.setWindowOpenHandler(() => ({ action: 'deny' }))
-  wc.on('will-navigate', (e) => e.preventDefault())
-  wc.session.setPermissionRequestHandler((_wc, _p, callback) => callback(false))
-  const local = (e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) =>
-    e.sender === wc && e.senderFrame === wc.mainFrame && e.senderFrame.url === pathToFileURL(index).href
-  const handle = (channel: string, handler: (...args: any[]) => unknown) =>
-    ipcMain.handle(channel, (e, ...args) => {
-      if (!local(e)) throw Error('Invalid IPC source')
-      return handler(...args)
-    })
-  const theme = () => {
-    nativeTheme.themeSource = state.prefs.theme
+  nativeTheme.themeSource = state.prefs.theme
+  const setupWindow: Surface | undefined = setup
+    ? {
+        win: localWindow({ width: 660, height: 700, minWidth: 510, minHeight: 560, show: !test }, true),
+        deck: state.active,
+      }
+    : undefined
+  function local(e: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent) {
+    const surface = setupWindow ?? desktop?.forSender(e.sender)
+    if (
+      !surface ||
+      surface.win.isDestroyed() ||
+      surface.win.webContents !== e.sender ||
+      e.senderFrame !== e.sender.mainFrame ||
+      e.senderFrame.url !== pathToFileURL(index).href
+    )
+      return
+    return surface
   }
-  nativeTheme.on('updated', () => {
-    if (win.isDestroyed()) return
-    wc.send('signal', { type: 'theme', key: '', value: dark() ? 'dark' : 'light' })
-  })
-  theme()
-  const windowState = setup ? undefined : rememberWindow(win, placementFile)
-  ipcMain.on('caption-drag', (e, x, y, fraction, offset) => {
-    if (local(e)) windowState?.drag(x, y, fraction, offset)
-  })
-  handle('boot', (): Boot => ({
-    state,
+  const handle = (channel: string, handler: (sender: Surface, ...args: any[]) => unknown) =>
+    ipcMain.handle(channel, (e, ...args) => {
+      const sender = local(e)
+      if (!sender) throw Error('Invalid IPC source')
+      return handler(sender, ...args)
+    })
+  nativeTheme.on('updated', () => desktop?.signal({ type: 'theme', key: '', value: dark() ? 'dark' : 'light' }))
+  handle('boot', (sender): Boot => ({
+    ...(desktop?.snapshot(sender) ?? { state, open: [] }),
+    panel: sender.panel,
+    avatars: desktop?.avatars ?? {},
+    demoPosts: desktop?.posts ?? [],
     idle: !setup && isSystemIdle(state.prefs.idleMinutes),
-    maximized: windowState?.isMaximized() ?? false,
+    maximized: sender.placement?.isMaximized() ?? false,
     warning,
     info: {
       win: isWin,
@@ -265,8 +243,8 @@ async function launch() {
     },
   }))
   let pending: { id: string; state: State } | undefined
-  handle('pick-settings', async (): Promise<RestorePreview | 'invalid' | null> => {
-    const selected = await dialog.showOpenDialog(panels?.settings || win, {
+  handle('pick-settings', async ({ win }): Promise<RestorePreview | 'invalid' | null> => {
+    const selected = await dialog.showOpenDialog(win, {
       properties: ['openFile'],
       filters: [{ name: 'TimelineDeck', extensions: ['json'] }],
     })
@@ -288,13 +266,13 @@ async function launch() {
       return 'invalid'
     }
   })
-  handle('pick-directory', async () => {
-    const selected = await dialog.showOpenDialog(panels?.settings || win, {
+  handle('pick-directory', async ({ win }) => {
+    const selected = await dialog.showOpenDialog(win, {
       properties: ['openDirectory', 'createDirectory'],
     })
     return selected.canceled ? null : selected.filePaths[0]
   })
-  handle('apply-storage', (paths: StoragePaths, restore?: string) => {
+  handle('apply-storage', (_, paths: StoragePaths, restore?: string) => {
     if (closing || (restore && restore !== pending?.id)) return false
     const next = prepareStorage(paths, installDir)
     const restored = restore ? pending!.state : state
@@ -307,56 +285,54 @@ async function launch() {
     return true
   })
   if (setup) {
-    await win.loadFile(index)
+    await setupWindow!.win.loadFile(index)
     return
   }
-  const windows = new PanelWindows(win, test, (child) => views.detach(child))
-  panels = windows
-  const extensions = new Extensions(path.join(storage.profile, 'extensions'), () => windows.settings)
-  const views = new Views(win, windows.children, extensions, open, saveMedia, test)
-  handle('save', (value: State) => {
-    if (closing) return false
-    const before = state
-    writeSettings(file, value, storage)
-    hasStorage = true
-    state = value
-    if (value.prefs.theme !== before.prefs.theme) theme()
-    if (value.prefs.alwaysOnTop !== before.prefs.alwaysOnTop) windows.setOnTop(value.prefs.alwaysOnTop)
-    for (const p of before.profiles)
-      if (!value.profiles.some((a) => a.id === p.id)) {
-        void clearSession(views.forget(p.id)).catch(() => {
-          if (!wc.isDestroyed()) wc.send('signal', { type: 'clearFailed', key: '' })
-        })
-      }
-    return true
-  })
+  const manager = (desktop = new Desktop(
+    storage.profile,
+    test,
+    () => state,
+    (next) => {
+      if (closing) throw Error('Closing')
+      writeSettings(file, next, storage)
+      hasStorage = true
+      state = next
+    },
+    open,
+    saveMedia,
+    (op) => {
+      void clearSession(op).catch(() => manager.signal({ type: 'clearFailed', key: '' }))
+    },
+  ))
+  ipcMain.on('caption-drag', (e, x, y, fraction, offset) => local(e)?.placement?.drag(x, y, fraction, offset))
   ipcMain.on('sync', (e, layout) => {
-    if (local(e)) void views.sync(layout).catch((err) => console.error('Layout:', err.message))
+    const sender = local(e)
+    if (sender) void manager.sync(sender, layout).catch((err) => console.error('Layout:', err.message))
   })
-  ipcMain.on('command', (e, key, action) => {
-    if (local(e)) views.command(key, action)
-  })
+  ipcMain.on('command', (e, key, action) => local(e)?.views?.command(key, action))
   ipcMain.on('post-menu', (e, selection, body, author) => {
-    if (local(e)) views.postMenu({ text: selection || body, body, author: selection ? '' : author })
+    local(e)?.views?.postMenu({ text: selection || body, body, author: selection ? '' : author })
   })
-  handle('open', open)
-  handle('extensions', async (cmd: AddonCommand) => {
-    await Promise.all(state.profiles.map((p) => views.prepare(p.id)))
-    return extensions.run(cmd, english())
-  })
-  handle('tools', async (action: string) => {
+  if (test) handle('seed', (_, next) => manager.seed(next))
+  handle('change', (sender, deck, change) => manager.change(sender, deck, change))
+  handle('navigate', (sender, id, separate) => manager.navigate(sender, id, separate))
+  handle('panel', (sender, panel) => manager.panel(sender, panel))
+  handle('demo', (sender, post, action) => manager.demo(sender, post, action))
+  handle('open', (_, url) => open(url))
+  handle('extensions', (_, cmd: AddonCommand) => manager.addons(cmd, english()))
+  handle('tools', async ({ win, placement }, action: string) => {
+    if (action === 'quit') return app.quit()
     if (action === 'minimize') return win.minimize()
-    if (action === 'maximize') return windowState?.toggle()
+    if (action === 'maximize') return placement?.toggle()
     if (action === 'close-window') return win.close()
     if (action === 'notices') {
       const dest = path.join(storage.profile, 'notices.txt')
       fs.copyFileSync(path.join(__dirname, 'notices.txt'), dest)
       return shell.openPath(dest)
     }
-    if (action === 'cancel-login') await clearSession(views.cancelLogin(state.profiles.map((p) => p.id)))
     if (action === 'folder') return shell.openPath(configDir)
     if (action === 'export') {
-      const file = await dialog.showSaveDialog(windows.settings, {
+      const file = await dialog.showSaveDialog(win, {
         defaultPath: 'TimelineDeck.json',
         filters: [{ name: 'JSON', extensions: ['json'] }],
       })
@@ -380,7 +356,8 @@ async function launch() {
         await open('https://github.com/' + repository + '/issues/new?body=' + encodeURIComponent(text + '\n\n'))
       return 'copied'
     }
-    if (portable && (action === 'updates' || action === 'portable')) return portableUpdate(action === 'portable')
+    if (portable && (action === 'updates' || action === 'portable'))
+      return portableUpdate(win, action === 'portable')
     if (action === 'updates' && feed && app.isPackaged) {
       if (!checking && !updateReady) {
         checking = true
@@ -395,7 +372,7 @@ async function launch() {
     }
     if (action === 'restart' && updateReady) autoUpdater.quitAndInstall()
     if (action === 'winget' && winget) {
-      const choice = await dialog.showMessageBox(windows.settings, {
+      const choice = await dialog.showMessageBox(win, {
         message: english() ? 'Exit and update via WinGet?' : 'アプリを終了し、WinGet で更新しますか？',
         detail: metadata.wingetId,
         buttons: english() ? ['Cancel', 'Update'] : ['キャンセル', '更新'],
@@ -420,10 +397,7 @@ async function launch() {
     return ''
   })
   updates()
-  win.on('close', () => views.clear())
-  wc.on('render-process-gone', () => views.clear())
-  if (placement?.maximized) win.maximize()
-  await win.loadFile(index)
+  await manager.start()
 }
 if (!app.requestSingleInstanceLock()) {
   if (installer && !test)
@@ -455,12 +429,7 @@ if (!app.requestSingleInstanceLock()) {
       storageError = true
     }
   }
-  app.on('second-instance', () => {
-    if (win) {
-      if (win.isMinimized()) win.restore()
-      win.focus()
-    }
-  })
+  app.on('second-instance', () => desktop?.activate())
   app
     .whenReady()
     .then(launch)

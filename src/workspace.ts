@@ -1,0 +1,126 @@
+import {
+  move,
+  register,
+  removeProfile,
+  savedSearch,
+  type Column,
+  type Deck,
+  type DeckOptions,
+  type Preferences,
+  type Profile,
+  type State,
+} from './model.ts'
+
+// Files from single-window releases store these three defaults globally.
+// An override (including false) belongs only to its deck.
+export function deckOptions(deck: Deck, prefs: Preferences): Required<DeckOptions> {
+  return {
+    alwaysOnTop: deck.alwaysOnTop ?? prefs.alwaysOnTop,
+    pinSidebar: deck.pinSidebar ?? !!prefs.pinSidebar,
+    narrowSidebar: deck.narrowSidebar ?? !!prefs.narrowSidebar,
+  }
+}
+
+export type Change =
+  | { type: 'preferences'; patch: Omit<Partial<Preferences>, keyof DeckOptions> }
+  | { type: 'window'; patch: DeckOptions }
+  | { type: 'register'; profile: Profile }
+  | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
+  | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id'>> }
+  | { type: 'apply-topics' }
+  | { type: 'posted'; deck: string; primary: string; profile: string }
+  | { type: 'forget-search'; url: string }
+  | { type: 'create-deck' | 'rename-deck'; id: string; title: string }
+  | { type: 'remove-deck'; id: string }
+  | { type: 'add-column'; column: Column; remember?: boolean; after?: string }
+  | { type: 'edit-column'; id: string; patch: Partial<Omit<Column, 'id'>> }
+  | { type: 'move-column'; id: string; to: number }
+  | { type: 'remove-column'; id: string }
+
+// Apply each command to the latest committed state, never to a renderer's copy.
+// The main process supplies the originating deck, even for detached editors.
+export function applyChange(state: State, target: string, change: Change): State {
+  const deck = state.decks.find((d) => d.id === target)
+  if (!deck) throw Error('Unknown deck')
+  const edit = (patch: Partial<Deck>, id = target) => ({
+    ...state,
+    decks: state.decks.map((d) => (d.id === id ? { ...d, ...patch } : d)),
+  })
+  const { columns } = deck
+  switch (change.type) {
+    case 'preferences':
+      return { ...state, prefs: { ...state.prefs, ...change.patch } }
+    case 'window':
+      return edit(change.patch)
+    case 'primary':
+      return edit({ primary: change.id, lastPoster: undefined })
+    case 'posted': {
+      const origin = state.decks.find((d) => d.id === change.deck)
+      if (!origin || origin.primary !== change.primary) return state
+      return edit(
+        { lastPoster: state.prefs.reset || change.profile === origin.primary ? undefined : change.profile },
+        origin.id,
+      )
+    }
+    case 'register':
+      return register(state, change.profile)
+    case 'remove-profile':
+      return removeProfile(state, change.id)
+    case 'default-profile':
+      return { ...state, primary: change.id }
+    case 'profile':
+      return {
+        ...state,
+        profiles: state.profiles.map((p) => (p.id === change.id ? { ...p, ...change.patch } : p)),
+      }
+    case 'apply-topics':
+      return {
+        ...state,
+        profiles: state.profiles.map((p) => ({ ...p, snoozedTopics: [...state.prefs.defaultSnoozedTopics] })),
+      }
+    case 'forget-search':
+      return { ...state, searches: state.searches.filter((url) => url !== change.url) }
+    case 'create-deck':
+      return {
+        ...state,
+        decks: [
+          ...state.decks,
+          {
+            id: change.id,
+            title: change.title,
+            primary: state.primary,
+            columns: [],
+            ...deckOptions(deck, state.prefs),
+          },
+        ],
+      }
+    case 'rename-deck':
+      return edit({ title: change.title }, change.id)
+    case 'remove-deck': {
+      const decks = state.decks.filter((d) => d.id !== change.id)
+      if (!decks.length) throw Error('Cannot remove the last deck')
+      return { ...state, decks, active: state.active === change.id ? decks[0].id : state.active }
+    }
+    case 'add-column': {
+      const index = change.after ? columns.findIndex((c) => c.id === change.after) + 1 : columns.length
+      if (change.after && !index) throw Error('Missing original column')
+      const next = edit({ columns: columns.toSpliced(index, 0, change.column) })
+      if (change.remember) next.searches = savedSearch(change.column.url, state.searches)
+      return next
+    }
+    case 'edit-column':
+      return edit({ columns: columns.map((c) => (c.id === change.id ? { ...c, ...change.patch } : c)) })
+    case 'move-column':
+      return edit({
+        columns: move(
+          columns,
+          columns.findIndex((c) => c.id === change.id),
+          change.to,
+        ),
+      })
+    case 'remove-column':
+      return edit({ columns: columns.filter((c) => c.id !== change.id) })
+    default:
+      throw Error('Unknown change')
+  }
+}

@@ -1,0 +1,24 @@
+import type { Profile } from './model'
+import type { Post } from './demo'
+
+export type Panel =
+  | { mode: 'login'; profile: Profile; choose?: boolean; prompted?: boolean }
+  | { mode: 'setup'; profile: Profile }
+  | { mode: 'compose'; profile: string; deck: string; primary: string; reply?: Post }
+  | { mode: 'search'; profile: string; url: string; query?: string; latest?: boolean; prior?: boolean }
+  | { mode: 'edit'; column: string; current?: string }
+  | { mode: 'settings'; page: number; edit?: Profile }
+  | { mode: 'picture'; src: string }
+  | { mode: 'detail'; post: string }
+  | { mode: 'add'; profile: string }
+  | { mode: 'decks' | 'help' | 'storage' }
+
+export function keyOf(panel: Panel) {
+  if (panel.mode === 'setup') return 'login'
+  if (panel.mode === 'edit') return 'edit-' + panel.column
+  return panel.mode
+}
+
+export function scoped(panel: Panel) {
+  return panel.mode === 'add' || panel.mode === 'edit' || panel.mode === 'search'
+}
