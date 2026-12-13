@@ -19,9 +19,9 @@ import {
 } from 'lucide-react'
 import { demo, type Column, type Kind, type Profile, type Display } from './model'
 
-export const English = createContext(false)
+export const UiContext = createContext<{ en: boolean; avatars?: Record<string, string> }>({ en: false })
 export const useText = () => {
-  const en = useContext(English)
+  const { en } = useContext(UiContext)
   return (ja: string, english: string) => (en ? english : ja)
 }
 export const kinds: Record<Kind, [LucideIcon, string, string]> = {
@@ -62,8 +62,10 @@ export function IconButton({
   )
 }
 export function Badge({ profile: p }: { profile: Profile }) {
-  return p.id === demo.id ? (
-    <img className="badge" alt="Haruto" src="assets/user.jpg" />
+  const { avatars } = useContext(UiContext)
+  const src = p.id === demo.id ? 'assets/user.jpg' : avatars?.[p.id + '/' + p.handle]
+  return src ? (
+    <img className="badge" alt="" title={p.name} src={src} draggable={false} />
   ) : (
     <span className="badge" style={{ background: p.color }} title={p.name}>
       {p.badge || p.name.slice(0, 1)}

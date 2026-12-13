@@ -5,7 +5,7 @@ import { panelWindow, setIdleSeconds } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
-import { initialState, register, makeColumn, defaults, id, queryUrl } from '../src/model.ts'
+import { initialState, register, makeColumn, defaults, id, queryUrl, composeUrl } from '../src/model.ts'
 const root = await mkdtemp(path.resolve('.test-wheel-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const executablePath = process.argv.includes('--packaged')
@@ -63,6 +63,11 @@ try {
         return new Response('ok')
       }
       if (u.pathname.endsWith('/HomeLatestTimeline') || u.pathname === '/fixture/new') return new Response('ok')
+      if (u.pathname === '/i/bookmarks' && globalThis.loads.includes(req.url)) {
+        await new Promise((resolve) => {
+          globalThis.releaseBookmarks = resolve
+        })
+      }
       globalThis.loads.push(req.url)
       return new Response(
         `<!DOCTYPE html><meta charset="utf-8">
@@ -163,15 +168,22 @@ try {
     assert.equal(await head.locator('.head-actions > :not(button)').count(), 0)
   }
 
+  const bar = (col) => page.locator('#col-' + col.id + ' .reload-progress')
   const mask = (col) => page.locator('#web-' + col.id + ' .refresh-still')
   const waitDown = (col, ms) => until(() => guest(col, 'scrollY>=900'), 'No wheel on ' + col.url, ms)
   const restored = (col) =>
     until(async () => (await native(col))?.x > 0 && !(await mask(col).count()), 'Column stayed covered')
+  const checkRefreshing = async (col) => {
+    assert.equal(await bar(col).evaluate((el) => el.value), 0)
+    assert.match(await bar(col).getAttribute('title'), /更新中.*0:00/)
+  }
   const revealAtTop = async (col) => {
     await until(() => guest(col, '!!window.layingOut'), 'No incoming batch on ' + col.url)
     assert.ok((await native(col)).x < 0, 'Intermediate layout was exposed')
     assert.equal(await mask(col).count(), 1)
+    await checkRefreshing(col)
     await restored(col)
+    await until(() => bar(col).evaluate((el) => el.value > 0), 'Refresh clock did not restart after the reveal')
     assert.deepEqual(await guest(col, '[layingOut,scrollY,document.querySelector("time").textContent]'), [
       false,
       0,
@@ -266,7 +278,7 @@ try {
   await guest(list, 'window.scrollTo(0,0)')
   // Focusing a field below the fold must not introduce a separate pause for reading older posts.
   const pauses = () =>
-    page.locator('.reload-progress').evaluateAll((els) => els.map((el) => el.dataset.paused).join())
+    page.locator('.column > .reload-progress').evaluateAll((els) => els.map((el) => el.dataset.paused).join())
   await until(async () => (await pauses()) === 'false,false', 'Returning to the top did not resume refresh')
   await guest(live, 'document.body.appendChild(document.createElement("textarea")).focus({preventScroll:true})')
   await until(async () => (await pauses()) === 'true,true', 'Editing did not pause both columns')
@@ -341,6 +353,7 @@ try {
     ['inset(100%)', 0],
   )
   await wait(8900)
+  await checkRefreshing(home)
   assert.equal(await mask(home).count(), 1, 'Slow update lost the original frame before the response')
   assert.ok((await native(home)).x < 0)
   await revealAtTop(home)
@@ -361,7 +374,6 @@ try {
     'void (document.querySelector("a[data-testid=AppTabBar_Home_Link]").onclick=()=>fetch("/i/api/graphql/fixture/HomeLatestTimeline"))',
   )
   await restored(home)
-  const bar = (col) => page.locator('#col-' + col.id + ' .reload-progress')
   const insert = (col, delayed = false) =>
     guest(
       col,
@@ -437,7 +449,7 @@ try {
   console.log('Home, list and search reached the top after delayed reflow and respected reader input')
 
   // The latest searches share a small budget. The other operations keep their own intervals.
-  const rates = () => page.locator('.reload-progress').evaluateAll((els) => els.map((el) => el.max))
+  const rates = () => page.locator('.column > .reload-progress').evaluateAll((els) => els.map((el) => el.max))
   const sample = async (remaining, seconds) =>
     guest(
       live,
@@ -469,7 +481,7 @@ try {
     until(
       async () =>
         page
-          .locator('.reload-progress')
+          .locator('.column > .reload-progress')
           .evaluateAll(
             (bars, paused) =>
               bars.length === 4 &&
@@ -488,7 +500,7 @@ try {
   await checkAll(false)
   await setIdleSeconds(app, 3600)
   await checkAll(true)
-  assert.equal(await page.locator('.auto-status[data-state=idle]').count(), 4)
+  assert.equal(await page.locator('.col-head .auto-status[data-state=idle]').count(), 4)
   assert.equal(await read(), 'paused')
   const beforeIdle = await guest(list, 'events.length')
   const remaining = await bar(list).getAttribute('value')
@@ -497,7 +509,7 @@ try {
   assert.equal(await guest(list, 'events.length'), beforeIdle)
   assert.equal(await bar(list).getAttribute('value'), remaining)
   await page.reload()
-  await page.waitForSelector('.auto-status[data-state=idle]', { state: 'attached' })
+  await page.waitForSelector('.col-head .auto-status[data-state=idle]', { state: 'attached' })
   await checkAll(true)
   await app.evaluate(() => {
     deckWin.emit('minimize')
@@ -510,7 +522,7 @@ try {
   })
   await checkAll(false)
   await until(
-    async () => (await page.locator('.auto-status[data-state=running]').count()) === 4,
+    async () => (await page.locator('.col-head .auto-status[data-state=running]').count()) === 4,
     'Home did not show its active state after input',
   )
   assert.equal(await read(), 'New post')
@@ -532,9 +544,56 @@ try {
   assert.equal(await read(), 'New post')
   await settings.getByRole('button', { name: '閉じる', exact: true }).first().click()
   await page.reload()
-  await page.waitForSelector('.auto-status[data-state=running]', { state: 'attached', timeout: 12000 })
+  await page.waitForSelector('.col-head .auto-status[data-state=running]', { state: 'attached', timeout: 12000 })
   assert.equal((await page.evaluate(() => window.deck.boot())).state.prefs.idleMinutes, 0)
   console.log('Idle timeout, system-wide input, overlapping pauses and disabling the timer passed')
+
+  // A staged reload keeps the displayed clock at zero even after the
+  // network response arrives, until the reader lets the new page appear.
+  const saved = make('https://x.com/i/bookmarks', 5)
+  state.decks[0].columns = [saved]
+  state.prefs.pinSidebar = true
+  assert.ok(await page.evaluate((state) => window.deck.save(state), state))
+  await page.reload()
+  await page.waitForSelector('#web-' + saved.id)
+  await until(() => guest(saved, '!!document.body'), 'Bookmarks not ready')
+  const original = await native(saved)
+  await page.keyboard.press('Control+n')
+  const compose = await panelWindow(app, 'compose')
+  await until(() => guest({ url: composeUrl }, '!!document.body'), 'Composer not ready')
+  await guest(
+    { url: composeUrl },
+    'document.body.append(document.createElement("textarea")); document.querySelector("textarea").focus()',
+  )
+  await until(() => app.evaluate(() => !!globalThis.releaseBookmarks), 'No automatic reload during composition')
+  await until(() => bar(saved).evaluate((el) => el.value === 0), 'Missing refresh status during staged reload')
+  const rail = page.locator('.rail-column .reload-progress')
+  await checkRefreshing(saved)
+  const point = (event) =>
+    app.evaluate(
+      ({ webContents }, [id, event]) =>
+        webContents
+          .fromId(id)
+          .executeJavaScript(`document.documentElement.dispatchEvent(new MouseEvent("${event}"))`),
+      [original.id, event],
+    )
+  await point('mouseenter')
+  await app.evaluate(() => {
+    globalThis.releaseBookmarks()
+  })
+  await wait(1800)
+  assert.ok(await app.evaluate(({ webContents }, id) => !!webContents.fromId(id), original.id))
+  await checkRefreshing(saved)
+  assert.equal(await rail.evaluate((el) => el.value), 0)
+  await point('mouseleave')
+  await until(
+    () => app.evaluate(({ webContents }, id) => !webContents.fromId(id), original.id),
+    'No visible handoff after hover',
+  )
+  await until(() => bar(saved).evaluate((el) => el.value > 0), 'Clock did not restart after reload')
+  assert.ok(await rail.evaluate((el) => el.value > 0))
+  assert.equal(compose.isClosed(), false)
+  console.log('A complete reload during composition restarted both clocks only after the visible handoff')
 } catch (error) {
   console.log(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())))
   throw error

@@ -117,16 +117,28 @@ export class RateLimits {
 }
 
 // Each column has a single clock. The main process shares the account budget.
-export type RefreshTimer = { base: number; interval: number; remaining: number; paused: boolean; wait: number }
+export type RefreshTimer = {
+  base: number
+  interval: number
+  remaining: number
+  paused: boolean
+  wait: number
+  refreshing: boolean
+}
 export class RefreshClock {
   private base = 0
   private elapsed = 0
   private last = 0
+  private inFlight?: RefreshTimer
   active = false
+  get refreshing() {
+    return !!this.inFlight
+  }
   get demand() {
     return this.active ? 1 / this.base : 0
   }
   start(seconds: number, active: boolean, now: number) {
+    if (this.inFlight) return
     const step = this.last ? Math.max(0, Math.min(5, (now - this.last) / 1000)) : 1
     this.last = now
     if (this.base !== seconds) this.elapsed = 0
@@ -138,18 +150,30 @@ export class RefreshClock {
     this.active = false
     this.last = 0
   }
+  // The interval starts at the visible handoff. Exclude the download,
+  // layout and any time spent waiting to uncover the new page.
+  complete(now: number) {
+    const current = this.inFlight
+    if (!current) return
+    this.inFlight = undefined
+    this.elapsed = 0
+    this.last = now
+    return { ...current, remaining: current.interval, refreshing: false, paused: !this.active }
+  }
   update(factor: number, wait: number, notice: boolean, permit: () => boolean) {
+    if (this.inFlight) return { timer: this.inFlight, run: false }
     const base = this.base
     const due = this.elapsed >= base * factor || (notice && factor === 1)
     const run = this.active && !wait && due && permit()
-    if (run) this.elapsed = 0
     const timer: RefreshTimer = {
       base,
       interval: Math.ceil(base * factor),
-      remaining: due && !run ? 0 : Math.max(0, Math.ceil(base * factor - this.elapsed)),
+      remaining: due ? 0 : Math.max(0, Math.ceil(base * factor - this.elapsed)),
+      refreshing: run,
       paused: !this.active || !!wait || (due && !run),
       wait,
     }
+    if (run) this.inFlight = timer
     return { timer, run }
   }
 }

@@ -56,7 +56,10 @@ test('pacing scales actual sends as well as countdowns and leaves the configured
       clock.start(period, true, start + i * 1000)
       const { run, timer } = clock.update(1.5, 0, false, () => true)
       assert.equal(timer.interval, period * 1.5)
-      if (run) sent.push([period, i])
+      if (run) {
+        sent.push([period, i])
+        clock.complete(start + i * 1000)
+      }
     }
   }
   assert.deepEqual(sent, [
@@ -64,6 +67,29 @@ test('pacing scales actual sends as well as countdowns and leaves the configured
     [60, 180],
     [120, 180],
   ])
+})
+test('a slow refresh holds at zero, blocks duplicate requests, then waits the full interval after display', () => {
+  const clock = new RefreshClock()
+  let requests = 0
+  const tick = (seconds, notice = false) => {
+    clock.start(5, true, start + seconds * 1000)
+    return clock.update(1, 0, notice, () => {
+      requests++
+      return true
+    })
+  }
+  tick(1)
+  const first = tick(5)
+  assert.equal(first.run, true)
+  assert.equal(first.timer.remaining, 0)
+  assert.equal(first.timer.refreshing, true)
+  assert.equal(tick(20, true).timer.remaining, 0)
+  assert.equal(requests, 1)
+  assert.equal(clock.complete(start + 22000).remaining, 5)
+  assert.equal(tick(23).timer.remaining, 4)
+  assert.equal(tick(26).run, false)
+  assert.equal(tick(27).run, true)
+  assert.equal(requests, 2)
 })
 test('no double spending, stale responses cannot reopen a depleted window and reset is staggered', () => {
   const limits = new RateLimits()

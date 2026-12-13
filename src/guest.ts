@@ -466,7 +466,7 @@ function scan() {
     get('[data-testid=SideNav_AccountSwitcher_Button]')?.innerText.match(/@(\w+)/)?.[1]
   if (handle && isHandle(handle)) {
     changed('identity', handle)
-    if (mode === 'column' || mode === 'login') scanAvatar(handle)
+    scanAvatar(handle)
   }
   if (mode === 'login') {
     const methods = loginChoices()
@@ -795,7 +795,7 @@ function latestTab() {
     : null
 }
 function refreshTimeline(retry: boolean) {
-  if (!timelineReady()) return
+  if (!timelineReady()) return send('incremental', 'done')
   const notice = newPostsButton()
   if (notice && notice !== lastNotice) send('incremental', 'notice')
   else if (homeLink()) send('incremental', 'home')

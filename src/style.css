@@ -300,9 +300,58 @@ aside button > span:not(.badge) {
   margin: 0;
   accent-color: var(--accent);
 }
-.rail-nav [data-column] {
+.rail-column {
+  display: flex;
+  align-items: center;
+  position: relative;
+  flex-shrink: 0;
+  gap: 5px;
+  min-width: 0;
+  border-radius: 8px;
   touch-action: none;
   user-select: none;
+}
+.rail-column:has([aria-current]) {
+  background: var(--tint);
+}
+.rail-column .rail-target {
+  flex: 1;
+  padding-right: 0;
+  background: none;
+}
+.rail-column .badge {
+  width: 20px;
+  height: 20px;
+  font-size: 10px;
+}
+.rail-column kbd {
+  margin-right: 6px;
+}
+.rail-column .head-actions {
+  display: none;
+}
+.rail-column > .icon,
+.rail-column .head-actions .icon {
+  width: 25px;
+  height: 28px;
+}
+.rail-column:is(:hover, :focus-within) {
+  background: var(--over);
+}
+.rail-column:is(:hover, :focus-within) .head-actions {
+  display: flex;
+}
+.rail-column:is(:hover, :focus-within) :is(kbd, .badge),
+.rail-column:is(:hover, :focus-within):has(.head-actions > :nth-child(3)) .auto-status {
+  display: none;
+}
+.rail-column .reload-progress {
+  inset: auto 4px 0;
+  height: 2px;
+  width: calc(100% - 8px);
+}
+.rail-column[data-insert]::after {
+  z-index: 5;
 }
 .rail-nav [data-moving] {
   cursor: grabbing;
@@ -329,6 +378,8 @@ aside button > span:not(.badge) {
 }
 .rail-nav [aria-current] {
   color: var(--accent);
+}
+.rail-nav > [aria-current] {
   background: var(--tint);
 }
 .rail-nav .add-button,

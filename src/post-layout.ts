@@ -1,7 +1,7 @@
-// X draws the thread stem below the avatar for a parent, and in a
-// separate strip above it for the last reply. Do not move either row.
-function threaded(post: Element, rail: Element, avatar: DOMRect) {
-  if (rail.childElementCount !== 1) return true
+// The incoming stem ends above the avatar. Only a continuation below
+// the avatar needs the left margin for the rest of this post.
+function continuesThread(post: Element, avatarNode: Element, avatar: DOMRect) {
+  if (avatarNode.nextElementSibling) return true
   const center = avatar.left + avatar.width / 2
   for (const line of post.querySelectorAll('div:empty')) {
     const box = line.getBoundingClientRect()
@@ -10,7 +10,7 @@ function threaded(post: Element, rail: Element, avatar: DOMRect) {
       box.width <= 4 &&
       box.height >= 4 &&
       Math.abs(box.left + box.width / 2 - center) < 3 &&
-      (box.bottom <= avatar.top + 1 || box.top >= avatar.bottom - 1)
+      box.top >= avatar.bottom - 1
     )
       return true
   }
@@ -40,7 +40,8 @@ export function layoutPostText(enabled: boolean) {
         continue
       const box = avatar.getBoundingClientRect()
       const indent = content.getBoundingClientRect().left - box.left
-      if (!box.width || indent < box.width || indent > box.width * 2 || threaded(post, rail, box)) continue
+      if (!box.width || indent < box.width || indent > box.width * 2 || continuesThread(post, avatar, box))
+        continue
       let first = true
       for (let row = header.nextElementSibling; row; row = row.nextElementSibling) {
         if (!(row instanceof HTMLElement) || !row.getClientRects().length) continue

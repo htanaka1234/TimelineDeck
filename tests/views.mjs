@@ -113,8 +113,12 @@ try {
     })
   })
   const click = async (name) => {
-    if (name === 'カラム設定' || name === '再読み込み') await showTitleBar(page.locator('.column').first())
-    if (['カラム設定', '再読み込み', 'X にログイン', '設定', 'アカウント', 'カラムに追加'].includes(name))
+    if (name === 'カラム設定' || name === '再読み込み') {
+      const column = page.locator('.column').first()
+      await showTitleBar(column)
+      return column.getByRole('button', { name, exact: true }).click()
+    }
+    if (['X にログイン', '設定', 'アカウント', 'カラムに追加'].includes(name))
       return page.getByRole('button', { name, exact: true }).first().click()
     if (name === 'ホームを追加して開始') return panelClick(app, name, 'login')
     return panelClick(app, name)
@@ -494,14 +498,14 @@ try {
   const initial = page.locator('.drawer-account span.badge')
   const portrait = page.locator('.drawer-account img.badge')
   await initial.waitFor()
-  const avatarFixture = (name) =>
+  const avatarFixture = (name, part = 'home', handle = 'demo_1') =>
     guest(
-      'home',
+      part,
       `(() => {
     const header = document.querySelector('header[role=banner]')
     header.querySelector('[data-testid=SideNav_AccountSwitcher_Button]')?.remove()
     header.insertAdjacentHTML('beforeend',
-      '<div data-testid="SideNav_AccountSwitcher_Button"><div data-testid="UserAvatar-Container-demo_1">' +
+      '<div data-testid="SideNav_AccountSwitcher_Button"><div data-testid="UserAvatar-Container-${handle}">' +
       '<img src="https://pbs.twimg.com/profile_images/1/${name}.png"></div></div>')
   })()`,
     )
@@ -513,10 +517,17 @@ try {
   await initial.waitFor()
   await checkBadge()
   console.log('Sidebar shows a round account image or a round initial when unavailable')
+  await avatarFixture('avatar')
+  await portrait.waitFor()
+  const avatarSrc = await portrait.getAttribute('src')
   // Use a short configured interval so this pause spans a full refresh cycle.
   const field = async () => (await panelWindow(app, 'edit')).locator('#refresh-seconds')
   await click('カラム設定')
   assert.equal(await (await field()).inputValue(), '60')
+  assert.equal(
+    await (await panelWindow(app, 'edit')).locator('.profile-select img.badge').getAttribute('src'),
+    avatarSrc,
+  )
   await (await field()).fill('8')
   await click('適用')
   // The pointer must stay off the captured Home frame when refresh resumes.
@@ -572,14 +583,14 @@ try {
     `(() => {
     const probe = document.createElement('section')
     probe.id = 'layout-probe'
-    for (const kind of ['single','parent','reply']) {
+    for (const kind of ['single','parent','middle','reply']) {
       const post = document.createElement('article')
       post.dataset.testid = 'tweet'
       const stem = '<div style="width:2px;height:8px;margin-left:19px"></div>'
-      post.innerHTML = (kind === 'reply' ? stem : '') +
+      post.innerHTML = (kind === 'reply' || kind === 'middle' ? stem : '') +
         '<div style="display:flex;width:300px;gap:8px">' +
         '<div><div data-testid="Tweet-User-Avatar" style="width:40px;height:40px"></div>' +
-        (kind === 'parent' ? stem : '') + '</div>' +
+        (kind === 'parent' || kind === 'middle' ? stem : '') + '</div>' +
         '<div style="flex:1;min-width:0"><div data-testid="User-Name" style="height:21px">Name</div>' +
         '<div><div data-testid="tweetText">Sample</div></div>' +
         '<div data-testid="quoteTweet"><div><div data-testid="tweetText">Quote</div></div></div>'+
@@ -603,16 +614,16 @@ try {
       async () => JSON.stringify(await guest('home', measurements)) === JSON.stringify(expected),
       'Incorrect indent or avatar overlap',
     )
-  await checkLayout([wide, indented, indented])
+  await checkLayout([wide, indented, indented, wide])
   await toggle('ポスト本文を広く表示', false)
-  await checkLayout([indented, indented, indented])
+  await checkLayout([indented, indented, indented, indented])
   await toggle('ポスト本文を広く表示', true)
-  await checkLayout([wide, indented, indented])
+  await checkLayout([wide, indented, indented, wide])
   await guest(
     'home',
     'document.querySelector("#layout-probe [data-testid=Tweet-User-Avatar]").after(document.createElement("div"))',
   )
-  await checkLayout([indented, indented, indented])
+  await checkLayout([indented, indented, indented, wide])
   await guest(
     'home',
     `(()=>{
@@ -637,7 +648,9 @@ try {
     'A media-only post overlapped its avatar',
   )
   await guest('home', 'document.querySelector("#layout-probe").remove()')
-  console.log('Expanded standalone posts, quotes, links, media and actions while preserving threads')
+  console.log(
+    'Standalone posts and final replies use the full width. Parent and middle posts keep the thread indent.',
+  )
   await click('閉じる')
   await until(
     () =>
@@ -654,12 +667,12 @@ try {
   assert.equal(await (await field()).inputValue(), '8')
   await (await field()).fill('0')
   await click('適用')
-  const auto = page.locator('.auto-status').first()
+  const auto = page.locator('.col-head .auto-status').first()
   assert.equal(await auto.textContent(), 'OFF')
   assert.equal(await auto.locator('svg').count(), 1)
   assert.equal(await progress.count(), 0)
   await showTitleBar(page.locator('.column').first())
-  await page.getByRole('button', { name: '自動更新を開始（73 秒ごと）' }).click()
+  await page.locator('.col-head').getByRole('button', { name: '自動更新を開始（73 秒ごと）' }).click()
   await click('カラム設定')
   assert.equal(await (await field()).inputValue(), '73')
   await (await field()).fill('5')
@@ -674,8 +687,11 @@ try {
   })
   await until(() => guest('notifications', 'localStorage.getItem("fixture")==="1"'), 'Missing sibling column')
   await until(() => guest('home', 'innerWidth < 900'), 'Waiting for two columns')
-  assert.deepEqual(await page.locator('.reload-progress').evaluateAll((els) => els.map((el) => el.max)), [5, 73])
-  assert.equal(await page.locator('.auto-status').count(), 2)
+  assert.deepEqual(
+    await page.locator('.column > .reload-progress').evaluateAll((els) => els.map((el) => el.max)),
+    [5, 73],
+  )
+  assert.equal(await page.locator('.col-head .auto-status').count(), 2)
   await testMedia(app, guest, until)
   await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
@@ -706,11 +722,11 @@ try {
     window.scrollTo(0,600)
   })()`,
   )
-  await page.waitForSelector('.auto-status[data-state=scroll] svg')
+  await page.waitForSelector('.col-head .auto-status[data-state=scroll] svg')
   assert.equal(await auto.getAttribute('title'), '自動更新 ON · 先頭に戻ると再開')
   assert.equal(await guest('home', '!!document.querySelector("#new-posts")'), true)
   await guest('home', 'document.getElementById("new-posts").style.display="none"; window.scrollTo(0,0)')
-  await page.waitForSelector('.auto-status[data-state=running]')
+  await page.waitForSelector('.col-head .auto-status[data-state=running]')
   assert.equal(await auto.locator('svg.lucide-timer').count(), 1)
   await guest(
     'home',
@@ -719,7 +735,7 @@ try {
     document.getElementById("new-posts").style.display="block"
     window.scrollTo(0,54)`,
   )
-  await page.waitForSelector('.auto-status[data-state=hover] svg')
+  await page.waitForSelector('.col-head .auto-status[data-state=hover] svg')
   assert.equal(await auto.getAttribute('title'), '自動更新 ON · ポインターを外すと新着を表示')
   assert.equal(await progress.evaluate((el) => el.max), 5)
   assert.equal(await progress.evaluate((el) => el.getBoundingClientRect().height), 3)
@@ -742,7 +758,7 @@ try {
     'A remaining text selection paused home refresh after menu dismissal',
     3500,
   )
-  await page.waitForSelector('.auto-status[data-state=running]')
+  await page.waitForSelector('.col-head .auto-status[data-state=running]')
   console.log('Home waits for hover and menu dismissal, then follows new posts even with highlighted text')
   await click('カラム設定')
   await (await field()).fill('60')
@@ -858,12 +874,20 @@ try {
   await page.keyboard.press('Control+n')
   await until(() => guest('compose', '!!document.body'), 'Composer missing')
   const composer = await panelWindow(app, 'compose')
+  const composeAvatar = composer.locator('.profile-select img.badge')
+  assert.equal(await composeAvatar.getAttribute('src'), avatarSrc)
   await composer.keyboard.press('Control+p')
   await until(
     () => guest('compose', 'document.querySelector("header a").pathname==="/demo_2"'),
     'Account switch failed',
   )
-  await click('ポストする')
+  await composer.locator('.profile-select span.badge').waitFor()
+  await avatarFixture('avatar', 'compose', 'demo_2')
+  await composeAvatar.waitFor()
+  assert.equal(await composeAvatar.getAttribute('src'), avatarSrc)
+  assert.equal(await composer.getByRole('button', { name: 'ポストする' }).count(), 0)
+  assert.equal(await guest('compose', 'document.querySelectorAll("[data-testid=tweetButton]").length'), 1)
+  await composer.keyboard.press('Control+Enter')
   await until(() => composer.isClosed(), 'Composer did not close')
   await page.keyboard.press('Control+k')
   const quick = page.locator('.searchbox input')
@@ -1047,7 +1071,6 @@ try {
   await until(async () => (await firstNativeView())?.left === edge, 'Guest not restored on pointer leave')
   await page.locator('.drawer-edge').hover()
   await page.getByRole('button', { name: 'アイコン表示に切り替え' }).click()
-  await page.getByRole('button', { name: 'サイドバーを固定' }).click()
   await page.mouse.move(600, 200)
   const narrow = page.locator('#navigation.narrow')
   await narrow.waitFor()

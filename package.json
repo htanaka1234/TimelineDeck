@@ -1,7 +1,7 @@
 {
   "name": "timelinedeck",
   "productName": "TimelineDeck",
-  "version": "1.0.0-alpha.4.2",
+  "version": "1.0.0-alpha.4.3",
   "description": "TimelineDeckは、X公式Webサイトの表示レイアウトをカスタマイズし、複数のタイムラインを一画面で閲覧・管理できるデスクトップアプリです。本アプリはX Corp.が提供・公認する製品ではありません。",
   "homepage": "https://github.com/htanaka1234/TimelineDeck",
   "private": true,

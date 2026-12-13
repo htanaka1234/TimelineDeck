@@ -27,7 +27,7 @@ import {
   type Signal,
   type Topic,
 } from './model'
-import { defaultOperation, RateLimits, RefreshClock, timelineOperation } from './refresh'
+import { defaultOperation, RateLimits, RefreshClock, timelineOperation, type RefreshTimer } from './refresh'
 import { Extensions } from './extensions'
 import { Snoozes } from './snooze-scheduler'
 import { watchVisibility } from './visibility'
@@ -647,15 +647,26 @@ export class Views {
     const { timer, run } = p.clock.update(factor, wait, state === 'notice' || state === 'pending', () =>
       this.limits.take(bucket, wc.id, now),
     )
+    this.reportTimer(p, timer)
+    if (!run) return
+    if (followsTimeline(url, interval)) {
+      // A navigation can discard the command before the guest acknowledges it.
+      p.timeout = setTimeout(() => this.finishClock(p), 5000)
+      wc.send('command', p.missedUpdates === 1 ? 'retry-timeline' : 'refresh-timeline')
+    } else this.command(p.spec.key, 'reload')
+  }
+  private reportTimer(p: Pane, timer: RefreshTimer) {
     const encoded = JSON.stringify(timer)
     if (p.lastTimer !== encoded) {
       p.lastTimer = encoded
       this.report(p, 'timer', encoded)
     }
-    if (!run) return
-    if (followsTimeline(url, interval))
-      wc.send('command', p.missedUpdates === 1 ? 'retry-timeline' : 'refresh-timeline')
-    else this.command(p.spec.key, 'reload')
+  }
+  private finishClock(p: Pane) {
+    if (p.refresh || this.pending.has(p.spec.key)) return
+    clearTimeout(p.timeout)
+    const timer = p.clock.complete(Date.now())
+    if (timer) this.reportTimer(p, timer)
   }
   private canRefresh(p: Pane) {
     const { spec } = p
@@ -682,7 +693,8 @@ export class Views {
   // Start every automatic action, including Home and the new-post banner,
   // only after the renderer has painted the previous frame.
   private async captureTimeline(p: Pane, method: RefreshMethod | 'short') {
-    if (p.refresh || !this.canRefresh(p)) return
+    clearTimeout(p.timeout)
+    if (p.refresh || !this.canRefresh(p)) return this.finishClock(p)
     const monitored = p.operation === 'SearchTimeline' || p.operation === 'ListLatestTweetsTimeline'
     if (monitored && (method === 'capture' || method === 'short') && p.missedUpdates >= 2) {
       p.missedUpdates = 0
@@ -693,7 +705,7 @@ export class Views {
     }
     if (method === 'short') {
       if (monitored) p.missedUpdates++
-      return
+      return this.finishClock(p)
     }
     const wc = p.view.webContents
     const refresh = (p.refresh = { method, phase: 'capture', timer: setTimeout(() => this.stopRefresh(p), 5000) })
@@ -768,7 +780,7 @@ export class Views {
     refresh.timer = setTimeout(() => this.uncover(p), interrupted ? 1200 : 4000)
   }
   private uncover(p: Pane) {
-    if (!p.refresh) return
+    if (!p.refresh) return this.finishClock(p)
     clearTimeout(p.refresh.timer)
     p.refresh = undefined
     if (!p.view.webContents.isDestroyed() && !this.win.isDestroyed()) {
@@ -776,6 +788,7 @@ export class Views {
       p.view.webContents.setBackgroundThrottling(true)
     }
     this.report(p, 'still', '')
+    this.finishClock(p)
     this.finishReload(p.spec.key)
   }
   // Keep the current page interactive until both the navigation and X's asynchronous render have finished.
@@ -811,6 +824,10 @@ export class Views {
     this.panes.set(key, next)
     this.position(next)
     next.view.webContents.setBackgroundThrottling(true)
+    if (old.clock.refreshing) {
+      next.clock = old.clock
+      this.finishClock(next)
+    }
     this.dispose(old)
     this.report(next, 'location', next.view.webContents.getURL())
     this.report(next, 'loading', '0')
@@ -823,11 +840,15 @@ export class Views {
     this.pending.delete(key)
     this.dispose(next)
     const current = this.panes.get(key)
+    if (current) this.finishClock(current)
     if (failed && current) this.report(current, 'reloadFailed')
     this.configure()
   }
   private busy() {
-    return this.layout?.busy || [...this.panes.values()].some((p) => p.editing && !p.viewer && !p.spec.expanded)
+    return (
+      this.layout?.busy ||
+      [...this.panes.values()].some((p) => p.spec.mode === 'column' && p.editing && !p.viewer && !p.spec.expanded)
+    )
   }
   private configure() {
     if (!this.layout) return

@@ -56,7 +56,7 @@ import {
   type Signal,
   type State,
 } from './model'
-import { Badge, English, Help, IconButton, kinds, Modal, Profiles, titleOf } from './controls'
+import { Badge, UiContext, Help, IconButton, kinds, Modal, Profiles, titleOf } from './controls'
 import { AddColumn, AuthMethods, Decks, DemoCompose, EditColumn, Setup } from './dialogs'
 import { DemoDetail, DemoFeed, Lightbox, samplePosts, type Interact, type Post } from './demo'
 import { Settings } from './settings'
@@ -188,7 +188,7 @@ function useWebViews(
         mounts,
         top: Math.round(node.getBoundingClientRect().top),
         left: Math.ceil(boundary?.getBoundingClientRect().right || 0),
-        busy: panels.some(({ panel }) => panel.mode === 'search' || panel.mode === 'compose'),
+        busy: panels.some(({ panel }) => panel.mode === 'search'),
         prefs: state.prefs,
         en,
       })
@@ -227,11 +227,11 @@ function App({ boot }: { boot: Boot }) {
   const [posts, setPosts] = useState(samplePosts)
   const [focus, setFocus] = useState('')
   const [expanded, setExpanded] = useState('')
-  const sidebar = !!state.prefs.pinSidebar
+  const pinned = !!state.prefs.pinSidebar
   const preferNarrow = !!state.prefs.narrowSidebar
-  const compact = sidebar && preferNarrow
+  const sidebar = pinned || preferNarrow
   const [preview, setPreview] = useState(false)
-  const narrow = compact && !preview
+  const narrow = preferNarrow && !preview
   const [navigation, setNavigation] = useState<'columns' | 'add' | 'decks'>('columns')
   const drawer = sidebar || preview
   useEffect(() => {
@@ -244,8 +244,9 @@ function App({ boot }: { boot: Boot }) {
     setState((s) => ({ ...s, prefs: { ...s.prefs, pinSidebar } }))
   }
   function toggleSidebar() {
+    if (preferNarrow) return setPreview(!preview)
     setPreview(false)
-    setSidebar(!sidebar)
+    setSidebar(!pinned)
   }
   const [revealed, setRevealed] = useState(true)
   const [postMenuOpen, setPostMenuOpen] = useState(false)
@@ -299,7 +300,6 @@ function App({ boot }: { boot: Boot }) {
   )
   const current = columns[index]
   const profile = account(state, current?.profile || state.primary)
-  const avatar = avatars[profile.id + '/' + profile.handle]
   const offline = !state.profiles.length
   const { prefs } = state
   const toolbar = !!prefs.pinToolbar || postMenuOpen || revealed || !columns.length
@@ -606,10 +606,10 @@ function App({ boot }: { boot: Boot }) {
           expanded ||
           e.button !== 0 ||
           !e.isPrimary ||
-          (!fromRail && (e.target as Element).closest('button:not(.col-title)'))
+          (e.target as Element).closest('button:not(.col-title, .rail-target)')
         )
           return
-        const target = (e.target as Element).closest('.col-title') || e.currentTarget
+        const target = (e.target as Element).closest('.col-title, .rail-target') || e.currentTarget
         target.setPointerCapture(e.pointerId)
         setGrab({ key, x: e.clientX, y: e.clientY, pointer: e.pointerId, fromRail })
       },
@@ -707,7 +707,7 @@ function App({ boot }: { boot: Boot }) {
         setExpanded('')
       } else if (results) setResults(null)
       else if (preview) setPreview(false)
-      else if (sidebar) setSidebar(false)
+      else if (pinned && !preferNarrow) setSidebar(false)
       return
     }
     if (panel) {
@@ -1075,9 +1075,6 @@ function App({ boot }: { boot: Boot }) {
                 <button className="secondary" onClick={close}>
                   {t('キャンセル', 'Cancel')}
                 </button>
-                <button className="primary" onClick={() => command('compose', 'submit')}>
-                  {t('ポストする', 'Post')}
-                </button>
               </>
             }
           >
@@ -1207,17 +1204,22 @@ function App({ boot }: { boot: Boot }) {
       return new URL(c.url).searchParams.get('f') === 'live' ? t('最新', 'Latest') : t('話題', 'Top')
     return kinds[c.kind][en ? 2 : 1]
   }
-  function columnView(c: Column, i: number) {
-    const Icon = kinds[c.kind][0],
-      p = page(c.id)
-    const active = current?.id === c.id,
-      enlarged = expanded === c.id
+  // Both surfaces render the same controls and the same timer snapshot.
+  function columnControls(c: Column) {
+    const p = page(c.id)
+    const enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
     const away = !atBase(currentUrl, columnUrl(c, account(state, c.profile)))
     const base = c.refreshSeconds
     const timer = p.timer?.base === base ? p.timer : undefined
     // A live guest may outlast a shell reload and not repeat its last status.
-    const reported = p.auto && p.auto !== 'off' ? p.auto : timer && !timer.paused ? 'running' : 'busy'
+    const reported = timer?.refreshing
+      ? 'running'
+      : p.auto && p.auto !== 'off'
+        ? p.auto
+        : timer && !timer.paused
+          ? 'running'
+          : 'busy'
     const status = !base
       ? 'off'
       : enlarged
@@ -1241,19 +1243,21 @@ function App({ boot }: { boot: Boot }) {
       '無操作のため一時停止中。マウスやキーボードの操作で再開します。',
       'Paused due to inactivity. Move the mouse or press a key to resume.',
     )
-    const reloadLabel = idle
-      ? idleLabel
-      : timer?.wait
-        ? t('X の制限解除まで残り ', 'X rate limit resets in ') + time
-        : paused && !remaining
-          ? t('更新待ち', 'Refresh pending')
-          : (paused
-              ? t('一時停止中・残り ', 'Paused · remaining ')
-              : interval > base
-                ? t('X の制限に合わせて間隔を延長中・残り ', 'Slower refresh due to X rate limit · remaining ')
-                : incrementalTimeline(c.url)
-                  ? t('差分更新まで残り ', 'Refresh in ')
-                  : t('再読み込みまで残り ', 'Reload in ')) + time
+    const reloadLabel = timer?.refreshing
+      ? t('更新中・残り 0:00', 'Refreshing · 0:00')
+      : idle
+        ? idleLabel
+        : timer?.wait
+          ? t('X の制限解除まで残り ', 'X rate limit resets in ') + time
+          : paused && !remaining
+            ? t('更新待ち', 'Refresh pending')
+            : (paused
+                ? t('一時停止中・残り ', 'Paused · remaining ')
+                : interval > base
+                  ? t('X の制限に合わせて間隔を延長中・残り ', 'Slower refresh due to X rate limit · remaining ')
+                  : incrementalTimeline(c.url)
+                    ? t('差分更新まで残り ', 'Refresh in ')
+                    : t('再読み込みまで残り ', 'Reload in ')) + time
     const statusLabel: Record<string, string> = {
       idle: idleLabel,
       limit: reloadLabel,
@@ -1266,6 +1270,98 @@ function App({ boot }: { boot: Boot }) {
       away: t('元のページに戻ると再開', 'Return to the original page to resume'),
       off: t('カラム設定で自動更新間隔を指定できます', 'Set the interval in column settings'),
     }
+    const progress = timed && (
+      <progress
+        className="reload-progress"
+        max={interval}
+        value={remaining}
+        aria-label={t('次の更新までの時間', 'Time to next refresh')}
+        aria-valuetext={reloadLabel}
+        data-paused={!!paused}
+        title={reloadLabel}
+      />
+    )
+    const indicators = (
+      <>
+        {!offline && (
+          <span
+            className="auto-status"
+            data-state={status}
+            role="img"
+            aria-label={autoLabel + ' · ' + statusLabel[status]}
+            title={autoLabel + ' · ' + statusLabel[status]}
+          >
+            {paused ? (
+              <Pause size={14} fill="currentColor" aria-hidden="true" />
+            ) : (
+              <Timer size={15} aria-hidden="true" />
+            )}
+            {!base && 'OFF'}
+          </span>
+        )}
+        {state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
+      </>
+    )
+    const buttons = (
+      <div className="head-actions">
+        {!offline && !base && (
+          <IconButton
+            icon={Play}
+            size={15}
+            label={t(
+              `自動更新を開始（${enableSeconds} 秒ごと）`,
+              `Enable auto refresh every ${enableSeconds} seconds`,
+            )}
+            onClick={() =>
+              update((cols) =>
+                cols.map((item) => (item.id === c.id ? { ...item, refreshSeconds: enableSeconds } : item)),
+              )
+            }
+          />
+        )}
+        {enlarged && (
+          <IconButton
+            icon={Minimize2}
+            label={t('元に戻す', 'Restore')}
+            onClick={() => {
+              command(c.id, 'escape')
+              setExpanded('')
+            }}
+          />
+        )}
+        {!offline && away && (
+          <IconButton
+            icon={ExternalLink}
+            label={t('外部で開く', 'Open externally')}
+            size={16}
+            onClick={() => window.deck.link(currentUrl)}
+          />
+        )}
+        <IconButton
+          className={p.loading === '1' || timer?.refreshing ? 'spin' : ''}
+          icon={RefreshCw}
+          size={16}
+          label={t('再読み込み', 'Reload')}
+          onClick={() => reload(c.id)}
+        />
+        <IconButton
+          icon={SlidersHorizontal}
+          size={17}
+          label={t('カラム設定', 'Column settings')}
+          onClick={() => setPanel({ mode: 'edit', column: c.id })}
+        />
+      </div>
+    )
+    const back = away && (
+      <IconButton icon={ArrowLeft} label={t('戻る', 'Back')} onClick={() => command(c.id, 'back')} />
+    )
+    return { progress, indicators, buttons, back, away, timed, enlarged }
+  }
+  const controls = columns.map(columnControls)
+  function columnView(c: Column, i: number) {
+    const Icon = kinds[c.kind][0]
+    const active = current?.id === c.id
+    const { progress, indicators, buttons, back, away, timed, enlarged } = controls[i]
     return (
       <section
         key={c.id}
@@ -1292,17 +1388,7 @@ function App({ boot }: { boot: Boot }) {
         }}
         onPointerLeave={() => cancelReveal(c.id)}
       >
-        {timed && (
-          <progress
-            className="reload-progress"
-            max={interval}
-            value={remaining}
-            aria-label={t('次の更新までの時間', 'Time to next refresh')}
-            aria-valuetext={reloadLabel}
-            data-paused={!!paused}
-            title={reloadLabel}
-          />
-        )}
+        {progress}
         <header
           className={grab?.key === c.id ? 'col-head grabbed' : 'col-head'}
           onClickCapture={(e) => {
@@ -1327,11 +1413,7 @@ function App({ boot }: { boot: Boot }) {
             if (!(e.target as Element).closest('button')) reload(c.id)
           }}
         >
-          {away ? (
-            <IconButton icon={ArrowLeft} label={t('戻る', 'Back')} onClick={() => command(c.id, 'back')} />
-          ) : (
-            <Icon className="kind-icon" size={20} />
-          )}
+          {back || <Icon className="kind-icon" size={20} />}
           <button
             className="col-title"
             title={title(c) + ' · Ctrl+' + (i + 1)}
@@ -1341,71 +1423,8 @@ function App({ boot }: { boot: Boot }) {
           >
             {title(c)}
           </button>
-          {!offline && (
-            <span
-              className="auto-status"
-              data-state={status}
-              role="img"
-              aria-label={autoLabel + ' · ' + statusLabel[status]}
-              title={autoLabel + ' · ' + statusLabel[status]}
-            >
-              {paused ? (
-                <Pause size={14} fill="currentColor" aria-hidden="true" />
-              ) : (
-                <Timer size={15} aria-hidden="true" />
-              )}
-              {!base && 'OFF'}
-            </span>
-          )}
-          {state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
-          <div className="head-actions">
-            {!offline && !base && (
-              <IconButton
-                icon={Play}
-                size={15}
-                label={t(
-                  `自動更新を開始（${enableSeconds} 秒ごと）`,
-                  `Enable auto refresh every ${enableSeconds} seconds`,
-                )}
-                onClick={() =>
-                  update((cols) =>
-                    cols.map((item) => (item.id === c.id ? { ...item, refreshSeconds: enableSeconds } : item)),
-                  )
-                }
-              />
-            )}
-            {enlarged && (
-              <IconButton
-                icon={Minimize2}
-                label={t('元に戻す', 'Restore')}
-                onClick={() => {
-                  command(c.id, 'escape')
-                  setExpanded('')
-                }}
-              />
-            )}
-            {!offline && away && (
-              <IconButton
-                icon={ExternalLink}
-                label={t('外部で開く', 'Open externally')}
-                size={16}
-                onClick={() => window.deck.link(currentUrl)}
-              />
-            )}
-            <IconButton
-              className={p.loading === '1' ? 'spin' : ''}
-              icon={RefreshCw}
-              size={16}
-              label={t('再読み込み', 'Reload')}
-              onClick={() => reload(c.id)}
-            />
-            <IconButton
-              icon={SlidersHorizontal}
-              size={17}
-              label={t('カラム設定', 'Column settings')}
-              onClick={() => setPanel({ mode: 'edit', column: c.id })}
-            />
-          </div>
+          {indicators}
+          {buttons}
         </header>
         {offline ? (
           <div className="demo-column">
@@ -1459,13 +1478,13 @@ function App({ boot }: { boot: Boot }) {
   const reloadTitle = t('全カラムを更新', 'Reload all')
   const addPanel = () => setPanel({ mode: 'add' })
   return (
-    <English.Provider value={en}>
+    <UiContext.Provider value={{ en, avatars }}>
       <div
         className={[
           'app',
           maximized ? 'maximized' : '',
           sidebar || (drag && grab?.fromRail) ? 'drawer-open' : '',
-          compact ? 'drawer-compact' : '',
+          preferNarrow ? 'drawer-compact' : '',
           toolbar ? 'tools-open' : 'quiet',
         ].join(' ')}
         data-scroll-x={scrolling || undefined}
@@ -1645,18 +1664,18 @@ function App({ boot }: { boot: Boot }) {
                   <>
                     <IconButton
                       icon={Pin}
-                      aria-pressed={sidebar}
+                      aria-pressed={pinned}
                       aria-keyshortcuts="F9"
                       size={16}
                       label={
-                        sidebar
+                        pinned
                           ? t('サイドバーを自動的に隠す', 'Auto-hide sidebar')
                           : t('サイドバーを固定', 'Pin sidebar')
                       }
                       onClick={() => {
                         // A hover preview stays wide until the pointer leaves. Pinning keeps the chosen width.
-                        setPreview(sidebar || preferNarrow)
-                        setSidebar(!sidebar)
+                        setPreview(pinned || preferNarrow)
+                        setSidebar(!pinned)
                       }}
                     />
                     <IconButton
@@ -1668,7 +1687,7 @@ function App({ boot }: { boot: Boot }) {
                           : t('アイコン表示に切り替え', 'Show icons only')
                       }
                       onClick={() => {
-                        setPreview(!sidebar)
+                        setPreview(preferNarrow && !pinned)
                         setState((s) => ({ ...s, prefs: { ...s.prefs, narrowSidebar: !s.prefs.narrowSidebar } }))
                       }}
                     />
@@ -1702,6 +1721,17 @@ function App({ boot }: { boot: Boot }) {
                   </button>
                 )}
               </div>
+              {navigation === 'columns' && (
+                <button
+                  className="reload-all"
+                  title={reloadTitle}
+                  aria-label={reloadTitle}
+                  onClick={() => columns.forEach((c) => reload(c.id))}
+                >
+                  <RefreshCw size={17} />
+                  {!narrow && <span>{reloadTitle}</span>}
+                </button>
+              )}
               {navigation === 'decks' ? (
                 <nav className="rail-nav" aria-label={t('デッキ', 'Decks')}>
                   {state.decks.map((d) => (
@@ -1749,11 +1779,14 @@ function App({ boot }: { boot: Boot }) {
                 <nav className="rail-nav" aria-label={t('カラム', 'Columns')}>
                   {columns.map((c, i) => {
                     const Icon = kinds[c.kind][0]
+                    const { progress, indicators, buttons, back, away } = controls[i]
+                    const selected = current?.id === c.id
                     return (
-                      <button
+                      <div
                         key={c.id}
-                        title={title(c)}
-                        aria-label={narrow ? title(c) : undefined}
+                        role="group"
+                        className="rail-column"
+                        aria-label={title(c)}
                         data-column={c.id}
                         data-moving={drag === c.id || undefined}
                         data-insert={
@@ -1764,19 +1797,37 @@ function App({ boot }: { boot: Boot }) {
                               : undefined
                         }
                         {...dragHandlers(c.id, i, true)}
-                        aria-current={current?.id === c.id ? 'page' : undefined}
-                        onClick={(e) => {
-                          if (e.detail && dragged.current) return
-                          if (current?.id === c.id) keyboard('top')
-                          setExpanded('')
-                          if (!sidebar) setPreview(false)
-                          go(c.id, true)
+                        onDoubleClick={(e) => {
+                          if (!(e.target as Element).closest('.icon')) reload(c.id)
                         }}
                       >
-                        <Icon size={17} />
-                        {!narrow && <span>{title(c)}</span>}
-                        {!narrow && i < 9 && <kbd>{i + 1}</kbd>}
-                      </button>
+                        {!narrow && back}
+                        <button
+                          className="rail-target"
+                          title={title(c)}
+                          aria-label={title(c)}
+                          aria-current={selected ? 'page' : undefined}
+                          onClick={(e) => {
+                            if (e.detail && dragged.current) return
+                            if (away) command(c.id, 'base')
+                            else if (selected) keyboard('top')
+                            setExpanded('')
+                            if (!sidebar) setPreview(false)
+                            go(c.id, true)
+                          }}
+                        >
+                          {(narrow || !away) && <Icon size={17} />}
+                          {!narrow && <span>{title(c)}</span>}
+                        </button>
+                        {!narrow && (
+                          <>
+                            {indicators}
+                            {i < 9 && <kbd>{i + 1}</kbd>}
+                            {buttons}
+                          </>
+                        )}
+                        {progress}
+                      </div>
                     )
                   })}
                   <button
@@ -1805,18 +1856,8 @@ function App({ boot }: { boot: Boot }) {
                   title={profile.name}
                   onClick={() => setPanel({ mode: 'settings', page: 2 })}
                 >
-                  {avatar ? <img className="badge" src={avatar} alt="" /> : <Badge profile={profile} />}
+                  <Badge profile={profile} />
                   {!narrow && <span>{profile.name}</span>}
-                </button>
-              )}
-              {!offline && (
-                <button
-                  title={reloadTitle}
-                  aria-label={reloadTitle}
-                  onClick={() => columns.forEach((c) => reload(c.id))}
-                >
-                  <RefreshCw size={17} />
-                  {!narrow && <span>{reloadTitle}</span>}
                 </button>
               )}
               <div className="drawer-tools">
@@ -1917,7 +1958,7 @@ function App({ boot }: { boot: Boot }) {
             panels.find((p) => p.key === 'settings')?.body || document.body,
           )}
       </div>
-    </English.Provider>
+    </UiContext.Provider>
   )
 }
 const root = createRoot(document.getElementById('root')!)
@@ -1929,7 +1970,7 @@ window.deck
     document.documentElement.lang = en ? 'en' : 'ja'
     document.documentElement.dataset.theme = boot.info.dark ? 'dark' : 'light'
     root.render(
-      <English.Provider value={en}>
+      <UiContext.Provider value={{ en }}>
         <main className="setup-window">
           <header className="row">
             <img width={40} src="mark-64.png" alt="" />
@@ -1940,7 +1981,7 @@ window.deck
           </header>
           <StorageForm info={boot.info} cancel={() => window.close()} />
         </main>
-      </English.Provider>,
+      </UiContext.Provider>,
     )
   })
   .catch((err) => root.render(<div role="alert">{String(err)}</div>))

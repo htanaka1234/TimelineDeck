@@ -122,7 +122,7 @@ test('new accounts get their own copy of the current snooze defaults', () => {
     assert.ok(!validState({ ...after, prefs: { ...after.prefs, defaultSnoozedTopics: value } }))
   }
 })
-test('reload pauses while reading, composing, searching or away from the column page', () => {
+test('reload pauses while reading, editing in a column, searching or away from the column page', () => {
   assert.equal(reloadStatus(true, true, 0, false, false), 'running')
   assert.equal(reloadStatus(false, true, 0, false, false), 'off')
   assert.equal(reloadStatus(true, true, 9, false, false), 'scroll')
