@@ -1,6 +1,7 @@
 // The real Electron views run against two local timelines in an isolated account.
 import assert from 'node:assert/strict'
 import { _electron } from 'playwright-core'
+import { panelWindow, setIdleSeconds } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -25,6 +26,7 @@ async function until(check, message, ms = 12000) {
 }
 try {
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), root)
+  await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
   await page.waitForSelector('.app')
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
@@ -150,6 +152,16 @@ try {
     }, col.url)
   await until(() => guest(live, 'typeof events!=="undefined"'), 'Missing fixture')
   await page.waitForSelector('.app.quiet')
+  for (const col of [list, live]) {
+    const head = page.locator('#col-' + col.id + ' .col-head')
+    const title = await head.locator('.col-title').boundingBox()
+    const clock = head.locator('.refresh-status')
+    const box = await clock.boundingBox()
+    const gap = box.x - title.x - title.width
+    assert.ok(gap >= 0 && gap <= 10, 'Refresh indicator should sit next to the column title')
+    assert.ok(await clock.getAttribute('title'))
+    assert.equal(await head.locator('.head-actions > :not(button)').count(), 0)
+  }
 
   const mask = (col) => page.locator('#web-' + col.id + ' .refresh-still')
   const waitDown = (col, ms) => until(() => guest(col, 'scrollY>=900'), 'No wheel on ' + col.url, ms)
@@ -167,10 +179,17 @@ try {
     ])
   }
 
-  // Run the real one-minute timer. Both long timelines must fetch and display the new post.
+  // A completed text selection must not block the next real one-minute refresh.
   await Promise.all(
     [list, live].map(async (col) => {
       const before = await native(col)
+      assert.equal(
+        await guest(
+          col,
+          'getSelection().selectAllChildren(document.querySelector("article time"));getSelection().toString()',
+        ),
+        'Start',
+      )
       await waitDown(col, 80000)
       const during = await native(col)
       assert.ok(during.visible && during.x < 0)
@@ -295,7 +314,11 @@ try {
   // Exercise real Home startup without a navigation link and delayed X scroll anchoring.
   const home = make('https://x.com/home', 0)
   const slow = make(queryUrl('another search', true), 2)
-  state.prefs = { ...state.prefs, interval: 5 }
+  // Start this phase with fresh timers. Reusing the first pair of column
+  // IDs could start a second minute-long cycle mid-way through the hover check.
+  list.id = id()
+  live.id = id()
+  const homeSeconds = state.prefs.interval
   state.decks[0].columns = [list, live, slow, home]
   await app.evaluate(() => {
     deckWin.setContentSize(1320, 640)
@@ -423,7 +446,7 @@ try {
   await sample(3, 120)
   await until(async () => {
     const [a, b, c, d] = await rates()
-    return a === 60 && d === 5 && b >= 87 && b <= 92 && Math.abs(c - 2 * b) <= 1
+    return a === 60 && d === homeSeconds && b >= 87 && b <= 92 && Math.abs(c - 2 * b) <= 1
   }, 'Search refresh intervals did not scale proportionally')
   await sample(0, 130)
   await until(
@@ -436,10 +459,82 @@ try {
   await sample(40, 240)
   await until(
     async () =>
-      (await rates()).join() === '60,60,120,5' && (await bar(live).getAttribute('data-paused')) === 'false',
+      (await rates()).join() === [60, 60, 120, homeSeconds].join() &&
+      (await bar(live).getAttribute('data-paused')) === 'false',
     'Configured intervals did not return',
   )
   console.log('Observed rate headers, proportional pacing, independent operations and recovery passed')
+
+  const checkAll = (paused) =>
+    until(
+      async () =>
+        page
+          .locator('.reload-progress')
+          .evaluateAll(
+            (bars, paused) =>
+              bars.length === 4 &&
+              bars.every((b) => b.dataset.paused === String(paused) && b.title.includes('無操作') === paused),
+            paused,
+          ),
+      paused ? 'Expected all timelines to pause for inactivity' : 'Expected all timelines to resume',
+    )
+  const read = () =>
+    guest(
+      list,
+      'fetch("/i/api/graphql/fixture/ListLatestTweetsTimeline?cursor=probe").then(r=>r.text()).catch(()=>"paused")',
+    )
+  await setIdleSeconds(app, 3599)
+  await wait(1300)
+  await checkAll(false)
+  await setIdleSeconds(app, 3600)
+  await checkAll(true)
+  assert.equal(await page.locator('.auto-status').getAttribute('data-state'), 'idle')
+  assert.equal(await read(), 'paused')
+  const beforeIdle = await guest(list, 'events.length')
+  const remaining = await bar(list).getAttribute('value')
+  await fire(list)
+  await wait(1500)
+  assert.equal(await guest(list, 'events.length'), beforeIdle)
+  assert.equal(await bar(list).getAttribute('value'), remaining)
+  await page.reload()
+  await page.waitForSelector('.auto-status[data-state=idle]', { state: 'attached' })
+  await checkAll(true)
+  await app.evaluate(() => {
+    deckWin.emit('minimize')
+  })
+  await setIdleSeconds(app, 0)
+  await wait(1300)
+  assert.equal(await read(), 'paused', 'Input cannot override minimization')
+  await app.evaluate(() => {
+    deckWin.emit('restore')
+  })
+  await checkAll(false)
+  await until(
+    async () => (await page.locator('.auto-status').getAttribute('data-state')) === 'running',
+    'Home did not show its active state after input',
+  )
+  assert.equal(await read(), 'New post')
+  await page.keyboard.press('F9')
+  await page.getByRole('button', { name: '設定', exact: true }).first().click()
+  const settings = await panelWindow(app, 'settings')
+  const idleField = settings.locator('#idle-minutes')
+  assert.equal(await idleField.inputValue(), '60')
+  await idleField.fill('1')
+  await setIdleSeconds(app, 60)
+  await checkAll(true)
+  await setIdleSeconds(app, 0)
+  await checkAll(false)
+  await setIdleSeconds(app, 120)
+  await checkAll(true)
+  await idleField.fill('0')
+  await checkAll(false)
+  await wait(1300)
+  assert.equal(await read(), 'New post')
+  await settings.getByRole('button', { name: '閉じる', exact: true }).first().click()
+  await page.reload()
+  await page.waitForSelector('.auto-status[data-state=running]', { state: 'attached', timeout: 12000 })
+  assert.equal((await page.evaluate(() => window.deck.boot())).state.prefs.idleMinutes, 0)
+  console.log('Idle timeout, system-wide input, overlapping pauses and disabling the timer passed')
 } catch (error) {
   console.log(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())))
   throw error

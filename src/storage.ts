@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { validState, type State, type StoragePaths } from './model.ts'
+import { initialPrefs, validState, type State, type StoragePaths } from './model.ts'
 
 // Move only the configuration to the new fixed location. Chromium keeps using
 // the same profile and session directories, even for exports without paths.
@@ -21,7 +21,7 @@ export function readSettings(file: string, fallback: StoragePaths) {
     const { zoomImage, zoomVideo, overlay, ...prefs } = raw.prefs
     if (!('mediaViewer' in prefs) && [zoomImage, zoomVideo, overlay].every((v) => typeof v === 'boolean'))
       prefs.mediaViewer = zoomImage || zoomVideo || overlay || prefs.download
-    raw.prefs = { alwaysOnTop: false, widePostText: true, ...prefs }
+    raw.prefs = { alwaysOnTop: false, widePostText: true, idleMinutes: initialPrefs.idleMinutes, ...prefs }
   }
   if (!validState(raw)) throw Error('Invalid TimelineDeck settings')
   const { storage, ...state } = raw

@@ -14,7 +14,7 @@ import {
 } from './model'
 import { importPreviousSettings, readSettings, prepareStorage, writeSettings } from './storage'
 import { Extensions } from './extensions'
-import { Views } from './views'
+import { isSystemIdle, Views } from './views'
 import { PanelWindows, rememberWindow, windowPlacement } from './windows'
 import { fetchBytes, githubRepo, portableAsset, unpackPortable } from './archive'
 
@@ -239,6 +239,7 @@ async function launch() {
   theme()
   handle('boot', (): Boot => ({
     state,
+    idle: !setup && isSystemIdle(state.prefs.idleMinutes),
     warning,
     info: {
       win: isWin,

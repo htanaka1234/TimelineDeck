@@ -3,6 +3,7 @@ import {
   clipboard,
   ipcMain,
   Menu,
+  powerMonitor,
   session,
   View,
   WebContentsView,
@@ -71,6 +72,10 @@ export function isXPage(url: string) {
     )
   )
 }
+export function isSystemIdle(minutes: number) {
+  return minutes > 0 && powerMonitor.getSystemIdleTime() >= minutes * 60
+}
+
 export class Views {
   private panes = new Map<string, Pane>()
   private limits = new RateLimits()
@@ -82,6 +87,7 @@ export class Views {
   private layout?: Layout
   private sequence = 0
   private paused = false
+  private idle = false
   private coveredOnly = false
 
   constructor(
@@ -92,6 +98,10 @@ export class Views {
     private saveMedia: (format: string, data: unknown) => Promise<string>,
     test = false,
   ) {
+    // OS idle time includes input outside this app. The synthetic wheel
+    // events we send to individual columns must not count as user activity.
+    const idleTimer = setInterval(() => this.checkIdle(), 1000)
+    win.once('closed', () => clearInterval(idleTimer))
     watchCaption(win, () => (this.paused ? 0 : (this.layout?.top ?? 0)))
     watchVisibility(
       win,
@@ -231,7 +241,21 @@ export class Views {
       openItem(en ? 'Open post in browser' : 'ポストをブラウザで開く', postUrl(target.post))
     openItem(en ? 'Open link in browser' : 'リンクをブラウザで開く', target.link)
     openItem(en ? 'Open image in browser' : '画像をブラウザで開く', target.image)
-    if (items.length) Menu.buildFromTemplate(items).popup({ window: pane?.owner ?? this.win })
+    if (!items.length) return
+    const menu = Menu.buildFromTemplate(items)
+    const owner = pane?.owner ?? this.win
+    if (owner === this.win) {
+      // The native popup takes pointer events away from the title bar and the column.
+      const setOpen = (open: boolean) => {
+        if (owner.isDestroyed()) return
+        owner.webContents.send('signal', { key: '', type: 'post-menu', value: open ? '1' : '0' } satisfies Signal)
+        if (pane && !pane.view.webContents.isDestroyed())
+          pane.view.webContents.send('command', open ? 'menu-open' : 'menu-close')
+      }
+      menu.once('menu-will-show', () => setOpen(true))
+      menu.once('menu-will-close', () => setOpen(false))
+    }
+    menu.popup({ window: owner })
   }
   private report(p: Pane, type: string, value = '') {
     if (!this.win.isDestroyed() && this.panes.get(p.spec.key) === p)
@@ -313,7 +337,12 @@ export class Views {
         // Columns can share an account/session. Stop only the originating timeline.
         const source = [...this.panes.values()].find((p) => p.view.webContents.id === request.webContentsId)
         const inPanel = this.coveredOnly && source && source.owner !== this.win && source.owner.isVisible()
-        const cancel = (this.paused && !inPanel) || !!source?.viewer || !!source?.spec.expanded
+        // Recheck before rejecting a request triggered by the first user
+        // input after a pause. Keep sign-in, dialogs and manual loads usable.
+        const column = source?.spec.mode === 'column' && source.ready
+        if (column && this.idle) this.checkIdle()
+        const cancel =
+          (this.paused && !inPanel) || (this.idle && column) || !!source?.viewer || !!source?.spec.expanded
         if (!cancel && operation) {
           // An empty response is still a successful attempt. Count only the
           // expected operation in this exact column, never a sibling's traffic.
@@ -521,8 +550,20 @@ export class Views {
     })
     return pane
   }
+  private get updatesPaused() {
+    return this.paused || this.idle
+  }
+  private checkIdle() {
+    if (!this.layout || this.win.isDestroyed()) return
+    const idle = isSystemIdle(this.layout.prefs.idleMinutes)
+    if (idle === this.idle) return
+    this.idle = idle
+    this.win.webContents.send('signal', { key: '', type: 'idle', value: idle ? '1' : '0' } satisfies Signal)
+    if (idle) for (const key of this.pending.keys()) this.cancelReload(key)
+    this.configure()
+  }
   private refreshTick(p: Pane, state: string) {
-    if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || p.refresh || this.paused) return
+    if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || p.refresh || this.updatesPaused) return
     const { url, display, profile } = p.spec
     const { prefs } = this.layout
     const home = prefs.auto && new URL(url).pathname === '/home' ? prefs.interval : 0
@@ -567,7 +608,7 @@ export class Views {
       !this.limits.exhausted(spec.profile + '/' + p.operation, Date.now()) &&
       this.panes.get(spec.key) === p &&
       !this.pending.has(spec.key) &&
-      !this.paused &&
+      !this.updatesPaused &&
       !this.busy() &&
       !p.pointed &&
       !p.viewer &&
@@ -741,7 +782,7 @@ export class Views {
       if (spec.mode !== 'column' || !spec.snoozedTopics?.length || new URL(spec.url).pathname !== '/home') continue
       topics.set(spec.profile, spec.snoozedTopics)
       if (
-        !this.paused &&
+        !this.updatesPaused &&
         p.ready &&
         !p.failed &&
         !p.viewer &&
@@ -756,7 +797,7 @@ export class Views {
       if (!p.ready || p.view.webContents.isDestroyed()) continue
       if (p.refresh && !this.canRefresh(p)) this.stopRefresh(p)
       if (
-        this.paused ||
+        this.updatesPaused ||
         p.viewer ||
         p.spec.expanded ||
         !p.host.getVisible() ||
@@ -769,7 +810,7 @@ export class Views {
         prefs,
         en,
         busy: paused || this.pending.has(spec.key),
-        paused: this.paused,
+        paused: this.updatesPaused,
         visible: p.host.getVisible(),
         staging: this.pending.get(spec.key) === p,
       }
@@ -822,7 +863,9 @@ export class Views {
   }
   async sync(data: Layout) {
     const ticket = ++this.sequence
+    const idleChanged = this.layout?.prefs.idleMinutes !== data.prefs.idleMinutes
     this.layout = data
+    if (idleChanged) this.checkIdle()
     if (this.paused && !this.coveredOnly) return
     const mounts = data.mounts.filter((m) => validId(m.profile) && isXPage(m.url))
     // A child may cover the entire timeline while its own contents are still in use.

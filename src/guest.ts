@@ -23,7 +23,7 @@ import {
 import { scanMedia, closeMedia } from './media'
 import { overlayScrollbar } from './scrollbar'
 import { layoutPostText } from './post-layout'
-import { acknowledgeNotifications } from './notifications'
+import { acknowledgeNotifications, firstNotification } from './notifications'
 
 type Config = Omit<Mount, 'box'> & {
   prefs: Preferences
@@ -44,13 +44,15 @@ function changed(type: string, value: string) {
 }
 let hovering = false,
   overHeader = false,
+  menuOpen = false,
   leaveTimer = 0,
   selected: HTMLElement | undefined
+const interacting = () => hovering || overHeader || menuOpen
 function pointerChanged() {
   // The column header and the X page belong to separate native views.
   // Crossing their boundary must not briefly release a pending refresh.
   clearTimeout(leaveTimer)
-  if (hovering || overHeader) {
+  if (interacting()) {
     changed('pointed', '1')
     if (!held) rememberPost()
   } else
@@ -92,7 +94,7 @@ function undoRepeatedShift() {
   if (!shift || scrollY === shift.y) return
   clearShift()
   if (
-    (!hovering && !overHeader) ||
+    !interacting() ||
     position ||
     refreshOrigin ||
     config?.expanded ||
@@ -109,8 +111,7 @@ function undoRepeatedShift() {
 // X can finish an earlier request after the pointer enters. Anchor the
 // visible post, not the page's scroll offset, across insertions and reflow.
 function rememberPost(target?: Element) {
-  if ((!hovering && !overHeader) || position || refreshOrigin || config?.mode !== 'column' || config.expanded)
-    return
+  if (!interacting() || position || refreshOrigin || config?.mode !== 'column' || config.expanded) return
   held = readingPosition(target)
 }
 function postFor(saved: NonNullable<typeof held>) {
@@ -119,7 +120,7 @@ function postFor(saved: NonNullable<typeof held>) {
   if (saved.link) return Array.from(document.querySelectorAll('article')).find((el) => link(el) === saved.link)
 }
 function keepPostInPlace() {
-  if (refreshOrigin || position || config?.expanded || (!hovering && !overHeader)) return
+  if (refreshOrigin || position || config?.expanded || !interacting()) return
   if (held?.top === undefined || held.url !== location.href) return rememberPost()
   const el = postFor(held)
   if (!el) return
@@ -254,6 +255,30 @@ function listName() {
 
 let activeList: string | undefined
 let scrollbar: ReturnType<typeof overlayScrollbar> | undefined
+const notificationsPage = () => /^\/notifications(?:\/mentions)?$/.test(location.pathname)
+let notificationStart: { path: string; ready: boolean; until: number } | undefined
+
+// X can restore its own offset after the first rows arrive and again as they resize.
+// Limit corrections to the initial load, ending immediately on reader input.
+function alignNotifications() {
+  const start = notificationStart
+  if (!start) return
+  const now = performance.now()
+  if (location.pathname !== start.path || now >= start.until || config?.expanded || position) {
+    notificationStart = undefined
+    return
+  }
+  if (!start.ready && firstNotification()) {
+    start.ready = true
+    start.until = now + 4500
+  }
+  if (scrollY > 0) {
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    scrollbar?.resetAfterRestore()
+    rememberPost()
+  }
+}
+
 let textFrame = 0
 function scheduleTextLayout() {
   if (textFrame || !config || !['column', 'search'].includes(config.mode)) return
@@ -402,6 +427,7 @@ function scan() {
   const { mode, prefs, en } = config
   // Virtualized rows may have had no size on their first animation frame.
   if (prefs.widePostText && (mode === 'column' || mode === 'search')) layoutPostText(true)
+  alignNotifications()
   if (config.staging) {
     // The load event can precede the first timeline response on X.
     if (document.readyState !== 'complete' || last.has('rendered')) return
@@ -622,8 +648,7 @@ function timelineAvailable() {
     atBase(location.href, config.url) &&
     !drafting() &&
     last.get('pointed') !== '1' &&
-    !scrollbar?.dragging &&
-    !window.getSelection()?.toString()
+    !scrollbar?.dragging
   )
 }
 function timelineReady() {
@@ -725,14 +750,13 @@ function tick() {
   const input = drafting()
   changed('editing', input ? '1' : '0')
   const base = atBase(location.href, url)
-  if (!busy && config.visible && !input && base && /^\/notifications(?:\/mentions)?$/.test(location.pathname))
-    acknowledgeNotifications()
+  if (!busy && config.visible && !input && base && notificationsPage()) acknowledgeNotifications()
   const home = new URL(url).pathname === '/home'
   const pointed = last.get('pointed') === '1'
   const follows = base && followsTimeline(url, display.minutes, prefs.auto)
   const notice = follows && !readingOlder ? newPostsButton() : null
   const scroll = follows ? timelineScroll(notice) : scrollY
-  const blocked = busy || !config.visible || !!scrollbar?.dragging || !!window.getSelection()?.toString()
+  const blocked = busy || !config.visible || !!scrollbar?.dragging
   const status = reloadStatus(prefs.auto, home && base, scroll, input, blocked, pointed)
   if (home) changed('auto', status)
   if (!follows) {
@@ -870,6 +894,11 @@ function action(key: string) {
     pointerChanged()
     return true
   }
+  if (key === 'menu-open' || key === 'menu-close') {
+    menuOpen = key === 'menu-open'
+    pointerChanged()
+    return true
+  }
   if (key === 'submit' && config?.mode === 'compose') {
     get(
       '[data-testid=tweetButton]:not([aria-disabled=true]),[data-testid=tweetButtonInline]:not([aria-disabled=true])',
@@ -878,6 +907,7 @@ function action(key: string) {
   }
   if (key === 'escape' && closeMedia()) return true
   if (config?.mode !== 'column') return false
+  if (['top', 'bottom', 'next', 'previous'].includes(key)) notificationStart = undefined
   if (key === 'top' || key === 'bottom') {
     if (key === 'bottom') readOlder()
     else stopFollowing()
@@ -927,6 +957,7 @@ function start() {
   window.addEventListener(
     'scroll',
     () => {
+      alignNotifications()
       undoRepeatedShift()
       if (scrollY !== anchoredTop) anchoredTop = 0
       rememberPost()
@@ -939,8 +970,12 @@ function start() {
     },
     { passive: true },
   )
+  function readerInput() {
+    notificationStart = undefined
+    clearShift()
+  }
   for (const type of ['pointerdown', 'touchmove', 'keydown', 'wheel'])
-    window.addEventListener(type, clearShift, { capture: true, passive: true })
+    window.addEventListener(type, readerInput, { capture: true, passive: true })
   window.addEventListener('touchmove', readOlder, { passive: true })
   window.addEventListener(
     'pointerdown',
@@ -965,11 +1000,17 @@ function start() {
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
   ipc.on('config', (_, c: Config) => {
     const wasExpanded = config?.expanded
+    if (!config && c.mode === 'column' && notificationsPage() && atBase(location.href, c.url)) {
+      notificationStart = { path: location.pathname, ready: false, until: performance.now() + 45000 }
+    }
     if (c.expanded || c.paused || !c.visible) stopFollowing()
+    // The shell can be reloaded while paused. Re-send Home's status on resume.
+    if (c.paused) last.delete('auto')
     if (c.expanded && !wasExpanded && !position)
       position = clicked && Date.now() - clicked.time < 2000 ? clicked : readingPosition()
     config = c
     applyDisplay()
+    alignNotifications()
     if (wasExpanded && !c.expanded) {
       closeMedia()
       restorePosition()

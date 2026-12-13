@@ -1,5 +1,5 @@
 // The real Electron views run against a local snooze menu and notifications in an isolated account.
-import { panelWindow, panelClick } from './windows.mjs'
+import { panelWindow, panelClick, setIdleSeconds } from './windows.mjs'
 import assert from 'node:assert/strict'
 import { _electron } from 'playwright-core'
 import path from 'node:path'
@@ -26,6 +26,7 @@ async function until(check, message, ms = 12000) {
 }
 try {
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), root)
+  await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
   await page.waitForSelector('.app')
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
@@ -70,7 +71,7 @@ try {
       </script>`
           : `
       <a href="/notifications" data-testid="AppTabBar_Notifications_Link"><span></span></a>
-      <main></main>
+      <main style="min-height:2400px"></main>
       <script>
       window.read=0
       const link=document.querySelector('a')
@@ -87,6 +88,8 @@ try {
           '<div style="width:40px"><svg width="30" height="30"></svg></div><div style="flex:1"><div>'+
           '<div style="height:32px"><div data-testid="UserAvatar-Container"></div></div>'+
           '<div>Liked your post</div><div data-testid="tweetText" style="max-width:100%">Notification text</div></div></div></div></div></article>'
+        scrollTo(0,75)
+        setTimeout(()=>{ scrollTo(0,113); window.lateOffset=scrollY },650)
       }
       </script>`
       return new Response('<!DOCTYPE html><meta charset="utf-8">' + html, {
@@ -113,13 +116,17 @@ try {
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].emit('hide')
   })
-  await guest(notices, 'insert()')
+  assert.equal(await guest(notices, 'insert();scrollY'), 75)
   await wait(1500)
+  assert.deepEqual(await guest(notices, '[window.lateOffset,scrollY]'), [113, 0])
   assert.equal(await guest(notices, 'read'), 0)
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].emit('show')
   })
   await until(() => guest(notices, 'read===1'), 'Displayed notifications were not acknowledged')
+  await guest(notices, 'dispatchEvent(new WheelEvent("wheel",{deltaY:250}));scrollTo(0,250)')
+  await wait(450)
+  assert.equal(await guest(notices, 'scrollY'), 250, 'Startup correction fought the reader')
   const offsets = () =>
     guest(
       notices,
@@ -165,6 +172,7 @@ try {
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
   await panelClick(app, '閉じる', 'settings')
+  assert.equal(await guest(notices, 'scrollY'), 250, 'A settings change restarted the initial scroll correction')
   assert.equal(await history(), 'AIAI')
   assert.equal(await guest(notices, 'read'), 1)
   console.log(

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
 import { capturePicker } from './auth-picker.mjs'
-import { panelClick, panelSwitch, panelWindow } from './windows.mjs'
+import { panelClick, panelSwitch, panelWindow, setIdleSeconds } from './windows.mjs'
 import { showTitleBar } from './titlebar.mjs'
 import { testMedia } from './media.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -21,6 +21,7 @@ const app = await _electron.launch({
   timeout: 24000,
 })
 try {
+  await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
   // The test window stays hidden. Allow Chromium to draw frames for the sign-in picker screenshot.
   await app.evaluate(({ BrowserWindow }) =>
@@ -55,6 +56,7 @@ try {
     if (clipboard.writeText !== copy || shell.openExternal !== open) throw Error('Failed to isolate menu tests')
     Menu.prototype.popup = function () {
       globalThis.testMenu = this
+      this.emit('menu-will-show')
     }
     let i = 0
     app.on('session-created', (ses) => {
@@ -307,6 +309,7 @@ try {
   const menu = async (selected, selector = '[data-testid=tweetText] span', expectMenu = true) => {
     await app.evaluate(
       async ({ webContents }, [select, target]) => {
+        globalThis.testMenu?.emit('menu-will-close')
         globalThis.testMenu = undefined
         const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
         const pos = await wc.executeJavaScript(`(() => {
@@ -332,6 +335,7 @@ try {
   const menuClick = (index) =>
     app.evaluate((_, i) => {
       globalThis.testMenu.items[i].click()
+      globalThis.testMenu.emit('menu-will-close')
     }, index)
   const textItems = ['コピー', 'Xで検索', 'Webで検索']
   const openPost = 'ポストをブラウザで開く'
@@ -345,8 +349,12 @@ try {
     await menuClick(index)
     assert.equal(await app.evaluate(() => globalThis.opened), expected)
   }
+  await page.waitForSelector('.app.quiet')
   assert.deepEqual(await menu(false), [...textItems, openPost])
+  await page.waitForSelector('.app.tools-open .topbar')
+  assert.deepEqual(await viewport(), normal)
   await menuClick(0)
+  await page.waitForSelector('.app.quiet')
   assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
   await opened(3, permalink)
   assert.deepEqual(await menu(false, 'article time'), [openPost])
@@ -600,7 +608,7 @@ try {
   await toggle('画像と動画の拡大', true)
   await toggle('投稿時刻の横の検索ボタン', true)
   await click('全般')
-  await (await panelWindow(app, 'settings')).locator('input[type=number]').fill('5')
+  await (await panelWindow(app, 'settings')).locator('#home-interval').fill('5')
   await toggle('ホームの新着を自動で表示', false)
   await click('閉じる')
   const auto = page.locator('.auto-status').first()
@@ -674,14 +682,20 @@ try {
   assert.equal(await guest('home', 'document.body.dataset.newPosts || ""'), '')
   assert.equal(await guest('home', 'scrollY'), 54)
   assert.equal(await guest('home', 'document.body.dataset.noticeClicked || ""'), '')
+  assert.deepEqual(await menu(true), textItems)
   await guest('home', 'document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
+  await wait(1400)
+  assert.equal(await guest('home', 'document.body.dataset.noticeClicked || ""'), '')
+  await app.evaluate(() => globalThis.testMenu.emit('menu-will-close'))
+  await page.waitForSelector('.app.quiet')
+  assert.equal(await guest('home', 'getSelection().toString()'), '東京 & 海')
   await until(
     () => guest('home', 'document.body.dataset.noticeClicked==="yes" && scrollY===0'),
-    'Banner offset paused home refresh',
+    'A remaining text selection paused home refresh after menu dismissal',
     3500,
   )
   await page.waitForSelector('.auto-status[data-state=running]')
-  console.log('Home consumes the new-post notice after hover without interrupting readers farther down')
+  console.log('Home waits for hover and menu dismissal, then follows new posts even with highlighted text')
   await click('カラム設定')
   await (await panelWindow(app, 'edit')).locator('dialog input[type=number]').last().fill('1')
   await click('適用')
@@ -983,6 +997,28 @@ try {
   assert.equal((await firstNativeView()).width, before.width)
   await page.mouse.move(600, 50)
   await until(async () => (await firstNativeView())?.left === edge, 'Guest not restored on pointer leave')
+  await page.locator('.drawer-edge').hover()
+  await page.getByRole('button', { name: 'アイコン表示に切り替え' }).click()
+  const narrow = page.locator('#navigation.narrow')
+  await narrow.waitFor()
+  await checkBadge()
+  const railRight = await narrow.evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
+  await until(async () => (await firstNativeView())?.left === railRight, 'Guest covered the icons')
+  const atRest = await firstNativeView()
+  const accountBox = await page.locator('.drawer-account').boundingBox()
+  await page.locator('.drawer-account').hover()
+  await page.getByRole('button', { name: 'ワイド表示に固定' }).waitFor()
+  assert.equal((await page.locator('.drawer-account').boundingBox()).y, accountBox.y)
+  const expandedRight = await page
+    .locator('#navigation')
+    .evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
+  assert.ok(expandedRight > railRight + 100)
+  await until(async () => (await firstNativeView())?.left === expandedRight, 'Guest covered sidebar labels')
+  assert.equal((await firstNativeView()).width, atRest.width)
+  await page.mouse.move(600, 200)
+  await narrow.waitFor()
+  await until(async () => (await firstNativeView())?.left === railRight, 'Guest not restored beside icons')
+  assert.deepEqual(await firstNativeView(), atRest)
   console.log('Hover edge and overlay stay above horizontally scrolled native views without resizing X')
 } catch (e) {
   console.log(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())))

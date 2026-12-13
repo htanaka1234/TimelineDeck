@@ -62,6 +62,8 @@ export interface Deck {
 export interface Preferences {
   theme: Theme
   pinToolbar?: boolean
+  pinSidebar?: boolean
+  narrowSidebar?: boolean
   alwaysOnTop: boolean
   widePostText: boolean
   fontSize?: number
@@ -69,6 +71,7 @@ export interface Preferences {
   defaults: Display
   auto: boolean
   interval: number
+  idleMinutes: number
   outsideCompose: boolean
   outsideTime: boolean
   edge: string
@@ -97,6 +100,7 @@ export const initialPrefs: Preferences = {
   defaults,
   auto: true,
   interval: 8,
+  idleMinutes: 60,
   outsideCompose: false,
   outsideTime: false,
   edge: '',
@@ -292,6 +296,8 @@ export function validState(s: State) {
       s.searches.every((u) => !!xUrl(u)) &&
       validDisplay(pref.defaults) &&
       (pref.pinToolbar === undefined || typeof pref.pinToolbar === 'boolean') &&
+      (pref.pinSidebar === undefined || typeof pref.pinSidebar === 'boolean') &&
+      (pref.narrowSidebar === undefined || typeof pref.narrowSidebar === 'boolean') &&
       (pref.fontSize === undefined ||
         (Number.isInteger(pref.fontSize) && pref.fontSize >= 12 && pref.fontSize <= 24)) &&
       Object.keys(initialPrefs).every(
@@ -299,6 +305,8 @@ export function validState(s: State) {
       ) &&
       ['ja', 'en', 'system'].includes(pref.language) &&
       ['light', 'dark', 'system'].includes(pref.theme) &&
+      Number.isSafeInteger(pref.idleMinutes) &&
+      pref.idleMinutes >= 0 &&
       Number.isInteger(pref.interval) &&
       pref.interval >= 5 &&
       pref.interval <= 3600
@@ -347,7 +355,7 @@ export type Info = {
   winget: boolean
   repository?: string
 }
-export type Boot = { state: State; info: Info; warning?: string }
+export type Boot = { state: State; info: Info; idle: boolean; warning?: string }
 export type Addon = {
   key: string
   name: string

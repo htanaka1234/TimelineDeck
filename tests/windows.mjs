@@ -1,5 +1,13 @@
 import { setTimeout as wait } from 'node:timers/promises'
 
+// Only replace the idle reading. Keep real Electron timers and all
+// WebContents running even on a build machine with no physical input.
+export async function setIdleSeconds(app, seconds) {
+  await app.evaluate(({ powerMonitor }, seconds) => {
+    powerMonitor.getSystemIdleTime = () => seconds
+  }, seconds)
+}
+
 export async function panelWindow(app, name = '') {
   const deadline = Date.now() + 10000
   while (Date.now() < deadline) {

@@ -127,6 +127,10 @@ strong {
 .app.drawer-open {
   --rail: var(--drawer);
 }
+/* Hovering over the icons expands only the overlay, keeping X at the same width. */
+.app.drawer-compact {
+  --rail: 56px;
+}
 .drawer-zone {
   position: relative;
   grid-area: 2 / 1;
@@ -168,6 +172,18 @@ aside {
   left: var(--rail);
   width: var(--drawer);
   top: 4px;
+}
+.drawer-compact aside {
+  left: 6px;
+  right: auto;
+  width: calc(var(--drawer) - 6px);
+}
+.drawer-compact aside.narrow {
+  width: calc(var(--rail) - 6px);
+  padding-inline: 5px;
+}
+.app:not(.drawer-open) aside,
+.drawer-compact aside:not(.narrow) {
   box-shadow: 0 12px 40px #0004;
   border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
 }
@@ -199,6 +215,15 @@ aside button {
 .drawer-brand button:first-child {
   color: var(--text);
   font-weight: 650;
+  gap: 4px;
+  padding-inline: 5px;
+}
+aside.narrow button {
+  padding-inline: 0;
+  justify-content: center;
+}
+aside.narrow .rail-nav {
+  scrollbar-width: none;
 }
 .deck-select[aria-expanded='true'] svg {
   transform: rotate(180deg);
@@ -303,7 +328,7 @@ aside button > span:not(.badge) {
   border-top: 1px solid var(--line);
   padding-top: 4px;
 }
-.drawer-account + .drawer-tools {
+.drawer-account ~ .drawer-tools {
   border: 0;
   padding-top: 0;
 }
@@ -349,9 +374,9 @@ aside button > span:not(.badge) {
   --muted: color-mix(in srgb, var(--text) 90%, var(--bg));
   --line: color-mix(in srgb, var(--text) 18%, transparent);
   display: grid;
-  grid-template-columns: 1fr minmax(240px, 32%) 1fr;
+  grid-template-columns: minmax(0, 1fr) clamp(240px, 32%, 480px) minmax(max-content, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 24px;
   padding: 0 8px;
   -webkit-app-region: drag;
 }
@@ -380,7 +405,10 @@ aside button > span:not(.badge) {
   height: 32px;
   min-height: 0;
 }
-.tool-group > .icon,
+.tool-group {
+  justify-content: space-between;
+  gap: 24px;
+}
 .window-group > button,
 .window-buttons,
 .demo-flag {
@@ -394,19 +422,17 @@ aside button > span:not(.badge) {
 .topbar .write:hover {
   background: #0775d0eb;
 }
-.tool-group > .icon:hover,
 .topbar .window-group > button:hover {
   background: color-mix(in srgb, var(--control) 88%, transparent);
   color: var(--text);
 }
-.topbar button:is([aria-pressed='true'], [aria-expanded='true']) {
+.topbar button[aria-pressed='true'] {
   color: var(--text);
   background: color-mix(in srgb, var(--accent) 26%, var(--glass));
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 .searchbox {
-  justify-self: center;
-  width: min(100%, 480px);
+  grid-column: 2;
   border: 1px solid var(--line);
   background: var(--glass);
   border-radius: 10px;
@@ -483,6 +509,7 @@ aside button > span:not(.badge) {
   white-space: nowrap;
 }
 .demo-flag {
+  justify-self: start;
   color: var(--muted);
   font-size: 12px;
   padding: 3px 7px;
@@ -719,9 +746,14 @@ kbd {
   height: 30px;
   width: 30px;
 }
-.col-head:has(.auto-status) {
+.col-head:has(.auto-status, .refresh-status) {
   gap: 6px;
   padding-inline: 9px 6px;
+}
+.refresh-status {
+  display: inline-flex;
+  flex: none;
+  color: var(--muted);
 }
 .auto-status {
   display: inline-flex;
@@ -1600,8 +1632,9 @@ textarea {
   :root {
     --column-width: 310px;
   }
-  .topbar {
-    gap: 8px;
+  .topbar,
+  .tool-group {
+    gap: 16px;
   }
   .searchbox kbd {
     display: none;

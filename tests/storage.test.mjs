@@ -67,6 +67,31 @@ test('legacy media options migrate without turning on always-on-top or losing sa
   }
 })
 
+test('old preferences default to 60 minutes, zero stays disabled, invalid idle intervals are rejected', () => {
+  const dir = fs.mkdtempSync(path.resolve('.test-idle-'))
+  const file = path.join(dir, 'deck.json')
+  const paths = { profile: dir, session: dir }
+  const state = initialState()
+  try {
+    const { idleMinutes, ...prefs } = state.prefs
+    assert.equal(idleMinutes, 60)
+    fs.writeFileSync(file, JSON.stringify({ ...state, prefs }))
+    assert.equal(readSettings(file, paths).state.prefs.idleMinutes, 60)
+    for (const value of [0, 1, 120]) {
+      writeSettings(file, { ...state, prefs: { ...prefs, idleMinutes: value } }, paths)
+      assert.equal(readSettings(file, paths).state.prefs.idleMinutes, value)
+    }
+    for (const value of [-1, 0.5, '60', null])
+      assert.throws(
+        () => writeSettings(file, { ...state, prefs: { ...prefs, idleMinutes: value } }, paths),
+        /Invalid/,
+      )
+  } finally {
+    fs.unlinkSync(file)
+    fs.rmdirSync(dir)
+  }
+})
+
 test('old exports use the selected folders and a bad restore cannot overwrite settings', () => {
   const dir = fs.mkdtempSync(path.resolve('.test-config-'))
   const file = path.join(dir, 'deck.json')

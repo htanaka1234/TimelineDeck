@@ -56,29 +56,45 @@ try {
   await resize(1472, 910)
   await page.mouse.move(420, 10)
   await snap('deck')
+  const checkActions = async () => {
+    const [search, compose, controls] = await page.evaluate(() =>
+      ['.searchbox', '.topbar .write', '.window-group'].map((selector) =>
+        document.querySelector(selector).getBoundingClientRect().toJSON(),
+      ),
+    )
+    assert.equal(search.top, compose.top)
+    assert.ok(compose.left - search.right >= 16 && compose.left - search.right <= 32)
+    assert.ok(controls.left - compose.right >= 16)
+    return { search, compose }
+  }
+  const { search: searchBox, compose: composeButton } = await checkActions()
+  assert.ok(Math.abs(searchBox.left + searchBox.width / 2 - 1472 / 2) < 1)
   // Read rendered pixels. Hiding the controls alone still leaves an opaque window.
   const barAlpha = () =>
-    app.evaluate(async ({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0]
-      const image = await win.webContents.capturePage({ x: 0, y: 0, width: win.getContentSize()[0], height: 50 })
-      const { width, height } = image.getSize()
-      const bits = image.toBitmap()
-      const sample = (x, y) => bits[4 * (y * width + x) + 3]
-      return [
-        sample(350, 11),
-        sample(18, 11),
-        sample(Math.floor(width / 2), 11),
-        sample(width - 28, 11),
-        sample(24, height - 1),
-      ]
-    })
+    app.evaluate(
+      async ({ BrowserWindow }, composeX) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        const image = await win.webContents.capturePage({ x: 0, y: 0, width: win.getContentSize()[0], height: 50 })
+        const { width, height } = image.getSize()
+        const bits = image.toBitmap()
+        const sample = (x, y) => bits[4 * (y * width + x) + 3]
+        return [
+          sample(350, 11),
+          sample(composeX, 11),
+          sample(Math.floor(width / 2), 11),
+          sample(width - 28, 11),
+          sample(24, height - 1),
+        ]
+      },
+      Math.round(composeButton.left + 10),
+    )
   async function checkGlass() {
     if (process.platform !== 'win32') return
-    const [gap, sidebar, search, controls, column] = await barAlpha()
+    const [gap, compose, search, controls, column] = await barAlpha()
     assert.equal(gap, 0, 'The space between controls should always be transparent')
     assert.ok(
-      [sidebar, search, controls].every((a) => a > 0 && a < 255),
-      `Expected translucent controls, got alpha values ${JSON.stringify({ sidebar, search, controls })}`,
+      [compose, search, controls].every((a) => a > 0 && a < 255),
+      `Expected translucent controls, got alpha values ${JSON.stringify({ compose, search, controls })}`,
     )
     assert.equal(column, 255, 'Timeline should remain opaque')
   }
@@ -206,6 +222,37 @@ try {
   assert.ok((await home.evaluate((el) => el.getBoundingClientRect().left)) > left + 160)
   await snap('drawer')
   const railRows = page.locator('.rail-nav [data-column]')
+  const navigation = page.locator('#navigation')
+  const narrow = page.locator('#navigation.narrow')
+  const wideBounds = await home.boundingBox()
+  await click('アイコン表示に切り替え')
+  await narrow.waitFor()
+  const narrowBounds = await home.boundingBox()
+  assert.ok(narrowBounds.x > left && narrowBounds.x < left + 60)
+  assert.equal(await narrow.innerText(), '')
+  assert.equal(
+    await narrow.locator('button:not(:has(svg)),kbd,.drawer-brand .icon,.drawer-tools .icon').count(),
+    0,
+  )
+  assert.equal(await railRows.first().getAttribute('aria-label'), 'ホーム')
+  await snap('narrow')
+  await railRows.first().hover()
+  await page.getByRole('button', { name: 'ワイド表示に固定' }).waitFor()
+  assert.equal(await navigation.locator('kbd').count(), 4)
+  assert.deepEqual(await home.boundingBox(), narrowBounds)
+  await snap('narrow-hover')
+  await page.mouse.move(660, 350)
+  await narrow.waitFor()
+  await page.keyboard.press('F9')
+  await navigation.waitFor({ state: 'detached' })
+  await page.keyboard.press('F9')
+  await narrow.waitFor()
+  await navigation.hover()
+  await click('ワイド表示に固定')
+  await page.mouse.move(660, 350)
+  assert.deepEqual(await home.boundingBox(), wideBounds)
+  assert.equal(await navigation.getByRole('button', { name: 'ショートカット' }).isVisible(), true)
+  console.log('Icon-only sidebar, temporary wide overlay, F9 and fixed width passed')
   async function reorderOnRail(from, to, cancel = false) {
     const before = await titles()
     const target = await railRows.nth(to).boundingBox()
@@ -237,12 +284,11 @@ try {
   await click('サイドバーを閉じる')
   await page.waitForSelector('#navigation', { state: 'detached' })
   await page.waitForSelector('.app.quiet')
-  // Measure the pointer event and the reveal on the same clock. The
-  // Playwright round trip can itself outlast the hover delay on CI.
+  // Measure from pointer entry inside the renderer, without the Playwright round trip.
   await page.locator('.reveal-tools').evaluate((edge) => {
     const app = edge.closest('.app')
     edge.addEventListener(
-      'pointermove',
+      'pointerover',
       () => {
         const start = performance.now()
         const observer = new MutationObserver(() => {
@@ -258,7 +304,7 @@ try {
   await page.mouse.move(120, 10)
   await page.waitForSelector('.app.tools-open')
   const delay = await page.evaluate(() => window.toolbarDelay)
-  assert.ok(delay >= 280, 'Toolbar revealed too soon: ' + delay + ' ms')
+  assert.ok(delay >= 0 && delay < 200, 'Toolbar waited for a column hover: ' + delay + ' ms')
   await page.mouse.move(400, 300)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
   await page.mouse.move(630, 10)
@@ -295,8 +341,7 @@ try {
   assert.equal(await results.locator('strong').textContent(), '海')
   await page.keyboard.press('Escape')
   await results.waitFor({ state: 'detached' })
-  await page.keyboard.press('F10')
-  await page.locator('#toggle-sidebar').click()
+  await page.locator('.drawer-edge').click()
   await page.waitForSelector('.app.drawer-open')
   await snap('navigation')
   await page.locator('.deck-select').click()
@@ -309,11 +354,11 @@ try {
   await click('メインデッキ')
   assert.equal(await columns.count(), 4)
   assert.equal(await page.locator('dialog').count(), 0)
-  await page.keyboard.press('F10')
-  await page.locator('#toggle-sidebar').click()
+  await page.keyboard.press('F9')
   await page.waitForSelector('#navigation', { state: 'detached' })
   await page.keyboard.press('F10')
-  await page.waitForSelector('#toggle-sidebar:focus')
+  await page.waitForSelector('.topbar .write:focus')
+  assert.equal(await page.locator('.topbar [aria-controls="navigation"]').count(), 0)
   await click('操作バーを常に表示')
   await page.keyboard.press('F9')
   await page.waitForSelector('#navigation')
@@ -429,6 +474,7 @@ try {
   assert.deepEqual(await titles(), ['ホーム', '通知', '#写真部', 'ブックマーク'])
   await resize(880, 720)
   await snap('small')
+  await checkActions()
   const surface = page.locator('.surface')
   const area = await surface.boundingBox()
   await surface.evaluate((el) => (el.scrollLeft = 40))
@@ -469,7 +515,7 @@ try {
   await page.keyboard.press('Control+ArrowDown')
   await page.keyboard.press('Control+f')
   assert.equal(await page.locator('.post.selected .fav.active').count(), 1)
-  await page.keyboard.press('Control+n')
+  await page.locator('.topbar .write').click()
   await (await panelWindow(app, 'compose')).locator('textarea').fill('ローカルでテスト')
   await panelClick(app, 'ポストする')
   assert.equal(await page.locator('.post .text').first().textContent(), 'ローカルでテスト')
@@ -551,6 +597,8 @@ try {
   await panelClick(app, 'Remove column')
   await panelClick(app, 'Remove')
   assert.equal((await titles()).at(-1), '静岡')
+  await click('Show icons only')
+  await narrow.waitFor()
   await app.evaluate(({ BrowserWindow, screen }) => {
     const { x, y, width, height } = screen.getPrimaryDisplay().workArea
     BrowserWindow.getAllWindows()[0].setBounds({
@@ -604,6 +652,7 @@ try {
     '18px',
   )
   assert.equal(await again.page.getByRole('button', { name: 'Auto-hide toolbar' }).isVisible(), true)
+  await again.page.waitForSelector('#navigation.narrow')
   assert.equal(await again.page.locator('.column').last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await again.page.locator('.column').nth(2).locator('.demo-page-header').isVisible(), true)
   console.log('Restored settings and deck')

@@ -165,6 +165,7 @@ export function Settings({
   const [deleting, setDeleting] = useState(false)
   const [display, setDisplay] = useState(state.prefs.defaults)
   const [interval, setInterval] = useState(String(state.prefs.interval))
+  const [idleMinutes, setIdleMinutes] = useState(String(state.prefs.idleMinutes))
   const [update, setUpdate] = useState('')
   const [snoozeAccount, setSnoozeAccount] = useState(state.primary)
   const selected = state.profiles.find((profile) => profile.id === snoozeAccount) ?? state.profiles[0]
@@ -231,6 +232,33 @@ export function Settings({
               checked={p.alwaysOnTop}
               change={(alwaysOnTop) => pref({ alwaysOnTop })}
             />
+            <label className="line">
+              <span>
+                {t(
+                  '無操作で自動更新を一時停止するまでの時間（分）',
+                  'Pause automatic refresh after inactivity (minutes)',
+                )}
+                <small>
+                  {t(
+                    '0 分で無効。PC でマウスやキーボードを操作すると再開します。',
+                    'Set to 0 to disable. Move the mouse or press a key anywhere on this PC to resume.',
+                  )}
+                </small>
+              </span>
+              <input
+                id="idle-minutes"
+                type="number"
+                min={0}
+                step={1}
+                value={idleMinutes}
+                onChange={(e) => {
+                  const { value, valueAsNumber, validity } = e.currentTarget
+                  setIdleMinutes(value)
+                  if (validity.valid && Number.isSafeInteger(valueAsNumber)) pref({ idleMinutes: valueAsNumber })
+                }}
+                onBlur={() => setIdleMinutes(String(p.idleMinutes))}
+              />
+            </label>
             <h3>{t('ホーム', 'Home')}</h3>
             <Switch
               label={t('ホームの新着を自動で表示', 'Load new home posts automatically')}
@@ -245,6 +273,7 @@ export function Settings({
               {t('更新間隔（秒）', 'Interval (seconds)')}
               <input
                 type="number"
+                id="home-interval"
                 min={5}
                 max={3600}
                 disabled={!p.auto}

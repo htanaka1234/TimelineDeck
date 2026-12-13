@@ -5,9 +5,13 @@ let lastRow: Element | null = null
 let lastBadge = ''
 let retryAt = 0
 
+export function firstNotification() {
+  return document.querySelector('main [data-testid=notification],main article[data-testid=tweet]')
+}
+
 export function acknowledgeNotifications() {
   if (scrollY > 5 || document.hidden || document.querySelector('[role=dialog]')) return
-  const row = document.querySelector('main [data-testid=notification],main article[data-testid=tweet]')
+  const row = firstNotification()
   if (!row || !row.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return
   const rect = row.getBoundingClientRect()
   if (!rect.height || rect.bottom <= 0 || rect.top >= innerHeight) return
