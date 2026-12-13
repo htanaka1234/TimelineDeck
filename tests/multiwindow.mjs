@@ -63,9 +63,12 @@ async function another(page, deck, opened = false) {
   await page.locator('.deck-select').click()
   await button(page, deck.title + (opened ? ' を前面に表示' : ' を別ウィンドウで開く')).click()
 }
-async function close(page) {
-  await Promise.all([page.waitForEvent('close'), page.close()])
-}
+// Playwright page.close() destroys the WebContents directly, skipping the
+// BrowserWindow close event where the app saves the last normal bounds.
+const closeBy = (w, label) => Promise.all([w.waitForEvent('close'), button(w, label).click()])
+const minimize = (w) => closeBy(w, 'このデッキを最小化')
+const all = (w) => closeBy(w, 'すべてのデッキを閉じる')
+const closePanel = (w) => closeBy(w, '閉じる')
 const boundsA = { x: 18, y: 12, width: 822, height: 592 }
 const boundsB = { x: 54, y: 39, width: 794, height: 570 }
 const setBounds = async (app, page, box) =>
@@ -153,7 +156,7 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     assert.equal(updated.searches.length, 2)
     assert.equal(updated.decks[0].alwaysOnTop, true)
     assert.equal(updated.decks[1].pinSidebar, false)
-    await close(page)
+    await minimize(page)
     assert.equal(await draft.locator('textarea').inputValue(), '残す下書き')
     assert.ok(!settings.isClosed())
     assert.equal((await boot(work)).state.decks.length, 2)
@@ -163,8 +166,8 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     assert.deepEqual(await position(app, recreated), boundsA)
     assert.equal(await recreated.locator('.column').count(), 5)
     assert.ok(await pinned(recreated))
-    await close(draft)
-    await close(settings)
+    await closePanel(draft)
+    await closePanel(settings)
     await work.evaluate(() => window.deck.tools('maximize'))
     await work.waitForSelector('.app.maximized')
     console.log(
@@ -188,12 +191,11 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
     await work.waitForSelector('.app:not(.maximized)')
     assert.deepEqual(await position(app, work), boundsB)
     assert.deepEqual(await position(app, daily), boundsA)
-    await close(work)
-    await until(
-      async () => (await snapshot()).open.length === 1,
-      'Closing a deck did not save the remaining open window',
-    )
-    assert.deepEqual((await snapshot()).open, [first.id])
+    await minimize(work)
+    assert.deepEqual((await boot(daily)).open, [first.id])
+    const remaining = await snapshot()
+    assert.deepEqual(remaining.open, [first.id])
+    assert.deepEqual(remaining.positions[second.id], { ...boundsB, maximized: false })
     console.log(
       'Closing one deck, preserving its definition and restoring both normal and maximized bounds passed',
     )
@@ -299,7 +301,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
       async () => (await bar(daily).getAttribute('title')).includes('制限解除'),
       'Limit did not propagate',
     )
-    await close(other)
+    await minimize(other)
     await another(daily, right)
     const reopened = await deckPage(app, right)
     await until(
@@ -341,9 +343,6 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
         if (!label) globalThis.deckTray.emit('double-click')
         else globalThis.trayMenu.items.find((i) => i.label === label).click()
       }, label)
-    const closeBy = (w, label) => Promise.all([w.waitForEvent('close'), button(w, label).click()])
-    const minimize = (w) => closeBy(w, 'このデッキを最小化')
-    const all = (w) => closeBy(w, 'すべてのデッキを閉じる')
     const select = async (w, d) => {
       if (await w.locator('.drawer-edge').count()) await w.locator('.drawer-edge').hover()
       await w.locator('.deck-select').click()
@@ -364,7 +363,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
       '日常',
       '予備',
     ])
-    await close(setup)
+    await closePanel(setup)
     const min = async (w) => (await app.browserWindow(w)).evaluate((win) => win.getMinimumSize()[0])
     const compact = { x: 35, y: 20, width: 274, height: 580 }
     assert.equal(await min(page), compact.width)
@@ -415,7 +414,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
     await clickTray('設定')
     const settings = await panelWindow(app, 'settings')
     assert.deepEqual((await boot(settings)).open, [])
-    await close(settings)
+    await closePanel(settings)
     await clickTray()
     const restored = await deckPage(app, b)
     const other = await deckPage(app, a)
