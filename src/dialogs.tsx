@@ -45,7 +45,7 @@ import {
   type State,
 } from './model'
 import { Avatar, type Post } from './demo'
-import type { WordRule } from './words'
+import type { WordList, WordRule } from './words'
 import { WordLabel } from './word-settings'
 
 const authOptions = [
@@ -202,6 +202,7 @@ export function EditColumn({
   column,
   words = [],
   allowed = [],
+  addWord,
   profiles,
   current,
   close,
@@ -215,6 +216,7 @@ export function EditColumn({
   column: Column
   words?: WordRule[]
   allowed?: WordRule[]
+  addWord: (list: WordList) => void
   profiles: Profile[]
   current?: string
   close: () => void
@@ -368,24 +370,31 @@ export function EditColumn({
       )}
       <DisplayFields value={v} notifications={notifications} set={(d) => set({ ...v, ...d })} />
       <ImageFields value={v.images} set={(images) => set({ ...v, images })} />
-      {[words, allowed].map(
-        (list, index) =>
-          !!list.length && (
-            <section className="column-words" key={index}>
-              <h3>{index ? t('許可ワード', 'Allowed words') : t('禁止ワード', 'Blocked words')}</h3>
-              {list.map((word) => (
-                <label className="row" key={word.id}>
-                  <input
-                    type="checkbox"
-                    checked={checked(word.id)}
-                    onChange={(e) => choose({ ...choices, [word.id]: e.target.checked })}
-                  />
-                  <WordLabel word={word} />
-                </label>
-              ))}
-            </section>
-          ),
-      )}
+      {[words, allowed].map((list, index) => (
+        <section className="column-words" key={index}>
+          <div className="row">
+            <h3 className="grow">{index ? t('許可ワード', 'Allowed words') : t('禁止ワード', 'Blocked words')}</h3>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => addWord(index ? 'allowedWords' : 'blockedWords')}
+            >
+              <Plus size={15} />
+              {index ? t('許可ワードを追加', 'Add allowed word') : t('禁止ワードを追加', 'Add blocked word')}
+            </button>
+          </div>
+          {list.map((word) => (
+            <label className="row" key={word.id}>
+              <input
+                type="checkbox"
+                checked={checked(word.id)}
+                onChange={(e) => choose({ ...choices, [word.id]: e.target.checked })}
+              />
+              <WordLabel word={word} />
+            </label>
+          ))}
+        </section>
+      ))}
       <FilterFields value={v.filter} set={(filter) => set({ ...v, filter })} />
     </Modal>
   )

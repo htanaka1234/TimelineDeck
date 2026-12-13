@@ -132,18 +132,18 @@ export function RateBars({
   const active = readings
     .filter((r) => r.profile === profile.id && r.reset > now && Object.hasOwn(rateKinds, r.operation))
     .sort((a, b) => operations.indexOf(a.operation) - operations.indexOf(b.operation))
-  const next = Math.min(...active.map((r) => r.reset))
+  const running = active.length > 0
   useEffect(() => {
-    if (!isFinite(next)) return
-    const timer = window.setTimeout(() => tick((n) => n + 1), Math.min(2147483647, Math.max(1, next - Date.now())))
-    return () => clearTimeout(timer)
-  }, [next])
-  if (!active.length) return null
+    if (!running) return
+    const timer = window.setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(timer)
+  }, [running])
+  if (!running) return null
   const title = t('レート制限の残り', 'Rate limits remaining')
   return (
     <section className="rate-bars" aria-label={title + ' @' + profile.handle}>
-      {!narrow && <small>{title}</small>}
-      {active.map(({ operation, limit, remaining, reset }) => {
+      {!narrow && <small>{t('レート制限の残り / リセットまで', 'Rate limits / Resets in')}</small>}
+      {active.map(({ operation, limit, remaining, reset, observed }) => {
         const [kindIcon, ja, en] = kinds[rateKinds[operation]]
         const Icon = operation === 'HomeLatestTimeline' ? UserRoundCheck : kindIcon
         const label =
@@ -155,25 +155,49 @@ export function RateBars({
                 ? t('返信', 'Replies')
                 : t(ja, en)
         const count = remaining + ' / ' + limit
-        const time = new Date(reset).toLocaleTimeString()
-        const hint = label + ' · ' + count + t(' 回残り · リセット ', ' remaining · resets ') + time
+        const windowSeconds = Math.ceil((reset - observed) / 1000)
+        const seconds = Math.min(windowSeconds, Math.ceil((reset - now) / 1000))
+        const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+        const until = label + t('のリセットまで', ' resets in')
+        const hint =
+          label +
+          ' · ' +
+          count +
+          t(' 回残り · リセットまで ', ' remaining · resets in ') +
+          time +
+          ' (' +
+          new Date(reset).toLocaleTimeString() +
+          ')'
         if (narrow)
           return (
-            <div
-              className="rate-ring"
-              key={operation}
-              role="meter"
-              title={hint}
-              aria-label={label}
-              aria-valuemin={0}
-              aria-valuemax={limit}
-              aria-valuenow={remaining}
-              aria-valuetext={count}
-              style={{
-                background: 'conic-gradient(var(--accent) ' + (remaining / limit) * 100 + '%, var(--line) 0)',
-              }}
-            >
-              <Icon size={15} aria-hidden />
+            <div className="rate-rings" key={operation} title={hint}>
+              <div
+                className="rate-ring"
+                role="meter"
+                aria-label={label}
+                aria-valuemin={0}
+                aria-valuemax={limit}
+                aria-valuenow={remaining}
+                aria-valuetext={count}
+                style={{
+                  background: 'conic-gradient(var(--accent) ' + (remaining / limit) * 100 + '%, var(--line) 0)',
+                }}
+              />
+              <div
+                className="reset-ring"
+                role="progressbar"
+                aria-label={until}
+                aria-valuemin={0}
+                aria-valuemax={windowSeconds}
+                aria-valuenow={seconds}
+                aria-valuetext={time}
+                style={{
+                  background:
+                    'conic-gradient(var(--green) ' + (seconds / windowSeconds) * 100 + '%, var(--line) 0)',
+                }}
+              >
+                <Icon size={14} aria-hidden />
+              </div>
             </div>
           )
         return (
@@ -182,6 +206,14 @@ export function RateBars({
             <span>{label}</span>
             <progress aria-label={label} aria-valuetext={count} value={remaining} max={limit} />
             <span>{count}</span>
+            <progress
+              className="reset-bar"
+              aria-label={until}
+              aria-valuetext={time}
+              value={seconds}
+              max={windowSeconds}
+            />
+            <span>{time}</span>
           </div>
         )
       })}
@@ -579,7 +611,10 @@ export function ImageFields({
       </h3>
       <Switch
         label={t('画像を縮小', 'Shrink images')}
-        detail={t('サムネイルの幅を半分にします。', 'Show thumbnails at half width.')}
+        detail={t(
+          '画像・動画・リンク先のサムネイルを半分の幅で表示します。',
+          'Show photo, video and link thumbnails at half width.',
+        )}
         checked={value.shrink}
         change={(shrink) => set({ ...value, shrink })}
       />

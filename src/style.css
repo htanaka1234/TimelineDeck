@@ -225,6 +225,9 @@ aside button {
 .drawer-tools button:first-child {
   flex: 1;
 }
+.drawer-tools .icon:last-child:hover {
+  color: var(--error);
+}
 .drawer-deck {
   padding-bottom: 4px;
   border-bottom: 1px solid var(--line);
@@ -291,10 +294,12 @@ aside button > span:not(.badge, .column-kind) {
 .timeline-filter .secondary {
   flex-shrink: 0;
 }
-.word-settings {
+.word-settings,
+.column-words {
   margin: 22px 0;
 }
-.word-settings h3 {
+.word-settings h3,
+.column-words h3 {
   margin: 0;
 }
 .word-settings > small {
@@ -579,18 +584,23 @@ aside button > span:not(.badge, .column-kind) {
 }
 .rate-bars {
   display: grid;
+  --rate-heading: 19px;
+  --rate-row: 34px;
   grid-template-columns: 13px minmax(0, max-content) minmax(28px, 1fr) max-content;
   column-gap: 5px;
   color: var(--muted);
   padding: 0 7px 5px;
-  max-height: min(20vh, 170px);
+  max-height: min(30vh, 228px);
   overflow-y: auto;
   scrollbar-width: thin;
 }
 .rate-bars small {
   grid-column: 1 / -1;
   display: block;
-  margin-bottom: 3px;
+  height: var(--rate-heading);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .rate-row {
   grid-column: 1 / -1;
@@ -599,14 +609,19 @@ aside button > span:not(.badge, .column-kind) {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   align-items: center;
-  line-height: 20px;
+  line-height: 14px;
+  height: var(--rate-row);
+  padding-block: 3px;
+}
+.rate-row > :is(svg, span:first-of-type) {
+  grid-row: span 2;
 }
 .rate-row span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rate-row span:last-child {
+.rate-row span:not(:first-of-type) {
   text-align: right;
 }
 .rate-row progress {
@@ -623,27 +638,41 @@ aside button > span:not(.badge, .column-kind) {
   background: var(--accent);
   opacity: 0.75;
 }
+.rate-row .reset-bar::-webkit-progress-value {
+  background: var(--green);
+}
 .narrow .rate-bars {
+  /* Preserve the account and settings hit targets when the rail expands. */
   grid-template-columns: 1fr;
+  grid-auto-rows: var(--rate-row);
   justify-items: center;
-  gap: 5px;
-  max-height: min(30vh, 226px);
-  padding: 0 1px 4px;
+  padding: var(--rate-heading) 1px 5px;
   scrollbar-width: none;
 }
-.rate-ring {
+.rate-rings {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+}
+.rate-ring,
+.reset-ring {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   color: var(--sub);
 }
-.rate-ring svg {
+.reset-ring {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--panel);
+}
+.reset-ring svg {
   box-sizing: content-box;
   background: var(--panel);
   border-radius: 50%;
-  padding: 5px;
+  padding: 4px;
 }
 .drawer-tools {
   border-top: 1px solid var(--line);
@@ -1268,6 +1297,30 @@ small,
 }
 .feed[data-shrink] .post-picture {
   width: 50%;
+}
+.feed[data-shrink] .post-content:has(.post-picture) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 8px;
+  align-items: start;
+}
+.feed[data-shrink] .post-content > :is(small, .byline, .post-actions) {
+  grid-column: 1 / -1;
+}
+.feed[data-shrink] .post-content .text:has(+ .post-picture) {
+  min-width: 0;
+  width: 100%;
+}
+.feed[data-shrink] .post-content .text.wide:has(+ .post-picture) {
+  width: calc(100% + 24.5px);
+}
+.feed[data-shrink] .text + .post-picture {
+  width: 100%;
+  margin-top: 4px;
+}
+.feed[data-shrink] .text.wide + .post-picture {
+  width: calc(100% + 24.5px);
+  margin-left: -24.5px;
 }
 .feed[data-blur] .post-picture img {
   filter: blur(12px);

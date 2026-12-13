@@ -1,7 +1,8 @@
 import type { Profile } from './model'
 import type { Post } from './demo'
+import type { WordList } from './words'
 
-export type SettingsPage = { page: number; edit?: Profile; newDeckProfile?: string }
+export type SettingsPage = { page: number; edit?: Profile; newDeckProfile?: string; addWord?: WordList }
 
 export type Panel =
   | { mode: 'login'; profile: Profile; choose?: boolean; prompted?: boolean }

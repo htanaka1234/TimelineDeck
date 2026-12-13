@@ -51,6 +51,7 @@ type Pane = {
   nativeHover?: boolean
   swap?: NodeJS.Timeout
   viewer?: boolean
+  quoteVideo?: boolean
   rendered?: boolean
   initial?: boolean
   initialTimer?: NodeJS.Timeout
@@ -179,14 +180,16 @@ export class ViewSessions {
       ses.webRequest.onBeforeRequest(filter, (request, respond) => {
         const path = new URL(request.url).pathname
         const operation = timelineOperation(path)
+        const detail = /\/graphql\/[^/]+\/TweetDetail\/?$/i.test(path)
         const timeline =
           (request.method === 'GET' || request.method === 'POST') &&
-          (operation ||
-            /\/timelines?\/|\/statuses\/\w+_timeline\.json$|\/graphql\/[^/]+\/TweetDetail\/?$/i.test(path))
+          (operation || detail || /\/timelines?\/|\/statuses\/\w+_timeline\.json$/i.test(path))
         if (!timeline) return respond({ cancel: false })
         // Columns can share an account/session. Stop only the originating timeline.
         const owner = this.owners.get(request.webContentsId ?? -1)
-        const cancel = owner?.views.beforeRequest(owner.pane, request.id, operation) ?? false
+        // A quoted preview can require X's post-detail player. Keep the
+        // originating timeline paused even while X resolves that post.
+        const cancel = owner?.views.beforeRequest(owner.pane, request.id, operation, detail) ?? false
         if (!cancel && operation) {
           this.limits.begin(profile + '/' + operation, request.id, request.webContentsId)
         }
@@ -354,8 +357,10 @@ export class Views {
     else if (type === 'listName' && listId(e.sender.getURL()) && value.length <= 160)
       this.report(pane, type, value)
     else if (type === 'external' && xUrl(value)) void this.open(xUrl(value), pane.spec.profile)
+    else if (type === 'quote-video' && pane.viewer) pane.quoteVideo = value === '1'
     else if (type === 'expand' && pane.spec.mode === 'column') {
       pane.viewer = value === '1'
+      pane.quoteVideo = false
       if (pane.viewer) {
         this.stopRefresh(pane)
         this.cancelReload(pane.spec.key)
@@ -510,12 +515,13 @@ export class Views {
   completed(pane: Pane, request: number) {
     if (pane.refresh?.phase === 'waiting' && pane.refresh.request === request) this.stopRefresh(pane, false)
   }
-  beforeRequest(source: Pane, requestId: number, operation?: string) {
+  beforeRequest(source: Pane, requestId: number, operation?: string, detail = false) {
     // Recheck before rejecting a request triggered by the first user
     // input after a pause. Keep sign-in, dialogs and manual loads usable.
     const column = source.spec.mode === 'column' && source.ready
     if (column && this.idle) this.checkIdle()
-    if (this.paused || (this.idle && column) || source.viewer || source.spec.expanded) return true
+    if (this.paused || (this.idle && column)) return true
+    if (source.viewer || source.spec.expanded) return !(source.viewer && source.quoteVideo && detail)
     if (operation && this.panes.get(source.spec.key) === source) {
       // An empty response is still a successful attempt. Count only the
       // expected operation in this exact column, never a sibling's traffic.
@@ -696,7 +702,8 @@ export class Views {
       const current = wc.getURL()
       if (!isXPage(current)) return
       const path = new URL(current).pathname
-      this.report(pane, 'location', current)
+      // The viewer owns the temporary X detail route and closes it on exit.
+      if (!pane.viewer) this.report(pane, 'location', current)
       if (spec.mode === 'compose') {
         if (/^\/compose\/(post|tweet)/.test(path)) pane.composerSeen = true
         else if (pane.composerSeen && !/^\/i\/flow\//.test(path)) {

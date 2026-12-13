@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { SettingsPage } from './panels'
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { compileWord, type WordList, type WordRule } from './words'
 import { IconButton, useText } from './controls'
@@ -7,11 +8,13 @@ import type { Change } from './workspace'
 
 export function WordSettings({
   list,
+  request,
   state,
   change,
   notify,
 }: {
   list: WordList
+  request?: SettingsPage
   state: State
   change: (action: Change) => Promise<boolean>
   notify: (message: string) => void
@@ -42,8 +45,19 @@ export function WordSettings({
     setSample('')
     edit(word)
   }
+  const section = useRef<HTMLElement>(null)
+  // The same Settings window may already have an unfinished pattern.
+  useLayoutEffect(() => {
+    if (!request) return
+    if (!draft) open({ id: id(), pattern: '', ignoreCase: false })
+    const frame = requestAnimationFrame(() => {
+      section.current?.scrollIntoView({ block: 'start' })
+      section.current?.querySelector('input')?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [request])
   return (
-    <section className="word-settings" aria-label={title}>
+    <section ref={section} className="word-settings" aria-label={title}>
       <div className="row">
         <h3 className="grow">{title}</h3>
         {!draft && (

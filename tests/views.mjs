@@ -925,7 +925,11 @@ try {
     beforeReload,
   )
   await until(async () => (await visibleId()) === incoming, 'Ready page not swapped after hover')
-  assert.ok(await app.evaluate(({ webContents }, id) => !webContents.fromId(id), beforeReload))
+  // Removing the view and closing the Chromium page are separate events.
+  await until(
+    () => app.evaluate(({ webContents }, id) => !webContents.fromId(id), beforeReload),
+    'The previous timeline was not destroyed after swapping views',
+  )
   assert.ok(
     await app.evaluate(({ webContents }, id) => webContents.fromId(id).navigationHistory.canGoBack(), incoming),
   )

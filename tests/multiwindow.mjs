@@ -315,7 +315,18 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
         (await meter(daily).getAttribute('value')) === '26' && (await meter(other).getAttribute('max')) === '50',
       'No shared search usage in sidebar',
     )
-    assert.equal(await other.locator('.rate-bars progress').count(), 1)
+    const countdown = daily.getByRole('progressbar', { name: '検索のリセットまで' })
+    const startSeconds = Number(await countdown.getAttribute('value'))
+    const usageBounds = await meter(daily).boundingBox()
+    const timeBounds = await countdown.boundingBox()
+    assert.equal(usageBounds.x, timeBounds.x)
+    assert.equal(usageBounds.width, timeBounds.width)
+    assert.ok(timeBounds.y > usageBounds.y && startSeconds > 0)
+    await until(
+      async () => Number(await countdown.getAttribute('value')) < startSeconds,
+      'The reset bar did not count down independently of new X requests',
+    )
+    assert.equal(await other.locator('.rate-bars progress').count(), 2)
     const compact = (narrowSidebar) =>
       daily.evaluate(
         ([deck, narrowSidebar]) => window.deck.change(deck, { type: 'window', patch: { narrowSidebar } }),
@@ -327,13 +338,21 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
     await ring.waitFor()
     assert.equal(await ring.getAttribute('aria-valuenow'), '26')
     assert.equal(await ring.getAttribute('aria-valuemax'), '50')
+    const inner = await countdown.boundingBox()
+    const outer = await ring.boundingBox()
+    assert.ok(inner.width < outer.width && inner.width === inner.height)
+    assert.equal(inner.x + inner.width / 2, outer.x + outer.width / 2)
+    assert.equal(inner.y + inner.height / 2, outer.y + outer.height / 2)
     assert.ok(
       await ring.evaluate(
         (el) => getComputedStyle(el).backgroundImage.includes('52%') && el.offsetWidth === el.offsetHeight,
       ),
     )
-    await daily.locator('#navigation').hover()
+    const accountIcon = daily.locator('.drawer-account .badge')
+    const beforeHover = await accountIcon.boundingBox()
+    await accountIcon.hover()
     assert.equal(await meter(daily).getAttribute('value'), '26')
+    assert.deepEqual(await accountIcon.boundingBox(), beforeHover)
     await compact(false)
     await until(
       async () => (await max(daily)) > 200 && (await max(other)) > 200,

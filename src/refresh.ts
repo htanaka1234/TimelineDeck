@@ -1,8 +1,9 @@
 // Only keep numeric limits, keyed by account and operation. No requests or cookies are stored.
 type Headers = Record<string, string[]>
 type Limit = { limit: number; remaining: number; reset: number }
-export type RateReading = Limit & { profile: string; operation: string }
-type Budget = Limit & {
+type ObservedLimit = Limit & { observed: number }
+export type RateReading = ObservedLimit & { profile: string; operation: string }
+type Budget = ObservedLimit & {
   pending: Map<number, number>
   inFlight: Set<number>
   deferred: Set<number>
@@ -53,10 +54,10 @@ export class RateLimits {
   private buckets = new Map<string, Budget>()
   readings(now: number) {
     const readings: RateReading[] = []
-    for (const [key, { limit, remaining, reset }] of this.buckets) {
+    for (const [key, { limit, remaining, reset, observed }] of this.buckets) {
       if (reset <= now) continue
       const [profile, operation] = key.split('/')
-      readings.push({ profile, operation, limit, remaining, reset })
+      readings.push({ profile, operation, limit, remaining, reset, observed })
     }
     return readings
   }
@@ -98,6 +99,9 @@ export class RateLimits {
     if (old && old.reset === sample.reset) sample.remaining = Math.min(old.remaining, sample.remaining)
     this.buckets.set(key, {
       ...sample,
+      // X reports the reset time but not the start of the period. Keep the
+      // same origin across later responses and reopened deck windows.
+      observed: old?.reset === sample.reset ? old.observed : now,
       pending,
       inFlight: old?.inFlight ?? new Set(),
       deferred: old?.deferred ?? new Set(),

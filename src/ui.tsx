@@ -1013,6 +1013,7 @@ function App({ boot }: { boot: Boot }) {
             column={{ ...c, url: columnUrl(c, account(state, c.profile)) }}
             words={prefs.blockedWords}
             allowed={prefs.allowedWords}
+            addWord={(addWord) => setPanel({ mode: 'settings', page: 1, addWord })}
             profiles={state.profiles}
             current={panel.current}
             close={close}
@@ -1901,10 +1902,6 @@ function App({ boot }: { boot: Boot }) {
                     <SettingsIcon size={16} />
                     {t('デッキの管理', 'Manage decks')}
                   </button>
-                  <button onClick={() => window.deck.tools('quit')}>
-                    <Power size={16} />
-                    {t('TimelineDeck を終了', 'Quit TimelineDeck')}
-                  </button>
                 </nav>
               ) : navigation === 'add' ? (
                 <nav className="rail-nav" aria-label={addTitle}>
@@ -2027,11 +2024,18 @@ function App({ boot }: { boot: Boot }) {
                   {!narrow && settingsTitle}
                 </button>
                 {!narrow && (
-                  <IconButton
-                    icon={Keyboard}
-                    label={t('ショートカット', 'Shortcuts')}
-                    onClick={() => setPanel({ mode: 'help' })}
-                  />
+                  <>
+                    <IconButton
+                      icon={Keyboard}
+                      label={t('ショートカット', 'Shortcuts')}
+                      onClick={() => setPanel({ mode: 'help' })}
+                    />
+                    <IconButton
+                      icon={Power}
+                      label={t('TimelineDeck を終了', 'Quit TimelineDeck')}
+                      onClick={() => window.deck.tools('quit')}
+                    />
+                  </>
                 )}
               </div>
             </aside>

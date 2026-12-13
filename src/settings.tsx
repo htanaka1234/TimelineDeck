@@ -439,7 +439,8 @@ export function Settings({
   notify,
 }: SettingsProps) {
   const t = useText()
-  const [{ page, newDeckProfile }, setPage] = useState(first)
+  const [target, setPage] = useState(first)
+  const { page, newDeckProfile } = target
   const [edit, setEdit] = useState(first.edit)
   const [deleting, setDeleting] = useState(false)
   const [display, setDisplay] = useState(state.prefs.defaults)
@@ -714,8 +715,16 @@ export function Settings({
               checked={p.prior}
               change={(prior) => pref({ prior })}
             />
-            <WordSettings list="blockedWords" state={state} change={change} notify={notify} />
-            <WordSettings list="allowedWords" state={state} change={change} notify={notify} />
+            {(['blockedWords', 'allowedWords'] as const).map((list) => (
+              <WordSettings
+                key={list}
+                list={list}
+                request={target.addWord === list ? target : undefined}
+                state={state}
+                change={change}
+                notify={notify}
+              />
+            ))}
             <ImageFields
               value={p.defaults.images}
               set={(images) => pref({ defaults: { ...p.defaults, images } })}

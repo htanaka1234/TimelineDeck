@@ -259,6 +259,8 @@ try {
     0,
   )
   assert.equal(await railRows.first().getAttribute('aria-label'), 'ホーム')
+  const quit = navigation.getByRole('button', { name: 'TimelineDeck を終了', exact: true })
+  assert.equal(await quit.count(), 0)
   await snap('narrow')
   const appIcon = navigation.getByRole('img', { name: 'TimelineDeck' })
   assert.ok(await appIcon.evaluate((img) => img.naturalWidth > 0))
@@ -276,6 +278,9 @@ try {
   assert.ok(pin.x + pin.width <= width.x && width.y + width.height <= iconBounds.y)
   assert.deepEqual(await appIcon.boundingBox(), appBounds)
   assert.deepEqual(await deckIcon.boundingBox(), iconBounds)
+  const shortcuts = await navigation.getByRole('button', { name: 'ショートカット' }).boundingBox()
+  const exit = await quit.boundingBox()
+  assert.ok(exit.x >= shortcuts.x + shortcuts.width && exit.y === shortcuts.y)
   assert.equal(await navigation.locator('kbd').count(), 4)
   assert.deepEqual(await home.boundingBox(), narrowBounds)
   await snap('narrow-hover')

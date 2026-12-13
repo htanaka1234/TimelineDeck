@@ -21,7 +21,7 @@ import {
   type Preferences,
   type PostMenuTarget,
 } from './model'
-import { scanMedia, closeMedia, shrinkPhotos, blurPhotos } from './media'
+import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos } from './media'
 import { overlayScrollbar } from './scrollbar'
 import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
 import { matchWords } from './words'
@@ -327,7 +327,7 @@ function layoutText() {
     allowed,
   )
   if (config.lookupRegions) changed('region-requests', JSON.stringify(authors))
-  shrinkPhotos(config.mode === 'column' && !!config.display.images?.shrink)
+  shrinkMedia(config.mode === 'column' && !!config.display.images?.shrink)
   layoutPostText(!!config.prefs.widePostText)
   // Local filters run before paint in the live viewport. Align the first
   // matching row once, without waiting for a stationary X page offscreen.
@@ -490,9 +490,7 @@ function applyDisplay() {
     !prefs.prior ? '.deck-prior{display:none}' : '',
     !prefs.mediaViewer ? '.deck-enlarge{display:none!important}' : '',
     column && display.images?.blur ? blurPhotos : '',
-    column && display.images?.shrink
-      ? '[data-deck-shrink]{max-width:50%!important;align-self:flex-start!important;width:50%!important}'
-      : '',
+    column && display.images?.shrink ? compactMedia : '',
   ].join('\n')
   if (!sheet?.isConnected) {
     sheet = document.createElement('style')

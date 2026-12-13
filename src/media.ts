@@ -1,4 +1,5 @@
 import { ipcRenderer } from 'electron'
+import { postUrl } from './model'
 
 let dismiss: (() => void) | undefined
 export function closeMedia() {
@@ -98,34 +99,91 @@ export const blurPhotos = `
     backdrop-filter:blur(14px);background:rgba(127,127,127,.06)
   }`
 
-export function shrinkPhotos(enabled: boolean) {
+// Keep X's proportional frame, grid of tiles and player controls together.
+// The two columns share any extra width reclaimed from the avatar rail.
+export const compactMedia = `
+  [data-deck-shrink=half] {
+    width:calc((100% + var(--deck-indent, 0px)) / 2)!important; max-width:none!important;
+    min-width:0!important; align-self:flex-start!important
+  }
+  [data-deck-shrink=pair]:not([data-deck-filter]), [data-deck-shrink=card] {
+    display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    column-gap:8px!important; align-items:start!important
+  }
+  [data-deck-shrink=card] > * { min-width:0!important; width:100%!important; max-width:100%!important }
+  [data-deck-shrink=pair] > * { grid-column:1/-1; min-width:0!important }
+  [data-deck-shrink=pair] > :has(+ [data-deck-shrink=side]) {
+    grid-column:1; width:calc(100% + var(--deck-indent, 0px) / 2)!important
+  }
+  [data-deck-shrink=pair] > [data-deck-shrink=side] {
+    grid-column:2; align-self:start!important; width:calc(100% + var(--deck-indent, 0px) / 2)!important;
+    max-width:none!important; margin-left:calc(var(--deck-indent, 0px) / -2)!important
+  }`
+
+const body = '[data-testid=tweetText]'
+const card = '[data-testid="card.wrapper"]'
+const thumbnail = '[data-testid^="card.layout"][data-testid$=".media"]'
+const otherRows = `[data-testid=User-Name],[role=group]:not(:is(${attachment},${card}) *)`
+export function shrinkMedia(enabled: boolean) {
   const old = new Set(document.querySelectorAll('[data-deck-shrink]'))
+  function mark(el: HTMLElement, value: string) {
+    if (el.dataset.deckShrink !== value) el.dataset.deckShrink = value
+    old.delete(el)
+  }
   if (enabled) {
-    for (const box of document.querySelectorAll<HTMLElement>(photo)) {
-      // X often absolutely positions the photo inside a proportional frame.
-      // Resize that frame so the next row moves up too. Leave mixed videos alone.
+    const frames = new Set<Element>()
+    const media = [attachment, card, thumbnail].join(',')
+    for (const box of document.querySelectorAll<HTMLElement>(`article :is(${media})`)) {
+      if (box.closest('[role=dialog]') || box.parentElement?.closest(media)) continue
+      if (box.matches(card)) {
+        // A linked preview may have a separate headline/description. Keep
+        // the anchor and its label at full width, beside the smaller image.
+        const preview = box.querySelector(thumbnail)
+        const details = box.querySelector('[data-testid^="card.layout"][data-testid$=".detail"]')
+        if (preview?.parentElement && preview.parentElement === details?.parentElement) {
+          mark(preview.parentElement, 'card')
+          continue
+        }
+        if (!preview && !box.querySelector('img, [role=img], ' + attachment)) continue
+      }
       let frame = box
       for (let el = box.parentElement; el && !el.matches(postScope); el = el.parentElement) {
-        if (el.querySelector('[data-testid=tweetText], [data-testid=User-Name], [role=group], video, ' + player))
-          break
-        if (el.style.aspectRatio || el.querySelector(':scope > [style*="padding-bottom"]')) {
-          frame = el
-          break
-        }
+        if (el.querySelector(body + ',' + otherRows + ',' + postScope) || el.style.width.endsWith('px')) break
+        frame = el
       }
-      if (!frame.hasAttribute('data-deck-shrink')) frame.setAttribute('data-deck-shrink', '')
-      old.delete(frame)
+      frames.add(frame)
+    }
+    for (const frame of frames) {
+      const parent = frame.parentElement
+      if (!parent || !(frame instanceof HTMLElement)) continue
+      const prev = frame.previousElementSibling
+      const beside =
+        prev &&
+        (prev.matches(body) || prev.querySelector(body)) &&
+        !prev.matches(postScope) &&
+        !prev.querySelector(otherRows + ',' + media + ',' + postScope) &&
+        !Array.from(parent.children).some((other) => other !== frame && frames.has(other))
+      if (beside) mark(parent, 'pair')
+      mark(frame, beside ? 'side' : 'half')
     }
   }
   for (const el of old) el.removeAttribute('data-deck-shrink')
 }
 const playButton =
-  '[data-testid=playButton],[aria-label="Play"],[aria-label="Play video"],[aria-label="動画を再生"],[aria-label="再生"]'
+  '[data-testid=playButton],[aria-label="Play"],[aria-label="Play video"],[aria-label="動画を再生"],[aria-label="再生"],[aria-label="再生する"]'
+const poster = 'img[src*="video_thumb/"],[style*="video_thumb/"]'
 function isVideo(box: HTMLElement) {
-  return box.matches(player) || !!box.querySelector(player + ',video,img[src*="video_thumb/"]')
+  return box.matches(player) || !!box.querySelector(player + ',video,' + poster) || !!playControl(box)
 }
 function playable(box: HTMLElement) {
-  return Array.from(box.querySelectorAll('video')).find(
+  const local = Array.from(box.querySelectorAll('video'))
+  // In compact quotes the player can be mounted next to the poster.
+  const scope = box.closest(postScope)
+  if (!local.length && scope && !scope.matches('article')) {
+    const siblings = Array.from(scope.querySelectorAll('video')).filter((v) => v.closest(postScope) === scope)
+    if (siblings.length === 1 && attachments(scope).filter(isVideo).length === 1) local.push(siblings[0])
+  }
+  return local.find(
     (v) =>
       !v.error &&
       (v.srcObject ||
@@ -137,10 +195,11 @@ function playable(box: HTMLElement) {
 
 // A later attachment can be just a poster. X may mount its Play control
 // asynchronously and replace the whole component, including the clicked button.
-function startPlayer(find: () => HTMLElement | undefined, signal: AbortSignal) {
+function startPlayer(find: () => HTMLElement | undefined, signal: AbortSignal, openQuote?: () => void) {
   return new Promise<HTMLVideoElement | undefined>((resolve) => {
     let activated: HTMLElement | undefined
-    let clicked = false
+    const clicked = new Set<HTMLElement>()
+    const started = performance.now()
     const finish = (video?: HTMLVideoElement) => {
       clearInterval(poll)
       clearTimeout(timeout)
@@ -158,11 +217,13 @@ function startPlayer(find: () => HTMLElement | undefined, signal: AbortSignal) {
         box.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
         box.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
       }
-      if (clicked) return
       const play = playControl(box)
-      if (play && !play.matches(':disabled, [aria-disabled=true]')) {
-        clicked = true
+      if (play && !clicked.has(play) && !play.matches(':disabled, [aria-disabled=true]')) {
+        clicked.add(play)
         play.click()
+      } else if (openQuote && performance.now() - started >= (clicked.size ? 2200 : 650)) {
+        openQuote()
+        openQuote = undefined
       }
     }
     // srcObject changes do not notify MutationObserver.
@@ -287,18 +348,17 @@ const postScope =
 function playControl(box: HTMLElement) {
   const direct = box.matches(playButton) ? box : box.querySelector<HTMLElement>(playButton)
   if (direct) return direct
-  for (let parent = box.parentElement; parent && !parent.matches(postScope); parent = parent.parentElement) {
+  for (let parent = box.parentElement; parent; parent = parent.parentElement) {
     if (Array.from(parent.querySelectorAll(attachment)).some((other) => !box.contains(other))) break
     const button = parent.querySelector<HTMLElement>(playButton)
     if (button && button.closest(postScope) === box.closest(postScope)) return button
+    if (parent.matches(postScope)) break
   }
 }
 function supported(box: HTMLElement) {
   return (
     !box.parentElement?.closest(attachment) &&
-    (isVideo(box)
-      ? !!box.querySelector('video,img[src*="video_thumb/"]') || !!playControl(box)
-      : !!box.querySelector('img'))
+    (isVideo(box) ? !!box.querySelector('video,' + poster) || !!playControl(box) : !!box.querySelector('img'))
   )
 }
 function attachments(scope: Element) {
@@ -307,29 +367,98 @@ function attachments(scope: Element) {
   )
 }
 
+function statusLink(scope: Element) {
+  return Array.from(scope.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')).find(
+    (a) => a.closest(postScope) === scope && !a.closest(body) && a.querySelector('time') && postUrl(a.href),
+  )
+}
+function statusId(url: string) {
+  return postUrl(url).split('/').pop()
+}
+function articleFor(id: string | undefined) {
+  if (!id) return
+  return Array.from(document.querySelectorAll('article')).find((el) => statusId(statusLink(el)?.href ?? '') === id)
+}
+// A quote may be a link with only a poster, not a nested player. Let X
+// handle its own link in the existing session, underneath the opaque gallery.
+// Do not follow arbitrary links in the text, navigate a second time or go
+// back if the user has since navigated away.
+function quoteSource(scope: Element, outer: Element) {
+  const origin = location.href
+  const historyIndex = () => window.navigation?.currentEntry?.index ?? history.length
+  const initial = historyIndex()
+  const root = statusId(statusLink(outer)?.href ?? '')
+  const quoted = statusId(statusLink(scope)?.href ?? '')
+  const quotes = (article: Element) =>
+    Array.from(article.querySelectorAll(postScope)).filter((el) => attachments(el).length)
+  const index = quotes(outer).indexOf(scope)
+  const original = () => (outer.isConnected ? outer : articleFor(root))
+  function live() {
+    if (scope.isConnected) return scope
+    const article = original()
+    if (!article) return
+    const candidates = quotes(article)
+    return quoted ? candidates.find((el) => statusId(statusLink(el)?.href ?? '') === quoted) : candidates[index]
+  }
+  let opened = false
+  const detail = () => {
+    if (location.href === origin) return
+    const id = statusId(location.href)
+    if (id && id !== root && (!quoted || id === quoted)) return id
+  }
+  return {
+    current() {
+      return location.href === origin ? live() : articleFor(detail())
+    },
+    open() {
+      const quote = live()
+      if (opened || !quote || location.href !== origin) return
+      const target = quote.closest<HTMLElement>('div[role=link]') ?? statusLink(quote)
+      if (!target || !target.closest('article')) return
+      opened = true
+      // Let X's delegated click handler run, but never replace the document
+      // with a full page load if the SPA handler is missing.
+      const preventLoad = (event: MouseEvent) => event.preventDefault()
+      window.addEventListener('click', preventLoad, { once: true })
+      target.click()
+      window.removeEventListener('click', preventLoad)
+    },
+    async restore() {
+      if (!detail() || historyIndex() !== initial + 1) return
+      history.back()
+      const until = performance.now() + 1800
+      while ((location.href !== origin || !original()) && performance.now() < until)
+        await new Promise((resolve) => setTimeout(resolve, 40))
+    },
+  }
+}
+
 type Expand = (open: boolean, post: HTMLElement) => void
 function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: Expand) {
   const scope = box.closest(postScope)
   if (!scope || dismiss) return
   const items = attachments(scope)
-  const permalink = Array.from(scope.querySelectorAll('time'))
-    .find((time) => time.closest(postScope) === scope)
-    ?.closest('a')?.href
+  const permalink = statusId(statusLink(scope)?.href ?? '')
+  const outer = scope.parentElement?.closest('article')
+  const quote = outer ? quoteSource(scope, outer) : undefined
   const videos = items.map(isVideo)
   function findItem(at: number) {
     const original = items[at]
-    if (original.isConnected) return original
+    if (!quote && original.isConnected) return original
     // Reflow on expansion can remount all the media or even the post.
-    const post = scope?.isConnected
-      ? scope
-      : permalink
-        ? Array.from(document.querySelectorAll('time'))
-            .find((time) => time.closest('a')?.href === permalink)
-            ?.closest(postScope)
-        : null
+    const post = quote ? quote.current() : scope?.isConnected ? scope : articleFor(permalink)
     if (!post) return
     const live = attachments(post)
     if (live.length === items.length && isVideo(live[at]) === videos[at]) return live[at]
+    if (quote && videos[at]) {
+      const clips = live.filter(isVideo)
+      const count = videos.filter(Boolean).length
+      if (clips.length === count) return clips[videos.slice(0, at).filter(Boolean).length]
+      // A newly mounted player and its original poster can coexist while X
+      // transitions from a compact quote. Only choose an unambiguous clip.
+      const mounted = clips.filter((el) => el.querySelector('video'))
+      if (count === 1 && mounted.length === 1) return mounted[0]
+    }
   }
   let index = items.indexOf(box)
   if (index < 0) return
@@ -389,7 +518,12 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
     let media: HTMLVideoElement | HTMLImageElement
     if (videos[at]) {
       status.textContent = en ? 'Loading video…' : '動画を読み込んでいます…'
-      const video = (item && playable(item)) || (await startPlayer(() => findItem(at), signal))
+      let video = item && playable(item)
+      if (!video) {
+        if (quote) ipcRenderer.send('guest', 'quote-video', '1')
+        video = await startPlayer(() => findItem(at), signal, quote?.open)
+        if (quote) ipcRenderer.send('guest', 'quote-video', '0')
+      }
       if (signal.aborted) return
       if (!video?.isConnected) {
         status.textContent = en ? 'Video unavailable' : '動画を読み込めませんでした'
@@ -401,11 +535,11 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
       const watcher = new MutationObserver(() => {
         if (!signal.aborted && !video.isConnected) void show(at)
       })
-      watcher.observe(video.closest(postScope)?.parentElement ?? document.body, { subtree: true, childList: true })
+      watcher.observe(document.body, { subtree: true, childList: true })
       signal.addEventListener('abort', () => watcher.disconnect(), { once: true })
       media = video
     } else {
-      const img = item?.querySelector('img')
+      const img = (item ?? items[at]).querySelector('img')
       if (!img) {
         status.textContent = en ? 'Image unavailable' : '画像を読み込めませんでした'
         return
@@ -449,10 +583,13 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
   prev.onclick = () => void show(index - 1)
   next.onclick = () => void show(index + 1)
   window.addEventListener('keydown', keys, true)
-  dismiss = () => {
+  dismiss = async () => {
+    dismiss = () => {}
+    layer.inert = true
     window.removeEventListener('keydown', keys, true)
     active?.abort()
     restore?.(false)
+    if (quote) await quote.restore()
     layer.remove()
     dismiss = undefined
     expand(false, box)

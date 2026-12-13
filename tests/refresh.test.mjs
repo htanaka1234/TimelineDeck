@@ -66,6 +66,14 @@ test('sidebar reports actual account limits, excluding expired or unknown operat
   assert.deepEqual(limits.readings(start + 60000), [current[0]])
   assert.deepEqual(limits.readings(start + 120000), [])
 })
+test('the reset countdown keeps its first observation until the rate period changes', () => {
+  const limits = new RateLimits()
+  limits.observe(search, 1, headers(32), 200, start)
+  limits.observe(search, 1, headers(31), 200, start + 20000)
+  assert.equal(limits.readings(start + 20000)[0].observed, start)
+  limits.observe(search, 1, headers(49, 240), 200, start + 122000)
+  assert.equal(limits.readings(start + 122000)[0].observed, start + 122000)
+})
 test('reserve changes use the full limit, round up and keep outstanding requests counted', () => {
   const limits = new RateLimits()
   limits.observe(search, 1, headers(4, 120, 5), 200, start)

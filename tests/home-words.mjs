@@ -83,13 +83,20 @@ try {
   }
   const all = 'forYou:abcdq'
   await expect(all, all)
-  await button(page, '設定').click()
+  const editor = async () => {
+    const row = page.locator('.rail-column').first()
+    await row.hover()
+    await button(row, 'カラム設定').click()
+    return panelWindow(app, 'edit')
+  }
+  const edit = await editor()
+  await edit.getByRole('combobox', { name: 'ホームのタイムライン' }).selectOption('following')
+  await button(edit, '禁止ワードを追加').click()
   const settings = await panelWindow(app, 'settings')
-  await button(settings, '表示').click()
   const pattern = settings.getByRole('textbox', { name: '正規表現' })
   const preview = settings.getByRole('textbox', { name: 'サンプル文字列' })
   const addWord = () => button(settings, '禁止ワードを追加').click()
-  await addWord()
+  await until(() => pattern.evaluate((el) => el === document.activeElement), 'Missing blocked pattern focus')
   await pattern.fill('[')
   await settings.getByRole('alert').waitFor()
   assert.ok(await button(settings, '登録').isDisabled())
@@ -106,14 +113,7 @@ try {
   const rules = settings.locator('.word-entry')
   await rules.nth(1).waitFor()
   await expect(all, all)
-  const editor = async () => {
-    const row = page.locator('.rail-column').first()
-    await row.hover()
-    await button(row, 'カラム設定').click()
-    return panelWindow(app, 'edit')
-  }
-  const edit = await editor()
-  await edit.getByRole('combobox', { name: 'ホームのタイムライン' }).selectOption('following')
+  assert.equal(await edit.getByRole('combobox', { name: 'ホームのタイムライン' }).inputValue(), 'following')
   await edit.locator('.column-words input').first().check()
   await closePanel(app, '適用', 'edit')
   await expect('following:bcd', all)
@@ -231,7 +231,13 @@ try {
 
   await read(`document.querySelector('#a').insertAdjacentHTML('beforeend',
     '<div style="width:240px"><div id="photos" style="position:relative"><div style="padding-bottom:50%"></div><div data-testid="tweetPhoto" style="position:absolute;inset:0"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></div></div></div>'+
-    '<div data-testid="tweetPhoto" id="movie"><video></video></div>')`)
+    '<div data-testid="tweetPhoto" id="movie"><video></video></div>'+
+    '<div style="width:268px;display:flex;flex-direction:column" id="tile">'+
+    '<div data-testid="tweetText">Clip</div><div style="width:100%"><div id="clip" style="aspect-ratio:2" data-testid="videoComponent"><div data-testid="tweetPhoto"></div></div></div>'+
+    '<div role="group">Actions</div></div>'+
+    '<div style="width:268px"><div data-testid="card.wrapper"><a id="preview" href="https://example.org" style="display:block">'+
+    '<div data-testid="card.layoutLarge.media" style="aspect-ratio:2"><img></div><div data-testid="card.layoutLarge.detail">Example</div></a></div></div>'+
+    '<div style="width:268px"><div data-testid="card.wrapper" id="simple"><a><div data-testid="tweetPhoto" style="aspect-ratio:2"><img></div></a></div></div>')`)
   const sizes = () =>
     read(`(()=>{
     const photo = document.querySelector('#photos')
@@ -247,15 +253,33 @@ try {
     'Photo frame, blur or video exclusion failed',
   )
   await read('document.querySelector("#photos [data-testid=tweetPhoto]").append(document.createElement("video"))')
-  await until(async () => (await sizes())[0] === '240,120,false,false', 'Reused video retained image settings')
-  console.log('Column image settings resized the whole frame, leaving video and the other column unchanged')
+  await until(async () => (await sizes())[0] === '120,60,false,false', 'Video lost its scale or was blurred')
+  const geometry = await read(`(()=>{
+    const rect = s=>document.querySelector(s).getBoundingClientRect()
+    const clip = rect('#clip'), text = rect('#tile > div'), actions = rect('#tile [role=group]')
+    const preview = rect('#preview > div'), headline = rect('#preview > div:last-child')
+    return [clip.width,clip.height,clip.top===text.top,clip.left-text.right,actions.width,
+      preview.width,headline.left-preview.right,rect('#simple [data-testid=tweetPhoto]').width]
+  })()`)
+  assert.deepEqual(geometry[0], [130, 65, true, 8, 268, 130, 8, 134])
+  assert.equal(geometry[1][0], 268)
+  await read('document.querySelector("#preview").parentElement.replaceChildren("plain link")')
+  await until(
+    async () =>
+      (
+        await read('document.querySelector("#tile").nextElementSibling.querySelector("[data-deck-shrink]")===null')
+      )[0],
+    'A text link retained preview sizing',
+  )
+  console.log('Compact image, video, link preview, text and action geometry remained scoped to the chosen column')
 
   await button(page, '設定').click()
   const preferences = await panelWindow(app, 'settings')
-  await button(preferences, '表示').click()
-  await button(preferences, '許可ワードを追加').click()
+  const source = await editor()
+  await button(source, '許可ワードを追加').click()
   const allow = preferences.getByRole('region', { name: '許可ワード' })
   await allow.getByRole('textbox', { name: '正規表現' }).fill('青空|SALE7')
+  await closePanel(app, '閉じる', 'edit')
   await allow.getByRole('textbox', { name: 'サンプル文字列' }).fill('今日は青空')
   assert.equal(await allow.locator('mark').innerText(), '青空')
   await button(allow, '登録').click()

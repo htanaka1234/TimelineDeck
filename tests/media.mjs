@@ -29,10 +29,10 @@ export async function testMedia(app, guest, until) {
         'Off-center media icon: ' + [dx, dy],
       )
   }
-  async function input(selector, key) {
+  async function input(selector, key, path = 'home') {
     await app.evaluate(
-      async ({ webContents }, [selector, key]) => {
-        const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
+      async ({ webContents }, [selector, key, path]) => {
+        const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/' + path)
         if (key) {
           for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode: key })
           return
@@ -44,7 +44,7 @@ export async function testMedia(app, guest, until) {
         for (const type of ['mouseDown', 'mouseUp'])
           wc.sendInputEvent({ type, ...pos, button: 'left', clickCount: 1 })
       },
-      [selector, key],
+      [selector, key, path],
     )
   }
   const current = async (number, total, selector) =>
@@ -244,6 +244,93 @@ export async function testMedia(app, guest, until) {
   await input(null, 'Left')
   await videoFrame(2, 3)
   await close()
+  // A quoted poster has no timestamp link. Its own player arrives beside
+  // the poster in a new quote node, while the outer post has two videos.
+  await inspect(`(() => {
+    const quote = document.querySelector('[data-testid=quoteTweet]')
+    const poster = document.querySelector('#quoted img')
+    poster.src = 'https://pbs.twimg.com/ext_tw_video_thumb/9900/preview.jpg'
+    // The quote's position depends on line wrapping, text size and viewport height.
+    poster.closest('#quoted').scrollIntoView({block:'center',behavior:'instant'})
+    window.originalTop = document.querySelector('article').getBoundingClientRect().top
+    quote.addEventListener('pointerover', () => {
+      setTimeout(() => {
+        const next = quote.cloneNode(true)
+        next.querySelector('.deck-enlarge')?.remove()
+        const v = document.createElement('video')
+        v.id = 'quoted-stream'
+        v.muted = true
+        v.srcObject = fixtureVideo.srcObject.clone()
+        next.append(v)
+        quote.replaceWith(next)
+      }, 150)
+    }, {once:true})
+  })()`)
+  const openQuote = async () => {
+    await until(
+      () =>
+        inspect(`(() => {
+        const button = document.querySelector('#quoted .deck-enlarge')
+        if (!button) return false
+        const r = button.getBoundingClientRect()
+        return document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === button
+      })()`),
+      'The quoted poster control was outside the viewport or covered',
+    )
+    await input('#quoted .deck-enlarge')
+  }
+  await openQuote()
+  await until(
+    () =>
+      inspect(
+        '!!document.querySelector("#quoted-stream[controls]:popover-open") && !document.querySelector("#quoted-stream").paused',
+      ),
+    'The quote lost its own video during reflow',
+  )
+  assert.ok(await inspect('!document.querySelector("#deck-media output") && !fixtureVideo.controls'))
+  await close()
+
+  // X can require opening the quoted post to mount its player. This is
+  // an in-page navigation. TweetDetail must load without resuming Home.
+  await inspect(`(() => {
+    const quote = document.querySelector('[data-testid=quoteTweet]')
+    quote.setAttribute('role','link')
+    document.querySelector('#quoted-stream').remove()
+    const original = document.querySelector('article')
+    quote.onclick = async () => {
+      history.pushState({}, '', '/source/status/999')
+      const detail = document.createElement('article')
+      original.replaceWith(detail)
+      window.addEventListener('popstate', () => detail.replaceWith(original), {once:true})
+      const result = await fetch('/i/api/graphql/fixture/TweetDetail').then(r=>r.text())
+      if(result !== 'ok') return
+      detail.innerHTML = '<a href="/source/status/999"><time>Original</time></a><div data-testid="videoPlayer"><video id="original-player"></video></div>'
+      const video = detail.querySelector('video')
+      video.muted = true
+      video.srcObject = fixtureVideo.srcObject.clone()
+    }
+  })()`)
+  await openQuote()
+  const source = 'source/status/999'
+  await until(
+    () =>
+      guest(
+        source,
+        '!!document.querySelector("#original-player[controls]:popover-open") && !document.querySelector("#original-player").paused && document.querySelector("#original-player").readyState>=2',
+      ),
+    'The quoted post detail did not open its player',
+  )
+  assert.equal(await guest(source, timeline), 'paused')
+  await input('#deck-media button[aria-label="閉じる"]', undefined, source)
+  await until(
+    () =>
+      inspect(
+        `innerWidth===${width} && !document.querySelector("#deck-media") && Math.abs(document.querySelector("article").getBoundingClientRect().top-window.originalTop)<1`,
+      ),
+    'Leaving the quote player did not return to the original timeline position',
+  )
+  assert.equal(await inspect(timeline), 'ok')
+  console.log('Recreated inline and post-detail quote players stayed separate from the outer post')
   await inspect(
     'URL.revokeObjectURL(secondUrl); clearInterval(drawFrame); fixtureVideo.srcObject.getTracks().forEach(track=>track.stop()); document.querySelector("article").style.marginTop="";window.scrollTo(0,0)',
   )
