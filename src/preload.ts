@@ -23,14 +23,16 @@ function subscribe<T extends unknown[]>(channel: string, listener: (...args: T) 
 }
 // A peer can commit a change while React is mounting. Listen before boot
 // and retain just the latest value until the local root subscribes.
-function latest<T>(channel: string) {
+function latest<T>(channel: string, accept: (data: T) => boolean = () => true) {
   let pending: T | undefined
   let receive: ((data: T) => void) | undefined
-  subscribe(channel, (data: T) => {
+  const deliver = (data: T) => {
+    if (!accept(data)) return
     if (receive) receive(data)
     else pending = data
-  })
-  return (listener: (data: T) => void) => {
+  }
+  subscribe(channel, deliver)
+  const listen = (listener: (data: T) => void) => {
     receive = listener
     if (pending !== undefined) listener(pending)
     pending = undefined
@@ -38,17 +40,38 @@ function latest<T>(channel: string) {
       receive = undefined
     }
   }
+  return { deliver, listen }
 }
+// Keep only snapshots newer than any this window has seen, including boot.
+let revision = 0
+function newer(next: Snapshot) {
+  if (next.revision <= revision) return false
+  revision = next.revision
+  return true
+}
+const snapshots = latest<Snapshot>('snapshot', newer)
+const panels = latest<Panel>('panel')
+const posts = latest<Post[]>('posts')
 const api = {
-  boot: (): Promise<Boot> => ipcRenderer.invoke('boot'),
+  boot: async (): Promise<Boot> => {
+    const boot: Boot = await ipcRenderer.invoke('boot')
+    newer(boot)
+    return boot
+  },
   seed: (state: State): Promise<boolean> => ipcRenderer.invoke('seed', state),
-  change: (deck: string, change: Change): Promise<boolean> => ipcRenderer.invoke('change', deck, change),
+  // Apply the committed snapshot before resolving, so a caller that drops its
+  // optimistic edit never renders the state from before this change.
+  change: async (deck: string, change: Change): Promise<boolean> => {
+    const result: Snapshot | boolean = await ipcRenderer.invoke('change', deck, change)
+    if (typeof result === 'object') snapshots.deliver(result)
+    return !!result
+  },
   navigate: (id: string, separate = false): Promise<void> => ipcRenderer.invoke('navigate', id, separate),
   panel: (panel: Panel): Promise<void> => ipcRenderer.invoke('panel', panel),
   demo: (post: Post, action?: Action): Promise<void> => ipcRenderer.invoke('demo', post, action),
-  onSnapshot: latest<Snapshot>('snapshot'),
-  onPanel: latest<Panel>('panel'),
-  onPosts: latest<Post[]>('posts'),
+  onSnapshot: snapshots.listen,
+  onPanel: panels.listen,
+  onPosts: posts.listen,
   pickSettings: (): Promise<RestorePreview | 'invalid' | null> => ipcRenderer.invoke('pick-settings'),
   pickDirectory: (): Promise<string | null> => ipcRenderer.invoke('pick-directory'),
   pickBrowser: (): Promise<string | null> => ipcRenderer.invoke('pick-browser'),

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { setTimeout as wait } from 'node:timers/promises'
 
 // A hidden Windows compositor can drop to one frame per second after
@@ -72,3 +73,30 @@ export async function closePanel(app, name, kind) {
 
 export const panelSwitch = async (app, name, on) =>
   (await panelWindow(app)).getByRole('switch', { name }).setChecked(on)
+
+// Click a switch once and record its state until the change settles. A
+// controlled switch must not show its previous value after the click while the
+// main process commits the change and broadcasts it to every window.
+export async function steadySwitch(panel, name, on) {
+  const input = panel.getByRole('switch', { name })
+  assert.equal(await input.isChecked(), !on)
+  // Start sampling at the real pointer input, however long the runner takes to send it.
+  await input.evaluate((el) => {
+    const seen = [el.checked]
+    window.switchStates = undefined
+    const sample = (end) => {
+      const now = el.isConnected ? el.checked : null
+      if (seen.at(-1) !== now) seen.push(now)
+      if (performance.now() < end) setTimeout(sample, 0, end)
+      else window.switchStates = seen
+    }
+    document.addEventListener('pointerdown', () => sample(performance.now() + 600), { capture: true, once: true })
+  })
+  await input.click()
+  await until(() => panel.evaluate(() => !!window.switchStates), name + ' was not sampled after a click')
+  assert.deepEqual(
+    await panel.evaluate(() => window.switchStates),
+    [!on, on],
+    name + ' should not flip back after a click',
+  )
+}

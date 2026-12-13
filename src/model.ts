@@ -447,7 +447,10 @@ export type Info = {
   winget: boolean
   repository?: string
 }
-export type Snapshot = { state: State; open: string[]; frontDeck?: string }
+// The main process stamps each snapshot in creation order. Electron does not
+// order webContents.send against invoke replies, so a renderer can receive an
+// older snapshot after a newer one and must keep the higher revision.
+export type Snapshot = { state: State; open: string[]; frontDeck?: string; revision: number }
 export type Boot = Snapshot & {
   limits: RateReading[]
   info: Info
