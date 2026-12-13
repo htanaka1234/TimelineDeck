@@ -653,13 +653,25 @@ try {
   const wide = await autoWidth()
   assert.equal(wide, 310 - 48)
   assert.equal((await columns.nth(3).boundingBox()).width, 360)
-  await toggle('ポスト本文を広く表示', false)
-  await home.locator('.text:not(.wide)').first().waitFor()
-  assert.equal(await autoWidth(), wide + 48)
-  assert.equal((await columns.nth(3).boundingBox()).width, 360)
-  await toggle('ポスト本文を広く表示', true)
-  await home.locator('.text.wide').first().waitFor()
-  assert.equal(await autoWidth(), wide)
+  // The deck and settings window render independently. Require a real click in
+  // each direction and check both windows before attempting the next change.
+  const wideSwitch = settings.getByRole('switch', { name: 'ポスト本文を広く表示' })
+  assert.equal(await wideSwitch.isChecked(), true)
+  for (const on of [false, true]) {
+    await wideSwitch.click()
+    await until(
+      async () =>
+        (await wideSwitch.isChecked()) === on &&
+        (await settings.evaluate(async () => (await window.deck.boot()).state.prefs.widePostText)) === on,
+      `Widen post text did not commit in settings (expected ${on})`,
+    )
+    await home
+      .locator(on ? '.text.wide' : '.text:not(.wide)')
+      .first()
+      .waitFor()
+    assert.equal(await autoWidth(), on ? wide : wide + 48)
+    assert.equal((await columns.nth(3).boundingBox()).width, 360)
+  }
   await settings.locator('dialog select').first().selectOption('light')
   await settings.locator('#post-size').fill('22')
   await panelClick(app, 'リセット')
