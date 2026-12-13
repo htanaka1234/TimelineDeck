@@ -314,7 +314,7 @@ try {
     document.querySelector('#p3 [data-testid=replyingTo]').remove()
     document.querySelector('#p4').parentElement.insertAdjacentHTML('beforebegin','<h2 role="heading">More</h2>')
     document.querySelector('main').insertAdjacentHTML('beforeend',
-      '<article id="p5" data-testid="tweet"><div data-testid="tweetText" lang="en">More</div></article>')
+      '<article id="p5" data-testid="tweet"><a href="/city/status/5"><time>4m</time></a><div data-testid="tweetText" lang="en">More</div></article>')
   `)
   await expectPosts({ url: 'https://x.com/fuji/status/1' }, 'p1:日本,p4:,p5:')
   console.log('Quote authors, reply context, independent scope choices and live column filtering passed')
