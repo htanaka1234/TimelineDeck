@@ -105,7 +105,8 @@ try {
     await column.locator('.head-actions button:last-child').click()
   }
   const toggle = (name, on) => panelSwitch(app, name, on)
-  const states = async () => {
+  const columnSwitches = ['X のサイドバー', 'ホームの投稿ボックス', 'X のページヘッダー']
+  const states = async (labels) => {
     const dialog = (await panelWindow(app)).locator('dialog')
     assert.equal(
       await dialog
@@ -114,7 +115,7 @@ try {
         .count(),
       0,
     )
-    return dialog.getByRole('switch').evaluateAll((inputs) => inputs.map((el) => el.checked))
+    return Promise.all(labels.map((name) => dialog.getByRole('switch', { name }).isChecked()))
   }
   await page.mouse.move(400, 300)
   await page.waitForSelector('.app.quiet')
@@ -466,7 +467,7 @@ try {
     await toggle('X のサイドバー', on)
     await toggle('ホームの投稿ボックス', on)
     await toggle('X のページヘッダー', !on)
-    assert.deepEqual(await states(), [on, on, !on])
+    assert.deepEqual(await states(columnSwitches), [on, on, !on])
     await closePanel(app, '適用')
     assert.equal(await home.locator('.demo-sidebar').isVisible(), on)
     assert.equal(await home.locator('.inline-compose').isVisible(), on)
@@ -506,7 +507,9 @@ try {
     await toggle('拡大時の保存ボタン', on)
     await toggle('投稿時刻の横の検索ボタン', on)
     if (!on) await toggle('画像と動画の拡大', false)
-    assert.deepEqual((await states()).slice(on ? -6 : -5, -3), Array(on ? 3 : 2).fill(on))
+    const media = ['画像と動画の拡大', '投稿時刻の横の検索ボタン']
+    if (on) media.push('拡大時の保存ボタン')
+    assert.deepEqual(await states(media), media.map(() => on))
     await closePanel(app, '閉じる')
     assert.equal(await home.locator('.demo-prior').first().isVisible(), on)
     assert.equal(await home.locator('.demo-enlarge').first().isVisible(), on)
@@ -667,7 +670,7 @@ try {
   await toggle('X のサイドバー', true)
   await toggle('X のページヘッダー', false)
   await settings.locator('dialog select').last().selectOption('en')
-  assert.deepEqual((await states()).slice(-3), [true, false, false])
+  assert.deepEqual(await states(['X sidebar', 'Inline home composer', 'X page header']), [true, false, false])
   await closePanel(app, 'Close')
   assert.equal(
     await home
