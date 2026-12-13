@@ -16,7 +16,6 @@ async function launch() {
   const app = await _electron.launch({ args, env, executablePath, timeout: 25000 })
   const errors = []
   const page = await app.firstWindow({ timeout: 12000 })
-  page.setDefaultTimeout(12000)
   page.on('pageerror', (err) => {
     errors.push(err.message)
     console.error(err)

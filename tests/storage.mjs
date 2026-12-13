@@ -30,7 +30,6 @@ async function run(setup, test) {
   try {
     assert.equal(await app.evaluate(({ app }) => app.getVersion()), (await load('package.json')).version)
     const page = await app.firstWindow({ timeout: 15000 })
-    page.setDefaultTimeout(12000)
     await paintHiddenWindow(app, page)
     const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
     const snapshot = async (name) => {

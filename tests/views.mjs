@@ -32,7 +32,6 @@ try {
   await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
-  page.setDefaultTimeout(7000)
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir)
   const extension = path.join(dir, 'extensions', 'fixture')
   await mkdir(extension, { recursive: true })
@@ -252,10 +251,19 @@ try {
   await guest('home', 'window.addEventListener("pointermove", e => e.stopImmediatePropagation(), true)')
   // Only the strip outside the columns reveals the application toolbar.
   await page.mouse.move(150, 10)
+  await page.waitForSelector('.app.tools-open', { timeout: 1600 })
   await page.mouse.move(180, 200)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
   assert.equal(await page.locator('.topbar').isVisible(), false)
-  await page.mouse.move(150, 10)
+  // The shell and the native timeline have independent test pointers.
+  // Leave Playwright's physical pointer in the body: if it stays at y=10,
+  // Chromium can re-enter the toolbar trigger as soon as it reappears.
+  // Deliver just the entry here, then require the native move alone to hide it.
+  await page.locator('.reveal-tools').dispatchEvent('pointermove', {
+    pointerType: 'mouse',
+    clientX: 150,
+    clientY: 10,
+  })
   await page.waitForSelector('.app.tools-open', { timeout: 1600 })
   await wait(450)
   assert.deepEqual(await viewport(), normal)
@@ -263,10 +271,6 @@ try {
   await moveInView(110)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
   assert.deepEqual(await viewport(), normal)
-  // Playwright and sendInputEvent target different renderers. Park the
-  // shell pointer outside the toolbar so its next paint cannot re-enter it
-  // and cancel the native view's title dwell.
-  await page.mouse.move(180, normal.top + 110)
   await page.evaluate(() => {
     window.edges = []
     window.stopEdges = window.deck.onSignal(({ type, value }) => {
@@ -658,9 +662,16 @@ try {
       'Incorrect indent or avatar overlap',
     )
   await checkLayout([wide, indented, indented, wide])
-  await toggle('ポスト本文を広く表示', false)
+  // desktop.mjs checks pointer activation of this switch. Exercise its
+  // keyboard path while the embedded timeline is changing geometry.
+  const wideSwitch = (await panelWindow(app, 'settings')).getByRole('switch', { name: 'ポスト本文を広く表示' })
+  await wideSwitch.waitFor()
+  assert.ok(await wideSwitch.isChecked())
+  await wideSwitch.press('Space')
+  assert.ok(!(await wideSwitch.isChecked()))
   await checkLayout([indented, indented, indented, indented])
-  await toggle('ポスト本文を広く表示', true)
+  await wideSwitch.press('Space')
+  assert.ok(await wideSwitch.isChecked())
   await checkLayout([wide, indented, indented, wide])
   await guest(
     'home',

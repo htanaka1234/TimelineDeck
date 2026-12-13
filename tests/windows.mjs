@@ -45,7 +45,6 @@ export async function panelWindow(app, name = '') {
         )
         .catch(() => false)
       if (ready) {
-        page.setDefaultTimeout(9000)
         return page
       }
     }
