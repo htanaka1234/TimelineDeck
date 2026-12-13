@@ -632,8 +632,8 @@ export function ImageFields({
       <Switch
         label={t('画像を縮小', 'Shrink images')}
         detail={t(
-          '画像、動画、リンク先のサムネイルを縮小します。画像が1枚なら中央に、3～4枚なら横一列に表示します。',
-          'Shrink photo, video and link thumbnails. Center single photos and arrange three or four photos in one row.',
+          '画像・動画・リンク先のプレビューを本文の下に縮小表示します。画像が1枚なら中央に揃え、複数なら横一列に並べます。',
+          'Show smaller photos, videos and link previews below the text. Center single photos and scroll through multiple photos horizontally.',
         )}
         checked={value.shrink}
         change={(shrink) => set({ ...value, shrink })}

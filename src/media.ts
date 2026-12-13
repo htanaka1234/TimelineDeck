@@ -99,54 +99,57 @@ export const blurPhotos = `
     backdrop-filter:blur(14px);background:rgba(127,127,127,.06)
   }`
 
-// Center a single frame across the full text width, including any space
-// reclaimed from the avatar rail. Multi-photo rows keep the original links.
+// A wide row already accounts for the avatar. A nested thumbnail must use
+// the width of its own parent, without inheriting that adjustment again.
 export const compactMedia = `
-  [data-deck-shrink=half], [data-deck-shrink=single] {
-    width:calc((100% + var(--deck-indent, 0px)) / 2)!important; max-width:none!important;
-    min-width:0!important; align-self:flex-start!important
+  [data-deck-shrink=stack], [data-deck-shrink=card] {
+    flex-direction:column!important; flex-wrap:nowrap!important; grid-template-columns:minmax(0,1fr)!important
   }
+  [data-deck-shrink=card] {
+    display:flex!important; align-items:stretch!important; height:auto!important; row-gap:4px
+  }
+  [data-deck-shrink=card] > * { min-width:0!important; flex:none!important }
+  [data-deck-shrink=card] > :not([data-deck-shrink=single]) { width:100%!important; max-width:100%!important }
   [data-deck-shrink=single] {
-    margin-left:calc(25% - var(--deck-indent, 0px) * .75)!important;
-    margin-right:0!important
+    box-sizing:border-box!important; width:50%!important; max-width:none!important; min-width:0!important;
+    margin-inline:auto!important; align-self:center!important; float:none!important; clear:both!important
   }
-  :is([data-deck-shrink^=strip],[data-deck-shrink^=siblings]):not([data-deck-filter]) {
-    display:grid!important; grid-template-columns:repeat(4,minmax(0,1fr))!important;
-    gap:3px!important; align-items:start!important; height:auto!important; aspect-ratio:auto!important
+  a[data-deck-shrink=single] { display:block!important }
+  [data-deck-shrink=single] [data-testid^="card.layout"][data-testid$=".media"] {
+    width:100%!important; max-width:100%!important
   }
-  :is([data-deck-shrink=strip3],[data-deck-shrink=siblings3]):not([data-deck-filter]) {
-    grid-template-columns:repeat(3,minmax(0,1fr))!important
+  [data-deck-shrink=single][data-deck-wide] {
+    width:calc((100% + var(--deck-indent)) / 2)!important;
+    margin-left:calc((100% + var(--deck-indent)) / 4 - var(--deck-indent))!important;
+    margin-right:calc((100% + var(--deck-indent)) / 4)!important
   }
-  :is([data-deck-shrink^=strip],[data-deck-shrink^=siblings],[data-deck-shrink=path]) > :not([data-deck-shrink]) { grid-column:1/-1 }
+  [data-deck-shrink^=strip]:not([data-deck-filter]) {
+    --deck-tile:calc((100% - 12px) / 3.2);
+    display:flex!important; flex-flow:row nowrap!important; align-items:start!important; justify-content:flex-start!important;
+    box-sizing:border-box!important; gap:4px!important; min-width:0!important; height:auto!important; aspect-ratio:auto!important;
+    overflow-x:auto!important; overflow-y:hidden!important; overscroll-behavior-x:contain;
+    scrollbar-width:thin!important; scrollbar-color:#87929c80 transparent
+  }
+  [data-deck-shrink^=strip]:not([data-deck-wide]) { width:100%!important; max-width:100%!important }
+  [data-deck-shrink=strip2]:not([data-deck-filter]) { --deck-tile:calc((100% - 4px) / 2) }
+  [data-deck-shrink=strip3]:not([data-deck-filter]) { --deck-tile:calc((100% - 8px) / 3) }
   [data-deck-shrink=path] { display:contents!important }
   :is([data-deck-shrink^=strip],[data-deck-shrink=path]) > div:empty:not([data-deck-shrink]) { display:none!important }
   [data-deck-shrink=tile] {
-    display:block!important; position:relative!important; inset:auto!important; width:100%!important;
-    height:auto!important; min-width:0!important; min-height:0!important; max-width:none!important;
-    aspect-ratio:1!important; margin:0!important; padding:0!important; overflow:hidden!important; border-radius:6px
+    display:block!important; position:relative!important; inset:auto!important; flex:0 0 var(--deck-tile)!important;
+    width:var(--deck-tile)!important; height:auto!important; min-width:0!important; min-height:0!important;
+    max-width:none!important; aspect-ratio:1!important; margin:0!important; padding:0!important;
+    box-sizing:border-box!important; overflow:hidden!important; border-radius:6px
   }
   [data-deck-shrink=tile] .deck-enlarge {
     width:24px!important; height:24px!important; top:3px!important; right:3px!important
   }
-  [data-deck-shrink=tile] img { width:100%!important; height:100%!important; object-fit:cover!important }
-  [data-deck-shrink=pair]:not([data-deck-filter]), [data-deck-shrink=card] {
-    display:grid!important; grid-template-columns:repeat(2,minmax(0,1fr))!important;
-    column-gap:8px!important; align-items:start!important
-  }
-  [data-deck-shrink=card] > * { min-width:0!important; width:100%!important; max-width:100%!important }
-  [data-deck-shrink=pair] > * { grid-column:1/-1; min-width:0!important }
-  [data-deck-shrink=pair] > :has(+ [data-deck-shrink=side]) {
-    grid-column:1; width:calc(100% + var(--deck-indent, 0px) / 2)!important
-  }
-  [data-deck-shrink=pair] > [data-deck-shrink=side] {
-    grid-column:2; align-self:start!important; width:calc(100% + var(--deck-indent, 0px) / 2)!important;
-    max-width:none!important; margin-left:calc(var(--deck-indent, 0px) / -2)!important
-  }`
+  [data-deck-shrink=tile] img { width:100%!important; height:100%!important; object-fit:cover!important }`
 
 const body = '[data-testid=tweetText]'
 const card = '[data-testid="card.wrapper"]'
 const thumbnail = '[data-testid^="card.layout"][data-testid$=".media"]'
-const otherRows = `[data-testid=User-Name],[role=group]:not(:is(${attachment},${card}) *)`
+const otherRows = `[data-testid=User-Name],[role=group]:not(:is(${attachment},${card}) *):not(:has(${attachment}))`
 export function shrinkMedia(enabled: boolean) {
   const old = new Set(document.querySelectorAll('[data-deck-shrink]'))
   function mark(el: HTMLElement, value: string) {
@@ -158,60 +161,56 @@ export function shrinkMedia(enabled: boolean) {
     const media = [attachment, card, thumbnail].join(',')
     for (const box of document.querySelectorAll<HTMLElement>(`article :is(${media})`)) {
       if (box.closest('[role=dialog]') || box.parentElement?.closest(media)) continue
-      if (box.matches(card)) {
-        // A linked preview may have a separate headline/description. Keep
-        // the anchor and its label at full width, beside the smaller image.
-        const preview = box.querySelector(thumbnail)
-        const details = box.querySelector('[data-testid^="card.layout"][data-testid$=".detail"]')
-        if (preview?.parentElement && preview.parentElement === details?.parentElement) {
-          mark(preview.parentElement, 'card')
-          continue
-        }
-        if (!preview && !box.querySelector('img, [role=img], ' + attachment)) continue
-      }
+      if (box.matches(card) && !box.querySelector(thumbnail + ',img, [role=img], ' + attachment)) continue
+      // Fixed-width tiles can share a carousel. Stop only at a separate
+      // post, a caption, the author or the action row.
       let frame = box
       for (let el = box.parentElement; el && !el.matches(postScope); el = el.parentElement) {
-        if (el.querySelector(body + ',' + otherRows + ',' + postScope) || el.style.width.endsWith('px')) break
+        if (el.querySelector(body + ',' + otherRows + ',' + postScope)) break
         frame = el
       }
       const group = frames.get(frame)
       if (group) group.push(box)
       else frames.set(frame, [box])
     }
-    // X nests tiles in a proportional mosaic. Flatten only the layout boxes
-    // on each image path so X's links, gallery order and event handlers survive.
-    const grouped = new Set<HTMLElement>()
     for (const [frame, boxes] of frames) {
-      const parent = frame.parentElement
-      if (!parent || grouped.has(frame)) continue
-      const siblings = Array.from(parent.children).filter(
-        (el): el is HTMLElement => el instanceof HTMLElement && frames.has(el),
-      )
-      const tiles = siblings.flatMap((el) => frames.get(el)!)
-      const photos = (box: HTMLElement) => box.matches('[data-testid=tweetPhoto]') && !isVideo(box)
-      if (tiles.length >= 3 && tiles.every(photos)) {
-        const root = siblings.length === 1 ? frame : parent
-        mark(root, (root === frame ? 'strip' : 'siblings') + Math.min(tiles.length, 4))
-        for (const tile of tiles) {
-          mark(tile, 'tile')
-          for (let el = tile.parentElement; el && el !== root; el = el.parentElement) mark(el, 'path')
-        }
-        for (const sibling of siblings) grouped.add(sibling)
-        continue
-      }
-      if (tiles.length === 1 && photos(boxes[0])) {
-        mark(frame, 'single')
-        continue
-      }
       const prev = frame.previousElementSibling
-      const beside =
+      if (
+        frame.parentElement &&
         prev &&
-        (prev.matches(body) || prev.querySelector(body)) &&
         !prev.matches(postScope) &&
-        !prev.querySelector(otherRows + ',' + media + ',' + postScope) &&
-        siblings.length === 1
-      if (beside) mark(parent, 'pair')
-      mark(frame, beside ? 'side' : 'half')
+        (prev.matches(body) || prev.querySelector(body))
+      )
+        mark(frame.parentElement, 'stack')
+      const [first] = boxes
+      if (boxes.length > 1 && boxes.every((box) => box.matches('[data-testid=tweetPhoto]') && !isVideo(box))) {
+        // Keep the links and their handlers. Only flatten the intermediate
+        // positioning boxes that would otherwise recreate X's mosaic.
+        mark(frame, boxes.length < 4 ? 'strip' + boxes.length : 'strip')
+        for (const tile of boxes) {
+          mark(tile, 'tile')
+          for (let el = tile.parentElement; el && el !== frame; el = el.parentElement) mark(el, 'path')
+        }
+        continue
+      }
+      if (first.matches(card)) {
+        let preview = first.querySelector<HTMLElement>(thumbnail)
+        const details = first.querySelector('[data-testid^="card.layout"][data-testid$=".detail"]')
+        if (preview && details && !preview.contains(details)) {
+          // Some cards wrap the thumbnail in its own link.
+          while (preview.parentElement && !preview.parentElement.contains(details)) preview = preview.parentElement
+          if (preview.parentElement) {
+            mark(preview.parentElement, 'card')
+            mark(preview, 'single')
+            continue
+          }
+        }
+      }
+      // A fixed-width parent is the available row, not part of its thumbnail.
+      let single = first
+      while (single !== frame && single.parentElement && !single.parentElement.style.width.endsWith('px'))
+        single = single.parentElement
+      mark(single, 'single')
     }
   }
   for (const el of old) el.removeAttribute('data-deck-shrink')

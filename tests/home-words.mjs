@@ -235,8 +235,8 @@ try {
     '<div style="width:268px;display:flex;flex-direction:column" id="tile">'+
     '<div data-testid="tweetText">Clip</div><div style="width:100%"><div id="clip" style="aspect-ratio:2" data-testid="videoComponent"><div data-testid="tweetPhoto"></div></div></div>'+
     '<div role="group">Actions</div></div>'+
-    '<div style="width:268px"><div data-testid="card.wrapper"><a id="preview" href="https://example.org" style="display:block">'+
-    '<div data-testid="card.layoutLarge.media" style="aspect-ratio:2"><img></div><div data-testid="card.layoutLarge.detail">Example</div></a></div></div>'+
+    '<div style="width:268px;display:flex;flex-direction:row"><div id="link-text" data-testid="tweetText">Link</div><div data-testid="card.wrapper"><a id="preview" href="https://example.org" style="display:flex;flex-direction:row">'+
+    '<div><div data-testid="card.layoutLarge.media" style="aspect-ratio:2"><img></div></div><div data-testid="card.layoutLarge.detail">Example</div></a></div></div>'+
     '<div style="width:268px"><div data-testid="card.wrapper" id="simple"><a><div data-testid="tweetPhoto" style="aspect-ratio:2"><img></div></a></div></div>')`)
   const sizes = () =>
     read(`(()=>{
@@ -257,36 +257,81 @@ try {
   const geometry = await read(`(()=>{
     const rect = s=>document.querySelector(s).getBoundingClientRect()
     const clip = rect('#clip'), text = rect('#tile > div'), actions = rect('#tile [role=group]')
-    const preview = rect('#preview > div'), headline = rect('#preview > div:last-child')
-    return [clip.width,clip.height,clip.top===text.top,clip.left-text.right,actions.width,
-      preview.width,headline.left-preview.right,rect('#simple [data-testid=tweetPhoto]').width]
+    const preview = rect('#preview [data-testid="card.layoutLarge.media"]'), headline = rect('#preview > div:last-child')
+    const caption = rect('#link-text')
+    const below = (media,body) => media.top>=body.bottom && Math.abs(media.left+media.width/2-body.left-body.width/2)<1
+    return [clip.width,clip.height,below(clip,text),text.width,actions.width,
+      preview.width,below(preview,caption),headline.top>=preview.bottom,rect('#simple [data-testid=tweetPhoto]').width]
   })()`)
-  assert.deepEqual(geometry[0], [130, 65, true, 8, 268, 130, 8, 134])
+  assert.deepEqual(geometry[0], [134, 67, true, 268, 268, 134, true, true, 134])
   assert.equal(geometry[1][0], 268)
-  // X reuses a proportional, absolutely positioned mosaic as the feed changes.
+  // A fixed-width wrapper can itself be widened to include the avatar. Its
+  // child must not compensate for the same indent a second time.
+  await read(`document.querySelector('main').insertAdjacentHTML('afterbegin',
+    '<article data-testid="tweet" id="wide-photo" style="width:360px;display:flex">'+
+    '<div><div data-testid="Tweet-User-Avatar" style="width:40px;height:40px;margin-right:8px"></div></div>'+
+    '<div style="flex:1;min-width:0"><div data-testid="User-Name">Sample</div><div data-testid="tweetText">Caption</div>'+
+    '<div style="width:312px"><div data-testid="tweetPhoto" style="aspect-ratio:2"><img></div></div></div></article>')`)
+  for (const widePostText of [false, true, false]) {
+    await page.evaluate(
+      ([id, widePostText]) => window.deck.change(id, { type: 'preferences', patch: { widePostText } }),
+      [deck.id, widePostText],
+    )
+    await until(
+      async () =>
+        (
+          await read(`(()=>{
+      const rect = s=>document.querySelector('#wide-photo [data-testid='+s+']').getBoundingClientRect()
+      const text = rect('tweetText'), photo = rect('tweetPhoto')
+      return text.width===${widePostText ? 360 : 312} && photo.top>=text.bottom && photo.width===text.width/2 &&
+        Math.abs(photo.left+photo.width/2-text.left-text.width/2)<1
+    })()`)
+        )[0],
+      'Single photo did not follow the caption center',
+    )
+  }
+  await read('document.querySelector("#wide-photo").remove()')
+
+  // Reuse the same post with a mosaic, a native horizontal carousel, then a single image.
   await read(`document.querySelector('#a').insertAdjacentHTML('beforeend',
     '<div id="album" style="width:300px;display:flex;flex-direction:column">'+
     '<div data-testid="tweetText">Full-width caption</div><div id="mosaic" style="position:relative"></div></div>')`)
-  for (const count of [1, 3, 4, 1]) {
-    await read(`document.querySelector('#mosaic').innerHTML =
-      '<div style="padding-bottom:50%"></div><div style="position:absolute;inset:0">'+
-      Array.from({length:${count}},(_,i)=>'<a href="/user/status/1/photo/'+(i+1)+'" style="position:absolute;inset:0">'+
-        '<div data-testid="tweetPhoto" style="position:absolute;inset:0"><img></div></a>').join('')+'</div>'`)
+  for (const count of [1, 2, 3, 4, 8, 1]) {
+    await read(`document.querySelector('#mosaic').innerHTML = ${count}===8
+      ? '<div style="display:flex;overflow-x:auto">'+
+        '<a style="width:150px;flex:none"><div data-testid="tweetPhoto" style="aspect-ratio:1"><img></div></a>'.repeat(8)+'</div>'
+      : '<div style="padding-bottom:50%"></div><div style="position:absolute;inset:0">'+
+        Array.from({length:${count}},(_,i)=>'<a href="/user/status/1/photo/'+(i+1)+'" style="position:absolute;inset:0">'+
+          '<div data-testid="tweetPhoto" style="position:absolute;inset:0"><img></div></a>').join('')+'</div>'`)
     const album = () =>
       read(`(()=>{
       const album=document.querySelector('#album')
       const caption=album.firstChild.getBoundingClientRect()
       const boxes=[...album.querySelectorAll('[data-testid=tweetPhoto]')].map(el=>el.getBoundingClientRect())
-      return [caption.width,boxes[0].top>=caption.bottom,boxes[0].left-caption.left,
-        boxes.at(-1).right-caption.left,boxes.every((b,i)=>b.top===boxes[0].top && b.height>0 &&
-          b.width>70 && (!i || boxes[i-1].right<b.left))]
+      const visible=boxes.filter(b=>b.left>=caption.left-1 && b.right<=caption.right+1)
+      return [caption.width,boxes[0].top>=caption.bottom,boxes[0].left-caption.left,visible.length,
+        boxes.every((b,i)=>b.top===boxes[0].top && b.height>0 && b.width>70 && (!i || boxes[i-1].right<b.left))]
     })()`)
-    const expected = count === 1 ? [300, true, 75, 225, true] : [300, true, 0, 300, true]
+    const expected = [300, true, count === 1 ? 75 : 0, Math.min(count, 3), true]
     await until(
       async () => (await album())[0].join() === expected.join(),
       'Compact photo layout failed for ' + count,
     )
-    assert.deepEqual((await album())[1].slice(2, 4), [0, 300])
+    if (count === 8) {
+      assert.equal((await album())[1][3], 2)
+      const scroll = await read(`(()=>{
+        const root=document.querySelector('#mosaic')
+        const text=root.previousElementSibling
+        const x=text.getBoundingClientRect().left
+        const wheel=(options)=>root.querySelector('img').dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,...options}))
+        wheel({deltaX:1000})
+        const end=root.scrollLeft>0 && root.scrollLeft===root.scrollWidth-root.clientWidth &&
+          Math.abs(root.querySelector('a:last-child [data-testid=tweetPhoto]').getBoundingClientRect().right-root.getBoundingClientRect().right)<1
+        wheel({deltaY:-1000,shiftKey:true})
+        return [end,root.scrollLeft,text.getBoundingClientRect().left===x]
+      })()`)
+      assert.deepEqual(scroll[0], [true, 0, true])
+    }
   }
   await read('document.querySelector("#album").remove()')
   await read('document.querySelector("#preview").parentElement.replaceChildren("plain link")')

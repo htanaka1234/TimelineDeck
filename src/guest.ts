@@ -1296,7 +1296,18 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
       const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY)
       if (!e.ctrlKey && config?.mode === 'column' && !position && (e.shiftKey || horizontal)) {
         e.preventDefault()
-        send('wheel', String(horizontal ? e.deltaX : e.deltaY))
+        const delta = horizontal ? e.deltaX : e.deltaY
+        const strip = e.target instanceof Element && e.target.closest<HTMLElement>('[data-deck-shrink^=strip]')
+        if (strip && strip.scrollWidth > strip.clientWidth) {
+          // Keep the gesture in the album, including at either end of the row.
+          const unit =
+            e.deltaMode === WheelEvent.DOM_DELTA_LINE
+              ? 16
+              : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+                ? strip.clientWidth
+                : 1
+          strip.scrollLeft += delta * unit
+        } else send('wheel', String(delta))
         return
       }
       if (e.deltaY > 0 && !e.shiftKey && !e.ctrlKey && !position) readOlder()
