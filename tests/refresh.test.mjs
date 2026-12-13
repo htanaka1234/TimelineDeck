@@ -14,19 +14,21 @@ const demand = 1 / 60 + 1 / 120
 
 test('quiet gestures release their reservation but a slow request retains the final automatic slot', () => {
   const limits = new RateLimits()
-  limits.observe(search, 1, headers(2), 200, start)
+  limits.observe(search, 1, headers(26), 200, start)
   assert.ok(limits.take(search, 1, start))
   assert.ok(limits.take(search, 2, start + 5000))
   limits.begin(search, 31, 2)
   assert.ok(!limits.take(search, 3, start + 20000))
   limits.end(search, 31)
-  limits.observe(search, 2, headers(1), 200, start + 20000)
+  limits.observe(search, 2, headers(25), 200, start + 20000)
   assert.ok(limits.exhausted(search, start + 20000))
   assert.ok(!limits.take(search, 3, start + 20000))
 })
 
 test('budgets follow the account and X operation, without assuming a fixed limit or reset window', () => {
   const limits = new RateLimits()
+  assert.equal(defaultOperation('https://x.com/home', 'following'), 'HomeLatestTimeline')
+  assert.equal(defaultOperation('https://x.com/home'), 'HomeTimeline')
   assert.equal(
     timelineOperation('/i/api/graphql/abc/SearchTimeline'),
     defaultOperation('https://x.com/search?q=a&f=live'),
@@ -35,14 +37,36 @@ test('budgets follow the account and X operation, without assuming a fixed limit
     timelineOperation('/i/api/graphql/xyz/ListLatestTweetsTimeline'),
     defaultOperation('https://x.com/i/lists/123'),
   )
-  limits.observe(search, 1, headers(3), 200, start)
+  limits.observe(search, 1, headers(27), 200, start)
   const { factor } = limits.pace(search, demand, start)
   assert.ok(Math.abs(factor - 1.5) < 1e-10)
   assert.equal(limits.pace('other/SearchTimeline', demand, start).factor, 1)
   assert.equal(limits.pace('account/ListLatestTweetsTimeline', demand, start).factor, 1)
   assert.equal(limits.pace(search, 1 / 120, start).factor, 1)
-  limits.observe(search, 1, headers(40, 500, 100), 200, start)
+  limits.observe(search, 1, headers(90, 500, 100), 200, start)
   assert.equal(limits.pace(search, demand, start).factor, 1)
+})
+test('reserve changes use the full limit, round up and keep outstanding requests counted', () => {
+  const limits = new RateLimits()
+  limits.observe(search, 1, headers(4, 120, 5), 200, start)
+  const pace = () => limits.pace(search, demand, start)
+  assert.equal(pace().factor, 3)
+  assert.ok(limits.take(search, 1, start))
+  limits.setReservePercent(20)
+  assert.equal(pace().factor, 1)
+  assert.ok(limits.take(search, 2, start))
+  limits.setReservePercent(40)
+  assert.equal(pace().factor, 1.5)
+  assert.ok(!limits.take(search, 3, start))
+  limits.setReservePercent(80)
+  assert.equal(pace().wait, 120)
+  limits.setReservePercent(100)
+  assert.ok(!limits.take(search, 3, start + 121000))
+  assert.ok(!limits.take('unknown', 4, start))
+  limits.setReservePercent(0)
+  assert.ok(limits.take(search, 3, start))
+  limits.observe(search, 3, headers(0, 120, 5), 200, start)
+  assert.ok(!limits.take(search, 4, start))
 })
 test('pacing scales actual sends as well as countdowns and leaves the configured ratio intact', () => {
   const a = new RefreshClock(),
@@ -93,11 +117,11 @@ test('a slow refresh holds at zero, blocks duplicate requests, then waits the fu
 })
 test('no double spending, stale responses cannot reopen a depleted window and reset is staggered', () => {
   const limits = new RateLimits()
-  limits.observe(search, 8, headers(2), 200, start)
+  limits.observe(search, 8, headers(26), 200, start)
   assert.ok(limits.take(search, 1, start))
   assert.ok(!limits.take(search, 2, start))
-  limits.observe(search, 1, headers(1), 200, start + 500)
-  limits.observe(search, 2, headers(5), 200, start + 800)
+  limits.observe(search, 1, headers(25), 200, start + 500)
+  limits.observe(search, 2, headers(29), 200, start + 800)
   assert.equal(limits.pace(search, demand, start + 1000).wait, 119)
   assert.ok(!limits.take(search, 3, start + 1000))
   const reset = start + 120000

@@ -15,6 +15,7 @@ import {
 import { type Column, demo, priorQuery, selectedPostText } from './model'
 import { IconButton, Modal, useText } from './controls'
 import { matchesFilter } from './filters'
+import { matchWords, type BlockedWord } from './blocked-words'
 
 import type { Post, Action } from './sample-posts'
 export type { Post } from './sample-posts'
@@ -22,7 +23,7 @@ export type { Post } from './sample-posts'
 const demoTime = Math.floor(Date.now() / 1000)
 const postTime = (p: Post) => demoTime - p.minutes * 60
 
-export function getPosts(column: Pick<Column, 'kind' | 'url'>, posts: Post[]) {
+export function getPosts(column: Pick<Column, 'kind' | 'url' | 'homeTab'>, posts: Post[]) {
   const u = new URL(column.url)
   switch (column.kind) {
     case 'search': {
@@ -50,6 +51,10 @@ export function getPosts(column: Pick<Column, 'kind' | 'url'>, posts: Post[]) {
       return [...posts].sort((a, b) => b.stats[2] - a.stats[2])
     case 'lists':
       return posts.filter((p) => p.verified)
+    case 'home':
+      if (column.homeTab === 'following')
+        return posts.filter((p) => p.via || ['toru_camera', 'mizuki_dev', demo.handle].includes(p.handle))
+      return posts.filter((p) => !['13', '14'].includes(p.id))
     default:
       return posts.filter((p) => !['13', '14'].includes(p.id))
   }
@@ -122,6 +127,12 @@ function Tweet({
     >
       <Avatar name={p.avatar} />
       <div className="post-content">
+        {p.via && (
+          <small>
+            {p.via}
+            {t('さんがリポスト', ' reposted')}
+          </small>
+        )}
         <div className="byline">
           <b>{p.name}</b>
           {p.verified && <BadgeCheck aria-label={t('認証済み', 'Verified')} className="verified" size={16} />}
@@ -226,12 +237,14 @@ function Tweet({
 export function DemoFeed({
   posts,
   column,
+  words,
   actions,
   selected,
   login,
 }: {
   posts: Post[]
-  column: Pick<Column, 'kind' | 'url' | 'filter'>
+  column: Pick<Column, 'kind' | 'url' | 'filter' | 'wordIds' | 'homeTab' | 'showReposts'>
+  words?: BlockedWord[]
   actions: Interact
   selected?: string
   login: () => void
@@ -239,9 +252,12 @@ export function DemoFeed({
   const t = useText()
   // The built-in sample timeline is Japanese. Local drafts have no X metadata.
   const sample = (post: Post) => /^\d+$/.test(post.id)
+  const blocked = matchWords(words, column.wordIds)
   const included = (post: Post) =>
-    !column.filter ||
-    matchesFilter(column.filter, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown')
+    (column.showReposts !== false || !post.via) &&
+    !blocked?.(post.body) &&
+    (!column.filter ||
+      matchesFilter(column.filter, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown'))
   const region = (post: Post) =>
     column.filter?.showRegion ? (sample(post) ? t('日本', 'Japan') : t('不明', 'Unknown')) : undefined
   if (column.kind === 'notifications') {
@@ -265,6 +281,7 @@ export function DemoFeed({
               <Tweet key={min} p={reply} region={region(reply)} selected={selected === min} actions={actions} />
             )
           }
+          if (body && blocked?.(body)) return null
           const Icon = kind === 'like' ? Heart : kind === 'follow' ? UserRoundPlus : Repeat2
           const msg =
             kind === 'like'

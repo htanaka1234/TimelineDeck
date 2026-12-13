@@ -23,7 +23,9 @@ import {
 } from './model'
 import { scanMedia, closeMedia } from './media'
 import { overlayScrollbar } from './scrollbar'
-import { filterTimeline, receiveRegions } from './timeline-filter'
+import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
+import { matchWords } from './blocked-words'
+import { homeTab } from './home-tabs'
 import { layoutPostText } from './post-layout'
 import { acknowledgeNotifications, firstNotification, notificationBadge } from './notifications'
 
@@ -311,13 +313,15 @@ function alignNotifications() {
 
 let textFrame = 0
 let alignFirstPost = false
+let blocked: ReturnType<typeof matchWords>
 function layoutText() {
   textFrame = 0
   if (!config) return
   const authors = filterTimeline(
-    config.mode === 'column' ? config.display.filter : undefined,
+    config.mode === 'column' ? config.display : undefined,
     config.prefs.hideAds,
     config.en,
+    blocked,
   )
   if (config.lookupRegions) changed('region-requests', JSON.stringify(authors))
   layoutPostText(!!config.prefs.widePostText)
@@ -560,9 +564,43 @@ function scanAvatar(handle: string) {
   image.src = src
 }
 
+// The same /home URL serves both tabs. Apply the choice per document
+// and column, leaving subsequent clicks on X's visible tabs alone.
+let homeSelection:
+  { tab: NonNullable<Config['display']['homeTab']>; clicks: number; next: number; done: boolean } | undefined
+function selectHomeTab(c: Config) {
+  if (c.mode !== 'column' || location.pathname !== '/home' || !atBase(location.href, c.url)) {
+    homeSelection = undefined
+    return false
+  }
+  const desired = c.display.homeTab ?? 'forYou'
+  if (homeSelection?.tab !== desired) homeSelection = { tab: desired, clicks: 0, next: 0, done: false }
+  if (homeSelection.done || c.paused || (!c.visible && !c.staging) || c.expanded || drafting()) return false
+  const tab = homeTab(desired)
+  if (!tab || !tab.hasAttribute('aria-selected') || tab.matches('[aria-disabled=true],:disabled')) return false
+  // Clicking an already selected For you tab can open the snooze dialog.
+  if (tab.getAttribute('aria-selected') === 'true') {
+    homeSelection.done = true
+    return false
+  }
+  // X can render the tabs before wiring their handlers. Confirm selection
+  // before handing off a staged reload, but never keep clicking indefinitely.
+  if (performance.now() >= homeSelection.next) {
+    if (homeSelection.clicks >= 2) {
+      homeSelection.done = true
+      return false
+    }
+    homeSelection.clicks++
+    homeSelection.next = performance.now() + 1500
+    tab.click()
+  }
+  schedule()
+  return true
+}
 function scan() {
   scheduled = false
   if (!config || !document.body) return
+  if (selectHomeTab(config)) return
   const { mode, prefs, en } = config
   // Virtualized rows may have had no size on their first animation frame.
   if (prefs.widePostText && (mode === 'column' || mode === 'search')) layoutPostText(true)
@@ -633,13 +671,17 @@ function isNotice(button: HTMLElement) {
   )
 }
 
+function autoFollows(c: Config) {
+  return c.prefs.rateReservePercent !== 100 && followsTimeline(c.url, c.display.refreshSeconds)
+}
+
 // The notice can appear before capturePage(), or partway through a slow
 // request. Suppress it before paint, without disabling X's own click handler
 // or making the site's already-transparent placeholder look active.
 function maskNotices(mutations?: MutationRecord[]) {
   const enabled =
     config?.mode === 'column' &&
-    followsTimeline(config.url, config.display.refreshSeconds) &&
+    autoFollows(config) &&
     atBase(location.href, config.url) &&
     (!readingOlder || !!refreshOrigin)
   if (!enabled) {
@@ -761,7 +803,7 @@ function timelineAvailable() {
     !config.staging &&
     !position &&
     !config.expanded &&
-    followsTimeline(config.url, config.display.refreshSeconds) &&
+    autoFollows(config) &&
     atBase(location.href, config.url) &&
     !drafting() &&
     last.get('pointed') !== '1' &&
@@ -897,7 +939,7 @@ function tick() {
     if (!unreadOnRow || unreadOnRow !== firstNotification()) acknowledgeNotifications(badge)
   }
   const pointed = last.get('pointed') === '1'
-  const follows = base && followsTimeline(url, display.refreshSeconds)
+  const follows = base && autoFollows(config)
   const notice = follows && !readingOlder ? newPostsButton() : null
   if (follows) scroll = timelineScroll(notice)
   const blocked = busy || !config.visible || !!scrollbar?.dragging
@@ -967,14 +1009,11 @@ function postDetails(post: Element): PostMenuTarget {
   // A quoted post can have its own timestamp and be the only text in the card.
   const own = (el: Element) => el.closest('article, [data-testid=quoteTweet], div[role=link]') === post
   const text = Array.from(post.querySelectorAll('[data-testid=tweetText]')).find(own)
-  const body = text?.cloneNode(true) as Element | undefined
-  for (const img of body?.querySelectorAll('img') || []) img.replaceWith(img.alt)
-  for (const br of body?.querySelectorAll('br') || []) br.replaceWith('\n')
   const links = Array.from(post.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')).filter(
     (a) => own(a) && !a.closest('[data-testid=tweetText]') && postUrl(a.href),
   )
   const permalink = links.find((a) => a.querySelector('time')) || links[0]
-  return { body: body?.textContent?.trim(), post: permalink && postUrl(permalink.href) }
+  return { body: text && tweetText(text).trim(), post: permalink && postUrl(permalink.href) }
 }
 function menuTarget(target: Element): PostMenuTarget | undefined {
   if (target.closest('input, textarea, [contenteditable=true], [role=textbox]')) return
@@ -1097,6 +1136,8 @@ function start() {
     maskNotices(mutations)
     schedule()
     if (
+      blocked ||
+      config?.display.showReposts === false ||
       config?.prefs.hideAds ||
       config?.display.filter ||
       (config?.prefs.widePostText && mutations.some((m) => m.type === 'childList'))
@@ -1106,7 +1147,7 @@ function start() {
   }).observe(document.documentElement, {
     childList: true,
     characterData: true,
-    attributeFilter: ['aria-label', 'data-testid', 'lang', 'href'],
+    attributeFilter: ['aria-label', 'aria-selected', 'data-testid', 'lang', 'href', 'alt'],
     subtree: true,
   })
   applyDisplay()
@@ -1168,6 +1209,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
   })
   ipc.on('config', (_, c: Config) => {
     if (!c.lookupRegions) last.delete('region-requests')
+    blocked = c.mode === 'column' ? matchWords(c.prefs.blockedWords, c.display.wordIds) : undefined
     if (!config) alignFirstPost = c.mode === 'column' && !c.staging && filtersPosts(c.display, c.prefs.hideAds)
     if (!atBase(location.href, c.url) || !filtersPosts(c.display, c.prefs.hideAds)) alignFirstPost = false
     const wasExpanded = config?.expanded

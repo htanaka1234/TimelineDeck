@@ -1,3 +1,4 @@
+import type { BlockedWord } from './blocked-words.ts'
 import {
   demo,
   move,
@@ -42,6 +43,9 @@ export type Change =
   | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
   | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id' | 'searches'>> }
   | { type: 'apply-topics' }
+  | { type: 'save-word'; word: BlockedWord }
+  | { type: 'remove-word'; id: string }
+  | { type: 'apply-word'; id: string; enabled: boolean }
   | { type: 'apply-filters'; filter: TimelineFilter; profile?: string; inherit?: boolean }
   | { type: 'posted'; deck: string; primary: string; profile: string }
   | { type: 'saved-search'; profile: string; previous?: string; url?: string }
@@ -102,6 +106,35 @@ export function applyChange(state: State, target: string, change: Change): State
         ...state,
         profiles: state.profiles.map((p) => (p.id === change.id ? { ...p, ...change.patch } : p)),
       }
+    case 'save-word': {
+      const words = state.prefs.blockedWords ?? []
+      const blockedWords = words.some((w) => w.id === change.word.id)
+        ? words.map((w) => (w.id === change.word.id ? change.word : w))
+        : [...words, change.word]
+      return { ...state, prefs: { ...state.prefs, blockedWords } }
+    }
+    case 'remove-word':
+    case 'apply-word': {
+      const words = state.prefs.blockedWords ?? []
+      const { id } = change
+      if (!words.some((w) => w.id === id)) return state
+      const enable = change.type === 'apply-word' && change.enabled
+      return {
+        ...state,
+        prefs:
+          change.type === 'remove-word'
+            ? { ...state.prefs, blockedWords: words.filter((w) => w.id !== id) }
+            : state.prefs,
+        decks: state.decks.map((d) => ({
+          ...d,
+          columns: d.columns.map((c) => {
+            const ids = c.wordIds ?? []
+            if (ids.includes(id) === enable) return c
+            return { ...c, wordIds: enable ? [...ids, id] : ids.filter((key) => key !== id) }
+          }),
+        })),
+      }
+    }
     case 'apply-filters':
       return {
         ...state,

@@ -61,6 +61,7 @@ export const kinds: Record<Kind, [LucideIcon, string, string]> = {
 }
 export function titleOf(c: Column, en: boolean) {
   if (c.title) return c.title
+  if (c.kind === 'home' && c.homeTab === 'following') return en ? 'Home · Following' : 'ホーム（フォロー中）'
   const u = new URL(c.url)
   if (c.kind === 'search' && u.searchParams.get('q')) return u.searchParams.get('q')!
   if (c.kind === 'profile' && !c.self) return '@' + u.pathname.slice(1)
@@ -340,6 +341,14 @@ export function DisplayFields({
         checked={v.header}
         change={(header) => set({ ...v, header })}
       />
+      {!defaults && (
+        <Switch
+          label={t('リポストを表示', 'Show reposts')}
+          detail={t('オフでも引用ポストは表示します', 'Quote posts are still shown when off')}
+          checked={v.showReposts !== false}
+          change={(showReposts) => set({ ...v, showReposts })}
+        />
+      )}
       <label className="line">
         <span>
           {t('自動更新間隔（秒）', 'Auto refresh interval (seconds)')}

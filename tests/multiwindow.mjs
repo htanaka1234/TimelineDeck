@@ -289,11 +289,31 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
         deck,
         'fetch("/i/api/graphql/fixture/SearchTimeline' + params + '").then(r=>r.text()).catch(()=>"paused")',
       )
-    assert.equal(await read(left, '?remaining=2'), 'ok')
+    assert.equal(await read(left, '?remaining=26'), 'ok')
     await until(
       async () => (await max(daily)) > 200 && (await max(other)) > 200,
       'Did not combine both decks in the rate budget',
     )
+    await button(daily, '設定').click()
+    const general = await panelWindow(app, 'settings')
+    const reserve = general.locator('#rate-reserve')
+    assert.equal(await reserve.inputValue(), '50')
+    await reserve.fill('0')
+    await until(
+      async () => (await max(daily)) === 60 && (await max(other)) === 60,
+      'Reducing the reserve did not restore both intervals',
+    )
+    await reserve.fill('100')
+    await until(
+      async () => (await bar(daily).getAttribute('title')).includes('100%') && !(await ready(other)),
+      'Reserving the whole budget did not pause both decks',
+    )
+    await reserve.fill('50')
+    await until(
+      async () => (await max(daily)) > 180 && (await max(other)) > 180 && (await ready(other)),
+      'Changing the reserve discarded the shared budget',
+    )
+    await closePanel(general)
     const win = await app.browserWindow(daily)
     await win.evaluate((w) => {
       w.emit('minimize')

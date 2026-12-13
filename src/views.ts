@@ -581,7 +581,7 @@ export class Views {
       // Only an author's region needs another page. X can defer mounting
       // Home indefinitely if we park its viewport while looking for ads.
       initial: !current && spec.mode === 'column' && !!spec.display.filter?.regions.length,
-      operation: defaultOperation(spec.url),
+      operation: defaultOperation(spec.url, spec.display.homeTab),
       missedUpdates: 0,
       clock: new RefreshClock(),
     }
@@ -745,6 +745,7 @@ export class Views {
     const now = Date.now()
     const wc = p.view.webContents
     const active =
+      this.layout.prefs.rateReservePercent !== 100 &&
       (state === 'ready' || state === 'notice') &&
       !this.busy() &&
       !this.pending.has(p.spec.key) &&
@@ -1010,7 +1011,13 @@ export class Views {
       const config = {
         ...spec,
         lookupRegions,
-        prefs,
+        prefs: {
+          ...prefs,
+          blockedWords:
+            spec.mode === 'column' && spec.display.wordIds?.length
+              ? prefs.blockedWords?.filter((w) => spec.display.wordIds?.includes(w.id))
+              : undefined,
+        },
         en,
         busy: paused || this.pending.has(spec.key),
         paused: this.updatesPaused,
@@ -1070,6 +1077,11 @@ export class Views {
       const existing = this.panes.get(spec.key)
       const pane = existing || this.create(spec)
       const show = !pane.spec.box && !!spec.box
+      if (pane.spec.display.homeTab !== spec.display.homeTab && kindOf(spec.url) === 'home') {
+        this.cancelReload(spec.key)
+        if (pane.refresh) this.stopRefresh(pane)
+        pane.operation = defaultOperation(spec.url, spec.display.homeTab)
+      }
       if (pane.refresh && (pane.spec.box?.width !== spec.box?.width || pane.spec.box?.height !== spec.box?.height))
         this.stopRefresh(pane)
       if (pane.spec.display.refreshSeconds !== spec.display.refreshSeconds) {

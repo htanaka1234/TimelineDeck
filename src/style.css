@@ -291,6 +291,80 @@ aside button > span:not(.badge, .column-kind) {
 .timeline-filter .secondary {
   flex-shrink: 0;
 }
+.word-settings {
+  margin: 22px 0;
+}
+.word-settings h3 {
+  margin: 0;
+}
+.word-settings > small {
+  margin: 6px 0;
+}
+.word-editor {
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--control);
+}
+.word-editor .field:first-child {
+  margin-top: 0;
+}
+.word-editor .row:last-child {
+  justify-content: flex-end;
+}
+.word-editor textarea {
+  resize: vertical;
+  min-height: 60px;
+}
+.word-result {
+  min-height: 24px;
+  margin-bottom: 6px;
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.word-result svg {
+  vertical-align: middle;
+  color: var(--accent);
+  margin-right: 5px;
+}
+.word-result mark {
+  color: var(--accent);
+  background: var(--tint);
+  padding: 2px 5px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+.word-case,
+.column-words label {
+  padding: 7px 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.word-case input,
+.column-words input {
+  flex-shrink: 0;
+}
+.word-label,
+.word-editor input:not([type]) {
+  font-family: Consolas, ui-monospace, monospace;
+}
+.word-label {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.word-label span {
+  margin-left: 8px;
+  color: var(--accent);
+  font-style: italic;
+}
+.word-entry {
+  gap: 6px;
+}
+.word-entry button {
+  flex-shrink: 0;
+}
 .filter-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(142px, 1fr));
@@ -1562,10 +1636,13 @@ footer > span {
 .settings .modal-body {
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   padding: 0;
   flex: 1;
 }
 .settings nav {
+  grid-row: 1 / -1;
+  overflow-y: auto;
   background: var(--bg);
   display: flex;
   flex-direction: column;
@@ -1667,6 +1744,9 @@ footer > span {
 }
 .settings-body h2 {
   margin-bottom: 14px;
+}
+.settings-body > .line > input[type='number'] {
+  flex: none;
 }
 .settings-body p {
   margin: 12px 0;
@@ -1777,6 +1857,28 @@ footer > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.account-actions {
+  padding-inline: 24px;
+}
+.account-actions .badge {
+  width: 28px;
+  height: 28px;
+}
+.account-actions .grow {
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remove-account {
+  margin-top: 24px;
+}
+.saved-searches > small {
+  margin-bottom: 10px;
+}
+.saved-searches input:not(:user-invalid) {
+  border-color: var(--line);
 }
 .saved-searches input {
   flex: 1;

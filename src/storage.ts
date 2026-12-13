@@ -49,6 +49,7 @@ export function readSettings(file: string, fallback: StoragePaths) {
       widePostText: true,
       hideAds: false,
       idleMinutes: initialPrefs.idleMinutes,
+      rateReservePercent: initialPrefs.rateReservePercent,
       defaultSnoozedTopics: [],
       ...prefs,
     }

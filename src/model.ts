@@ -1,4 +1,6 @@
 import { validFilter, type TimelineFilter } from './filters.ts'
+import { validWord, type BlockedWord } from './blocked-words.ts'
+import { defaultRateReservePercent } from './refresh.ts'
 
 export type Theme = 'dark' | 'light' | 'system'
 export type Language = 'ja' | 'en' | 'system'
@@ -47,6 +49,9 @@ export type Kind = keyof typeof destinations
 export const personal = ['lists', 'likes', 'profile', 'media']
 export interface Display {
   filter?: TimelineFilter
+  wordIds?: string[]
+  showReposts?: boolean
+  homeTab?: 'forYou' | 'following'
   width: number
   sidebar: boolean
   composer: boolean
@@ -54,7 +59,13 @@ export interface Display {
   refreshSeconds: number
 }
 export function filtersPosts(display: Display, hideAds: boolean) {
-  return !!(hideAds || display.filter?.regions.length || display.filter?.languages.length)
+  return !!(
+    hideAds ||
+    display.showReposts === false ||
+    display.wordIds?.length ||
+    display.filter?.regions.length ||
+    display.filter?.languages.length
+  )
 }
 export interface Column extends Display {
   id: string
@@ -84,12 +95,14 @@ export interface Preferences {
   alwaysOnTop: boolean
   widePostText: boolean
   hideAds: boolean
+  blockedWords?: BlockedWord[]
   fontSize?: number
   pageZoom?: number
   language: Language
   defaults: Display
   defaultSnoozedTopics: Topic[]
   idleMinutes: number
+  rateReservePercent: number
   outsideCompose: boolean
   outsideTime: boolean
   edge: string
@@ -120,6 +133,7 @@ export const initialPrefs: Preferences = {
   defaults,
   defaultSnoozedTopics: [],
   idleMinutes: 60,
+  rateReservePercent: defaultRateReservePercent,
   outsideCompose: false,
   outsideTime: false,
   edge: '',
@@ -280,6 +294,10 @@ export function register(state: State, p: Profile): State {
 export function validDisplay(d: Display) {
   return (
     d &&
+    (d.showReposts === undefined || typeof d.showReposts === 'boolean') &&
+    (d.homeTab === undefined || d.homeTab === 'forYou' || d.homeTab === 'following') &&
+    (d.wordIds === undefined ||
+      (Array.isArray(d.wordIds) && d.wordIds.every(validId) && new Set(d.wordIds).size === d.wordIds.length)) &&
     (d.filter === undefined || validFilter(d.filter)) &&
     Number.isInteger(d.width) &&
     (d.width === 0 || (d.width >= 300 && d.width <= 1600)) &&
@@ -301,6 +319,9 @@ export function validState(s: State) {
     const once = (k: string) => validId(k) && !seen.has(k) && !!seen.add(k)
     const has = (k: string) => s.profiles.some((p) => p.id === k)
     const pref = s.prefs
+    const words = pref.blockedWords === undefined ? [] : pref.blockedWords
+    if (!Array.isArray(words) || !words.every((w) => validWord(w) && once(w.id))) return false
+    const wordIds = new Set(words.map((w) => w.id))
     return (
       !!s &&
       s.profiles.every(
@@ -330,6 +351,7 @@ export function validState(s: State) {
               once(c.id) &&
               (s.profiles.length ? has(c.profile) : c.profile === demo.id) &&
               validDisplay(c) &&
+              (!c.wordIds || c.wordIds.every((key) => wordIds.has(key))) &&
               typeof c.title === 'string' &&
               typeof c.self === 'boolean' &&
               Object.hasOwn(destinations, c.kind) &&
@@ -338,6 +360,7 @@ export function validState(s: State) {
       ) &&
       s.searches.every((u) => !!xUrl(u)) &&
       validDisplay(pref.defaults) &&
+      !pref.defaults.wordIds?.length &&
       (pref.pinToolbar === undefined || typeof pref.pinToolbar === 'boolean') &&
       (pref.pinSidebar === undefined || typeof pref.pinSidebar === 'boolean') &&
       (pref.narrowSidebar === undefined || typeof pref.narrowSidebar === 'boolean') &&
@@ -352,6 +375,9 @@ export function validState(s: State) {
       ['light', 'dark', 'system'].includes(pref.theme) &&
       Number.isSafeInteger(pref.idleMinutes) &&
       pref.idleMinutes >= 0 &&
+      Number.isInteger(pref.rateReservePercent) &&
+      pref.rateReservePercent >= 0 &&
+      pref.rateReservePercent <= 100 &&
       validTopics(pref.defaultSnoozedTopics)
     )
   } catch {

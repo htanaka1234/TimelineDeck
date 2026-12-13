@@ -17,9 +17,9 @@ export function timelineOperation(path: string) {
     )?.[1] ?? (path.endsWith('/home_timeline.json') ? 'HomeTimeline' : undefined)
   )
 }
-export function defaultOperation(url: string) {
+export function defaultOperation(url: string, homeTab?: 'forYou' | 'following') {
   const path = new URL(url).pathname
-  if (path === '/home') return 'HomeTimeline'
+  if (path === '/home') return homeTab === 'following' ? 'HomeLatestTimeline' : 'HomeTimeline'
   if (path === '/search') return 'SearchTimeline'
   if (/^\/i\/lists\/\d+\/?$/.test(path)) return 'ListLatestTweetsTimeline'
 }
@@ -45,10 +45,22 @@ function readLimit(headers: Headers, status: number, now: number): Limit | undef
   return { limit, remaining, reset }
 }
 
-// One request is left for manual use unless the entire allowance is one request.
-const available = (b: Limit) => Math.max(0, b.remaining - (b.limit > 1 ? 1 : 0))
+export const defaultRateReservePercent = 50
 export class RateLimits {
   private buckets = new Map<string, Budget>()
+  private reservePercent = defaultRateReservePercent
+  setReservePercent(percent: number) {
+    if (percent === this.reservePercent) return
+    this.reservePercent = percent
+    // Reprice the existing window without forgetting any outstanding requests.
+    for (const b of this.buckets.values()) {
+      b.demand = 0
+      b.factor = 1
+    }
+  }
+  private available(b: Limit) {
+    return Math.max(0, b.remaining - Math.ceil((b.limit * this.reservePercent) / 100))
+  }
   // Convert a short-lived input reservation into a request that stays counted
   // until X responds, even if the response takes longer than the refresh interval.
   begin(key: string, request: number, sender: number | undefined) {
@@ -62,7 +74,7 @@ export class RateLimits {
   }
   exhausted(key: string, now: number) {
     const b = this.buckets.get(key)
-    return !!b && b.reset > now && !available(b)
+    return this.reservePercent === 100 || (!!b && b.reset > now && !this.available(b))
   }
   observe(key: string, sender: number | undefined, headers: Headers, status: number, now: number) {
     const old = this.buckets.get(key)
@@ -85,7 +97,7 @@ export class RateLimits {
   pace(key: string, demand: number, now: number) {
     const b = this.buckets.get(key)
     if (!b || b.reset <= now) return { factor: 1, wait: 0 }
-    const slots = available(b)
+    const slots = this.available(b)
     if (!slots) return { factor: 1, wait: Math.ceil((b.reset - now) / 1000) }
     // Hold the multiplier between observations. Recalculating every tick would
     // shorten each interval as the reset approaches, even with no new capacity.
@@ -96,6 +108,7 @@ export class RateLimits {
     return { factor: b.factor, wait: 0 }
   }
   take(key: string, sender: number, now: number) {
+    if (this.reservePercent === 100) return false
     const b = this.buckets.get(key)
     if (!b) return true
     for (const [id, expires] of b.pending) if (expires <= now) b.pending.delete(id)
@@ -105,7 +118,7 @@ export class RateLimits {
       b.deferred.add(sender)
       return false
     }
-    if (!restarting && (reserved >= available(b) || b.pending.has(sender))) return false
+    if (!restarting && (reserved >= this.available(b) || b.pending.has(sender))) return false
     if (b.deferred.delete(sender) || restarting) b.next = now + 1000
     // An input gesture sometimes produces no network request at all.
     b.pending.set(sender, now + 4000)

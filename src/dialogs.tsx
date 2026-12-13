@@ -43,6 +43,8 @@ import {
   type State,
 } from './model'
 import { Avatar, type Post } from './demo'
+import type { BlockedWord } from './blocked-words'
+import { WordLabel } from './word-settings'
 
 const authOptions = [
   ['app', ShieldCheck, '認証アプリ', 'Authenticator app'],
@@ -196,6 +198,7 @@ export function AddColumn({
 }
 export function EditColumn({
   column,
+  words = [],
   profiles,
   current,
   close,
@@ -207,6 +210,7 @@ export function EditColumn({
   count,
 }: {
   column: Column
+  words?: BlockedWord[]
   profiles: Profile[]
   current?: string
   close: () => void
@@ -220,6 +224,11 @@ export function EditColumn({
   const t = useText()
   const [original] = useState(column)
   const [v, set] = useState(column)
+  // Combine explicit edits with any rules applied or removed in Settings
+  // while this window was open.
+  const [choices, choose] = useState<Record<string, boolean>>({})
+  const checked = (id: string) => choices[id] ?? !!column.wordIds?.includes(id)
+  const wordIds = words.filter((w) => checked(w.id)).map((w) => w.id)
   // A global overwrite also updates open editors without discarding other inputs.
   useEffect(() => set((current) => ({ ...current, filter: column.filter })), [JSON.stringify(column.filter)])
   const [confirm, setConfirm] = useState(false)
@@ -227,7 +236,13 @@ export function EditColumn({
   const notifications = !!url && kindOf(url) === 'notifications'
   const settings = notifications ? { ...v, refreshSeconds: original.refreshSeconds } : v
   const valid = !!url && validDisplay(settings) && (!profiles.length || profiles.some((p) => p.id === v.profile))
-  const result = () => ({ ...settings, url, kind: v.self ? v.kind : kindOf(url) })
+  const result = () => ({
+    ...settings,
+    url,
+    kind: v.self ? v.kind : kindOf(url),
+    homeTab: kindOf(url) === 'home' ? v.homeTab : undefined,
+    wordIds: wordIds.length ? wordIds : undefined,
+  })
   const changeUrl = (value: string) => set({ ...v, self: false, url: value })
   return (
     <Modal
@@ -269,8 +284,8 @@ export function EditColumn({
                 save(
                   Object.fromEntries(
                     Object.entries(next).filter(([field, value]) =>
-                      field === 'filter'
-                        ? JSON.stringify(value) !== JSON.stringify(column.filter)
+                      field === 'filter' || field === 'wordIds'
+                        ? JSON.stringify(value) !== JSON.stringify(column[field])
                         : value !== original[field as keyof Column],
                     ),
                   ),
@@ -333,7 +348,34 @@ export function EditColumn({
       <button className="link" disabled={!current || current === v.url} onClick={() => changeUrl(current!)}>
         {t('現在のページをベース URL にする', 'Use current page as base URL')}
       </button>
+      {url && kindOf(url) === 'home' && (
+        <label className="line">
+          {t('ホームのタイムライン', 'Home timeline')}
+          <select
+            value={v.homeTab ?? 'forYou'}
+            onChange={(e) => set({ ...v, homeTab: e.target.value === 'following' ? 'following' : 'forYou' })}
+          >
+            <option value="forYou">{t('おすすめ', 'For you')}</option>
+            <option value="following">{t('フォロー中', 'Following')}</option>
+          </select>
+        </label>
+      )}
       <DisplayFields value={v} notifications={notifications} set={(d) => set({ ...v, ...d })} />
+      {!!words.length && (
+        <section className="column-words">
+          <h3>{t('禁止ワード', 'Blocked words')}</h3>
+          {words.map((word) => (
+            <label className="row" key={word.id}>
+              <input
+                type="checkbox"
+                checked={checked(word.id)}
+                onChange={(e) => choose({ ...choices, [word.id]: e.target.checked })}
+              />
+              <WordLabel word={word} />
+            </label>
+          ))}
+        </section>
+      )}
       <FilterFields value={v.filter} set={(filter) => set({ ...v, filter })} />
     </Modal>
   )

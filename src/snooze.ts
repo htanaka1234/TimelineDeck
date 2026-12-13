@@ -1,5 +1,6 @@
 import { ipcRenderer as ipc } from 'electron'
 import { snoozeTopics, type Topic } from './model'
+import { homeTab, homeTabs } from './home-tabs'
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 async function waitFor<T>(find: () => T) {
@@ -10,13 +11,8 @@ async function waitFor<T>(find: () => T) {
   }
 }
 
-function homeTabs() {
-  return [...document.querySelectorAll<HTMLElement>('main nav [role=tablist] [role=tab]')].filter(
-    (el) => !el.closest('article'),
-  )
-}
 function forYou() {
-  return homeTabs().find((el) => /^(おすすめ|for you)$/i.test(el.textContent?.trim() ?? ''))
+  return homeTab('forYou')
 }
 function topicsDialog() {
   const dialog = document.querySelector<HTMLElement>('[role=dialog]')

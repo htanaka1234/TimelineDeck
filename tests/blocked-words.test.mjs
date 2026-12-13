@@ -1,0 +1,70 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { compileWord, matchWords, validWord } from '../src/blocked-words.ts'
+import { defaults, demo, id, initialState, makeColumn, validState } from '../src/model.ts'
+import { applyChange } from '../src/workspace.ts'
+
+const word = (pattern, ignoreCase = false) => ({ id: id(), pattern, ignoreCase })
+
+test('the preview and the column match the same Unicode patterns, including line breaks', () => {
+  const sale = word('セール|sale[0-9]+', true)
+  const emoji = word('🌸\\n桜')
+  const text = '今月の Sale42 をお見逃しなく'
+  const preview = compileWord(sale).matcher(text)
+  assert.ok(preview.find())
+  assert.equal(preview.group(0), 'Sale42')
+  const enabled = matchWords([sale, emoji], [sale.id, emoji.id])
+  assert.ok(enabled(text))
+  assert.ok(enabled('テスト🌸\n桜'))
+  assert.equal(enabled('sale'), false)
+  assert.equal(matchWords([sale, emoji], [emoji.id])(text), false)
+  assert.equal(matchWords([sale], []), undefined)
+  assert.equal(validWord(word('[')), false)
+  assert.equal(validWord(word('   ')), false)
+})
+
+test('edits preserve per-column selections, including disabled columns and unopened decks', () => {
+  let state = initialState()
+  const [deck] = state.decks
+  state.decks.push({ ...deck, id: id(), columns: [makeColumn(demo, 'home', defaults)] })
+  const apply = (action) => {
+    state = applyChange(state, deck.id, action)
+    assert.ok(validState(state))
+  }
+  const a = word('一つ目'),
+    b = word('二つ目')
+  for (const w of [a, b]) apply({ type: 'save-word', word: w })
+  const home = deck.columns[0]
+  apply({ type: 'edit-column', id: home.id, patch: { wordIds: [a.id], homeTab: 'following' } })
+  apply({ type: 'apply-word', id: b.id, enabled: true })
+  const columns = () => state.decks.flatMap((d) => d.columns)
+  assert.deepEqual(columns()[0].wordIds, [a.id, b.id])
+  assert.ok(
+    columns()
+      .slice(1)
+      .every((c) => c.wordIds.join() === b.id),
+  )
+  const copy = { ...columns()[0], id: id() }
+  apply({ type: 'add-column', column: copy, after: home.id })
+  apply({ type: 'save-word', word: { ...a, pattern: '変更後' } })
+  assert.equal(columns()[1].homeTab, 'following')
+  assert.ok(matchWords(state.prefs.blockedWords, columns()[1].wordIds)('変更後'))
+  apply({ type: 'apply-word', id: b.id, enabled: false })
+  assert.deepEqual(columns()[0].wordIds, [a.id])
+  assert.ok(
+    columns()
+      .slice(2)
+      .every((c) => !c.wordIds.length),
+  )
+  apply({ type: 'remove-word', id: a.id })
+  assert.ok(columns().every((c) => !c.wordIds.length))
+  assert.equal(
+    validState(applyChange(state, deck.id, { type: 'edit-column', id: home.id, patch: { wordIds: [a.id] } })),
+    false,
+  )
+  assert.equal(
+    validState(applyChange(state, deck.id, { type: 'edit-column', id: home.id, patch: { homeTab: 'other' } })),
+    false,
+  )
+  assert.equal(validState(applyChange(state, deck.id, { type: 'save-word', word: word('[') })), false)
+})

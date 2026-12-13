@@ -48,11 +48,19 @@ test('shared searches migrate once into separate account lists with ad hiding of
   for (const p of old.profiles) delete p.searches
   old.prefs = { ...old.prefs }
   delete old.prefs.hideAds
+  delete old.prefs.rateReservePercent
   old.searches = ['https://x.com/search?q=Tokyo&f=live']
   try {
     fs.writeFileSync(file, JSON.stringify(old))
     const { state } = readSettings(file, paths)
     assert.equal(state.prefs.hideAds, false)
+    assert.equal(state.prefs.rateReservePercent, 50)
+    for (const value of [-1, 101, 0.5, '25', null])
+      assert.throws(
+        () => writeSettings(file, { ...state, prefs: { ...state.prefs, rateReservePercent: value } }, paths),
+        /Invalid/,
+      )
+    state.prefs.rateReservePercent = 0
     assert.deepEqual(state.searches, [])
     assert.deepEqual(
       state.profiles.map((p) => p.searches),
@@ -61,6 +69,7 @@ test('shared searches migrate once into separate account lists with ad hiding of
     state.profiles[0].searches.pop()
     writeSettings(file, state, paths)
     const restored = register(readSettings(file, paths).state, { ...one, id: id(), handle: 'three' })
+    assert.equal(restored.prefs.rateReservePercent, 0)
     assert.deepEqual(
       restored.profiles.map((p) => p.searches),
       [[], old.searches, []],

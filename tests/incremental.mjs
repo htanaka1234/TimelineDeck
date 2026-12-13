@@ -449,12 +449,12 @@ try {
       live,
       'fetch("/i/api/graphql/fixture/SearchTimeline?n=' + remaining + '&t=' + seconds + '").then(r=>r.text())',
     )
-  await sample(3, 120)
+  await sample(27, 120)
   await until(async () => {
     const [a, b, c, d] = await rates()
     return a === 60 && d === homeSeconds && b >= 87 && b <= 92 && Math.abs(c - 2 * b) <= 1
   }, 'Search refresh intervals did not scale proportionally')
-  await sample(0, 130)
+  await sample(25, 130)
   await until(
     async () =>
       (await bar(live).getAttribute('title')).includes('制限解除') &&

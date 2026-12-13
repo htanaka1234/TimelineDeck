@@ -959,6 +959,7 @@ function App({ boot }: { boot: Boot }) {
         return c ? (
           <EditColumn
             column={{ ...c, url: columnUrl(c, account(state, c.profile)) }}
+            words={prefs.blockedWords}
             profiles={state.profiles}
             current={panel.current}
             close={close}
@@ -1237,7 +1238,8 @@ function App({ boot }: { boot: Boot }) {
     }
   }
   function demoHeading(c: Column) {
-    if (c.kind === 'home') return t('タイムライン', 'Timeline')
+    if (c.kind === 'home')
+      return c.homeTab === 'following' ? t('フォロー中', 'Following') : t('おすすめ', 'For you')
     if (c.kind === 'notifications') return t('すべての通知', 'All notifications')
     if (c.kind === 'bookmarks') return t('保存したポスト', 'Saved posts')
     if (c.kind === 'search')
@@ -1264,15 +1266,17 @@ function App({ boot }: { boot: Boot }) {
     const status =
       !base && !notifications
         ? 'off'
-        : enlarged
-          ? 'media'
-          : idle
-            ? 'idle'
-            : timer?.wait
-              ? 'limit'
-              : away
-                ? 'away'
-                : reported
+        : prefs.rateReservePercent === 100
+          ? 'reserved'
+          : enlarged
+            ? 'media'
+            : idle
+              ? 'idle'
+              : timer?.wait
+                ? 'limit'
+                : away
+                  ? 'away'
+                  : reported
     const enableSeconds = prefs.defaults.refreshSeconds || defaults.refreshSeconds
     const interval = timer?.interval ?? base
     const timed = !offline && !enlarged && interval > 0 && !p.error
@@ -1284,21 +1288,27 @@ function App({ boot }: { boot: Boot }) {
       '無操作のため一時停止中。マウスやキーボードの操作で再開します。',
       'Paused due to inactivity. Move the mouse or press a key to resume.',
     )
-    const reloadLabel = timer?.refreshing
-      ? t('更新中・残り 0:00', 'Refreshing · 0:00')
-      : idle
-        ? idleLabel
-        : timer?.wait
-          ? t('X の制限解除まで残り ', 'X rate limit resets in ') + time
-          : paused && !remaining
-            ? t('更新待ち', 'Refresh pending')
-            : (paused
-                ? t('一時停止中・残り ', 'Paused · remaining ')
-                : interval > base
-                  ? t('X の制限に合わせて間隔を延長中・残り ', 'Slower refresh due to X rate limit · remaining ')
-                  : incrementalTimeline(c.url)
-                    ? t('差分更新まで残り ', 'Refresh in ')
-                    : t('再読み込みまで残り ', 'Reload in ')) + time
+    const reloadLabel =
+      status === 'reserved'
+        ? t('レート制限で残す割合が 100% のため停止中', 'Paused because 100% of the rate limit is reserved')
+        : timer?.refreshing
+          ? t('更新中・残り 0:00', 'Refreshing · 0:00')
+          : idle
+            ? idleLabel
+            : timer?.wait
+              ? t('X の制限解除まで残り ', 'X rate limit resets in ') + time
+              : paused && !remaining
+                ? t('更新待ち', 'Refresh pending')
+                : (paused
+                    ? t('一時停止中・残り ', 'Paused · remaining ')
+                    : interval > base
+                      ? t(
+                          'X の制限に合わせて間隔を延長中・残り ',
+                          'Slower refresh due to X rate limit · remaining ',
+                        )
+                      : incrementalTimeline(c.url)
+                        ? t('差分更新まで残り ', 'Refresh in ')
+                        : t('再読み込みまで残り ', 'Reload in ')) + time
     const statusLabel: Record<string, string> = {
       idle: idleLabel,
       limit: reloadLabel,
@@ -1498,7 +1508,14 @@ function App({ boot }: { boot: Boot }) {
                   {t('いまどうしてる？', 'What’s happening?')}
                 </button>
               )}
-              <DemoFeed column={c} actions={actions} posts={posts} selected={selected[c.id]} login={login} />
+              <DemoFeed
+                column={c}
+                words={prefs.blockedWords}
+                actions={actions}
+                posts={posts}
+                selected={selected[c.id]}
+                login={login}
+              />
             </div>
           </div>
         ) : (

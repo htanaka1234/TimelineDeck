@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { SettingsPage } from './panels'
+import { WordSettings } from './word-settings'
 import { deckOptions, type Change } from './workspace'
 import {
   UserRound,
@@ -351,6 +352,12 @@ function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' |
   return (
     <section className="saved-searches">
       <h3>{t('保存済み検索', 'Saved searches')}</h3>
+      <small>
+        {t(
+          '検索条件の追加・変更・削除はその場で保存されます。',
+          'Changes to saved searches are saved immediately.',
+        )}
+      </small>
       <form
         key={current}
         className="row"
@@ -431,6 +438,7 @@ export function Settings({
   const [deleting, setDeleting] = useState(false)
   const [display, setDisplay] = useState(state.prefs.defaults)
   const [idleMinutes, setIdleMinutes] = useState(String(state.prefs.idleMinutes))
+  const [reserve, setReserve] = useState<string>()
   const [update, setUpdate] = useState('')
   const p = state.prefs
   const deck = state.decks.find((d) => d.id === state.active)!
@@ -487,7 +495,7 @@ export function Settings({
           </button>
         ))}
       </nav>
-      <div className="settings-body">
+      <div className="settings-body" key={page + '/' + (edit?.id ?? '') + '/' + deleting}>
         <h2>{tabs[page][1]}</h2>
         {page === 0 && (
           <>
@@ -522,6 +530,32 @@ export function Settings({
                   if (validity.valid && Number.isSafeInteger(valueAsNumber)) pref({ idleMinutes: valueAsNumber })
                 }}
                 onBlur={() => setIdleMinutes(String(p.idleMinutes))}
+              />
+            </label>
+            <label className="line">
+              <span>
+                {t('レート制限で残す割合（%）', 'Rate limit reserve (%)')}
+                <small>
+                  {t(
+                    'X の上限のうち手動操作用に残す割合です。0% で全枠を使い、100% で自動更新を停止します。',
+                    'Keep this share of each X limit for manual use. 0% reserves nothing. 100% pauses automatic refresh.',
+                  )}
+                </small>
+              </span>
+              <input
+                id="rate-reserve"
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={reserve ?? p.rateReservePercent}
+                onChange={(e) => {
+                  const { value, valueAsNumber, validity } = e.currentTarget
+                  setReserve(value)
+                  if (validity.valid && Number.isInteger(valueAsNumber))
+                    pref({ rateReservePercent: valueAsNumber })
+                }}
+                onBlur={() => setReserve(undefined)}
               />
             </label>
             <h3>{t('投稿', 'Posting')}</h3>
@@ -674,6 +708,7 @@ export function Settings({
               checked={p.prior}
               change={(prior) => pref({ prior })}
             />
+            <WordSettings state={state} change={change} notify={notify} />
             <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
             <DisplayFields
               defaults
@@ -775,27 +810,10 @@ export function Settings({
                         )
                     }}
                   />
-                  <div className="line">
-                    <button className="link danger-text" onClick={() => setDeleting(true)}>
-                      {t('アカウントを削除', 'Remove account')}
-                    </button>
-                    <button
-                      className="primary"
-                      disabled={!edit.name.trim()}
-                      onClick={() => {
-                        const { name, badge, color, edge, snoozedTopics, filter } = edit
-                        void change({
-                          type: 'profile',
-                          id: edit.id,
-                          patch: { name, badge, color, edge, snoozedTopics, filter },
-                        })
-                        setEdit(undefined)
-                      }}
-                    >
-                      {t('保存', 'Save')}
-                    </button>
-                  </div>
                   <SavedSearches key={edit.id} state={state} profile={edit.id} change={change} />
+                  <button className="link danger-text remove-account" onClick={() => setDeleting(true)}>
+                    {t('アカウントを削除', 'Remove account')}
+                  </button>
                 </>
               )}
             </>
@@ -881,8 +899,8 @@ export function Settings({
             </div>
             <p>
               {t(
-                'X公式Webサイトのタイムラインを複数のカラムに並べて読めます。シンプルな画面構成で情報密度を高め、用途別のデッキを複数のウィンドウで同時に閲覧・管理できます。',
-                'Read timelines from the official X website side by side. A simple layout leaves more room for posts. Organize columns into decks and manage several decks in separate windows.',
+                'X公式Webサイトのタイムラインを複数のカラムに並べて読めます。シンプルな画面構成で情報密度を高め、用途別のデッキを複数のウィンドウで同時に閲覧・管理できます。デッキごとにメインアカウントを選び、同じデッキに複数のアカウントのタイムラインを並べられます。',
+                'Read timelines from the official X website side by side. A simple layout leaves more room for posts. Organize columns into decks and manage several decks in separate windows. Choose a primary account for each deck and mix timelines from different accounts in the same window.',
               )}
             </p>
             <p className="hint">
@@ -942,10 +960,34 @@ export function Settings({
               {t('ライセンスと謝辞', 'Licenses and credits')}
             </button>
             <small>TimelineDeck · MIT License © 2026 htanaka1234</small>
-            <small>Electron · React · Lucide · Unsplash</small>
+            <small>Electron · React · Lucide · RE2JS · Unsplash</small>
           </>
         )}
       </div>
+      {page === 2 && edit && !deleting && (
+        <footer className="account-actions">
+          <Badge profile={edit} />
+          <span className="grow">@{edit.handle}</span>
+          <button
+            className="primary"
+            disabled={!edit.name.trim()}
+            onClick={async () => {
+              const { name, badge, color, edge, snoozedTopics, filter } = edit
+              if (
+                await change({
+                  type: 'profile',
+                  id: edit.id,
+                  patch: { name, badge, color, edge, snoozedTopics, filter },
+                })
+              )
+                setEdit(undefined)
+            }}
+          >
+            <Check size={16} />
+            {t('保存', 'Save')}
+          </button>
+        </footer>
+      )}
     </Modal>
   )
 }

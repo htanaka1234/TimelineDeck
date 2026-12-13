@@ -1,5 +1,5 @@
-import { filterNames, matchesFilter, postLanguage, type TimelineFilter } from './filters'
-import { isHandle, xUrl } from './model'
+import { filterNames, matchesFilter, postLanguage } from './filters'
+import { isHandle, xUrl, type Display } from './model'
 
 const tweet = 'article[data-testid=tweet]'
 const quote = 'article, [data-testid=quoteTweet], div[role=link]'
@@ -29,6 +29,28 @@ function isAd(post: Element) {
   return false
 }
 
+// Only the social context above a post identifies a repost. The action
+// button reflects the viewer's own activity, including on original posts.
+function isRepost(post: Element, row: Element) {
+  const repost =
+    /(?:が|^)(?:リポスト|リツイート)(?:しました)?$|(?:^|\s)(?:reposted|retweeted)$|^(?:reposted|retweeted) by\s/i
+  for (const el of row.querySelectorAll('[data-testid=socialContext]')) {
+    const owner = el.closest(tweet)
+    if (
+      (owner && owner !== post) ||
+      el.closest('[data-testid=quoteTweet], [data-testid=tweetText], [data-testid=User-Name]')
+    )
+      continue
+    if (
+      [el.textContent, el.getAttribute('aria-label')].some((value) =>
+        repost.test(value?.replace(/[\u200e\u200f]/g, '').trim() ?? ''),
+      )
+    )
+      return true
+  }
+  return false
+}
+
 function author(post: Element) {
   const time = own(post, 'a[href*="/status/"] time')
   const name = own(post, '[data-testid=User-Name]')
@@ -46,18 +68,48 @@ export function receiveRegions(results: Record<string, string>) {
   }
 }
 
+// X splits a post across spans and can render emoji as images. Use the
+// same plain text for copying and filtering, including already hidden rows.
+export function tweetText(text: Element) {
+  if (!text.querySelector('img, br')) return text.textContent ?? ''
+  const body = text.cloneNode(true) as Element
+  for (const img of body.querySelectorAll('img')) img.replaceWith(img.alt)
+  for (const br of body.querySelectorAll('br')) br.replaceWith('\n')
+  return body.textContent ?? ''
+}
+
 // X recycles rows and swaps the virtualized contents of existing cells.
 // Clear only our own stale attributes, never remove any part of the X DOM.
-export function filterTimeline(filter: TimelineFilter | undefined, hideAds: boolean, en: boolean) {
+export function filterTimeline(
+  display: Display | undefined,
+  hideAds: boolean,
+  en: boolean,
+  blocked?: (text: string) => boolean,
+) {
+  const filter = display?.filter
+  const hideReposts = display?.showReposts === false
   const rows = new Map<Element, string>()
   const labels = new Map<Element, string>()
   const handles = new Set<string>()
-  if (hideAds || filter?.showRegion || filter?.languages.length || filter?.regions.length) {
+  if (
+    blocked ||
+    hideAds ||
+    hideReposts ||
+    filter?.showRegion ||
+    filter?.languages.length ||
+    filter?.regions.length
+  ) {
     for (const post of document.querySelectorAll(tweet)) {
       if (post.parentElement?.closest(tweet)) continue
       const cell = post.closest('[data-testid=cellInnerDiv]')
       const row = cell && cell.querySelectorAll(tweet).length === 1 ? cell : post
-      if (hideAds && isAd(post)) {
+      // Match the post and its quote separately, before scheduling About lookups.
+      if (
+        (hideAds && isAd(post)) ||
+        (hideReposts && isRepost(post, row)) ||
+        (blocked &&
+          Array.from(post.querySelectorAll('[data-testid=tweetText]')).some((el) => blocked(tweetText(el))))
+      ) {
         rows.set(row, 'hide')
         continue
       }

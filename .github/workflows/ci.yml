@@ -56,6 +56,9 @@ jobs:
       - name: Test account region and post language filters
         run: node tests/filters.mjs --packaged
 
+      - name: Test Home tabs, blocked words and repost visibility
+        run: node tests/home-words.mjs --packaged
+
       - name: Test incremental refresh and scroll restoration
         run: node tests/incremental.mjs --packaged
 

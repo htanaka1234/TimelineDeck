@@ -40,6 +40,7 @@ export const samplePosts: Post[] = [
     id: '3',
     name: 'COFFEE WALK',
     handle: 'coffee_walk',
+    via: 'みずき',
     avatar: 'cafe',
     minutes: 8,
     verified: true,

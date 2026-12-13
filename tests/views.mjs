@@ -1032,6 +1032,8 @@ try {
   assert.equal(await browser.inputValue(), 'inherit')
   await browser.selectOption({ value: '' })
   const saved = secondEditor.locator('.saved-searches')
+  const saveAccount = secondEditor.getByRole('button', { name: '保存', exact: true })
+  const savePosition = await saveAccount.boundingBox()
   await saved.locator('input').fill('東京')
   await saved.getByRole('button', { name: '追加' }).click()
   await saved.getByRole('button', { name: '編集' }).click()
@@ -1040,7 +1042,11 @@ try {
   await saved.locator('select').selectOption('top')
   await saved.getByRole('button', { name: '更新' }).click()
   await saved.getByText('東京タワー').waitFor()
-  await secondEditor.getByRole('button', { name: '保存', exact: true }).click()
+  await secondEditor.locator('.settings-body').evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  assert.deepEqual(await saveAccount.boundingBox(), savePosition)
+  await saveAccount.click()
   await secondEditor.getByRole('heading', { name: '既定のアカウント' }).waitFor()
   assert.equal((await savedState()).profiles[1].edge, '')
   await closePanel(app, '閉じる', 'settings')

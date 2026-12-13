@@ -1,0 +1,206 @@
+import { useMemo, useState } from 'react'
+import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { compileWord, type BlockedWord } from './blocked-words'
+import { IconButton, useText } from './controls'
+import { id, type State } from './model'
+import type { Change } from './workspace'
+
+export function WordSettings({
+  state,
+  change,
+  notify,
+}: {
+  state: State
+  change: (action: Change) => Promise<boolean>
+  notify: (message: string) => void
+}) {
+  const t = useText()
+  const [draft, edit] = useState<BlockedWord>()
+  const [sample, setSample] = useState('')
+  const [deleting, confirm] = useState('')
+  const words = state.prefs.blockedWords ?? []
+  const columns = state.decks.flatMap((deck) => deck.columns)
+  const editing = words.some((word) => word.id === draft?.id)
+  const compiled = useMemo(() => {
+    if (!draft?.pattern.trim()) return
+    try {
+      return compileWord(draft)
+    } catch {
+      return null
+    }
+  }, [draft])
+  const duplicate =
+    draft &&
+    words.some((w) => w.id !== draft.id && w.pattern === draft.pattern && w.ignoreCase === draft.ignoreCase)
+  const match = compiled && sample ? compiled.matcher(sample) : null
+  function open(word?: BlockedWord) {
+    confirm('')
+    setSample('')
+    edit(word)
+  }
+  return (
+    <section className="word-settings">
+      <div className="row">
+        <h3 className="grow">{t('禁止ワード', 'Blocked words')}</h3>
+        {!draft && (
+          <button className="chip" onClick={() => open({ id: id(), pattern: '', ignoreCase: false })}>
+            <Plus size={15} />
+            {t('禁止ワードを追加', 'Add blocked word')}
+          </button>
+        )}
+      </div>
+      <small>
+        {t(
+          'カラム設定で選ぶと、本文や引用に一致するポストを非表示にします。',
+          'Enable a pattern in column settings to hide matching posts and quotes.',
+        )}
+      </small>
+      {draft && (
+        <form
+          className="word-editor"
+          onSubmit={async (event) => {
+            event.preventDefault()
+            if (compiled && !duplicate && (await change({ type: 'save-word', word: draft }))) open()
+          }}
+        >
+          <label className="field">
+            {t('正規表現', 'Regular expression')}
+            <input
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              value={draft.pattern}
+              aria-invalid={compiled === null || !!duplicate}
+              placeholder={t('例　懸賞|プレゼント企画', 'Example  giveaway|raffle')}
+              onChange={(e) => edit({ ...draft, pattern: e.target.value })}
+            />
+          </label>
+          {compiled === null ? (
+            <small role="alert" className="error">
+              {t(
+                '正規表現が無効です。括弧や記号を確認してください。先読みや後方参照は使えません。',
+                'Invalid pattern. Check the syntax. Lookaheads and backreferences are unsupported.',
+              )}
+            </small>
+          ) : duplicate ? (
+            <small role="alert" className="error">
+              {t('この禁止ワードは登録済みです。', 'This pattern already exists.')}
+            </small>
+          ) : (
+            <small>
+              {t('RE2 形式で入力します。前後の / は不要です。', 'Use RE2 syntax without surrounding slashes.')}
+            </small>
+          )}
+          <label className="row word-case">
+            <input
+              type="checkbox"
+              checked={draft.ignoreCase}
+              onChange={(e) => edit({ ...draft, ignoreCase: e.target.checked })}
+            />
+            {t('大文字と小文字を区別しない', 'Ignore case')}
+          </label>
+          <label className="field">
+            {t('サンプル文字列', 'Sample text')}
+            <textarea
+              value={sample}
+              rows={3}
+              spellCheck={false}
+              onChange={(e) => setSample(e.target.value)}
+              placeholder={t('ここにポストの本文を入力して確認', 'Enter post text to check for a match')}
+            />
+          </label>
+          <div className="word-result" role="status">
+            {match &&
+              (match.find() ? (
+                <>
+                  <Check size={16} />
+                  {t('一致しました', 'Match')} <mark>{match.group(0) || t('空文字', 'Empty match')}</mark>
+                </>
+              ) : (
+                t('一致しません', 'No match')
+              ))}
+          </div>
+          <div className="row">
+            <button type="button" className="secondary" onClick={() => open()}>
+              {t('キャンセル', 'Cancel')}
+            </button>
+            <button className="primary" disabled={!compiled || !!duplicate}>
+              {editing ? t('変更を保存', 'Save changes') : t('登録', 'Save')}
+            </button>
+          </div>
+        </form>
+      )}
+      {words.map((word) => {
+        const count = columns.filter((c) => c.wordIds?.includes(word.id)).length
+        const all = count > 0 && count === columns.length
+        return (
+          <div key={word.id} className="line word-entry">
+            <span className="grow">
+              <WordLabel word={word} />
+              <small>
+                {t(
+                  count + ' / ' + columns.length + ' カラムで有効',
+                  'Enabled in ' + count + ' of ' + columns.length + ' columns',
+                )}
+              </small>
+            </span>
+            {deleting === word.id ? (
+              <>
+                <button
+                  className="danger"
+                  onClick={async () => {
+                    if (await change({ type: 'remove-word', id: word.id })) confirm('')
+                  }}
+                >
+                  {t('禁止ワードを削除', 'Delete blocked word')}
+                </button>
+                <IconButton icon={X} label={t('キャンセル', 'Cancel')} onClick={() => confirm('')} />
+              </>
+            ) : (
+              <>
+                <button
+                  className="chip"
+                  disabled={!columns.length || !!draft}
+                  onClick={async () => {
+                    if (await change({ type: 'apply-word', id: word.id, enabled: !all }))
+                      notify(
+                        all
+                          ? t('全カラムで解除しました', 'Disabled in all columns')
+                          : t('全カラムに適用しました', 'Applied to all columns'),
+                      )
+                  }}
+                >
+                  {all
+                    ? t('全てのカラムから解除', 'Disable in all columns')
+                    : t('全てのカラムに適用', 'Apply to all columns')}
+                </button>
+                <IconButton
+                  icon={Pencil}
+                  label={t('編集', 'Edit')}
+                  disabled={!!draft}
+                  onClick={() => open(word)}
+                />
+                <IconButton
+                  icon={Trash2}
+                  label={t('削除', 'Delete')}
+                  disabled={!!draft}
+                  onClick={() => confirm(word.id)}
+                />
+              </>
+            )}
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
+export function WordLabel({ word }: { word: BlockedWord }) {
+  const t = useText()
+  return (
+    <code className="word-label">
+      {word.pattern}
+      {word.ignoreCase && <span title={t('大文字と小文字を区別しない', 'Ignore case')}>i</span>}
+    </code>
+  )
+}

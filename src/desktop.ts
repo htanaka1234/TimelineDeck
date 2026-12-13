@@ -77,6 +77,7 @@ export class Desktop {
       this.avatars[key] = src
       this.signal({ type: 'avatar', key: '', profile, value })
     })
+    this.sessions.limits.setReservePercent(this.state.prefs.rateReservePercent)
     app.on('before-quit', () => this.beforeQuit())
   }
   private get state() {
@@ -417,6 +418,7 @@ export class Desktop {
   private save(next: State) {
     const before = this.state
     this.persist(next)
+    this.sessions.limits.setReservePercent(next.prefs.rateReservePercent)
     this.parked = this.parked.filter((id) => next.decks.some((d) => d.id === id))
     if (before.prefs.theme !== next.prefs.theme) nativeTheme.themeSource = next.prefs.theme
     for (const p of before.profiles)
