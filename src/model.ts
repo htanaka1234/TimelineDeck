@@ -339,6 +339,7 @@ export type Mount = {
 }
 export type Layout = {
   deck: string
+  menu?: { x: number; y: number }
   mounts: Mount[]
   top: number
   left: number

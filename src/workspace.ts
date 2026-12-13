@@ -21,6 +21,16 @@ export function deckOptions(deck: Deck, prefs: Preferences): Required<DeckOption
   }
 }
 
+// Match the rail and the smallest-window breakpoint in style.css. A pinned
+// wide rail takes 17% of the window, clamped to 204–240 CSS pixels.
+export function minimumWidth(deck: Deck, prefs: Preferences) {
+  const { narrowSidebar, pinSidebar } = deckOptions(deck, prefs)
+  const column = deck.columns[0]?.width || (prefs.widePostText ? 262 : 310)
+  if (narrowSidebar) return column + 56
+  if (!pinSidebar) return column + 12
+  return Math.max(column + 204, Math.min(column + 240, Math.ceil((column * 100) / 83)))
+}
+
 export type Change =
   | { type: 'preferences'; patch: Omit<Partial<Preferences>, keyof DeckOptions> }
   | { type: 'window'; patch: DeckOptions }
@@ -32,6 +42,7 @@ export type Change =
   | { type: 'forget-search'; url: string }
   | { type: 'create-deck' | 'rename-deck'; id: string; title: string }
   | { type: 'remove-deck'; id: string }
+  | { type: 'move-deck'; id: string; to: number }
   | { type: 'add-column'; column: Column; remember?: boolean; after?: string }
   | { type: 'edit-column'; id: string; patch: Partial<Omit<Column, 'id'>> }
   | { type: 'move-column'; id: string; to: number }
@@ -96,6 +107,15 @@ export function applyChange(state: State, target: string, change: Change): State
       }
     case 'rename-deck':
       return edit({ title: change.title }, change.id)
+    case 'move-deck':
+      return {
+        ...state,
+        decks: move(
+          state.decks,
+          state.decks.findIndex((d) => d.id === change.id),
+          change.to,
+        ),
+      }
     case 'remove-deck': {
       const decks = state.decks.filter((d) => d.id !== change.id)
       if (!decks.length) throw Error('Cannot remove the last deck')

@@ -979,7 +979,7 @@ export class Views {
     const [width, height] = this.win.getContentSize()
     // Only clip the host. X keeps its viewport and scroll position as overlays come and go.
     const clip = b.clip ?? b
-    const left = Math.max(p.spec.mode === 'column' ? this.layout!.left : 0, clip.x)
+    const left = Math.max(p.spec.mode === 'column' || p.spec.key === 'quick' ? this.layout!.left : 0, clip.x)
     const top = Math.max(0, clip.y)
     const visible = Math.min(clip.x + clip.width, width) - left
     const bottom = Math.min(clip.y + clip.height, height)

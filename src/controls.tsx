@@ -13,9 +13,8 @@ import {
   Link2,
   List,
   Mail,
-  Pencil,
+  Settings,
   Search,
-  UserPlus,
   Users,
   UserRound,
   X,
@@ -84,15 +83,15 @@ export function AccountMenu({
   expand,
   select,
   edit,
-  create,
+  manage,
 }: {
   profiles: Profile[]
   current: Profile
   narrow: boolean
   expand: () => void
   select: (id: string) => void
-  edit: () => void
-  create: () => void
+  edit: (profile: Profile) => void
+  manage: () => void
 }) {
   const t = useText()
   const [open, setOpen] = useState(false)
@@ -171,29 +170,34 @@ export function AccountMenu({
           </small>
           <div className="account-list">
             {profiles.map((p) => (
-              <button
-                key={p.id}
-                role="menuitemradio"
-                aria-checked={p.id === current.id}
-                tabIndex={-1}
-                onClick={() => select(p.id)}
-              >
-                <Badge profile={p} />
-                <span>
-                  {p.name}
-                  {p.handle && p.name !== '@' + p.handle && <small>@{p.handle}</small>}
-                </span>
-                {p.id === current.id && <Check size={16} />}
-              </button>
+              <div className="account-row" key={p.id}>
+                <button
+                  role="menuitemradio"
+                  aria-checked={p.id === current.id}
+                  tabIndex={-1}
+                  onClick={() => select(p.id)}
+                >
+                  <Badge profile={p} />
+                  <span>
+                    {p.name}
+                    {p.handle && p.name !== '@' + p.handle && <small>@{p.handle}</small>}
+                  </span>
+                  {p.id === current.id && <Check size={16} />}
+                </button>
+                <IconButton
+                  role="menuitem"
+                  icon={Settings}
+                  size={16}
+                  label={t(p.name + ' の設定', 'Settings for ' + p.name)}
+                  tabIndex={-1}
+                  onClick={() => edit(p)}
+                />
+              </div>
             ))}
           </div>
-          <button role="menuitem" tabIndex={-1} onClick={edit}>
-            <Pencil size={16} />
-            {t('設定変更', 'Edit account')}
-          </button>
-          <button role="menuitem" tabIndex={-1} onClick={create}>
-            <UserPlus size={17} />
-            {t('新規作成', 'Add account')}
+          <button role="menuitem" tabIndex={-1} onClick={manage}>
+            <Users size={17} />
+            {t('アカウントの管理', 'Manage accounts')}
           </button>
         </div>
       )}
@@ -413,7 +417,7 @@ export function Help({ close }: { close: () => void }) {
     ['Home / End', t('先頭 / 末尾', 'Top / bottom')],
     ['F5', t('再読み込み', 'Reload')],
     ['F9 / F10', t('サイドバー切り替え / 操作バーを表示', 'Toggle sidebar / Reveal toolbar')],
-    ['Ctrl + Q', t('すべてのウィンドウを終了', 'Quit TimelineDeck')],
+    ['Ctrl + Q', t('TimelineDeck を終了', 'Quit TimelineDeck')],
     ['Backspace', t('戻る', 'Go back')],
     ['? / Esc', t('ヘルプ / 閉じる', 'Help / close')],
   ]

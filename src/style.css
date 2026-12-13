@@ -447,8 +447,13 @@ aside button > span:not(.badge, .column-kind) {
   border-bottom: 1px solid var(--line);
   margin-bottom: 4px;
 }
-.account-list button {
-  width: 100%;
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.account-row [role='menuitemradio'] {
+  flex: 1;
   height: 46px;
   padding-right: 6px;
 }
@@ -607,6 +612,7 @@ aside button > span:not(.badge, .column-kind) {
 .searchbox input {
   padding: 0;
   flex: 1;
+  min-width: 0;
   height: 100%;
   background: transparent;
   border: none;
@@ -655,7 +661,7 @@ aside button > span:not(.badge, .column-kind) {
 .quick-results {
   position: relative;
   grid-area: 2 / 3;
-  width: clamp(310px, 30vw, 460px);
+  width: min(clamp(310px, 30vw, 460px), 100vw - var(--rail));
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1510,15 +1516,32 @@ footer > span {
 .settings nav button:hover {
   background: var(--over);
 }
-.switch-deck {
+.manage-deck {
+  gap: 4px;
+  padding: 6px 0;
+}
+.manage-deck .switch-deck {
   flex: 1;
   min-width: 0;
+  padding: 8px;
+  text-align: left;
 }
-.switch-deck ~ button {
-  flex-shrink: 0;
+.switch-deck:hover {
+  background: var(--over);
 }
-.switch-deck + .link:has(+ .link) {
-  min-width: 126px;
+.switch-deck :is(b, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.switch-deck small {
+  color: var(--muted);
+}
+.deck-entry {
+  width: 100%;
+}
+.settings-body > .deck-entry {
+  margin-top: 16px;
 }
 .settings-body {
   padding: 23px 24px 32px;
@@ -1764,6 +1787,41 @@ textarea {
   }
   .window-buttons .icon {
     width: 32px;
+  }
+}
+@media (max-width: 759px) {
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .demo-flag {
+    display: none;
+  }
+  .searchbox {
+    grid-column: 1;
+  }
+  .tool-group {
+    gap: 12px;
+  }
+  .topbar .write,
+  .topbar .login {
+    width: 32px;
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 455px) {
+  .app {
+    --bar: 82px;
+  }
+  .topbar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding-block: 7px;
+  }
+  .tool-group {
+    grid-row: 1;
   }
 }
 @media (max-height: 700px) {

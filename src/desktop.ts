@@ -4,7 +4,8 @@ import type { Layout, Signal, Snapshot, State } from './model'
 import type { Action, Post } from './sample-posts'
 import { samplePosts } from './sample-posts'
 import { keyOf, scoped, type Panel } from './panels'
-import { applyChange, deckOptions, type Change } from './workspace'
+import { applyChange, deckOptions, minimumWidth, type Change } from './workspace'
+import { DeckTray, glide } from './tray'
 import { panelBounds, rememberWindow, WindowPositions } from './windows'
 import { Views, ViewSessions } from './views'
 import { Extensions } from './extensions'
@@ -17,6 +18,7 @@ export interface Surface {
   panel?: Panel
   views?: Views
   warm?: boolean
+  menu?: Electron.Point
 }
 
 export function localWindow(options: BrowserWindowConstructorOptions, setup = false) {
@@ -47,6 +49,8 @@ export function localWindow(options: BrowserWindowConstructorOptions, setup = fa
 export class Desktop {
   private positions: WindowPositions
   private quitting = false
+  private parked: string[] = []
+  private tray?: DeckTray
   private readonly windows = new Map<Electron.WebContents, Surface>()
   private readonly decks = new Map<string, Surface>()
   private readonly panels = new Map<string, Surface>()
@@ -86,7 +90,28 @@ export class Desktop {
   forSender(wc: Electron.WebContents) {
     return this.windows.get(wc)
   }
+  get resident() {
+    return !!this.tray
+  }
   async start() {
+    if (!this.test || process.argv.includes('--test-tray')) {
+      try {
+        this.tray = new DeckTray(
+          (id) => void this.navigate(undefined, id, true),
+          () => {
+            const settings = this.panels.get('settings')
+            if (settings) this.raise(settings.win)
+            else void this.panel(this.current(), { mode: 'settings', page: 0 })
+          },
+          () => this.activate(),
+        )
+        this.tray.update(this.state)
+      } catch (error) {
+        // Never leave an unreachable background process without a tray icon.
+        console.warn('Could not create tray icon', error)
+        this.tray = undefined
+      }
+    }
     const initial = this.positions.open
     await Promise.all(initial.map((id) => this.createDeck(id)))
     this.warmComposer()
@@ -118,7 +143,7 @@ export class Desktop {
   }
   private record() {
     for (const [deck, { placement }] of this.decks) this.positions.remember(deck, placement!.position())
-    this.positions.save([...this.decks.keys()], this.state)
+    this.positions.save(this.decks.size ? [...this.decks.keys()] : this.parked, this.state)
   }
   private beforeQuit() {
     if (this.quitting) return
@@ -137,11 +162,11 @@ export class Desktop {
     } else {
       if (!this.quitting) {
         if (!win.isDestroyed()) this.positions.remember(deck, placement!.position())
-        if (this.decks.size === 1) this.record()
+        if (this.decks.size === 1 && !this.parked.length) this.parked = [deck]
       }
       this.decks.delete(deck)
       if (!this.quitting) {
-        if (this.decks.size) this.record()
+        this.record()
         for (const child of [...this.panels.values()]) {
           if ((child.deck === deck && scoped(child.panel!)) || (child.warm && !this.decks.size)) child.win.close()
         }
@@ -152,12 +177,19 @@ export class Desktop {
     this.publish()
     if (panel?.mode === 'compose' && !surface.warm) setImmediate(() => this.warmComposer())
   }
+  private minimum(id: string) {
+    return minimumWidth(
+      this.state.decks.find((d) => d.id === id)!,
+      this.state.prefs,
+    )
+  }
   private async createDeck(deck: string, origin?: BrowserWindow) {
-    const { bounds, maximized } = this.positions.placement(deck, origin)
+    const minimum = this.minimum(deck)
+    const { bounds, maximized } = this.positions.placement(deck, minimum, origin)
     const windows = process.platform === 'win32'
     const win = localWindow({
       ...bounds,
-      minWidth: Math.min(780, bounds.width),
+      minWidth: Math.min(minimum, bounds.width),
       minHeight: Math.min(560, bounds.height),
       show: !this.test,
       transparent: windows,
@@ -179,10 +211,44 @@ export class Desktop {
     if (!this.test) win.show()
     win.focus()
   }
+  private current() {
+    return this.decks.get(this.state.active) ?? this.decks.values().next().value
+  }
   activate() {
-    const target = this.decks.get(this.state.active) ?? this.decks.values().next().value
-    if (target) this.raise(target.win)
-    else void this.createDeck(this.state.active).then(() => this.publish())
+    if (this.quitting) return
+    const ids = this.parked.splice(0)
+    if (!ids.length) {
+      const target = this.current()
+      if (target) this.raise(target.win)
+      return
+    }
+    for (const id of ids) void this.navigate(undefined, id, true)
+  }
+  closeDecks() {
+    const all = [...this.decks.values()]
+    this.parked = all
+      .filter(({ win }) => !win.isMinimized() && (this.test || win.isVisible()))
+      .map(({ deck }) => deck)
+    for (const { win } of all) win.close()
+  }
+  minimize(surface: Surface) {
+    const other = [...this.decks.values()].find(
+      ({ win }) => win !== surface.win && win.isVisible() && !win.isMinimized(),
+    )
+    if (this.decks.size === 1) this.parked = [surface.deck]
+    else this.parked = this.parked.filter((id) => id !== surface.deck)
+    if (process.platform === 'win32' && this.tray && surface.win.isVisible()) {
+      try {
+        const target = other?.win.getContentBounds()
+        const to = target
+          ? { x: target.x + (other?.menu?.x ?? 8), y: target.y + (other?.menu?.y ?? 110) }
+          : this.tray.target()
+        glide(surface.win.getBounds(), to)
+      } catch (error) {
+        console.warn('Could not animate deck', error)
+      }
+    }
+    surface.win.close()
   }
   private panelId(panel: Panel, deck: string) {
     return (scoped(panel) ? deck + '/' : '') + keyOf(panel)
@@ -201,31 +267,36 @@ export class Desktop {
     for (const wc of this.windows.keys()) if (!wc.isDestroyed()) wc.send('signal', event)
   }
   private publish() {
+    this.tray?.update(this.state)
     const top = this.panelsOnTop()
     for (const [wc, surface] of this.windows) {
       const { win, panel, deck } = surface
       // Closing a deleted deck can synchronously close its editors. Do not
       // publish an intermediate snapshot with a missing active deck.
       if (win.isDestroyed() || wc.isDestroyed() || !this.state.decks.some((d) => d.id === deck)) continue
+      if (!panel) surface.placement!.setMinimum(this.minimum(deck))
       const pinned = panel ? top : this.onTop(deck)
       if (win.isAlwaysOnTop() !== pinned) win.setAlwaysOnTop(pinned)
       wc.send('snapshot', this.snapshot(surface))
     }
   }
   private bind(surface: Surface, id: string) {
-    this.positions.remember(surface.deck, surface.placement!.position())
+    const current = surface.placement!.position()
+    this.positions.remember(surface.deck, current)
     this.decks.delete(surface.deck)
     surface.views?.clear()
     surface.deck = id
+    const minimum = this.minimum(id)
+    surface.placement!.switchTo(this.positions.switchTo(id, current, minimum), minimum)
     this.decks.set(id, surface)
   }
-  async navigate(sender: Surface, id: string, separate: boolean) {
+  async navigate(sender: Surface | undefined, id: string, separate: boolean) {
     if (this.quitting || !this.state.decks.some((d) => d.id === id)) return
     const existing = this.decks.get(id)
     if (existing) return this.raise(existing.win)
-    const current = this.decks.get(sender.deck)
+    const current = sender && this.decks.get(sender.deck)
     if (separate || !current) {
-      const loading = this.createDeck(id, sender.win)
+      const loading = this.createDeck(id, sender?.win)
       this.publish()
       await loading
     } else {
@@ -239,7 +310,7 @@ export class Desktop {
   }
   private warmComposer() {
     if (this.quitting) return
-    const current = this.decks.get(this.state.active) ?? this.decks.values().next().value
+    const current = this.current()
     const draft = this.panels.get('compose')
     const { prefs, profiles, decks } = this.state
     if (!current || (draft && !draft.warm)) return
@@ -252,9 +323,9 @@ export class Desktop {
     if (draft?.panel?.mode === 'compose' && draft.panel.profile === profile) return
     void this.panel(current, { mode: 'compose', profile, primary: deck.primary, deck: deck.id }, true)
   }
-  async panel(sender: Surface, panel: Panel, warm = false) {
+  async panel(sender: Surface | undefined, panel: Panel, warm = false) {
     if (this.quitting) return
-    const deck = sender.deck
+    const deck = sender?.deck ?? this.parked[0] ?? this.state.active
     const id = this.panelId(panel, deck)
     const existing = this.panels.get(id)
     if (existing) {
@@ -262,7 +333,7 @@ export class Desktop {
       if (
         existing === sender ||
         existing.warm ||
-        ['settings', 'decks', 'detail', 'picture', 'search'].includes(panel.mode)
+        ['settings', 'detail', 'picture', 'search'].includes(panel.mode)
       ) {
         existing.panel = panel
         existing.deck = deck
@@ -275,7 +346,7 @@ export class Desktop {
     }
     const parent = panel.mode === 'login' ? this.panels.get('settings')?.win : undefined
     const win = localWindow({
-      ...panelBounds(panel.mode, parent ?? sender.win, this.panels.size),
+      ...panelBounds(panel.mode, parent ?? sender?.win, this.panels.size),
       frame: false,
       modal: false,
       parent,
@@ -297,6 +368,7 @@ export class Desktop {
   }
   async sync(sender: Surface, layout: Layout) {
     if (!sender.views || sender.deck !== layout.deck) return
+    sender.menu = layout.menu
     const { profiles, decks, prefs } = this.state
     const deck = decks.find((d) => d.id === sender.deck)
     if (!deck) return
@@ -326,6 +398,7 @@ export class Desktop {
   private save(next: State) {
     const before = this.state
     this.persist(next)
+    this.parked = this.parked.filter((id) => next.decks.some((d) => d.id === id))
     if (before.prefs.theme !== next.prefs.theme) nativeTheme.themeSource = next.prefs.theme
     for (const p of before.profiles)
       if (!next.profiles.some((a) => a.id === p.id)) {

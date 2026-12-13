@@ -55,7 +55,7 @@ import {
   type State,
 } from './model'
 import { AccountMenu, Badge, UiContext, Help, IconButton, kinds, Modal, Profiles, titleOf } from './controls'
-import { AddColumn, AuthMethods, Decks, DemoCompose, EditColumn, Setup } from './dialogs'
+import { AddColumn, AuthMethods, DemoCompose, EditColumn, Setup } from './dialogs'
 import { DemoDetail, DemoFeed, Lightbox, type Interact, type Post } from './demo'
 import { Settings } from './settings'
 import { StorageForm } from './storage-form'
@@ -175,8 +175,10 @@ function useWebViews(
       }
       // Native X views sit above the renderer, including when a column scrolls under the left edge.
       const boundary = rail.current || document.querySelector('.drawer-edge')
+      const menu = rail.current?.querySelector('.drawer-deck')?.getBoundingClientRect()
       window.deck.sync({
         deck: state.active,
+        menu: menu && { x: menu.left + 19, y: menu.top + 19 },
         mounts,
         top: Math.round(node.getBoundingClientRect().top),
         left: Math.ceil(boundary?.getBoundingClientRect().right || 0),
@@ -223,6 +225,15 @@ function App({ boot }: { boot: Boot }) {
   const [expanded, setExpanded] = useState('')
   const sidebar = pinned || preferNarrow
   const [preview, setPreview] = useState(false)
+  const drawerTimer = useRef(0)
+  function keepDrawer() {
+    window.clearTimeout(drawerTimer.current)
+  }
+  function hideDrawerLater() {
+    keepDrawer()
+    drawerTimer.current = window.setTimeout(() => setPreview(false), 320)
+  }
+  useEffect(() => keepDrawer, [state.active])
   const narrow = preferNarrow && !preview
   const [navigation, setNavigation] = useState<'columns' | 'add' | 'decks'>('columns')
   const drawer = sidebar || preview
@@ -547,7 +558,7 @@ function App({ boot }: { boot: Boot }) {
     setNavigation('columns')
     if (!sidebar) setPreview(false)
     await window.deck.navigate(id, separate)
-    if (panel?.mode === 'decks') closePanel()
+    if (panel?.mode === 'settings') closePanel()
   }
   function selectAccount(id: string) {
     void change({ type: 'primary', id })
@@ -938,8 +949,6 @@ function App({ boot }: { boot: Boot }) {
             }}
           />
         )
-      case 'decks':
-        return <Decks state={state} close={close} change={change} navigate={navigate} open={open} />
       case 'edit': {
         const c = columns.find((c) => c.id === panel.column)
         return c ? (
@@ -973,6 +982,8 @@ function App({ boot }: { boot: Boot }) {
         return (
           <Settings
             state={state}
+            navigate={navigate}
+            open={open}
             change={change}
             close={close}
             login={login}
@@ -1606,7 +1617,7 @@ function App({ boot }: { boot: Boot }) {
                   <IconButton
                     icon={Minus}
                     size={15}
-                    label={t('最小化', 'Minimize')}
+                    label={t('このデッキを最小化', 'Minimize this deck')}
                     onClick={() => window.deck.tools('minimize')}
                   />
                   <IconButton
@@ -1618,7 +1629,7 @@ function App({ boot }: { boot: Boot }) {
                   <IconButton
                     icon={X}
                     size={17}
-                    label={t('ウィンドウを閉じる', 'Close window')}
+                    label={t('すべてのデッキを閉じる', 'Close all decks')}
                     onClick={() => window.deck.tools('close-window')}
                   />
                 </div>
@@ -1637,16 +1648,18 @@ function App({ boot }: { boot: Boot }) {
         <div
           className="drawer-zone"
           onPointerEnter={(e) => {
+            keepDrawer()
             if (narrow && e.pointerType !== 'touch' && !e.buttons && !drag) setPreview(true)
           }}
           onFocus={(e) => {
+            keepDrawer()
             if (narrow && e.target.matches(':focus-visible')) setPreview(true)
           }}
           onPointerLeave={() => {
-            if (!grab?.fromRail) setPreview(false)
+            if (!grab?.fromRail) hideDrawerLater()
           }}
           onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget)) setPreview(false)
+            if (!e.currentTarget.contains(e.relatedTarget) && !e.currentTarget.matches(':hover')) hideDrawerLater()
           }}
         >
           {!sidebar && (
@@ -1769,13 +1782,9 @@ function App({ boot }: { boot: Boot }) {
                       </div>
                     )
                   })}
-                  <button onClick={() => setPanel({ mode: 'decks' })}>
-                    <SettingsIcon size={16} />
-                    {t('デッキの管理', 'Manage decks')}
-                  </button>
                   <button onClick={() => window.deck.tools('quit')}>
                     <Power size={16} />
-                    {t('すべてのウィンドウを終了', 'Quit TimelineDeck')}
+                    {t('TimelineDeck を終了', 'Quit TimelineDeck')}
                   </button>
                 </nav>
               ) : navigation === 'add' ? (
@@ -1884,11 +1893,8 @@ function App({ boot }: { boot: Boot }) {
                   narrow={narrow}
                   expand={() => setPreview(true)}
                   select={selectAccount}
-                  edit={() => setPanel({ mode: 'settings', page: 2, edit: profile })}
-                  create={() => {
-                    setPanel({ mode: 'settings', page: 2 })
-                    login()
-                  }}
+                  edit={(account) => setPanel({ mode: 'settings', page: 2, edit: account })}
+                  manage={() => setPanel({ mode: 'settings', page: 2 })}
                 />
               )}
               <div className="drawer-tools">

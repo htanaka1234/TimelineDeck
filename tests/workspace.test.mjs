@@ -1,7 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { id, initialState, register, validState } from '../src/model.ts'
-import { applyChange, deckOptions } from '../src/workspace.ts'
+import { applyChange, deckOptions, minimumWidth } from '../src/workspace.ts'
+
+test('one column plus the persistent part of the sidebar sets the minimum width', () => {
+  const {
+    decks: [deck],
+    prefs,
+  } = initialState()
+  assert.equal(minimumWidth(deck, prefs), 262 + 12)
+  assert.equal(minimumWidth({ ...deck, narrowSidebar: true }, { ...prefs, widePostText: false }), 310 + 56)
+  deck.pinSidebar = true
+  assert.equal(minimumWidth(deck, prefs), 262 + 204)
+  for (const width of [380, 1000, 1130, 1600]) {
+    deck.columns[0].width = width
+    const min = minimumWidth(deck, prefs)
+    const available = (w) => w - Math.min(240, Math.max(204, w * 0.17))
+    assert.ok(available(min) >= width && available(min - 1) < width)
+  }
+})
 
 test('old sidebar and on-top preferences are inherited once and false overrides remain local', () => {
   const old = initialState()

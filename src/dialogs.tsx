@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import type { Change } from './workspace'
 import {
   ArrowLeft,
   ArrowRight,
@@ -26,7 +25,6 @@ import {
   isHandle,
   kindOf,
   validDisplay,
-  id,
   makeColumn,
   columnUrl,
   type Profile,
@@ -368,111 +366,6 @@ export function Setup({
         </label>
       )}
       <ProfileFields value={p} set={setP} />
-    </Modal>
-  )
-}
-export function Decks({
-  state,
-  close,
-  change,
-  navigate,
-  open,
-}: {
-  state: State
-  close: () => void
-  change: (action: Change) => Promise<boolean>
-  navigate: (deck: string, separate?: boolean) => void
-  open: string[]
-}) {
-  const [title, setTitle] = useState('')
-  const [edit, setEdit] = useState<string>()
-  const [confirm, setConfirm] = useState('')
-  const t = useText()
-  return (
-    <Modal title={t('デッキの管理', 'Manage decks')} close={close}>
-      {state.decks.map((d) => (
-        <div className="line" key={d.id}>
-          <button
-            className={'switch-deck ' + (state.active === d.id ? 'on' : '')}
-            onClick={() => navigate(d.id)}
-            title={d.title || undefined}
-          >
-            <span>{d.title || t('メインデッキ', 'Main deck')}</span>
-            <small>{d.columns.length}</small>
-          </button>
-          {d.id !== state.active && confirm !== d.id && (
-            <button className="link" onClick={() => navigate(d.id, true)}>
-              {open.includes(d.id)
-                ? t('前面に表示', 'Bring to front')
-                : t('別ウィンドウで開く', 'Open in new window')}
-            </button>
-          )}
-          <button
-            className="link"
-            onClick={() => {
-              setEdit(d.id)
-              setTitle(d.title)
-            }}
-          >
-            {t('名前を変更', 'Rename')}
-          </button>
-          {state.decks.length > 1 &&
-            (confirm === d.id ? (
-              <button
-                className="danger"
-                onClick={() => {
-                  void change({ type: 'remove-deck', id: d.id }).then((ok) => {
-                    if (ok) close()
-                  })
-                }}
-              >
-                {t('カラムごと削除', 'Remove with columns')}
-              </button>
-            ) : (
-              <IconButton label={t('削除', 'Delete')} icon={Trash2} onClick={() => setConfirm(d.id)} />
-            ))}
-        </div>
-      ))}
-      <form
-        className="row entry"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!title.trim()) return
-          const key = edit || id()
-          void change({ type: edit ? 'rename-deck' : 'create-deck', id: key, title: title.trim() }).then((ok) => {
-            if (!ok) return
-            if (edit) close()
-            else navigate(key)
-          })
-        }}
-      >
-        <input
-          maxLength={40}
-          placeholder={t('デッキ名', 'Deck name')}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-        <button className="primary" disabled={!title.trim()}>
-          {edit ? (
-            t('保存', 'Save')
-          ) : (
-            <>
-              <Plus size={16} />
-              {t('作成', 'Create')}
-            </>
-          )}
-        </button>
-        {edit && (
-          <IconButton
-            icon={X}
-            label={t('キャンセル', 'Cancel')}
-            onClick={() => {
-              setEdit(undefined)
-              setTitle('')
-            }}
-          />
-        )}
-      </form>
     </Modal>
   )
 }

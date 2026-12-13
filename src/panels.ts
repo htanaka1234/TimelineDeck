@@ -11,7 +11,7 @@ export type Panel =
   | { mode: 'picture'; src: string }
   | { mode: 'detail'; post: string }
   | { mode: 'add'; profile: string }
-  | { mode: 'decks' | 'help' | 'storage' }
+  | { mode: 'help' | 'storage' }
 
 export function keyOf(panel: Panel) {
   if (panel.mode === 'setup') return 'login'

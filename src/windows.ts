@@ -47,12 +47,16 @@ export class WindowPositions {
       console.warn('Could not save the window positions')
     }
   }
-  placement(id: string, origin?: BrowserWindow) {
+  switchTo(id: string, current: Position, minimum: number) {
+    const saved = this.positions.get(id) ?? current
+    return windowPlacement(minimum, { ...saved, x: current.x, y: current.y })
+  }
+  placement(id: string, minimum: number, origin?: BrowserWindow) {
     const saved = this.positions.get(id)
     if (!saved && origin) {
       const { x, y, width, height } = origin.getBounds()
       const area = screen.getDisplayMatching(origin.getBounds()).workArea
-      return windowPlacement({
+      return windowPlacement(minimum, {
         x: x + 32,
         y: y + 32,
         width: Math.min(width, Math.round(area.width * 0.85)),
@@ -60,13 +64,13 @@ export class WindowPositions {
         maximized: false,
       })
     }
-    return windowPlacement(saved)
+    return windowPlacement(minimum, saved)
   }
 }
 
-function windowPlacement(saved?: Position) {
+function windowPlacement(minimum: number, saved?: Position) {
   const primary = screen.getPrimaryDisplay().workArea
-  const width = Math.min(1510, primary.width)
+  const width = Math.min(Math.max(minimum, 1510), primary.width)
   const height = Math.min(952, primary.height)
   let bounds = {
     x: primary.x + Math.floor((primary.width - width) / 2),
@@ -79,7 +83,7 @@ function windowPlacement(saved?: Position) {
     const { x, y, width, height } = saved
     if ([x, y, width, height].every(Number.isSafeInteger) && width > 0 && height > 0) {
       bounds = fitWindow(
-        { x, y, width: Math.max(780, width), height: Math.max(560, height) },
+        { x, y, width: Math.max(minimum, width), height: Math.max(560, height) },
         screen.getAllDisplays().map((d) => d.workArea),
       )
       maximized = saved.maximized === true
@@ -100,11 +104,11 @@ function fillsArea(bounds: Electron.Rectangle) {
   )
 }
 
-function normalBounds(bounds: Electron.Rectangle) {
+function normalBounds(bounds: Electron.Rectangle, minimum: number) {
   if (process.platform !== 'win32' || !fillsArea(bounds)) return bounds
   // Old placement files may contain only the maximized rectangle.
   const area = screen.getDisplayMatching(bounds).workArea
-  const width = Math.min(area.width, Math.max(780, Math.round(area.width * 0.85)))
+  const width = Math.min(area.width, Math.max(minimum, Math.round(area.width * 0.85)))
   const height = Math.min(area.height, Math.max(560, Math.round(area.height * 0.85)))
   return {
     x: area.x + Math.floor((area.width - width) / 2),
@@ -120,7 +124,7 @@ export function rememberWindow(win: BrowserWindow) {
     ? loadKoffi(app.isPackaged).load('user32.dll').func('int IsZoomed(void *hwnd)')
     : undefined
   const handle = windows ? win.getNativeWindowHandle().readBigUInt64LE() : undefined
-  let normal = normalBounds(win.getBounds())
+  let normal = normalBounds(win.getBounds(), win.getMinimumSize()[0])
   let maximized = current()
   let settle: NodeJS.Timeout | undefined
   function current() {
@@ -158,6 +162,27 @@ export function rememberWindow(win: BrowserWindow) {
   }
   return {
     position,
+    setMinimum(minimum: number) {
+      const [width, height] = win.getMinimumSize()
+      const area = screen.getDisplayMatching(win.getBounds()).workArea
+      const required = Math.min(minimum, area.width)
+      if (width === required) return
+      const before = position()
+      win.setMinimumSize(required, height)
+      if (before.width < required) {
+        const placed = windowPlacement(required, before)
+        normal = placed.bounds
+        if (!before.maximized) win.setBounds(normal)
+      }
+    },
+    switchTo({ bounds, maximized: zoom }: ReturnType<typeof windowPlacement>, minimum: number) {
+      if (current()) win.unmaximize()
+      win.setMinimumSize(Math.min(minimum, bounds.width), Math.min(560, bounds.height))
+      win.setBounds(bounds)
+      normal = normalBounds(bounds, minimum)
+      if (zoom) win.maximize()
+      changed()
+    },
     isMaximized: () => (win.isMinimized() ? maximized : current()),
     toggle() {
       sync()
@@ -190,7 +215,6 @@ const sizes: Record<string, [number, number]> = {
   storage: [660, 700],
   help: [540, 560],
   add: [570, 630],
-  decks: [520, 460],
   edit: [555, 680],
   login: [660, 786],
   search: [690, 760],
@@ -199,9 +223,9 @@ const sizes: Record<string, [number, number]> = {
   picture: [900, 720],
 }
 
-export function panelBounds(kind: string, origin: BrowserWindow, count: number) {
+export function panelBounds(kind: string, origin: BrowserWindow | undefined, count: number) {
   if (!Object.hasOwn(sizes, kind)) throw Error('Invalid panel')
-  const bounds = origin.getBounds()
+  const bounds = origin?.getBounds() ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   const work = screen.getDisplayMatching(bounds).workArea
   const [w, h] = sizes[kind]
   const width = Math.min(w, work.width),

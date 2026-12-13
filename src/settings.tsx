@@ -4,6 +4,12 @@ import {
   UserRound,
   Globe,
   PanelsTopLeft,
+  Layers,
+  ArrowUp,
+  ArrowDown,
+  AppWindow,
+  BringToFront,
+  X,
   Puzzle,
   Database,
   Info as InfoIcon,
@@ -16,6 +22,8 @@ import {
 import { Badge, DisplayFields, IconButton, Modal, ProfileFields, SnoozeTopics, Switch, useText } from './controls'
 import {
   validDisplay,
+  id,
+  demo,
   type Addon,
   type AddonCommand,
   type State,
@@ -138,17 +146,10 @@ function Addons({ profiles }: { profiles: Profile[] }) {
     </>
   )
 }
-export function Settings({
-  state,
-  change,
-  info,
-  close,
-  login,
-  storage,
-  first,
-  notify,
-}: {
+interface SettingsProps {
   state: State
+  open: string[]
+  navigate: (deck: string, separate?: boolean) => void
   change: (action: Change) => Promise<boolean>
   info: Info
   close: () => void
@@ -156,7 +157,154 @@ export function Settings({
   storage: () => void
   first: { page: number; edit?: Profile }
   notify: (m: string) => void
-}) {
+}
+
+function Decks({ state, change, navigate, open }: Pick<SettingsProps, 'state' | 'change' | 'navigate' | 'open'>) {
+  const [title, setTitle] = useState('')
+  const [edit, setEdit] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const t = useText()
+  function form() {
+    return (
+      <form
+        className="row deck-entry"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!title.trim()) return
+          const key = edit || id()
+          void change({ type: edit ? 'rename-deck' : 'create-deck', id: key, title: title.trim() }).then((ok) => {
+            if (!ok) return
+            setTitle('')
+            setEdit('')
+            if (!edit) navigate(key)
+          })
+        }}
+      >
+        <input
+          className="grow"
+          autoFocus={!!edit}
+          maxLength={40}
+          aria-label={t('デッキ名', 'Deck name')}
+          placeholder={t('デッキ名', 'Deck name')}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <button className="primary" disabled={!title.trim()}>
+          {!edit && <Plus size={16} />}
+          {edit ? t('保存', 'Save') : t('作成', 'Create')}
+        </button>
+        {edit && (
+          <IconButton
+            icon={X}
+            label={t('キャンセル', 'Cancel')}
+            onClick={() => {
+              setEdit('')
+              setTitle('')
+            }}
+          />
+        )}
+      </form>
+    )
+  }
+  return (
+    <>
+      {state.decks.map((d, i) => {
+        const label = d.title || t('メインデッキ', 'Main deck')
+        const account = state.profiles.find((p) => p.id === d.primary) ?? demo
+        const opened = open.includes(d.id)
+        const move = (to: number) => change({ type: 'move-deck', id: d.id, to })
+        return (
+          <div className="line manage-deck" key={d.id}>
+            {edit === d.id ? (
+              form()
+            ) : (
+              <>
+                <button
+                  className={'switch-deck ' + (opened && state.active === d.id ? 'on' : '')}
+                  onClick={() => navigate(d.id)}
+                  title={label}
+                  aria-label={label}
+                >
+                  <Badge profile={account} />
+                  <span>
+                    <b>{label}</b>
+                    <small>
+                      {account.name} · {d.columns.length} {t('カラム', 'columns')}
+                    </small>
+                  </span>
+                </button>
+                {confirm === d.id ? (
+                  <>
+                    <button
+                      className="danger"
+                      onClick={() => void change({ type: 'remove-deck', id: d.id }).then(() => setConfirm(''))}
+                    >
+                      {t('カラムごと削除', 'Remove with columns')}
+                    </button>
+                    <IconButton label={t('キャンセル', 'Cancel')} icon={X} onClick={() => setConfirm('')} />
+                  </>
+                ) : (
+                  <>
+                    <IconButton
+                      icon={opened ? BringToFront : AppWindow}
+                      label={
+                        opened
+                          ? t(label + ' を前面に表示', 'Bring ' + label + ' to front')
+                          : t(label + ' を別ウィンドウで開く', 'Open ' + label + ' in a new window')
+                      }
+                      onClick={() => navigate(d.id, true)}
+                    />
+                    <IconButton
+                      icon={ArrowUp}
+                      label={t(label + ' を上へ移動', 'Move ' + label + ' up')}
+                      disabled={i === 0}
+                      onClick={() => move(i - 1)}
+                    />
+                    <IconButton
+                      icon={ArrowDown}
+                      label={t(label + ' を下へ移動', 'Move ' + label + ' down')}
+                      disabled={i === state.decks.length - 1}
+                      onClick={() => move(i + 1)}
+                    />
+                    <IconButton
+                      icon={Pencil}
+                      label={t('名前を変更', 'Rename')}
+                      onClick={() => {
+                        setEdit(d.id)
+                        setTitle(d.title)
+                        setConfirm('')
+                      }}
+                    />
+                    <IconButton
+                      icon={Trash2}
+                      label={t('削除', 'Delete')}
+                      disabled={state.decks.length === 1}
+                      onClick={() => setConfirm(d.id)}
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )
+      })}
+      {!edit && form()}
+    </>
+  )
+}
+
+export function Settings({
+  state,
+  open,
+  navigate,
+  change,
+  info,
+  close,
+  login,
+  storage,
+  first,
+  notify,
+}: SettingsProps) {
   const t = useText()
   const [page, setPage] = useState(first.page)
   const [edit, setEdit] = useState(first.edit)
@@ -171,6 +319,7 @@ export function Settings({
     [Globe, t('全般', 'General')],
     [PanelsTopLeft, t('表示', 'Appearance')],
     [UserRound, t('アカウント', 'Accounts')],
+    [Layers, t('デッキの管理', 'Manage decks')],
     [Puzzle, t('拡張機能', 'Extensions')],
     [Database, t('データ管理', 'Data')],
     [InfoIcon, t('バージョン情報', 'About')],
@@ -520,8 +669,9 @@ export function Settings({
               </p>
             </>
           ))}
-        {page === 3 && <Addons profiles={state.profiles} />}
-        {page === 4 && (
+        {page === 3 && <Decks state={state} change={change} navigate={navigate} open={open} />}
+        {page === 4 && <Addons profiles={state.profiles} />}
+        {page === 5 && (
           <>
             <h3>{t('設定ファイル', 'Settings')}</h3>
             <p className="hint path">{info.settingsFile}</p>
@@ -555,7 +705,7 @@ export function Settings({
             ))}
           </>
         )}
-        {page === 5 && (
+        {page === 6 && (
           <>
             <div className="row about">
               <img src="mark-64.png" alt="" width={48} />

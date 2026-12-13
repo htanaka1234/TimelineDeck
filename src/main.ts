@@ -320,11 +320,12 @@ async function launch() {
   handle('demo', (sender, post, action) => manager.demo(sender, post, action))
   handle('open', (_, url) => open(url))
   handle('extensions', (_, cmd: AddonCommand) => manager.addons(cmd, english()))
-  handle('tools', async ({ win, placement }, action: string) => {
+  handle('tools', async (sender, action: string) => {
+    const { win, placement } = sender
     if (action === 'quit') return app.quit()
-    if (action === 'minimize') return win.minimize()
+    if (action === 'minimize') return placement ? manager.minimize(sender) : win.minimize()
     if (action === 'maximize') return placement?.toggle()
-    if (action === 'close-window') return win.close()
+    if (action === 'close-window') return placement ? manager.closeDecks() : win.close()
     if (action === 'notices') {
       const dest = path.join(storage.profile, 'notices.txt')
       fs.copyFileSync(path.join(__dirname, 'notices.txt'), dest)
@@ -438,7 +439,14 @@ if (!app.requestSingleInstanceLock()) {
       app.exit(1)
     })
   app.on('window-all-closed', async () => {
+    if (desktop?.resident) return
     await Promise.allSettled(clearingSessions)
     app.quit()
+  })
+  // An explicit tray quit can immediately follow closing the last login window.
+  app.on('will-quit', (event) => {
+    if (!clearingSessions.size) return
+    event.preventDefault()
+    void Promise.allSettled(clearingSessions).then(() => app.quit())
   })
 }

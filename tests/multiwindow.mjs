@@ -19,10 +19,15 @@ state.prefs = { ...state.prefs, pinSidebar: true, pinToolbar: true }
 const second = { id: id(), title: '仕事', primary: '', columns: [] }
 state.decks.push(second)
 await writeFile(file, JSON.stringify(state))
-const launch = async () => {
+const launch = async (tray = false) => {
   const app = await _electron.launch({
     executablePath,
-    args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
+    args: [
+      ...(executablePath ? [] : ['.']),
+      ...(tray ? ['--test-tray'] : []),
+      '--test-deck',
+      '--user-data-dir=' + dir,
+    ],
     env,
   })
   const page = await app.firstWindow()
@@ -304,6 +309,127 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
     assert.equal(await guest(right, 'localStorage.getItem("marker")'), 'shared')
     console.log(
       'One shared login session and rate budget survived window recreation. Minimizing affected only the sender.',
+    )
+  } finally {
+    await app.close()
+  }
+}
+
+{
+  const group = initialState()
+  const a = group.decks[0]
+  a.title = '日常'
+  group.prefs = { ...group.prefs, pinToolbar: true, pinSidebar: false }
+  const b = { ...initialState().decks[0], title: '仕事', pinSidebar: true }
+  b.columns[0].width = 350
+  const c = { ...initialState().decks[0], title: '予備' }
+  group.decks.push(b, c)
+  await writeFile(file, JSON.stringify(group))
+  const { app, page } = await launch(true)
+  try {
+    // Inspect and invoke real Electron menu items, without OS-level mouse automation.
+    await app.evaluate(({ Tray }) => {
+      const install = Tray.prototype.setContextMenu
+      Tray.prototype.setContextMenu = function (menu) {
+        globalThis.deckTray = this
+        globalThis.trayMenu = menu
+        return install.call(this, menu)
+      }
+    })
+    const clickTray = (label) =>
+      app.evaluate((_, label) => {
+        if (!label) globalThis.deckTray.emit('double-click')
+        else globalThis.trayMenu.items.find((i) => i.label === label).click()
+      }, label)
+    const closeBy = (w, label) => Promise.all([w.waitForEvent('close'), button(w, label).click()])
+    const minimize = (w) => closeBy(w, 'このデッキを最小化')
+    const all = (w) => closeBy(w, 'すべてのデッキを閉じる')
+    const select = async (w, d) => {
+      if (await w.locator('.drawer-edge').count()) await w.locator('.drawer-edge').hover()
+      await w.locator('.deck-select').click()
+      await button(w, d.title).click()
+      await until(async () => (await boot(w)).state.active === d.id, 'Deck switch did not complete')
+      await w.waitForFunction((title) => document.title.startsWith(title + ' ·'), d.title)
+      await w.locator(d.pinSidebar ? '.app.drawer-open .deck-select' : '.drawer-edge').waitFor()
+    }
+    await page.locator('.drawer-edge').hover()
+    await button(page, '設定').click()
+    const setup = await panelWindow(app, 'settings')
+    await button(setup, 'デッキの管理').click()
+    await button(setup, '仕事 を上へ移動').click()
+    await until(async () => (await boot(page)).state.decks[0].id === b.id, 'Deck order not updated')
+    assert.equal((await boot(page)).state.active, a.id)
+    assert.deepEqual(await app.evaluate(() => globalThis.trayMenu.items.map((i) => i.label).slice(2, 5)), [
+      '仕事',
+      '日常',
+      '予備',
+    ])
+    await close(setup)
+    const min = async (w) => (await app.browserWindow(w)).evaluate((win) => win.getMinimumSize()[0])
+    const compact = { x: 35, y: 20, width: 274, height: 580 }
+    assert.equal(await min(page), compact.width)
+    await setBounds(app, page, compact)
+    await page.waitForFunction(() => innerWidth === 274)
+    assert.deepEqual(await position(app, page), compact)
+    assert.equal(
+      await page
+        .locator('.column')
+        .first()
+        .evaluate((el) => el.offsetWidth),
+      262,
+    )
+    assert.ok(
+      await page
+        .locator('.topbar button')
+        .evaluateAll((items) => items.every((item) => item.getBoundingClientRect().right <= innerWidth)),
+    )
+    await select(page, b)
+    assert.equal(await min(page), 554)
+    assert.deepEqual(await position(app, page), { ...compact, width: 554 })
+    const workSize = { ...compact, x: 50, y: 28, width: 640, height: 590 }
+    await setBounds(app, page, workSize)
+    await select(page, a)
+    assert.deepEqual(await position(app, page), { ...compact, x: 50, y: 28 })
+    await setBounds(app, page, compact)
+    await select(page, b)
+    assert.deepEqual(await position(app, page), { ...workSize, x: 35, y: 20 })
+    await button(page, '最大化').click()
+    await page.waitForSelector('.app.maximized')
+    await select(page, a)
+    await page.waitForSelector('.app:not(.maximized)')
+    assert.deepEqual(await position(app, page), compact)
+    await select(page, b)
+    await page.waitForSelector('.app.maximized')
+    await button(page, '元に戻す').click()
+    await page.waitForSelector('.app:not(.maximized)')
+    assert.deepEqual(await position(app, page), { ...workSize, x: 35, y: 20 })
+    console.log('Deck switching kept the current position and restored each size, minimum and maximized state')
+    await clickTray(a.title)
+    const daily = await deckPage(app, a)
+    await clickTray(c.title)
+    const spare = await deckPage(app, c)
+    await minimize(spare)
+    assert.deepEqual(new Set((await boot(page)).open), new Set([a.id, b.id]))
+    await Promise.all([daily.waitForEvent('close'), all(page)])
+    assert.deepEqual(new Set((await snapshot()).open), new Set([a.id, b.id]))
+    await clickTray('設定')
+    const settings = await panelWindow(app, 'settings')
+    assert.deepEqual((await boot(settings)).open, [])
+    await close(settings)
+    await clickTray()
+    const restored = await deckPage(app, b)
+    const other = await deckPage(app, a)
+    assert.deepEqual(new Set((await boot(other)).open), new Set([a.id, b.id]))
+    await minimize(restored)
+    await all(other)
+    await clickTray()
+    const last = await deckPage(app, a)
+    assert.deepEqual((await boot(last)).open, [a.id])
+    await minimize(last)
+    await clickTray(b.title)
+    assert.deepEqual((await boot(await deckPage(app, b))).open, [b.id])
+    console.log(
+      'Tray residency, native menu order, settings without decks, individual and exact group restore passed',
     )
   } finally {
     await app.close()

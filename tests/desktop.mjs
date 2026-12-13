@@ -221,8 +221,24 @@ try {
   assert.equal(await home.evaluate((el) => el.getBoundingClientRect().left), left)
   await page.locator('.drawer-brand').hover()
   await snap('preview')
+  await page.locator('.deck-select').click()
+  await page.locator('.drawer-brand').click({ position: { x: 60, y: 15 } })
+  // A blank click moves focus off the deck button. Wait past the hide delay
+  // while still inside, then measure from the actual pointer exit.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 420)))
+  await page.locator('#navigation').waitFor()
+  await page.locator('.drawer-zone').evaluate((zone) => {
+    zone.addEventListener(
+      'pointerleave',
+      () => {
+        window.leftSidebar = performance.now()
+      },
+      { once: true },
+    )
+  })
   await page.mouse.move(660, 350)
   await page.waitForSelector('#navigation', { state: 'detached' })
+  assert.ok(await page.evaluate(() => performance.now() - window.leftSidebar >= 250))
   await page.locator('.drawer-edge').hover()
   await click('サイドバーを固定')
   await page.mouse.move(660, 350)
@@ -406,8 +422,10 @@ try {
   await snap('navigation')
   await page.locator('.deck-select').click()
   assert.equal(await page.locator('dialog').count(), 0)
-  await click('デッキの管理')
-  await (await panelWindow(app, 'decks')).getByPlaceholder('デッキ名').fill('仕事')
+  assert.equal(await page.getByRole('button', { name: 'デッキの管理' }).count(), 0)
+  await click('設定')
+  await panelClick(app, 'デッキの管理', 'settings')
+  await (await panelWindow(app, 'settings')).getByPlaceholder('デッキ名').fill('仕事')
   await closePanel(app, '作成')
   await columns.first().waitFor({ state: 'detached' })
   assert.equal(await columns.count(), 0)
