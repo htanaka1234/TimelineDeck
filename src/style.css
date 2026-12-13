@@ -205,18 +205,30 @@ aside button {
   gap: 4px;
 }
 .drawer-brand {
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line);
+  flex: 0 0 32px;
 }
-.drawer-brand button:first-child,
+.drawer-brand img {
+  margin-inline: 4px auto;
+}
+aside.narrow .drawer-brand img {
+  margin-inline: auto;
+}
+.drawer-brand .icon[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
 .drawer-tools button:first-child {
   flex: 1;
 }
-.drawer-brand button:first-child {
+.drawer-deck {
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.drawer-deck button {
+  width: 100%;
   color: var(--text);
   font-weight: 650;
-  gap: 4px;
-  padding-inline: 5px;
+  padding-inline: 7px;
 }
 aside.narrow button {
   padding-inline: 0;
@@ -225,7 +237,7 @@ aside.narrow button {
 aside.narrow .rail-nav {
   scrollbar-width: none;
 }
-.deck-select[aria-expanded='true'] svg {
+.deck-select[aria-expanded='true'] .lucide-chevron-down {
   transform: rotate(180deg);
 }
 aside .icon {

@@ -17,7 +17,6 @@ import {
   Minus,
   Minimize2,
   Pause,
-  PanelLeftClose,
   Pin,
   Plus,
   RefreshCw,
@@ -228,7 +227,8 @@ function App({ boot }: { boot: Boot }) {
   const [focus, setFocus] = useState('')
   const [expanded, setExpanded] = useState('')
   const sidebar = !!state.prefs.pinSidebar
-  const compact = sidebar && !!state.prefs.narrowSidebar
+  const preferNarrow = !!state.prefs.narrowSidebar
+  const compact = sidebar && preferNarrow
   const [preview, setPreview] = useState(false)
   const narrow = compact && !preview
   const [navigation, setNavigation] = useState<'columns' | 'add' | 'decks'>('columns')
@@ -239,11 +239,13 @@ function App({ boot }: { boot: Boot }) {
   useEffect(() => {
     setPreview(false)
   }, [panels.length])
-  function setSidebar(pinSidebar: boolean, narrowSidebar = state.prefs.narrowSidebar) {
-    setPreview(false)
+  function setSidebar(pinSidebar: boolean, narrowSidebar = preferNarrow) {
     setState((s) => ({ ...s, prefs: { ...s.prefs, pinSidebar, narrowSidebar } }))
   }
-  const toggleSidebar = () => setSidebar(!sidebar)
+  function toggleSidebar() {
+    setPreview(false)
+    setSidebar(!sidebar)
+  }
   const [revealed, setRevealed] = useState(true)
   const [postMenuOpen, setPostMenuOpen] = useState(false)
   const [maximized, setMaximized] = useState(false)
@@ -1592,6 +1594,42 @@ function App({ boot }: { boot: Boot }) {
               aria-label={t('サイドバー', 'Sidebar')}
             >
               <div className="drawer-brand">
+                <img src="mark-64.png" width={24} height={24} alt="TimelineDeck" draggable={false} />
+                {!narrow && (
+                  <>
+                    <IconButton
+                      icon={Pin}
+                      aria-pressed={sidebar}
+                      aria-keyshortcuts="F9"
+                      size={16}
+                      label={
+                        sidebar
+                          ? t('サイドバーを自動的に隠す', 'Auto-hide sidebar')
+                          : t('サイドバーを固定', 'Pin sidebar')
+                      }
+                      onClick={() => {
+                        // A hover preview stays wide until the pointer leaves. Pinning keeps the chosen width.
+                        setPreview(sidebar || preferNarrow)
+                        setSidebar(!sidebar)
+                      }}
+                    />
+                    <IconButton
+                      icon={preferNarrow ? ChevronsRight : ChevronsLeft}
+                      size={17}
+                      label={
+                        preferNarrow
+                          ? t('ワイド表示に固定', 'Keep sidebar wide')
+                          : t('アイコン表示に切り替え', 'Show icons only')
+                      }
+                      onClick={() => {
+                        setPreview(false)
+                        setSidebar(true, !preferNarrow)
+                      }}
+                    />
+                  </>
+                )}
+              </div>
+              <div className="drawer-deck">
                 {navigation === 'add' ? (
                   <button onClick={() => setNavigation('columns')}>
                     <ArrowLeft size={16} />
@@ -1608,38 +1646,14 @@ function App({ boot }: { boot: Boot }) {
                       setNavigation(navigation === 'decks' ? 'columns' : 'decks')
                     }}
                   >
-                    {narrow ? (
-                      <Layers size={18} />
-                    ) : (
+                    <Layers size={18} />
+                    {!narrow && (
                       <>
                         <span>{deckTitle}</span>
                         <ChevronDown size={16} />
                       </>
                     )}
                   </button>
-                )}
-                {!narrow && (
-                  <>
-                    <IconButton
-                      icon={compact ? ChevronsRight : ChevronsLeft}
-                      size={17}
-                      label={
-                        compact
-                          ? t('ワイド表示に固定', 'Keep sidebar wide')
-                          : t('アイコン表示に切り替え', 'Show icons only')
-                      }
-                      onClick={() => setSidebar(true, !compact)}
-                    />
-                    <IconButton
-                      icon={sidebar ? PanelLeftClose : Pin}
-                      aria-keyshortcuts="F9"
-                      size={16}
-                      label={
-                        sidebar ? t('サイドバーを閉じる', 'Close sidebar') : t('サイドバーを固定', 'Pin sidebar')
-                      }
-                      onClick={() => (sidebar ? setSidebar(false) : setSidebar(true, false))}
-                    />
-                  </>
                 )}
               </div>
               {navigation === 'decks' ? (
