@@ -20,10 +20,23 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { demo, snoozeTopics, type Topic, type Column, type Kind, type Profile, type Display } from './model'
+import {
+  demo,
+  snoozeTopics,
+  type Topic,
+  type Column,
+  type Kind,
+  type Profile,
+  type Display,
+  type BrowserChoice,
+} from './model'
 import { allPosts, filterNames, type FilterField, type TimelineFilter } from './filters'
 
-export const UiContext = createContext<{ en: boolean; avatars?: Record<string, string>; edge?: string[] }>({
+export const UiContext = createContext<{
+  en: boolean
+  avatars?: Record<string, string>
+  browsers?: BrowserChoice[]
+}>({
   en: false,
 })
 export const useText = () => {
@@ -539,25 +552,64 @@ export function BrowserSelect({
   inherit?: boolean
 }) {
   const t = useText()
-  const { edge = [] } = useContext(UiContext)
+  const { browsers } = useContext(UiContext)
+  const [failed, setFailed] = useState(false)
+  const selected = browsers?.find((b) => b.id === value)
+  const name = t('ブラウザー', 'Browser')
+  const browse = async () => {
+    setFailed(false)
+    try {
+      const id = await window.deck.pickBrowser()
+      if (id) change(id)
+    } catch {
+      setFailed(true)
+    }
+  }
   return (
-    <label className="line">
-      {t('ブラウザー', 'Browser')}
-      <select value={value ?? 'inherit'} onChange={(e) => change(e.target.value)}>
-        {inherit && <option value="inherit">{t('既定（全般の設定）', 'Default (General)')}</option>}
-        <option value="">{t('システム既定', 'System default')}</option>
-        {value && !edge.includes(value) && (
-          <option value={value} disabled>
-            Edge · {value} {t('（利用不可）', '(unavailable)')}
-          </option>
+    <div className="line browser-choice">
+      <span>{name}</span>
+      <div>
+        <div className="row">
+          <select
+            aria-label={name}
+            title={selected?.path}
+            value={value ?? 'inherit'}
+            onChange={(e) => {
+              setFailed(false)
+              change(e.target.value)
+            }}
+          >
+            {inherit && <option value="inherit">{t('既定（全般の設定）', 'Default (General)')}</option>}
+            <option value="">{t('システム既定', 'System default')}</option>
+            {value && !selected && (
+              <option value={value} disabled>
+                {t('利用不可（システム既定を使用）', 'Unavailable (using system default)')}
+              </option>
+            )}
+            {browsers?.map((b) => (
+              <option key={b.id} value={b.id} title={b.path}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          {browsers && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={browse}
+              title={t('ブラウザーの実行ファイルを選択', 'Choose a browser executable')}
+            >
+              {t('参照…', 'Browse…')}
+            </button>
+          )}
+        </div>
+        {failed && (
+          <small role="alert">
+            {t('ブラウザーの実行ファイルを登録できませんでした。', 'Could not register this browser executable.')}
+          </small>
         )}
-        {edge.map((k) => (
-          <option key={k} value={k}>
-            Edge · {k}
-          </option>
-        ))}
-      </select>
-    </label>
+      </div>
+    </div>
   )
 }
 

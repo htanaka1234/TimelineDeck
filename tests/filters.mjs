@@ -2,6 +2,7 @@ import { _electron } from 'playwright-core'
 import { mkdtemp } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
 import { id, initialState, register, makeColumn, defaults } from '../src/model.ts'
 import { paintHiddenWindow, panelWindow, closePanel, setIdleSeconds, until } from './windows.mjs'
 
@@ -35,11 +36,17 @@ try {
       new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><main>' + body + '</main></html>', {
         headers: { 'content-type': 'text/html' },
       })
-    session.fromPartition('persist:deck-' + profile).protocol.handle('https', (req) => {
+    session.fromPartition('persist:deck-' + profile).protocol.handle('https', async (req) => {
       const url = new URL(req.url)
       if (url.origin !== 'https://x.com') return new Response('', { status: 403 })
       if (url.pathname.endsWith('/about')) {
         globalThis.about.push(url.pathname)
+        if (globalThis.hold) {
+          await new Promise((resolve) => {
+            globalThis.hold[url.pathname.split('/')[1]] = resolve
+          })
+          if (url.pathname !== '/skip/about') return html('<div>Account based in</div><div>Japan</div>')
+        }
         return html(
           url.pathname === '/fuji/about'
             ? '<h2>このアカウントについて</h2><div>アカウントの所在地</div><div>Japan</div><div>接続元</div><div>United States</div>'
@@ -59,6 +66,30 @@ try {
         '">Post ' +
         n +
         '</div></article></div>'
+      if (globalThis.hold && url.pathname === '/home') {
+        const first = globalThis.reload ? post('fresh', 'ja', 6) : post('skip', 'ja', 5)
+        return html(
+          '<style>body{margin:0;height:3000px;overflow-anchor:none} main{height:240px;overflow:auto} article{height:300px}</style>' +
+            first +
+            post('fuji', 'ja', 1) +
+            post('below', 'ja', 7) +
+            `<script>
+          window.notice=()=>{
+            const button=document.createElement('button')
+            button.textContent='1 件のポストを表示'
+            button.onclick=()=>{
+              button.remove()
+              document.querySelector('main').insertAdjacentHTML('afterbegin','${post('latest', 'ja', 8)}')
+              document.querySelector('main').scrollTop=85
+              scrollTo(0,312)
+            }
+            document.querySelector('main').prepend(button)
+          }
+          document.querySelector('main').scrollTop=115
+          scrollTo(0,256)
+          </script>`,
+        )
+      }
       return html(post('fuji', 'ja', 1) + post('city', 'ja', 2) + post('other', 'en', 3) + post('fuji', 'ja', 4))
     })
   }, account.id)
@@ -153,6 +184,56 @@ try {
   console.log(
     'Region and post language filters, shared lookups, defaults, open editor and all-deck overwrite passed',
   )
+  await closePanel(app, '閉じる', 'settings')
+  // Delay the first author even though a later match is already cached.
+  const home = makeColumn(account, 'home', { ...defaults, refreshSeconds: 60, filter: defaultsAfter })
+  deck.columns = [home]
+  await app.evaluate(() => {
+    globalThis.hold = {}
+  })
+  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  await page.reload()
+  await page.waitForSelector('#web-' + home.id)
+  const waiting = (handle) =>
+    until(() => app.evaluate((_, h) => !!globalThis.hold[h], handle), 'Missing lookup for ' + handle, 20000)
+  const release = (handle) => app.evaluate((_, h) => globalThis.hold[h](), handle)
+  const frame = (command = '') =>
+    app.evaluate(async (_, command) => {
+      const host = globalThis.testDeck.contentView.children.find(
+        (v) =>
+          v.getVisible() && v.getBounds().x >= 0 && v.children[0]?.webContents.getURL() === 'https://x.com/home',
+      )
+      if (!host) return null
+      return host.children[0].webContents.executeJavaScript(
+        command ||
+          `[scrollY,document.querySelector('main').scrollTop,[...document.querySelectorAll('article')].find(el=>el.checkVisibility())?.id]`,
+      )
+    }, command)
+  const atTop = (id) =>
+    until(async () => (await frame())?.join() === '0,0,' + id, 'Expected ' + id + ' at the top')
+  await waiting('skip')
+  assert.equal(await frame(), null)
+  await release('skip')
+  await waiting('below')
+  await atTop('p1')
+  await release('below')
+  await app.evaluate(() => {
+    globalThis.reload = true
+  })
+  await page.evaluate((key) => window.deck.command(key, 'reload'), home.id)
+  await waiting('fresh')
+  assert.deepEqual(await frame(), [0, 0, 'p1'])
+  await release('fresh')
+  await atTop('p6')
+  await frame('notice()')
+  await waiting('latest')
+  // Exceed the normal four-second compositor watchdog.
+  await wait(4500)
+  assert.equal(await frame(), null)
+  assert.equal(await page.locator('.refresh-still').count(), 1)
+  await release('latest')
+  await atTop('p8')
+  console.log('Filtered startup, hidden reload and delayed automatic update revealed the first match at the top')
 } finally {
   await app.close()
 }

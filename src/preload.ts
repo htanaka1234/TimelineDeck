@@ -51,6 +51,7 @@ const api = {
   onPosts: latest<Post[]>('posts'),
   pickSettings: (): Promise<RestorePreview | 'invalid' | null> => ipcRenderer.invoke('pick-settings'),
   pickDirectory: (): Promise<string | null> => ipcRenderer.invoke('pick-directory'),
+  pickBrowser: (): Promise<string | null> => ipcRenderer.invoke('pick-browser'),
   applyStorage: (paths: StoragePaths, restore?: string): Promise<boolean> =>
     ipcRenderer.invoke('apply-storage', paths, restore),
   sync: (layout: Layout) => ipcRenderer.send('sync', layout),

@@ -3,6 +3,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
+import { Browsers } from './browsers'
 import {
   initialState,
   webUrl,
@@ -71,29 +72,23 @@ function readState() {
   }
   return initialState()
 }
-function edgeInfo() {
-  const exe = ['PROGRAMFILES(X86)', 'PROGRAMFILES', 'LOCALAPPDATA']
-    .map((k) => path.join(process.env[k] || '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
-    .find((f) => path.isAbsolute(f) && fs.existsSync(f))
-  if (!exe) return { exe, profiles: [] }
-  const dir = path.join(process.env.LOCALAPPDATA!, 'Microsoft', 'Edge', 'User Data')
-  const profiles = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^(Default|Profile \d+)$/.test(f)) : []
-  return { exe, profiles: profiles.length ? profiles : ['Default'] }
-}
-const edge: { exe?: string; profiles: string[] } = isWin ? edgeInfo() : { exe: undefined, profiles: [] }
+const browsers = new Browsers(configDir, app.isPackaged)
 async function open(url: string, profile?: string) {
   const u = webUrl(url)
   if (!u) return false
   try {
-    const browser = browserFor(state, profile)
-    if (edge.exe && edge.profiles.includes(browser)) {
-      const child = spawn(edge.exe, ['--profile-directory=' + browser, u.href], {
+    const browser = browsers.resolve(browserFor(state, profile))
+    if (browser) {
+      const child = spawn(browser.path, [...browser.args, u.href], {
         shell: false,
         detached: true,
         stdio: 'ignore',
         windowsHide: true,
       })
-      child.on('error', () => {})
+      await new Promise<void>((resolve, reject) => {
+        child.once('spawn', resolve)
+        child.once('error', reject)
+      })
       child.unref()
     } else await shell.openExternal(u.href)
     return true
@@ -238,7 +233,7 @@ async function launch() {
       version: app.getVersion(),
       arch: process.arch,
       electron: process.versions.electron,
-      edge: edge.profiles,
+      browsers: isWin ? browsers.choices() : undefined,
       feed: (!!feed && app.isPackaged) || portable,
       winget,
       repository,
@@ -267,6 +262,19 @@ async function launch() {
     } catch {
       return 'invalid'
     }
+  })
+  handle('pick-browser', async ({ win }) => {
+    if (!isWin || !desktop) return null
+    const chosen = await dialog.showOpenDialog(win, {
+      title: english() ? 'Choose a browser executable' : 'ブラウザーの実行ファイルを選択',
+      properties: ['openFile'],
+      filters: [{ name: english() ? 'Browser' : 'ブラウザー', extensions: ['exe'] }],
+    })
+    if (chosen.canceled) return null
+    const id = browsers.select(chosen.filePaths[0])
+    if (!id) throw Error('Invalid browser')
+    desktop.signal({ type: 'browsers', key: '', value: JSON.stringify(browsers.choices()) })
+    return id
   })
   handle('pick-directory', async ({ win }) => {
     const selected = await dialog.showOpenDialog(win, {

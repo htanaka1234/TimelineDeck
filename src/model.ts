@@ -53,6 +53,9 @@ export interface Display {
   header: boolean
   refreshSeconds: number
 }
+export function filtersPosts(display: Display, hideAds: boolean) {
+  return !!(hideAds || display.filter?.regions.length || display.filter?.languages.length)
+}
 export interface Column extends Display {
   id: string
   profile: string
@@ -382,6 +385,7 @@ export type RestorePreview = {
   decks: number
   storage: StoragePaths
 }
+export type BrowserChoice = { id: string; name: string; path: string }
 export type Info = {
   version: string
   electron: string
@@ -394,7 +398,7 @@ export type Info = {
   storage: StoragePaths
   setup: boolean
   storageError: boolean
-  edge: string[]
+  browsers?: BrowserChoice[]
   feed: boolean
   winget: boolean
   repository?: string

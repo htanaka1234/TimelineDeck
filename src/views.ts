@@ -14,6 +14,7 @@ import {
 import path from 'node:path'
 import {
   atBase,
+  filtersPosts,
   followsTimeline,
   isHandle,
   kindOf,
@@ -52,6 +53,7 @@ type Pane = {
   swap?: NodeJS.Timeout
   viewer?: boolean
   rendered?: boolean
+  initial?: boolean
   timeout?: NodeJS.Timeout
   clock: RefreshClock
   lastTimer?: string
@@ -256,16 +258,31 @@ export class Views {
     )
   }
   guest(e: Electron.IpcMainEvent, type: string, value: string | PostMenuTarget) {
-    if (type === 'rendered' && e.senderFrame === e.sender.mainFrame && isXPage(e.sender.getURL())) {
-      const incoming = [...this.pending.values()].find((p) => p.view.webContents === e.sender)
-      if (incoming) {
-        incoming.rendered = true
-        this.finishReload(incoming.spec.key)
+    const pane = this.sessions.owners.get(e.sender.id)?.pane
+    if (!pane || e.senderFrame !== e.sender.mainFrame || !isXPage(e.sender.getURL())) return
+    const key = pane.spec.key
+    const staging = this.pending.get(key) === pane
+    if (type === 'rendered') {
+      if (staging) {
+        pane.rendered = value === '1'
+        this.finishReload(key)
+      } else if (pane.initial && value === '1') {
+        pane.initial = false
+        this.position(pane)
+        this.configure()
       }
       return
     }
-    const pane = this.find(e.sender)
-    if (!pane || e.senderFrame !== e.sender.mainFrame || !isXPage(e.sender.getURL())) return
+    if (type === 'region-requests') {
+      if (typeof value === 'string' && value.length <= 8192 && this.canLookupRegions(pane)) {
+        try {
+          this.sessions.regions.watch(e.sender, pane.spec.profile, JSON.parse(value))
+        } catch {}
+      }
+      return
+    }
+    // A replacement page can prepare its rows, but cannot act on the current column.
+    if (this.panes.get(key) !== pane) return
     if (type === 'post-menu') {
       if (
         value &&
@@ -278,14 +295,6 @@ export class Views {
       return
     }
     if (typeof value !== 'string' || value.length > 8192) return
-    if (type === 'region-requests') {
-      if (this.canLookupRegions(pane)) {
-        try {
-          this.sessions.regions.watch(e.sender, pane.spec.profile, JSON.parse(value))
-        } catch {}
-      }
-      return
-    }
     if (type === 'snooze-change' && pane.spec.snoozedTopics?.length)
       this.sessions.snoozes.recheck(pane.spec.profile)
     else if (type === 'refresh-tick') this.refreshTick(pane, value)
@@ -306,6 +315,7 @@ export class Views {
       if (value === 'home' || value === 'notice' || value === 'capture' || value === 'short' || value === 'tab')
         void this.captureTimeline(pane, value)
       else if (value === 'ready') this.beginRefresh(pane)
+      else if (value === 'filtering' && pane.refresh?.phase === 'settle') pane.refresh.timer.refresh()
       else if (value === 'done') this.uncover(pane)
     } else if (type === 'reading') {
       if (pane.refresh) this.stopRefresh(pane)
@@ -561,6 +571,7 @@ export class Views {
       failed: false,
       ready: false,
       composerSeen: false,
+      initial: !current && spec.mode === 'column' && filtersPosts(spec.display, !!this.layout?.prefs.hideAds),
       operation: defaultOperation(spec.url),
       missedUpdates: 0,
       clock: new RefreshClock(),
@@ -951,15 +962,17 @@ export class Views {
   }
   private canLookupRegions(p: Pane) {
     const { mode, display, expanded, key } = p.spec
+    const visible = this.panes.get(key)
     return (
       mode === 'column' &&
       (display.filter?.showRegion || !!display.filter?.regions.length) &&
       !this.updatesPaused &&
-      p.host.getVisible() &&
+      !!visible?.host.getVisible() &&
+      !visible.viewer &&
       !p.viewer &&
       !expanded &&
       !p.failed &&
-      this.panes.get(key) === p
+      (visible === p || (this.pending.get(key) === p && !!display.filter?.regions.length))
     )
   }
   private configure() {
@@ -990,6 +1003,7 @@ export class Views {
         busy: paused || this.pending.has(spec.key),
         paused: this.updatesPaused,
         visible: p.host.getVisible(),
+        initial: !!p.initial,
         staging: this.pending.get(spec.key) === p,
         watchNotifications: spec.mode === 'column' && this.layout.watched.has(spec.profile),
       }
@@ -1018,7 +1032,7 @@ export class Views {
       return
     }
     // Preserve X's viewport and visibility while the shell shows the captured frame.
-    const parked = p.refresh && !['capture', 'check'].includes(p.refresh.phase)
+    const parked = p.initial || (p.refresh && !['capture', 'check'].includes(p.refresh.phase))
     p.host.setBounds({ x: parked ? -visible : left, y: top, width: visible, height: bottom - top })
     p.view.setBounds({ x: b.x - left, y: b.y - top, width: b.width, height: b.height })
     p.host.setVisible(this.panes.get(p.spec.key) === p)

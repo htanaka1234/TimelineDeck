@@ -4,7 +4,7 @@ import { PNG } from 'pngjs'
 import pngToIco from 'png-to-ico'
 
 await mkdir('dist', { recursive: true })
-const notices = [await readFile('NOTICE.txt', 'utf8')]
+const notices = ['TimelineDeck\n' + (await readFile('LICENSE', 'utf8')), await readFile('NOTICE.txt', 'utf8')]
 notices.push('Koffi\n' + (await readFile('node_modules/koffi/LICENSE.txt', 'utf8')))
 for (const pkg of ['electron', 'react', 'react-dom', 'scheduler', 'lucide-react', 'yauzl', 'pend']) {
   notices.push(pkg + '\n' + (await readFile('node_modules/' + pkg + '/LICENSE', 'utf8')))

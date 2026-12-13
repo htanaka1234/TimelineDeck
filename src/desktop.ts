@@ -18,6 +18,7 @@ export interface Surface {
   panel?: Panel
   views?: Views
   warm?: boolean
+  closingTogether?: boolean
   menu?: Electron.Point
 }
 
@@ -102,7 +103,7 @@ export class Desktop {
             if (settings) this.raise(settings.win)
             else void this.panel(this.current(), { mode: 'settings', page: 0 })
           },
-          () => this.activate(),
+          () => this.activate(true),
         )
         this.tray.update(this.state)
       } catch (error) {
@@ -161,7 +162,9 @@ export class Desktop {
     } else {
       if (!this.quitting) {
         if (!win.isDestroyed()) this.positions.remember(deck, placement!.position())
-        if (this.decks.size === 1 && !this.parked.length) this.parked = [deck]
+        // A minimize or native close replaces the previous single restore
+        // target. Never restore a deleted deck or overwrite a group close.
+        if (!surface.closingTogether && this.state.decks.some((d) => d.id === deck)) this.parked = [deck]
       }
       this.decks.delete(deck)
       if (!this.quitting) {
@@ -211,14 +214,15 @@ export class Desktop {
   private current() {
     return this.decks.get(this.state.active) ?? this.decks.values().next().value
   }
-  activate() {
+  activate(fromTray = false) {
     if (this.quitting) return
-    const ids = this.parked.splice(0)
-    if (!ids.length) {
+    if (!this.parked.length || (this.decks.size && !fromTray)) {
       const target = this.current()
       if (target) this.raise(target.win)
       return
     }
+    const ids = this.decks.size ? this.parked.slice(-1) : this.parked
+    this.parked = []
     for (const id of ids) void this.navigate(undefined, id, true)
   }
   closeDecks() {
@@ -226,14 +230,15 @@ export class Desktop {
     this.parked = all
       .filter(({ win }) => !win.isMinimized() && (this.test || win.isVisible()))
       .map(({ deck }) => deck)
-    for (const { win } of all) win.close()
+    for (const surface of all) {
+      surface.closingTogether = true
+      surface.win.close()
+    }
   }
   minimize(surface: Surface) {
     const other = [...this.decks.values()].find(
       ({ win }) => win !== surface.win && win.isVisible() && !win.isMinimized(),
     )
-    if (this.decks.size === 1) this.parked = [surface.deck]
-    else this.parked = this.parked.filter((id) => id !== surface.deck)
     if (process.platform === 'win32' && this.tray && surface.win.isVisible()) {
       try {
         const target = other?.win.getContentBounds()
@@ -288,6 +293,7 @@ export class Desktop {
     }
   }
   private bind(surface: Surface, id: string) {
+    this.parked = this.parked.filter((key) => key !== id)
     const current = surface.placement!.position()
     this.positions.remember(surface.deck, current)
     this.decks.delete(surface.deck)
@@ -304,6 +310,7 @@ export class Desktop {
     if (existing) return this.raise(existing.win)
     const current = sender && this.decks.get(sender.deck)
     if (separate || !current) {
+      this.parked = this.parked.filter((key) => key !== id)
       const loading = this.createDeck(id, sender?.win)
       this.publish()
       await loading

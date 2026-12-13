@@ -811,8 +811,8 @@ export function Settings({
             </div>
             <p>
               {t(
-                'X公式Webサイトをマルチカラムで閲覧・管理するためのデスクトップアプリ',
-                'A desktop app for browsing and managing the official X website in multiple columns.',
+                'X公式Webサイトのタイムラインを複数のカラムに並べて読めます。シンプルな画面構成で情報密度を高め、用途別のデッキを複数のウィンドウで同時に閲覧・管理できます。',
+                'Read timelines from the official X website side by side. A simple layout leaves more room for posts. Organize columns into decks and manage several decks in separate windows.',
               )}
             </p>
             <p className="hint">
@@ -871,6 +871,7 @@ export function Settings({
             <button className="link" onClick={() => tool('notices')}>
               {t('ライセンスと謝辞', 'Licenses and credits')}
             </button>
+            <small>TimelineDeck · MIT License © 2026 htanaka1234</small>
             <small>Electron · React · Lucide · Unsplash</small>
           </>
         )}

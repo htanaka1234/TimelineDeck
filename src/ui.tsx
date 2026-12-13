@@ -221,6 +221,7 @@ function App({ boot }: { boot: Boot }) {
   const deck = state.decks.find((d) => d.id === state.active)!
   const { pinSidebar: pinned, narrowSidebar: preferNarrow } = deckOptions(deck, state.prefs)
   const [avatars, setAvatars] = useState(boot.avatars)
+  const [browsers, setBrowsers] = useState(info.browsers)
   const [posts, setPosts] = useState(boot.demoPosts)
   const [pages, setPages] = useState<Record<string, Page>>({})
   const [focus, setFocus] = useState('')
@@ -820,6 +821,7 @@ function App({ boot }: { boot: Boot }) {
       } else if (toolbar || (!drag && !scrollX.current?.dragging)) hoverToolbar()
     } else if (type === 'post-menu') setPostMenuOpen(value === '1')
     else if (type === 'theme') setDark(value === 'dark')
+    else if (type === 'browsers') setBrowsers(JSON.parse(value))
     else if (type === 'idle') setIdle(value === '1')
     else if (type === 'maximized') setMaximized(value === '1')
     else if (type === 'reloadFailed')
@@ -1516,13 +1518,13 @@ function App({ boot }: { boot: Boot }) {
   )
   if (panel)
     return (
-      <UiContext.Provider value={{ en, avatars, edge: info.edge }}>
+      <UiContext.Provider value={{ en, avatars, browsers }}>
         {renderPanel(panel)}
         {message}
       </UiContext.Provider>
     )
   return (
-    <UiContext.Provider value={{ en, avatars, edge: info.edge }}>
+    <UiContext.Provider value={{ en, avatars, browsers }}>
       <div
         className={[
           'app',

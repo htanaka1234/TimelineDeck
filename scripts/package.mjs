@@ -3,9 +3,8 @@ import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-const { name, version, description, productName, devDependencies, repository, updateFeed, wingetId } = JSON.parse(
-  await readFile('package.json'),
-)
+const { name, version, description, license, productName, devDependencies, repository, updateFeed, wingetId } =
+  JSON.parse(await readFile('package.json'))
 // Windows executable resources only accept four integers. Keep the full SemVer in the app and installer.
 const release = /^(\d+\.\d+\.\d+)(?:-alpha\.([1-9]\d*)(?:\.(\d)(?:\.?(\d))?)?)?$/.exec(version)
 if (!release) throw Error('Expected a release or alpha version.')
@@ -15,7 +14,17 @@ const revision = Number(alpha + minor + hotfix)
 if (revision > 65535) throw Error('Alpha revision exceeds the Windows version range.')
 await writeFile(
   'dist/package.json',
-  JSON.stringify({ name, version, description, productName, repository, updateFeed, wingetId, main: 'main.cjs' }),
+  JSON.stringify({
+    name,
+    version,
+    description,
+    license,
+    productName,
+    repository,
+    updateFeed,
+    wingetId,
+    main: 'main.cjs',
+  }),
 )
 const arch = process.argv[2] || process.arch
 if (!['x64', 'arm64'].includes(arch)) throw Error('Expected x64 or arm64')

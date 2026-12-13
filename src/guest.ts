@@ -2,6 +2,7 @@
 import { ipcRenderer as ipc } from 'electron'
 import {
   atBase,
+  filtersPosts,
   followsTimeline,
   hasPageHeader,
   isHandle,
@@ -30,6 +31,7 @@ type Config = Omit<Mount, 'box'> & {
   prefs: Preferences
   busy: boolean
   paused: boolean
+  initial: boolean
   staging: boolean
   watchNotifications: boolean
   lookupRegions: boolean
@@ -288,19 +290,18 @@ function stopNotificationStart() {
   window.removeEventListener('scroll', alignNotifications, true)
 }
 
+function resetList(row?: Element | null) {
+  // A scrollable list can be offset even when the document is at zero.
+  for (let el = row?.parentElement; el && el !== document.scrollingElement; el = el.parentElement) {
+    if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior: 'instant' })
+  }
+}
 // X can restore an offset after a hidden column becomes visible, long after
 // the first row arrived. Keep the initial route at the top until reader input.
 function alignNotifications() {
   if (!notificationStart) return
   if (location.pathname !== notificationStart || config?.expanded || position) return stopNotificationStart()
-  // A scrollable list can be offset even when the document is at zero.
-  for (
-    let el = firstNotification()?.parentElement;
-    el && el !== document.scrollingElement;
-    el = el.parentElement
-  ) {
-    if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior: 'instant' })
-  }
+  resetList(firstNotification())
   if (scrollY > 0) {
     window.scrollTo({ top: 0, behavior: 'instant' })
     scrollbar?.resetAfterRestore()
@@ -309,19 +310,100 @@ function alignNotifications() {
 }
 
 let textFrame = 0
+function layoutText() {
+  textFrame = 0
+  if (!config) return
+  const authors = filterTimeline(
+    config.mode === 'column' ? config.display.filter : undefined,
+    config.prefs.hideAds,
+    config.en,
+  )
+  if (config.lookupRegions) changed('region-requests', JSON.stringify(authors))
+  layoutPostText(!!config.prefs.widePostText)
+  keepPostInPlace()
+}
 function scheduleTextLayout() {
   if (textFrame || !config || !['column', 'search'].includes(config.mode)) return
-  textFrame = requestAnimationFrame(() => {
-    textFrame = 0
-    if (!config) return
-    const authors = filterTimeline(
-      config.mode === 'column' ? config.display.filter : undefined,
-      config.prefs.hideAds,
-      config.en,
+  textFrame = requestAnimationFrame(layoutText)
+}
+
+// A pending author can displace the first matching post. Rows after that
+// post can finish independently. Flush even in a view with suspended frames.
+function headLayout() {
+  if (textFrame) {
+    cancelAnimationFrame(textFrame)
+    layoutText()
+  }
+  const root = get('[data-testid=primaryColumn]') || get('main') || document.body
+  const filtered =
+    config && filtersPosts(config.display, config.prefs.hideAds) && atBase(location.href, config.url)
+  let first: Element | undefined
+  for (const post of root.querySelectorAll(filtered ? 'article[data-testid=tweet]' : 'article')) {
+    const state = post.closest('[data-deck-filter]')?.getAttribute('data-deck-filter')
+    if (state === 'hide') continue
+    if (state === 'pending') return null
+    if (filtered && !post.getClientRects().length) continue
+    first = post
+    break
+  }
+  if (filtered) resetList(first)
+  const rect = first?.getBoundingClientRect()
+  return [first?.querySelector('time')?.closest('a')?.href, rect?.top, rect?.height].join('|')
+}
+
+function afterPaint(callback: () => void) {
+  // A completely hidden native view can have its animation frames suspended.
+  let fired = false
+  const once = () => {
+    if (fired) return
+    fired = true
+    clearTimeout(timeout)
+    callback()
+  }
+  const timeout = window.setTimeout(once, 300)
+  requestAnimationFrame(() => requestAnimationFrame(once))
+}
+
+let checkingFrame = false
+function prepareFrame() {
+  if (!config || checkingFrame || (config.staging && document.readyState !== 'complete')) return
+  const filtered = filtersPosts(config.display, config.prefs.hideAds) && atBase(location.href, config.url)
+  if (!filtered && last.get('rendered') === '1') return
+  const root = get('[data-testid=primaryColumn]') || get('main') || document.body
+  const timeline = location.pathname === '/home' || !!listId(location.href) || location.pathname === '/search'
+  const result = get(
+    'article, [data-testid=emptyState], [data-testid=empty_state_header_text], [data-testid=UserCell], [data-testid=ListCell]',
+    root,
+  )
+  // A login prompt or error must remain accessible on the initial load.
+  if (!result && (timeline || !root.textContent?.trim() || get('[role=progressbar], [aria-busy=true]', root))) {
+    if (
+      !config.initial ||
+      (filtered &&
+        !get(
+          '[role=alert], [role=dialog], [data-testid=loginButton], [data-testid=error-detail], [data-testid=retry]',
+        ))
     )
-    if (config.lookupRegions) changed('region-requests', JSON.stringify(authors))
-    layoutPostText(!!config?.prefs.widePostText)
-    keepPostInPlace()
+      return
+  }
+  if (config.staging && last.get('rendered') !== '1') applyDisplay()
+  if (filtered) showTop()
+  const head = headLayout()
+  if (head === null) {
+    changed('rendered', '0')
+    return
+  }
+  checkingFrame = true
+  afterPaint(() => {
+    checkingFrame = false
+    if (!config?.initial && !config?.staging) return
+    if (head !== headLayout() || (filtered && scrollY)) {
+      changed('rendered', '0')
+      schedule()
+      return
+    }
+    if (filtered) followBatch()
+    changed('rendered', '1')
   })
 }
 
@@ -469,30 +551,7 @@ function scan() {
   // Virtualized rows may have had no size on their first animation frame.
   if (prefs.widePostText && (mode === 'column' || mode === 'search')) layoutPostText(true)
   alignNotifications()
-  if (config.staging) {
-    // The load event can precede the first timeline response on X.
-    if (document.readyState !== 'complete' || last.has('rendered')) return
-    const root = get('[data-testid=primaryColumn]') || get('main') || document.body
-    const timeline = location.pathname === '/home' || !!listId(location.href) || location.pathname === '/search'
-    const result = get(
-      'article, [data-testid=emptyState], [data-testid=empty_state_header_text], [data-testid=UserCell], [data-testid=ListCell]',
-      root,
-    )
-    if (!result && (timeline || !root.textContent?.trim() || get('[role=progressbar], [aria-busy=true]', root)))
-      return
-    applyDisplay()
-    last.set('rendered', 'pending')
-    // A completely hidden native view can have its animation frames suspended.
-    const ready = () => changed('rendered', '1')
-    const fallback = window.setTimeout(ready, 500)
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        clearTimeout(fallback)
-        ready()
-      }),
-    )
-    return
-  }
+  if (config.staging || config.initial) return prepareFrame()
   const handle =
     get('a[data-testid=AppTabBar_Profile_Link]')?.getAttribute('href')?.split('/')[1] ||
     get('[data-testid=SideNav_AccountSwitcher_Button]')?.innerText.match(/@(\w+)/)?.[1]
@@ -709,6 +768,8 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
   const version = ++finishVersion
   const active = () => refreshOrigin === saved && version === finishVersion
   const start = performance.now()
+  let deadline = start + 3000
+  let keepAlive = start
   let stableSince = start
   let previous = ''
   const restore = () => {
@@ -738,40 +799,49 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
     const now = performance.now()
     const moved = scrollY !== 0
     restore()
-    if (!cancelled && now - start < 3000 && atBase(location.href, saved.url)) {
+    if (!cancelled && atBase(location.href, saved.url)) {
       // A batch may arrive as a notice while a Home/wheel update is
       // already covered. Apply it before revealing the corrected frame.
       const notice = newPostsButton()
-      if (notice && notice !== lastNotice && timelineAvailable()) {
+      if (now < deadline && notice && notice !== lastNotice && timelineAvailable()) {
         lastNotice = notice
         notice.click()
         stableSince = now
       }
-      const first = get('main article')
-      const rect = first?.getBoundingClientRect()
-      const layout = [
-        first?.querySelector('time')?.closest('a')?.href,
-        rect?.top,
-        rect?.height,
-        document.documentElement.scrollHeight,
-      ].join('|')
+      const head = headLayout()
+      if (head === null) {
+        // A sequence of About lookups can outlast the normal refresh watchdog.
+        if (now >= keepAlive) {
+          send('incremental', 'filtering')
+          keepAlive = now + 1000
+        }
+        deadline = now + 1500
+        stableSince = now
+        window.setTimeout(check, 180)
+        return
+      }
+      const layout = head + '|' + document.documentElement.scrollHeight
       if (moved || layout !== previous) stableSince = now
       previous = layout
-      if (now - start < (waitForLayout ? 1450 : 450) || now - stableSince < 400) {
+      if (now < deadline && (now - start < (waitForLayout ? 1450 : 450) || now - stableSince < 400)) {
         window.setTimeout(check, 65)
         return
       }
     }
     // Allow the corrected frame to reach the compositor before exposing it.
-    const timeout = window.setTimeout(done, 300)
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        clearTimeout(timeout)
-        if (!active()) return
-        if (!cancelled && scrollY !== 0 && performance.now() - start < 3000) check()
-        else done()
-      }),
-    )
+    afterPaint(() => {
+      if (!active()) return
+      if (!cancelled && atBase(location.href, saved.url)) {
+        const head = headLayout()
+        if (
+          head === null ||
+          (performance.now() < deadline &&
+            (scrollY || previous !== head + '|' + document.documentElement.scrollHeight))
+        )
+          return check()
+      }
+      done()
+    })
   }
   check()
 }
@@ -780,6 +850,7 @@ function tick() {
     !config ||
     config.mode !== 'column' ||
     config.paused ||
+    config.initial ||
     config.staging ||
     refreshOrigin ||
     performance.now() < resumeAfter ||
@@ -1076,6 +1147,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
   ipc.on('author-regions', (_, results: Record<string, string>) => {
     receiveRegions(results)
     scheduleTextLayout()
+    if (config?.initial || config?.staging) schedule()
   })
   ipc.on('config', (_, c: Config) => {
     if (!c.lookupRegions) last.delete('region-requests')
