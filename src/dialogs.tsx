@@ -8,6 +8,7 @@ import {
   CopyPlus,
   ImagePlus,
   KeyRound,
+  Layers,
   Mail,
   MessageSquareText,
   Plus,
@@ -345,23 +346,38 @@ export function Setup({
 }: {
   profile: Profile
   defaults?: Profile['filter']
-  done: (profile: Profile, openColumns: boolean) => void
+  done: (profile: Profile, next: 'finish' | 'column' | 'deck') => Promise<void>
   close: () => void
 }) {
   const [p, setP] = useState(profile)
-  const valid = !!p.name.trim() && isHandle(p.handle)
+  const [saving, setSaving] = useState(false)
+  const valid = !saving && !!p.name.trim() && isHandle(p.handle)
+  async function finish(next: 'finish' | 'column' | 'deck') {
+    if (!valid) return
+    setSaving(true)
+    try {
+      await done(p, next)
+    } finally {
+      setSaving(false)
+    }
+  }
   const t = useText()
   return (
     <Modal
       title={t('アカウントの設定', 'Account setup')}
+      className="account-setup"
       close={close}
       footer={
         <>
-          <button className="secondary" disabled={!valid} onClick={() => done(p, true)}>
+          <button className="secondary" disabled={!valid} onClick={() => finish('deck')}>
+            <Layers size={16} />
+            {t('設定を完了してデッキを作成', 'Finish and create a deck')}
+          </button>
+          <button className="secondary" disabled={!valid} onClick={() => finish('column')}>
             <Plus size={16} />
             {t('設定を完了してカラムを追加', 'Finish and add a column')}
           </button>
-          <button className="primary" disabled={!valid} onClick={() => done(p, false)}>
+          <button className="primary" disabled={!valid} onClick={() => finish('finish')}>
             <Check size={16} />
             {t('設定を完了', 'Finish setup')}
           </button>

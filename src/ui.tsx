@@ -1051,9 +1051,10 @@ function App({ boot }: { boot: Boot }) {
             defaults={prefs.defaults.filter}
             profile={{ ...panel.profile, snoozedTopics: prefs.defaultSnoozedTopics }}
             close={close}
-            done={async (p, openColumns) => {
+            done={async (p, next) => {
               if (!(await change({ type: 'register', profile: p }))) return
-              if (openColumns) await window.deck.panel({ mode: 'add', profile: p.id })
+              if (next === 'column') await window.deck.panel({ mode: 'add', profile: p.id })
+              if (next === 'deck') await window.deck.panel({ mode: 'settings', page: 3, newDeckProfile: p.id })
               close()
             }}
           />
@@ -1809,6 +1810,15 @@ function App({ boot }: { boot: Boot }) {
                       </div>
                     )
                   })}
+                  <button
+                    onClick={() => {
+                      setNavigation('columns')
+                      setPanel({ mode: 'settings', page: 3 })
+                    }}
+                  >
+                    <SettingsIcon size={16} />
+                    {t('デッキの管理', 'Manage decks')}
+                  </button>
                   <button onClick={() => window.deck.tools('quit')}>
                     <Power size={16} />
                     {t('TimelineDeck を終了', 'Quit TimelineDeck')}

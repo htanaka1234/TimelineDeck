@@ -66,6 +66,10 @@ try {
         '">Post ' +
         n +
         '</div></article></div>'
+      if (globalThis.waitForHome) {
+        if (url.pathname === '/home') return html('<div role="progressbar">Loading</div>')
+        return html(post('slow', 'ja', 9))
+      }
       if (globalThis.hold && url.pathname === '/home') {
         const first = globalThis.reload ? post('fresh', 'ja', 6) : post('skip', 'ja', 5)
         return html(
@@ -93,6 +97,15 @@ try {
       return html(post('fuji', 'ja', 1) + post('city', 'ja', 2) + post('other', 'en', 3) + post('fuji', 'ja', 4))
     })
   }, account.id)
+  // An older install can have a per-host zoom stored in this X session.
+  const originalZoom = await app.evaluate(async ({ session, WebContentsView }, id) => {
+    const probe = new WebContentsView({ webPreferences: { session: session.fromPartition('persist:deck-' + id) } })
+    globalThis.zoomProbe = probe
+    await probe.webContents.loadURL('https://x.com/zoom-test')
+    probe.webContents.setZoomFactor(2.35)
+    return probe.webContents.getZoomFactor()
+  }, account.id)
+  assert.ok(Math.abs(originalZoom - 2.35) < 0.001)
   assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
   await page.reload()
   const posts = (column) =>
@@ -119,9 +132,33 @@ try {
   const check = (section, name) => section.getByRole('checkbox', { name, exact: true }).check()
   await expectPosts(left, all)
   await expectPosts(right, all)
+  const zooms = () =>
+    app.evaluate(() =>
+      globalThis.testDeck.contentView.children
+        .filter((host) => host.getVisible() && host.children[0]?.webContents)
+        .map((host) => Math.round(host.children[0].webContents.getZoomFactor() * 100)),
+    )
+  assert.deepEqual(await zooms(), [100, 100])
   await button(page, '設定').click()
   const settings = await panelWindow(app, 'settings')
   await button(settings, '表示').click()
+  await settings.locator('#page-zoom').fill('85')
+  await until(
+    async () => (await saved()).prefs.pageZoom === 85 && (await zooms()).join() === '85,85',
+    'Page zoom not applied',
+  )
+  await button(settings, '標準に戻す').click()
+  await until(async () => (await zooms()).join() === '100,100', 'Could not reset page zoom')
+  assert.equal(
+    await app.evaluate(() => {
+      const wc = globalThis.zoomProbe.webContents
+      const zoom = wc.getZoomFactor()
+      wc.close()
+      return zoom
+    }),
+    originalZoom,
+  )
+  console.log('Isolated 235% host zoom, live column zoom and reset passed')
   const langs = await choices(settings, 1)
   await check(langs, '日本語')
   await until(
@@ -204,10 +241,18 @@ try {
           v.getVisible() && v.getBounds().x >= 0 && v.children[0]?.webContents.getURL() === 'https://x.com/home',
       )
       if (!host) return null
-      return host.children[0].webContents.executeJavaScript(
-        command ||
-          `[scrollY,document.querySelector('main').scrollTop,[...document.querySelectorAll('article')].find(el=>el.checkVisibility())?.id]`,
-      )
+      const wc = host.children[0].webContents
+      try {
+        return await wc.executeJavaScript(
+          command ||
+            `[scrollY,document.querySelector('main').scrollTop,[...document.querySelectorAll('article')].find(el=>el.checkVisibility())?.id]`,
+        )
+      } catch (error) {
+        // A reload can replace the native view during a read. Poll the
+        // new frame, but never replay an action or ignore a live frame error.
+        if (!command && !globalThis.testDeck.contentView.children.includes(host)) return null
+        throw error
+      }
     }, command)
   const atTop = (id) =>
     until(async () => (await frame())?.join() === '0,0,' + id, 'Expected ' + id + ' at the top')
@@ -234,6 +279,80 @@ try {
   await release('latest')
   await atTop('p8')
   console.log('Filtered startup, hidden reload and delayed automatic update revealed the first match at the top')
+  // Only the bookmarks column needs About data. X may wait for a visible
+  // viewport to mount the timeline, even in a newly created Home column.
+  state.prefs.hideAds = true
+  state.prefs.pageZoom = 90
+  deck.columns = [col('home'), { ...col('bookmarks'), filter: defaultsAfter }]
+  const second = state.decks[1]
+  second.columns = []
+  await app.evaluate(({ session }, other) => {
+    globalThis.waitForHome = true
+    session.fromPartition('persist:deck-' + other).protocol.handle(
+      'https',
+      () =>
+        new Response('<!doctype html><main><div role="progressbar">Loading</div></main>', {
+          headers: { 'content-type': 'text/html' },
+        }),
+    )
+  }, other.id)
+  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  await page.reload()
+  await page.waitForSelector('#web-' + deck.columns[0].id)
+  await page.evaluate((id) => window.deck.navigate(id, true), second.id)
+  const added = makeColumn(other, 'home', defaults)
+  // Playwright reports native X views as windows as well.
+  const otherPage = () => app.windows().find((w) => w !== page && w.url().startsWith('file:'))
+  await until(() => otherPage()?.locator('.app').count(), 'Second deck did not open')
+  assert.ok(
+    await otherPage().evaluate(
+      ([id, column]) => window.deck.change(id, { type: 'add-column', column }),
+      [second.id, added],
+    ),
+  )
+  const homes = (js) =>
+    app.evaluate(
+      ({ BrowserWindow }, js) =>
+        Promise.all(
+          BrowserWindow.getAllWindows().flatMap((w) =>
+            w.contentView.children
+              .filter(
+                (host) =>
+                  host.getVisible() &&
+                  host.getBounds().x >= 0 &&
+                  host.children[0]?.webContents.getURL() === 'https://x.com/home',
+              )
+              .map((host) => {
+                const wc = host.children[0].webContents
+                return wc
+                  .executeJavaScript(js)
+                  .then((visible) => visible && Math.round(wc.getZoomFactor() * 100) === 90)
+              }),
+          ),
+        ),
+      js,
+    )
+  await until(
+    async () =>
+      (await homes('document.querySelector("[role=progressbar]")?.checkVisibility()')).join() === 'true,true',
+    'Ad hiding blocked the initial Home view in an existing or new deck',
+  )
+  await waiting('slow')
+  await homes(`document.querySelector('main').innerHTML =
+    '<style>body{height:3000px;overflow-anchor:none}</style>' +
+    '<div data-testid="placementTracking"><article data-testid="tweet" id="ad">Ad</article></div>' +
+    '<article data-testid="tweet" id="normal">Post</article>'; scrollTo(0, 175)`)
+  await until(
+    async () =>
+      (
+        await homes(
+          'scrollY === 0 && document.querySelector("#normal")?.checkVisibility() && !document.querySelector("#ad")?.checkVisibility()',
+        )
+      ).join() === 'true,true',
+    'Home did not show the first ordinary post while hiding the ad',
+  )
+  await release('slow')
+  console.log('Both decks exposed Home during startup and filtered ads without waiting for the other column')
 } finally {
   await app.close()
 }

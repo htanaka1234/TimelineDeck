@@ -683,7 +683,8 @@ aside button > span:not(.badge, .column-kind) {
 .byline b,
 .handle,
 .quick-results strong,
-.switch-deck span {
+.switch-deck b,
+.deck-target small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1336,6 +1337,9 @@ input[type='number'] {
   font-variant-numeric: tabular-nums;
   color: var(--sub);
 }
+.font-setting .chip {
+  min-width: 7.5em;
+}
 input[type='color'] {
   width: 46px;
   height: 34px;
@@ -1384,7 +1388,7 @@ input[role='switch']:checked:after {
 .chip.on,
 .choice-grid .on,
 .settings nav button.on,
-.switch-deck.on {
+.deck-target.on {
   color: var(--accent);
   background: var(--tint);
   border-color: transparent;
@@ -1477,6 +1481,20 @@ footer > span {
   color: var(--muted);
   font-size: 13px;
 }
+@media (max-width: 620px) {
+  .account-setup footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .account-setup footer button {
+    white-space: normal;
+    padding: 6px;
+  }
+  .account-setup footer .primary {
+    grid-column: 1 / -1;
+  }
+}
 .modal-body {
   padding: 12px 22px 19px;
   overflow: auto;
@@ -1554,8 +1572,7 @@ footer > span {
   gap: 5px;
   padding: 14px 10px;
 }
-.settings nav button,
-.switch-deck {
+.settings nav button {
   justify-content: flex-start;
   gap: 10px;
   padding: 11px 14px;
@@ -1569,28 +1586,80 @@ footer > span {
   gap: 4px;
   padding: 6px 0;
 }
-.manage-deck .switch-deck {
+.deck-target {
+  position: relative;
+  display: flex;
+  align-items: center;
   flex: 1;
   min-width: 0;
-  padding: 8px;
-  text-align: left;
+  gap: 8px;
+  padding: 5px 6px 6px 54px;
+  border-radius: 8px;
 }
-.switch-deck:hover {
+.deck-target:is(:hover, :focus-within) {
   background: var(--over);
 }
-.switch-deck :is(b, small) {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.deck-target.on:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
 }
-.switch-deck small {
+.deck-target :is(small, .icon) {
   color: var(--muted);
+}
+.deck-target.on > .icon,
+.deck-target:is(:hover, :focus-within) > .icon {
+  color: var(--accent);
+}
+.deck-heading {
+  gap: 4px;
+  min-height: 26px;
+}
+.switch-deck {
+  min-width: 0;
+  font-size: 14px;
+}
+.switch-deck .badge {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  translate: 0 -50%;
+}
+/* The deck name also covers the avatar, account and whitespace. Keep
+   the two independent actions above it, with their own keyboard focus. */
+.switch-deck::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+.switch-deck:focus-visible {
+  outline: 0;
+}
+.switch-deck:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.deck-target .icon {
+  position: relative;
+}
+.rename-deck {
+  width: 26px;
+  height: 26px;
 }
 .deck-entry {
   width: 100%;
 }
-.settings-body > .deck-entry {
-  margin-top: 16px;
+.deck-create {
+  display: grid;
+  gap: 12px;
+  margin-top: 22px;
+}
+.deck-create h3 {
+  margin: 0;
+}
+.deck-create > .row > span {
+  flex-shrink: 0;
+  color: var(--sub);
+  font-size: 13px;
 }
 .settings-body {
   padding: 23px 24px 32px;

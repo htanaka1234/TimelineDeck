@@ -310,6 +310,7 @@ function alignNotifications() {
 }
 
 let textFrame = 0
+let alignFirstPost = false
 function layoutText() {
   textFrame = 0
   if (!config) return
@@ -320,6 +321,17 @@ function layoutText() {
   )
   if (config.lookupRegions) changed('region-requests', JSON.stringify(authors))
   layoutPostText(!!config.prefs.widePostText)
+  // Local filters run before paint in the live viewport. Align the first
+  // matching row once, without waiting for a stationary X page offscreen.
+  if (alignFirstPost && !config.initial && atBase(location.href, config.url)) {
+    const first = firstPost(true)
+    if (first) {
+      alignFirstPost = false
+      resetList(first)
+      showTop()
+      followBatch()
+    }
+  }
   keepPostInPlace()
 }
 function scheduleTextLayout() {
@@ -328,24 +340,27 @@ function scheduleTextLayout() {
 }
 
 // A pending author can displace the first matching post. Rows after that
-// post can finish independently. Flush even in a view with suspended frames.
-function headLayout() {
-  if (textFrame) {
-    cancelAnimationFrame(textFrame)
-    layoutText()
-  }
+// post can finish independently.
+function firstPost(filtered: boolean): Element | null | undefined {
   const root = get('[data-testid=primaryColumn]') || get('main') || document.body
-  const filtered =
-    config && filtersPosts(config.display, config.prefs.hideAds) && atBase(location.href, config.url)
-  let first: Element | undefined
   for (const post of root.querySelectorAll(filtered ? 'article[data-testid=tweet]' : 'article')) {
     const state = post.closest('[data-deck-filter]')?.getAttribute('data-deck-filter')
     if (state === 'hide') continue
     if (state === 'pending') return null
     if (filtered && !post.getClientRects().length) continue
-    first = post
-    break
+    return post
   }
+}
+function headLayout() {
+  // Flush even in a view with suspended frames.
+  if (textFrame) {
+    cancelAnimationFrame(textFrame)
+    layoutText()
+  }
+  const filtered =
+    !!config && filtersPosts(config.display, config.prefs.hideAds) && atBase(location.href, config.url)
+  const first = firstPost(filtered)
+  if (first === null) return null
   if (filtered) resetList(first)
   const rect = first?.getBoundingClientRect()
   return [first?.querySelector('time')?.closest('a')?.href, rect?.top, rect?.height].join('|')
@@ -403,6 +418,7 @@ function prepareFrame() {
       return
     }
     if (filtered) followBatch()
+    alignFirstPost = false
     changed('rendered', '1')
   })
 }
@@ -1117,6 +1133,7 @@ function start() {
     { passive: true },
   )
   function readerInput() {
+    alignFirstPost = false
     stopNotificationStart()
     clearShift()
   }
@@ -1151,6 +1168,8 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
   })
   ipc.on('config', (_, c: Config) => {
     if (!c.lookupRegions) last.delete('region-requests')
+    if (!config) alignFirstPost = c.mode === 'column' && !c.staging && filtersPosts(c.display, c.prefs.hideAds)
+    if (!atBase(location.href, c.url) || !filtersPosts(c.display, c.prefs.hideAds)) alignFirstPost = false
     const wasExpanded = config?.expanded
     if (!config && c.mode === 'column' && notificationsPage() && kindOf(location.href) === kindOf(c.url)) {
       notificationStart = location.pathname

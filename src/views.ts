@@ -14,7 +14,6 @@ import {
 import path from 'node:path'
 import {
   atBase,
-  filtersPosts,
   followsTimeline,
   isHandle,
   kindOf,
@@ -54,6 +53,7 @@ type Pane = {
   viewer?: boolean
   rendered?: boolean
   initial?: boolean
+  initialTimer?: NodeJS.Timeout
   timeout?: NodeJS.Timeout
   clock: RefreshClock
   lastTimer?: string
@@ -266,11 +266,7 @@ export class Views {
       if (staging) {
         pane.rendered = value === '1'
         this.finishReload(key)
-      } else if (pane.initial && value === '1') {
-        pane.initial = false
-        this.position(pane)
-        this.configure()
-      }
+      } else if (value === '1') this.revealInitial(pane)
       return
     }
     if (type === 'region-requests') {
@@ -545,10 +541,21 @@ export class Views {
         visible.add(spec.profile)
     }
   }
+  private revealInitial(pane: Pane) {
+    if (!pane.initial || this.panes.get(pane.spec.key) !== pane) return
+    clearTimeout(pane.initialTimer)
+    pane.initial = false
+    this.position(pane)
+    this.configure()
+  }
   private create(spec: Mount, current?: Pane) {
+    const page = spec.mode === 'column' || spec.mode === 'search'
     const view = new WebContentsView({
       webPreferences: {
         session: this.sessions.sessionFor(spec.profile),
+        // Chromium can remember a different x.com zoom in each account's partition.
+        zoomMode: page ? 'isolated' : 'default',
+        zoomFactor: page ? (this.layout?.prefs.pageZoom ?? 100) / 100 : 1,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -571,7 +578,9 @@ export class Views {
       failed: false,
       ready: false,
       composerSeen: false,
-      initial: !current && spec.mode === 'column' && filtersPosts(spec.display, !!this.layout?.prefs.hideAds),
+      // Only an author's region needs another page. X can defer mounting
+      // Home indefinitely if we park its viewport while looking for ads.
+      initial: !current && spec.mode === 'column' && !!spec.display.filter?.regions.length,
       operation: defaultOperation(spec.url),
       missedUpdates: 0,
       clock: new RefreshClock(),
@@ -689,6 +698,9 @@ export class Views {
       if (!isXPage(wc.getURL())) return
       pane.ready = true
       pane.failed = false
+      // A delayed About lookup must not hide X's own retry or sign-in UI.
+      // The guest keeps filtering and marks unresolved authors as pending.
+      if (pane.initial && !pane.initialTimer) pane.initialTimer = setTimeout(() => this.revealInitial(pane), 15000)
       pane.previous = undefined
       this.report(pane, 'error', '')
       this.position(pane)
@@ -1010,6 +1022,10 @@ export class Views {
       const encoded = JSON.stringify(config)
       if (p.previous !== encoded) {
         p.previous = encoded
+        if (spec.mode === 'column' || spec.mode === 'search') {
+          const zoom = (prefs.pageZoom ?? 100) / 100
+          if (Math.abs(p.view.webContents.getZoomFactor() - zoom) > 0.001) p.view.webContents.setZoomFactor(zoom)
+        }
         p.view.webContents.send('config', config)
       }
     }
@@ -1061,6 +1077,7 @@ export class Views {
         pane.lastTimer = undefined
       }
       pane.spec = spec
+      if (pane.initial && !spec.display.filter?.regions.length) this.revealInitial(pane)
       if (spec.expanded) this.cancelReload(spec.key)
       this.position(pane)
       const next = this.pending.get(spec.key)
@@ -1089,6 +1106,7 @@ export class Views {
   }
   private dispose(p: Pane) {
     this.sessions.regions.unwatch(p.view.webContents)
+    clearTimeout(p.initialTimer)
     clearTimeout(p.timeout)
     clearTimeout(p.swap)
     this.sessions.owners.delete(p.view.webContents.id)

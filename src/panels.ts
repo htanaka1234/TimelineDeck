@@ -1,13 +1,15 @@
 import type { Profile } from './model'
 import type { Post } from './demo'
 
+export type SettingsPage = { page: number; edit?: Profile; newDeckProfile?: string }
+
 export type Panel =
   | { mode: 'login'; profile: Profile; choose?: boolean; prompted?: boolean }
   | { mode: 'setup'; profile: Profile }
   | { mode: 'compose'; profile: string; deck: string; primary: string; reply?: Post }
   | { mode: 'search'; profile: string; url: string; query?: string; latest?: boolean; prior?: boolean }
   | { mode: 'edit'; column: string; current?: string }
-  | { mode: 'settings'; page: number; edit?: Profile }
+  | ({ mode: 'settings' } & SettingsPage)
   | { mode: 'picture'; src: string }
   | { mode: 'detail'; post: string }
   | { mode: 'add'; profile: string }

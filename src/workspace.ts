@@ -45,7 +45,8 @@ export type Change =
   | { type: 'apply-filters'; filter: TimelineFilter; profile?: string; inherit?: boolean }
   | { type: 'posted'; deck: string; primary: string; profile: string }
   | { type: 'saved-search'; profile: string; previous?: string; url?: string }
-  | { type: 'create-deck' | 'rename-deck'; id: string; title: string }
+  | { type: 'create-deck'; id: string; title: string; primary?: string }
+  | { type: 'rename-deck'; id: string; title: string }
   | { type: 'remove-deck'; id: string }
   | { type: 'move-deck'; id: string; to: number }
   | { type: 'add-column'; column: Column; remember?: boolean; after?: string }
@@ -127,6 +128,7 @@ export function applyChange(state: State, target: string, change: Change): State
     case 'saved-search':
       return editSearch(state, change.profile, change.url, change.previous)
     case 'create-deck':
+      if (change.primary && !state.profiles.some((p) => p.id === change.primary)) throw Error('Unknown account')
       return {
         ...state,
         decks: [
@@ -134,7 +136,7 @@ export function applyChange(state: State, target: string, change: Change): State
           {
             id: change.id,
             title: change.title,
-            primary: state.primary,
+            primary: change.primary || state.primary,
             columns: [],
             ...deckOptions(deck, state.prefs),
           },

@@ -423,14 +423,14 @@ try {
   await snap('navigation')
   await page.locator('.deck-select').click()
   assert.equal(await page.locator('dialog').count(), 0)
-  assert.equal(await page.getByRole('button', { name: 'デッキの管理' }).count(), 0)
   // Our 1472 x 910 test window can exceed the runner's work area. Creating
   // and switching decks must not trigger startup recovery or implicit maximize.
   const placement = () => app.evaluate(() => globalThis.testDeck.getBounds())
   const beforeSwitch = await placement()
-  await click('設定')
-  await panelClick(app, 'デッキの管理', 'settings')
-  await (await panelWindow(app, 'settings')).getByPlaceholder('デッキ名').fill('仕事')
+  await click('デッキの管理')
+  const decks = await panelWindow(app, 'settings')
+  await decks.getByRole('heading', { name: 'デッキの管理' }).waitFor()
+  await decks.getByPlaceholder('デッキ名').fill('仕事')
   await closePanel(app, '作成')
   await columns.first().waitFor({ state: 'detached' })
   assert.deepEqual(await placement(), beforeSwitch)

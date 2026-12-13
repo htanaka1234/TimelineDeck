@@ -85,6 +85,7 @@ export interface Preferences {
   widePostText: boolean
   hideAds: boolean
   fontSize?: number
+  pageZoom?: number
   language: Language
   defaults: Display
   defaultSnoozedTopics: Topic[]
@@ -342,6 +343,8 @@ export function validState(s: State) {
       (pref.narrowSidebar === undefined || typeof pref.narrowSidebar === 'boolean') &&
       (pref.fontSize === undefined ||
         (Number.isInteger(pref.fontSize) && pref.fontSize >= 12 && pref.fontSize <= 24)) &&
+      (pref.pageZoom === undefined ||
+        (Number.isInteger(pref.pageZoom) && pref.pageZoom >= 50 && pref.pageZoom <= 200)) &&
       Object.keys(initialPrefs).every(
         (k) => typeof pref[k as keyof Preferences] === typeof initialPrefs[k as keyof Preferences],
       ) &&

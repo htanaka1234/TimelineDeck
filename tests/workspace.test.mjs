@@ -65,6 +65,20 @@ test('one column plus the persistent part of the sidebar sets the minimum width'
   }
 })
 
+test('choosing a main account for a new deck preserves existing decks and the default', () => {
+  const first = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
+  const second = { ...first, id: id(), handle: 'two' }
+  const state = register(register(initialState(), first), second)
+  const create = { type: 'create-deck', id: id(), title: 'Work', primary: second.id }
+  const next = applyChange(state, state.active, create)
+  assert.ok(validState(next))
+  assert.equal(next.primary, first.id)
+  assert.deepEqual(next.decks.map((d) => d.primary), [first.id, second.id])
+  assert.deepEqual(next.decks[1].columns, [])
+  const removed = applyChange(state, state.active, { type: 'remove-profile', id: second.id })
+  assert.throws(() => applyChange(removed, removed.active, create), /Unknown account/)
+})
+
 test('old sidebar and on-top preferences are inherited once and false overrides remain local', () => {
   const old = initialState()
   const previous = { pinSidebar: true, narrowSidebar: true, alwaysOnTop: true }

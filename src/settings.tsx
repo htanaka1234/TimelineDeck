@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { SettingsPage } from './panels'
 import { deckOptions, type Change } from './workspace'
 import {
   UserRound,
@@ -27,6 +28,7 @@ import {
   IconButton,
   Modal,
   ProfileFields,
+  Profiles,
   SnoozeTopics,
   Switch,
   useText,
@@ -168,14 +170,22 @@ interface SettingsProps {
   close: () => void
   login: () => void
   storage: () => void
-  first: { page: number; edit?: Profile }
+  first: SettingsPage
   notify: (m: string) => void
 }
 
-function Decks({ state, change, navigate, open }: Pick<SettingsProps, 'state' | 'change' | 'navigate' | 'open'>) {
+function Decks({
+  state,
+  change,
+  navigate,
+  open,
+  newDeckProfile,
+}: Pick<SettingsProps, 'state' | 'change' | 'navigate' | 'open'> & Pick<SettingsPage, 'newDeckProfile'>) {
   const [title, setTitle] = useState('')
   const [edit, setEdit] = useState('')
   const [confirm, setConfirm] = useState('')
+  const [profile, setProfile] = useState(newDeckProfile)
+  const primary = state.profiles.some((p) => p.id === profile) ? profile : undefined
   const t = useText()
   function form() {
     return (
@@ -185,7 +195,12 @@ function Decks({ state, change, navigate, open }: Pick<SettingsProps, 'state' | 
           e.preventDefault()
           if (!title.trim()) return
           const key = edit || id()
-          void change({ type: edit ? 'rename-deck' : 'create-deck', id: key, title: title.trim() }).then((ok) => {
+          const name = title.trim()
+          void change(
+            edit
+              ? { type: 'rename-deck', id: key, title: name }
+              : { type: 'create-deck', id: key, title: name, primary },
+          ).then((ok) => {
             if (!ok) return
             setTitle('')
             setEdit('')
@@ -195,7 +210,7 @@ function Decks({ state, change, navigate, open }: Pick<SettingsProps, 'state' | 
       >
         <input
           className="grow"
-          autoFocus={!!edit}
+          autoFocus={!!edit || !!newDeckProfile}
           maxLength={40}
           aria-label={t('デッキ名', 'Deck name')}
           placeholder={t('デッキ名', 'Deck name')}
@@ -232,20 +247,48 @@ function Decks({ state, change, navigate, open }: Pick<SettingsProps, 'state' | 
               form()
             ) : (
               <>
-                <button
-                  className={'switch-deck ' + (opened && state.active === d.id ? 'on' : '')}
-                  onClick={() => navigate(d.id)}
-                  title={label}
-                  aria-label={label}
-                >
-                  <Badge profile={account} />
-                  <span>
-                    <b>{label}</b>
+                <div className={'deck-target ' + (opened && state.active === d.id ? 'on' : '')}>
+                  <div className="grow">
+                    <div className="row deck-heading">
+                      <button
+                        className="switch-deck"
+                        onClick={() => navigate(d.id)}
+                        title={label}
+                        aria-label={label}
+                      >
+                        <Badge profile={account} />
+                        <b>{label}</b>
+                      </button>
+                      {confirm !== d.id && (
+                        <IconButton
+                          className="rename-deck"
+                          icon={Pencil}
+                          size={15}
+                          label={t(label + ' の名前を変更', 'Rename ' + label)}
+                          onClick={() => {
+                            setEdit(d.id)
+                            setTitle(d.title)
+                            setConfirm('')
+                          }}
+                        />
+                      )}
+                    </div>
                     <small>
                       {account.name} · {d.columns.length} {t('カラム', 'columns')}
                     </small>
-                  </span>
-                </button>
+                  </div>
+                  {confirm !== d.id && (
+                    <IconButton
+                      icon={opened ? BringToFront : AppWindow}
+                      label={
+                        opened
+                          ? t(label + ' を前面に表示', 'Bring ' + label + ' to front')
+                          : t(label + ' を別ウィンドウで開く', 'Open ' + label + ' in a new window')
+                      }
+                      onClick={() => navigate(d.id, true)}
+                    />
+                  )}
+                </div>
                 {confirm === d.id ? (
                   <>
                     <button
@@ -259,15 +302,6 @@ function Decks({ state, change, navigate, open }: Pick<SettingsProps, 'state' | 
                 ) : (
                   <>
                     <IconButton
-                      icon={opened ? BringToFront : AppWindow}
-                      label={
-                        opened
-                          ? t(label + ' を前面に表示', 'Bring ' + label + ' to front')
-                          : t(label + ' を別ウィンドウで開く', 'Open ' + label + ' in a new window')
-                      }
-                      onClick={() => navigate(d.id, true)}
-                    />
-                    <IconButton
                       icon={ArrowUp}
                       label={t(label + ' を上へ移動', 'Move ' + label + ' up')}
                       disabled={i === 0}
@@ -278,15 +312,6 @@ function Decks({ state, change, navigate, open }: Pick<SettingsProps, 'state' | 
                       label={t(label + ' を下へ移動', 'Move ' + label + ' down')}
                       disabled={i === state.decks.length - 1}
                       onClick={() => move(i + 1)}
-                    />
-                    <IconButton
-                      icon={Pencil}
-                      label={t('名前を変更', 'Rename')}
-                      onClick={() => {
-                        setEdit(d.id)
-                        setTitle(d.title)
-                        setConfirm('')
-                      }}
                     />
                     <IconButton
                       icon={Trash2}
@@ -301,7 +326,18 @@ function Decks({ state, change, navigate, open }: Pick<SettingsProps, 'state' | 
           </div>
         )
       })}
-      {!edit && form()}
+      {!edit && (
+        <section className="deck-create">
+          <h3>{t('新規デッキを作成', 'Create a deck')}</h3>
+          {state.profiles.length > 0 && (
+            <div className="row">
+              <span>{t('メインアカウント', 'Primary account')}</span>
+              <Profiles items={state.profiles} value={primary ?? state.primary} change={setProfile} />
+            </div>
+          )}
+          {form()}
+        </section>
+      )}
     </>
   )
 }
@@ -390,7 +426,7 @@ export function Settings({
   notify,
 }: SettingsProps) {
   const t = useText()
-  const [page, setPage] = useState(first.page)
+  const [{ page, newDeckProfile }, setPage] = useState(first)
   const [edit, setEdit] = useState(first.edit)
   const [deleting, setDeleting] = useState(false)
   const [display, setDisplay] = useState(state.prefs.defaults)
@@ -429,7 +465,7 @@ export function Settings({
     }
   }
   useEffect(() => {
-    setPage(first.page)
+    setPage(first)
     setEdit((draft) => (draft?.id === first.edit?.id ? draft : first.edit))
     setDeleting(false)
   }, [first])
@@ -441,7 +477,7 @@ export function Settings({
             key={i}
             className={page === i ? 'on' : ''}
             onClick={() => {
-              setPage(i)
+              setPage({ page: i })
               setEdit(undefined)
               setDeleting(false)
             }}
@@ -540,6 +576,31 @@ export function Settings({
                 <option value="system">{t('システム', 'System')}</option>
               </select>
             </label>
+            <div className="line font-setting">
+              <label htmlFor="page-zoom">
+                {t('ページ倍率', 'Page zoom')}
+                <small>{t('カラムと検索結果の X 画面全体', 'Entire X page in columns and search results')}</small>
+              </label>
+              <div className="row">
+                <input
+                  id="page-zoom"
+                  type="range"
+                  min={50}
+                  max={200}
+                  step={5}
+                  value={p.pageZoom ?? 100}
+                  onChange={(e) => pref({ pageZoom: Number(e.target.value) })}
+                />
+                <output htmlFor="page-zoom">{p.pageZoom ?? 100}%</output>
+                <button
+                  className="chip"
+                  disabled={(p.pageZoom ?? 100) === 100}
+                  onClick={() => pref({ pageZoom: 100 })}
+                >
+                  {t('標準に戻す', 'Reset zoom')}
+                </button>
+              </div>
+            </div>
             <div className="line font-setting">
               <label htmlFor="post-size">
                 {t('文字の大きさ', 'Text size')}
@@ -777,7 +838,16 @@ export function Settings({
               </p>
             </>
           ))}
-        {page === 3 && <Decks state={state} change={change} navigate={navigate} open={open} />}
+        {page === 3 && (
+          <Decks
+            key={newDeckProfile}
+            newDeckProfile={newDeckProfile}
+            state={state}
+            change={change}
+            navigate={navigate}
+            open={open}
+          />
+        )}
         {page === 4 && <Addons profiles={state.profiles} />}
         {page === 5 && (
           <>
