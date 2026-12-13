@@ -29,7 +29,7 @@ npm start
 | `node tests/views.mjs --packaged` | Windows x64 版の実行ファイルでローカルの模擬 X ページを操作して検証 |
 | `node tests/topics.mjs --packaged` | 模擬アカウントでスヌーズの再設定と通知の未読数に応じた更新・既読処理を検証 |
 | `node tests/filters.mjs --packaged` | 国・地域の表示、言語による絞り込み、アカウントと全デッキへの反映を検証 |
-| `node tests/home-words.mjs --packaged` | ホームのタブ選択、正規表現の試し入力、禁止ワードの適用と解除を検証 |
+| `node tests/home-words.mjs --packaged` | ホームのタブ選択、許可・禁止ワードの優先順位、境界ドラッグ、添付画像の縮小とぼかしを検証 |
 | `node tests/incremental.mjs --packaged` | 差分取得、表示位置の復元、レート制限と自動更新の一時停止・再開を検証 |
 | `node tests/portable.mjs` | ZIP の SHA-256 を照合し、展開した各ファイルをビルド元と比較 |
 

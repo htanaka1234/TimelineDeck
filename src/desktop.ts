@@ -14,6 +14,7 @@ export const index = path.join(__dirname, 'index.html')
 export interface Surface {
   win: BrowserWindow
   deck: string
+  raised?: number
   placement?: ReturnType<typeof rememberWindow>
   panel?: Panel
   views?: Views
@@ -48,6 +49,7 @@ export function localWindow(options: BrowserWindowConstructorOptions, setup = fa
 // Settings belongs to the app. Search and composition follow their deck.
 export class Desktop {
   private positions: WindowPositions
+  private raiseOrder = 0
   private quitting = false
   private parked: string[] = []
   private tray?: DeckTray
@@ -70,13 +72,23 @@ export class Desktop {
   ) {
     this.positions = new WindowPositions(path.join(profile, 'window.json'), this.state)
     this.extensions = new Extensions(path.join(profile, 'extensions'), () => this.settings)
-    this.sessions = new ViewSessions(this.extensions, (profile, value) => {
-      const [handle, src] = value.split(' ')
-      const key = profile + '/' + handle
-      if (this.avatars[key] === src) return
-      this.avatars[key] = src
-      this.signal({ type: 'avatar', key: '', profile, value })
-    })
+    this.sessions = new ViewSessions(
+      this.extensions,
+      (profile, value) => {
+        const [handle, src] = value.split(' ')
+        const key = profile + '/' + handle
+        if (this.avatars[key] === src) return
+        this.avatars[key] = src
+        this.signal({ type: 'avatar', key: '', profile, value })
+      },
+      () => {
+        const value = JSON.stringify(this.sessions.limits.readings(Date.now()))
+        for (const { win } of this.decks.values()) {
+          if (!win.isDestroyed())
+            win.webContents.send('signal', { type: 'limits', key: '', value } satisfies Signal)
+        }
+      },
+    )
     this.sessions.limits.setReservePercent(this.state.prefs.rateReservePercent)
     app.on('before-quit', () => this.beforeQuit())
   }
@@ -198,8 +210,11 @@ export class Desktop {
       ...(windows ? { backgroundColor: '#00000000' } : {}),
       alwaysOnTop: this.onTop(deck),
     })
-    const surface = { win, deck, placement: rememberWindow(win) }
+    const surface = { win, deck, placement: rememberWindow(win), raised: ++this.raiseOrder }
     this.decks.set(deck, surface)
+    win.on('focus', () => this.markFront(surface))
+    win.on('restore', () => this.markFront(surface))
+    win.on('minimize', () => this.updateDeckList())
     if (maximized) win.maximize()
     await this.manage(surface)
   }
@@ -211,6 +226,24 @@ export class Desktop {
     if (win.isMinimized()) win.restore()
     if (!this.test) win.show()
     win.focus()
+  }
+  private markFront(surface: Surface) {
+    surface.raised = ++this.raiseOrder
+    this.updateDeckList()
+  }
+  private updateDeckList() {
+    const settings = this.panels.get('settings')
+    if (!this.quitting && settings && !settings.win.isDestroyed())
+      settings.win.webContents.send('snapshot', this.snapshot(settings))
+  }
+  // The settings window keeps its original editing target. Only the deck
+  // highlight follows focus, even when a dialog is above all deck windows.
+  private frontDeck() {
+    return [...this.decks.values()]
+      .filter(({ win }) => !win.isDestroyed() && !win.isMinimized() && (this.test || win.isVisible()))
+      .sort(
+        (a, b) => Number(this.onTop(b.deck)) - Number(this.onTop(a.deck)) || (b.raised ?? 0) - (a.raised ?? 0),
+      )[0]?.deck
   }
   private current() {
     return this.decks.get(this.state.active) ?? this.decks.values().next().value
@@ -272,6 +305,7 @@ export class Desktop {
     return {
       state: { ...this.state, active },
       open: [...this.decks.keys()],
+      frontDeck: surface.panel?.mode === 'settings' ? this.frontDeck() : undefined,
     }
   }
   signal(event: Signal) {
@@ -308,7 +342,10 @@ export class Desktop {
   async navigate(sender: Surface | undefined, id: string, separate: boolean) {
     if (this.quitting || !this.state.decks.some((d) => d.id === id)) return
     const existing = this.decks.get(id)
-    if (existing) return this.raise(existing.win)
+    if (existing) {
+      this.markFront(existing)
+      return this.raise(existing.win)
+    }
     const current = sender && this.decks.get(sender.deck)
     if (separate || !current) {
       this.parked = this.parked.filter((key) => key !== id)
@@ -318,6 +355,7 @@ export class Desktop {
     } else {
       this.persist({ ...this.state, active: id })
       this.bind(current, id)
+      this.markFront(current)
       this.publish()
       this.raise(current.win)
     }

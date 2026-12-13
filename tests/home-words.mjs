@@ -176,6 +176,115 @@ try {
   await closePanel(app, '適用', 'edit')
   await expect(all, all)
   console.log('Per-column repost hiding kept quotes, pinned posts and original posts with a repost action')
+  // Exercise a real X WebContentsView without involving the left page's scrollbar.
+  const widths = () =>
+    page.locator('.column').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().width)))
+  const setWidth = (index, width) =>
+    page.evaluate(
+      ([deck, id, width]) => window.deck.change(deck, { type: 'edit-column', id, patch: { width } }),
+      [deck.id, deck.columns[index].id, width],
+    )
+  await setWidth(1, 360)
+  await setWidth(0, 380)
+  await until(async () => (await widths()).join() === '380,360', 'Fixed widths not applied')
+  const dragAt = (type, x) =>
+    app.evaluate(
+      (_, [type, x]) => {
+        const host = globalThis.testDeck.contentView.children
+          .filter((h) => h.getVisible() && h.children[0]?.webContents.getURL() === 'https://x.com/home')
+          .sort((a, b) => a.getBounds().x - b.getBounds().x)[1]
+        const wc = host.children[0].webContents
+        wc.sendInputEvent({
+          type,
+          x,
+          y: 136,
+          globalX: host.getBounds().x + x,
+          globalY: 220,
+          button: 'left',
+          clickCount: 1,
+          modifiers: type === 'mouseMove' ? ['leftButtonDown'] : [],
+        })
+      },
+      [type, x],
+    )
+  const viewWidths = async () => (await read('innerWidth')).join()
+  await until(async () => (await viewWidths()) === '380,360', 'X views did not adopt starting widths')
+  await dragAt('mouseDown', 2)
+  await dragAt('mouseMove', 74)
+  await until(
+    async () => (await viewWidths()) === '452,360',
+    'Moving the native boundary did not resize the left column',
+  )
+  assert.equal((await saved()).decks[0].columns[0].width, 380)
+  await dragAt('mouseUp', 2)
+  await until(async () => (await saved()).decks[0].columns[0].width === 452, 'New width was not saved')
+  assert.equal((await saved()).decks[0].columns[1].width, 360)
+  const grip = await page.locator('.resize-grip').boundingBox()
+  await page.mouse.move(grip.x + 2, grip.y + 1)
+  await page.mouse.down()
+  await page.mouse.move(grip.x - 20, grip.y + 2)
+  await until(async () => (await widths())[0] === 430, 'Shell boundary did not resize')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await until(async () => (await widths())[0] === 452, 'Escape did not revert the preview')
+  console.log('Boundary resize preserved fixed neighbors, saved on release and reverted on Escape')
+
+  await read(`document.querySelector('#a').insertAdjacentHTML('beforeend',
+    '<div style="width:240px"><div id="photos" style="position:relative"><div style="padding-bottom:50%"></div><div data-testid="tweetPhoto" style="position:absolute;inset:0"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></div></div></div>'+
+    '<div data-testid="tweetPhoto" id="movie"><video></video></div>')`)
+  const sizes = () =>
+    read(`(()=>{
+    const photo = document.querySelector('#photos')
+    const blurred = el => getComputedStyle(el, '::after').backdropFilter !== 'none'
+    return [photo.offsetWidth,photo.offsetHeight,blurred(photo.lastChild),blurred(document.getElementById('movie'))].join()
+  })()`)
+  const media = await editor()
+  await media.getByRole('switch', { name: '画像を縮小' }).check()
+  await media.getByRole('switch', { name: '画像をぼかす' }).check()
+  await closePanel(app, '適用', 'edit')
+  await until(
+    async () => (await sizes()).join('|') === '120,60,true,false|240,120,false,false',
+    'Photo frame, blur or video exclusion failed',
+  )
+  await read('document.querySelector("#photos [data-testid=tweetPhoto]").append(document.createElement("video"))')
+  await until(async () => (await sizes())[0] === '240,120,false,false', 'Reused video retained image settings')
+  console.log('Column image settings resized the whole frame, leaving video and the other column unchanged')
+
+  await button(page, '設定').click()
+  const preferences = await panelWindow(app, 'settings')
+  await button(preferences, '表示').click()
+  await button(preferences, '許可ワードを追加').click()
+  const allow = preferences.getByRole('region', { name: '許可ワード' })
+  await allow.getByRole('textbox', { name: '正規表現' }).fill('青空|SALE7')
+  await allow.getByRole('textbox', { name: 'サンプル文字列' }).fill('今日は青空')
+  assert.equal(await allow.locator('mark').innerText(), '青空')
+  await button(allow, '登録').click()
+  await button(allow, '全てのカラムに適用').click()
+  await button(allow, '全てのカラムから解除').waitFor()
+  const changed = await saved()
+  assert.deepEqual(changed.decks[1].columns[0].wordIds, [changed.prefs.allowedWords[0].id])
+  await read(
+    'document.getElementById("q").insertAdjacentHTML("afterbegin",\'<div data-testid="promotedIndicator"></div>\')',
+  )
+  await preferences.getByRole('switch', { name: /タイムラインと返信欄の広告を非表示/ }).check()
+  const filter = { languages: ['ja'], regions: ['JP'], showRegion: false }
+  assert.ok(
+    await page.evaluate(
+      ([deck, id, filter]) =>
+        window.deck.change(deck, { type: 'edit-column', id, patch: { filter, showReposts: false } }),
+      [deck.id, deck.columns[0].id, filter],
+    ),
+  )
+  // Only the allowed repost and the promoted quote survive these filters.
+  await expect('forYou:bq', all)
+  const both = await editor()
+  await both.locator('.column-words input').first().check()
+  await closePanel(app, '適用', 'edit')
+  await expect('forYou:q', all)
+  await button(allow, '全てのカラムから解除').click()
+  await expect('forYou:', 'forYou:abcd')
+  await closePanel(app, '閉じる', 'settings')
+  console.log('Allow rules bypass ads, repost, language and region filters, but blocked words still win')
 } finally {
   await app.close()
 }

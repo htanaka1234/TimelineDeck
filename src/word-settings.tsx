@@ -1,24 +1,28 @@
 import { useMemo, useState } from 'react'
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { compileWord, type BlockedWord } from './blocked-words'
+import { compileWord, type WordList, type WordRule } from './words'
 import { IconButton, useText } from './controls'
 import { id, type State } from './model'
 import type { Change } from './workspace'
 
 export function WordSettings({
+  list,
   state,
   change,
   notify,
 }: {
+  list: WordList
   state: State
   change: (action: Change) => Promise<boolean>
   notify: (message: string) => void
 }) {
   const t = useText()
-  const [draft, edit] = useState<BlockedWord>()
+  const allowed = list === 'allowedWords'
+  const title = allowed ? t('許可ワード', 'Allowed words') : t('禁止ワード', 'Blocked words')
+  const [draft, edit] = useState<WordRule>()
   const [sample, setSample] = useState('')
   const [deleting, confirm] = useState('')
-  const words = state.prefs.blockedWords ?? []
+  const words = state.prefs[list] ?? []
   const columns = state.decks.flatMap((deck) => deck.columns)
   const editing = words.some((word) => word.id === draft?.id)
   const compiled = useMemo(() => {
@@ -33,34 +37,39 @@ export function WordSettings({
     draft &&
     words.some((w) => w.id !== draft.id && w.pattern === draft.pattern && w.ignoreCase === draft.ignoreCase)
   const match = compiled && sample ? compiled.matcher(sample) : null
-  function open(word?: BlockedWord) {
+  function open(word?: WordRule) {
     confirm('')
     setSample('')
     edit(word)
   }
   return (
-    <section className="word-settings">
+    <section className="word-settings" aria-label={title}>
       <div className="row">
-        <h3 className="grow">{t('禁止ワード', 'Blocked words')}</h3>
+        <h3 className="grow">{title}</h3>
         {!draft && (
           <button className="chip" onClick={() => open({ id: id(), pattern: '', ignoreCase: false })}>
             <Plus size={15} />
-            {t('禁止ワードを追加', 'Add blocked word')}
+            {allowed ? t('許可ワードを追加', 'Add allowed word') : t('禁止ワードを追加', 'Add blocked word')}
           </button>
         )}
       </div>
       <small>
-        {t(
-          'カラム設定で選ぶと、本文や引用に一致するポストを非表示にします。',
-          'Enable a pattern in column settings to hide matching posts and quotes.',
-        )}
+        {allowed
+          ? t(
+              '本文や引用が一致すると、禁止ワード以外のフィルターにかかわらず表示します。',
+              'Matching posts and quotes bypass all filters except blocked words.',
+            )
+          : t(
+              'カラム設定で選ぶと、本文や引用に一致するポストを非表示にします。',
+              'Enable a pattern in column settings to hide matching posts and quotes.',
+            )}
       </small>
       {draft && (
         <form
           className="word-editor"
           onSubmit={async (event) => {
             event.preventDefault()
-            if (compiled && !duplicate && (await change({ type: 'save-word', word: draft }))) open()
+            if (compiled && !duplicate && (await change({ type: 'save-word', list, word: draft }))) open()
           }}
         >
           <label className="field">
@@ -84,7 +93,7 @@ export function WordSettings({
             </small>
           ) : duplicate ? (
             <small role="alert" className="error">
-              {t('この禁止ワードは登録済みです。', 'This pattern already exists.')}
+              {t('この正規表現は登録済みです。', 'This pattern already exists.')}
             </small>
           ) : (
             <small>
@@ -152,7 +161,9 @@ export function WordSettings({
                     if (await change({ type: 'remove-word', id: word.id })) confirm('')
                   }}
                 >
-                  {t('禁止ワードを削除', 'Delete blocked word')}
+                  {allowed
+                    ? t('許可ワードを削除', 'Delete allowed word')
+                    : t('禁止ワードを削除', 'Delete blocked word')}
                 </button>
                 <IconButton icon={X} label={t('キャンセル', 'Cancel')} onClick={() => confirm('')} />
               </>
@@ -195,7 +206,7 @@ export function WordSettings({
   )
 }
 
-export function WordLabel({ word }: { word: BlockedWord }) {
+export function WordLabel({ word }: { word: WordRule }) {
   const t = useText()
   return (
     <code className="word-label">

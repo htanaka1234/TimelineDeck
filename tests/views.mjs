@@ -855,10 +855,19 @@ try {
     'Header hover did not pause reload',
   )
   const pausedAt = await progress.evaluate((el) => el.value)
-  await wait(1300)
-  assert.equal(await progress.evaluate((el) => el.value), pausedAt)
+  await until(
+    async () => (await progress.evaluate((el) => el.value)) < pausedAt,
+    'Paused header hover did not advance the countdown',
+  )
+  const beforeResume = await progress.evaluate((el) => el.value)
+  assert.equal(await progress.getAttribute('data-paused'), 'true')
   await page.mouse.move(500, 400)
-  await until(async () => (await progress.evaluate((el) => el.value)) < pausedAt, 'Countdown did not resume')
+  await until(
+    async () =>
+      (await progress.evaluate((el) => el.value)) < beforeResume &&
+      (await progress.getAttribute('data-paused')) === 'false',
+    'Countdown did not resume',
+  )
   console.log('Text size, pending home updates and low-contrast countdown pause/resume passed')
   const visibleId = () =>
     app.evaluate(

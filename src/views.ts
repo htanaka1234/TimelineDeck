@@ -102,6 +102,7 @@ export class ViewSessions {
   constructor(
     private extensions: Extensions,
     readonly avatar: (profile: string, value: string) => void,
+    private readonly limitsChanged: () => void,
   ) {
     ipcMain.on('guest', (event, type, value) => this.owners.get(event.sender.id)?.views.guest(event, type, value))
     ipcMain.handle(
@@ -163,13 +164,16 @@ export class ViewSessions {
           if (!base || (base === 'HomeTimeline' && /^Home(?:Latest)?Timeline$/.test(operation)))
             source.operation = operation
         }
-        this.limits.observe(
-          profile + '/' + operation,
-          details.webContentsId,
-          details.responseHeaders,
-          details.statusCode,
-          Date.now(),
+        if (
+          this.limits.observe(
+            profile + '/' + operation,
+            details.webContentsId,
+            details.responseHeaders,
+            details.statusCode,
+            Date.now(),
+          )
         )
+          this.limitsChanged()
       })
       // X also polls independently of our own timers. Leave writes and sign-in alone.
       ses.webRequest.onBeforeRequest(filter, (request, respond) => {
@@ -209,6 +213,7 @@ export class ViewSessions {
     this.extensions.detach(id)
     this.accounts.delete(id)
     this.limits.forget(id)
+    this.limitsChanged()
     this.regions.forget(id)
     const ses = this.sessionFor(id)
     await ses.clearData()
@@ -239,7 +244,14 @@ export class Views {
     if (!isDeck) return
     // OS idle time includes input outside this app. The synthetic wheel
     // events we send to individual columns must not count as user activity.
-    const idleTimer = setInterval(() => this.checkIdle(), 1000)
+    const idleTimer = setInterval(() => {
+      this.checkIdle()
+      // Suspended/covered guests do not send renderer ticks. Advance only
+      // their paused clocks, without asking X for data or waking the page.
+      for (const pane of this.panes.values())
+        if (this.updatesPaused || pane.viewer || pane.spec.expanded || !pane.host.getVisible())
+          this.refreshTick(pane, 'paused')
+    }, 1000)
     win.once('closed', () => clearInterval(idleTimer))
     watchCaption(win, () => (this.paused ? 0 : (this.layout?.top ?? 0)))
     watchVisibility(
@@ -291,7 +303,15 @@ export class Views {
       return
     }
     if (typeof value !== 'string' || value.length > 8192) return
-    if (type === 'snooze-change' && pane.spec.snoozedTopics?.length)
+    if (
+      type === 'resize-column' &&
+      pane.spec.resizeLeft &&
+      !pane.spec.expanded &&
+      !pane.viewer &&
+      /^(?:start|cancel|(?:move|end):-?\d{1,7})$/.test(value)
+    )
+      this.report(pane, type, value)
+    else if (type === 'snooze-change' && pane.spec.snoozedTopics?.length)
       this.sessions.snoozes.recheck(pane.spec.profile)
     else if (type === 'refresh-tick') this.refreshTick(pane, value)
     else if (type === 'notifications-increased' && pane.spec.mode === 'column') {
@@ -739,12 +759,14 @@ export class Views {
     this.configure()
   }
   private refreshTick(p: Pane, state: string) {
-    if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || p.refresh || this.updatesPaused) return
+    if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || p.refresh) return
     const { url, display, profile } = p.spec
     const interval = display.refreshSeconds
     const now = Date.now()
     const wc = p.view.webContents
     const active =
+      !this.updatesPaused &&
+      p.host.getVisible() &&
       this.layout.prefs.rateReservePercent !== 100 &&
       (state === 'ready' || state === 'notice') &&
       !this.busy() &&
@@ -1008,15 +1030,15 @@ export class Views {
       const { box, ...spec } = p.spec
       const lookupRegions = this.canLookupRegions(p)
       if (!lookupRegions) this.sessions.regions.unwatch(p.view.webContents)
+      const selected =
+        spec.mode === 'column' && spec.display.wordIds?.length ? new Set(spec.display.wordIds) : undefined
       const config = {
         ...spec,
         lookupRegions,
         prefs: {
           ...prefs,
-          blockedWords:
-            spec.mode === 'column' && spec.display.wordIds?.length
-              ? prefs.blockedWords?.filter((w) => spec.display.wordIds?.includes(w.id))
-              : undefined,
+          blockedWords: selected && prefs.blockedWords?.filter((w) => selected.has(w.id)),
+          allowedWords: selected && prefs.allowedWords?.filter((w) => selected.has(w.id)),
         },
         en,
         busy: paused || this.pending.has(spec.key),

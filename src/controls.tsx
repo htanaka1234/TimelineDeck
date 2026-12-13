@@ -17,11 +17,14 @@ import {
   Search,
   Users,
   UserRound,
+  UserRoundCheck,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import {
   demo,
+  originalImages,
+  type ImageOptions,
   snoozeTopics,
   type Topic,
   type Column,
@@ -31,6 +34,7 @@ import {
   type BrowserChoice,
 } from './model'
 import { allPosts, filterNames, type FilterField, type TimelineFilter } from './filters'
+import type { RateReading } from './refresh'
 
 export const UiContext = createContext<{
   en: boolean
@@ -90,6 +94,98 @@ export function Badge({ profile: p }: { profile: Profile }) {
     <span className="badge" style={{ background: p.color }} title={p.name}>
       {p.badge || p.name.slice(0, 1)}
     </span>
+  )
+}
+
+// Separate X operations have independent reset windows, even within Home.
+const rateKinds: Record<string, Kind> = {
+  HomeTimeline: 'home',
+  HomeLatestTimeline: 'home',
+  SearchTimeline: 'search',
+  ListLatestTweetsTimeline: 'lists',
+  NotificationsTimeline: 'notifications',
+  NotificationsAll: 'notifications',
+  NotificationsAllTimeline: 'notifications',
+  NotificationsMentions: 'mentions',
+  NotificationsMentionsTimeline: 'mentions',
+  Bookmarks: 'bookmarks',
+  Likes: 'likes',
+  UserTweets: 'profile',
+  UserTweetsAndReplies: 'profile',
+  UserMedia: 'media',
+  CommunityTweetsTimeline: 'communities',
+  ExplorePageTimeline: 'explore',
+}
+export function RateBars({
+  readings,
+  profile,
+  narrow,
+}: {
+  readings: RateReading[]
+  profile: Profile
+  narrow: boolean
+}) {
+  const t = useText()
+  const [, tick] = useState(0)
+  const now = Date.now()
+  const operations = Object.keys(rateKinds)
+  const active = readings
+    .filter((r) => r.profile === profile.id && r.reset > now && Object.hasOwn(rateKinds, r.operation))
+    .sort((a, b) => operations.indexOf(a.operation) - operations.indexOf(b.operation))
+  const next = Math.min(...active.map((r) => r.reset))
+  useEffect(() => {
+    if (!isFinite(next)) return
+    const timer = window.setTimeout(() => tick((n) => n + 1), Math.min(2147483647, Math.max(1, next - Date.now())))
+    return () => clearTimeout(timer)
+  }, [next])
+  if (!active.length) return null
+  const title = t('レート制限の残り', 'Rate limits remaining')
+  return (
+    <section className="rate-bars" aria-label={title + ' @' + profile.handle}>
+      {!narrow && <small>{title}</small>}
+      {active.map(({ operation, limit, remaining, reset }) => {
+        const [kindIcon, ja, en] = kinds[rateKinds[operation]]
+        const Icon = operation === 'HomeLatestTimeline' ? UserRoundCheck : kindIcon
+        const label =
+          operation === 'HomeTimeline'
+            ? t('おすすめ', 'For you')
+            : operation === 'HomeLatestTimeline'
+              ? t('フォロー中', 'Following')
+              : operation === 'UserTweetsAndReplies'
+                ? t('返信', 'Replies')
+                : t(ja, en)
+        const count = remaining + ' / ' + limit
+        const time = new Date(reset).toLocaleTimeString()
+        const hint = label + ' · ' + count + t(' 回残り · リセット ', ' remaining · resets ') + time
+        if (narrow)
+          return (
+            <div
+              className="rate-ring"
+              key={operation}
+              role="meter"
+              title={hint}
+              aria-label={label}
+              aria-valuemin={0}
+              aria-valuemax={limit}
+              aria-valuenow={remaining}
+              aria-valuetext={count}
+              style={{
+                background: 'conic-gradient(var(--accent) ' + (remaining / limit) * 100 + '%, var(--line) 0)',
+              }}
+            >
+              <Icon size={15} aria-hidden />
+            </div>
+          )
+        return (
+          <div key={operation} className="rate-row" title={hint}>
+            <Icon size={13} aria-hidden />
+            <span>{label}</span>
+            <progress aria-label={label} aria-valuetext={count} value={remaining} max={limit} />
+            <span>{count}</span>
+          </div>
+        )
+      })}
+    </section>
   )
 }
 
@@ -462,6 +558,61 @@ function FilterChoices({
   )
 }
 
+export function ImageFields({
+  value = originalImages,
+  set,
+  apply,
+  account = false,
+  reset,
+}: {
+  value?: ImageOptions
+  set: (options: ImageOptions) => void
+  apply?: (options: ImageOptions) => void
+  account?: boolean
+  reset?: () => void
+}) {
+  const t = useText()
+  return (
+    <section className="image-settings">
+      <h3>
+        {account || apply ? t('添付画像の既定値', 'Default attached images') : t('添付画像', 'Attached images')}
+      </h3>
+      <Switch
+        label={t('画像を縮小', 'Shrink images')}
+        detail={t('サムネイルの幅を半分にします。', 'Show thumbnails at half width.')}
+        checked={value.shrink}
+        change={(shrink) => set({ ...value, shrink })}
+      />
+      <Switch
+        label={t('画像をぼかす', 'Blur images')}
+        detail={t('拡大すると元の画像を表示します。', 'Open an image to see it clearly.')}
+        checked={value.blur}
+        change={(blur) => set({ ...value, blur })}
+      />
+      {(account || apply) && (
+        <div className="line">
+          {account ? (
+            <button type="button" className="link" disabled={!reset} onClick={reset}>
+              {reset
+                ? t('「表示」の既定値に戻す', 'Use Appearance defaults')
+                : t('「表示」の既定値を使用中', 'Using Appearance defaults')}
+            </button>
+          ) : (
+            <small>{t('新しいカラムの既定値です。', 'Used for new columns.')}</small>
+          )}
+          {apply && (
+            <button type="button" className="secondary" onClick={() => apply(value)}>
+              {account
+                ? t('このアカウントの全カラムに適用', 'Apply to all columns for this account')
+                : t('全てのカラムに適用', 'Apply to all columns')}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function FilterFields({
   value = allPosts,
   set,
@@ -627,11 +778,13 @@ export function ProfileFields({
   set,
   defaults,
   overwrite,
+  applyImages,
 }: {
   value: Profile
   set: (v: Profile) => void
-  defaults?: TimelineFilter
+  defaults: Display
   overwrite?: (v: TimelineFilter) => void
+  applyImages?: (v: ImageOptions) => void
 }) {
   const t = useText()
   return (
@@ -659,9 +812,16 @@ export function ProfileFields({
       <BrowserSelect inherit value={p.edge} change={(v) => set({ ...p, edge: v === 'inherit' ? undefined : v })} />
       <h3>{t('スヌーズするトピック', 'Snoozed topics')}</h3>
       <SnoozeTopics value={p.snoozedTopics ?? []} set={(snoozedTopics) => set({ ...p, snoozedTopics })} />
+      <ImageFields
+        account
+        value={p.images ?? defaults.images}
+        set={(images) => set({ ...p, images })}
+        reset={p.images ? () => set({ ...p, images: undefined }) : undefined}
+        apply={applyImages}
+      />
       <FilterFields
         account
-        value={p.filter ?? defaults}
+        value={p.filter ?? defaults.filter}
         set={(filter) => set({ ...p, filter })}
         overwrite={overwrite}
       />

@@ -22,6 +22,7 @@ import {
 import {
   DisplayFields,
   FilterFields,
+  ImageFields,
   IconButton,
   kinds,
   Modal,
@@ -39,11 +40,12 @@ import {
   columnUrl,
   type Profile,
   type Column,
+  type Display,
   type Kind,
   type State,
 } from './model'
 import { Avatar, type Post } from './demo'
-import type { BlockedWord } from './blocked-words'
+import type { WordRule } from './words'
 import { WordLabel } from './word-settings'
 
 const authOptions = [
@@ -199,6 +201,7 @@ export function AddColumn({
 export function EditColumn({
   column,
   words = [],
+  allowed = [],
   profiles,
   current,
   close,
@@ -210,7 +213,8 @@ export function EditColumn({
   count,
 }: {
   column: Column
-  words?: BlockedWord[]
+  words?: WordRule[]
+  allowed?: WordRule[]
   profiles: Profile[]
   current?: string
   close: () => void
@@ -228,9 +232,11 @@ export function EditColumn({
   // while this window was open.
   const [choices, choose] = useState<Record<string, boolean>>({})
   const checked = (id: string) => choices[id] ?? !!column.wordIds?.includes(id)
-  const wordIds = words.filter((w) => checked(w.id)).map((w) => w.id)
+  const wordIds = [...words, ...allowed].filter((w) => checked(w.id)).map((w) => w.id)
   // A global overwrite also updates open editors without discarding other inputs.
   useEffect(() => set((current) => ({ ...current, filter: column.filter })), [JSON.stringify(column.filter)])
+  useEffect(() => set((current) => ({ ...current, images: column.images })), [JSON.stringify(column.images)])
+  useEffect(() => set((current) => ({ ...current, width: column.width })), [column.width])
   const [confirm, setConfirm] = useState(false)
   const url = xUrl(v.url)
   const notifications = !!url && kindOf(url) === 'notifications'
@@ -284,7 +290,7 @@ export function EditColumn({
                 save(
                   Object.fromEntries(
                     Object.entries(next).filter(([field, value]) =>
-                      field === 'filter' || field === 'wordIds'
+                      field === 'filter' || field === 'wordIds' || field === 'images' || field === 'width'
                         ? JSON.stringify(value) !== JSON.stringify(column[field])
                         : value !== original[field as keyof Column],
                     ),
@@ -361,20 +367,24 @@ export function EditColumn({
         </label>
       )}
       <DisplayFields value={v} notifications={notifications} set={(d) => set({ ...v, ...d })} />
-      {!!words.length && (
-        <section className="column-words">
-          <h3>{t('禁止ワード', 'Blocked words')}</h3>
-          {words.map((word) => (
-            <label className="row" key={word.id}>
-              <input
-                type="checkbox"
-                checked={checked(word.id)}
-                onChange={(e) => choose({ ...choices, [word.id]: e.target.checked })}
-              />
-              <WordLabel word={word} />
-            </label>
-          ))}
-        </section>
+      <ImageFields value={v.images} set={(images) => set({ ...v, images })} />
+      {[words, allowed].map(
+        (list, index) =>
+          !!list.length && (
+            <section className="column-words" key={index}>
+              <h3>{index ? t('許可ワード', 'Allowed words') : t('禁止ワード', 'Blocked words')}</h3>
+              {list.map((word) => (
+                <label className="row" key={word.id}>
+                  <input
+                    type="checkbox"
+                    checked={checked(word.id)}
+                    onChange={(e) => choose({ ...choices, [word.id]: e.target.checked })}
+                  />
+                  <WordLabel word={word} />
+                </label>
+              ))}
+            </section>
+          ),
       )}
       <FilterFields value={v.filter} set={(filter) => set({ ...v, filter })} />
     </Modal>
@@ -387,7 +397,7 @@ export function Setup({
   close,
 }: {
   profile: Profile
-  defaults?: Profile['filter']
+  defaults: Display
   done: (profile: Profile, next: 'finish' | 'column' | 'deck') => Promise<void>
   close: () => void
 }) {

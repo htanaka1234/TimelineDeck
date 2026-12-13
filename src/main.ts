@@ -217,6 +217,7 @@ async function launch() {
     ...(desktop?.snapshot(sender) ?? { state, open: [] }),
     panel: sender.panel,
     avatars: desktop?.avatars ?? {},
+    limits: desktop?.sessions.limits.readings(Date.now()) ?? [],
     demoPosts: desktop?.posts ?? [],
     idle: !setup && isSystemIdle(state.prefs.idleMinutes),
     maximized: sender.placement?.isMaximized() ?? false,

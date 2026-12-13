@@ -1,6 +1,7 @@
 // Only keep numeric limits, keyed by account and operation. No requests or cookies are stored.
 type Headers = Record<string, string[]>
 type Limit = { limit: number; remaining: number; reset: number }
+export type RateReading = Limit & { profile: string; operation: string }
 type Budget = Limit & {
   pending: Map<number, number>
   inFlight: Set<number>
@@ -11,6 +12,8 @@ type Budget = Limit & {
 }
 
 export function timelineOperation(path: string) {
+  if (path.endsWith('/notifications/all.json')) return 'NotificationsAll'
+  if (path.endsWith('/notifications/mentions.json')) return 'NotificationsMentions'
   return (
     path.match(
       /\/graphql\/[^/]+\/(\w*Timeline|UserTweets\w*|UserMedia|Bookmarks|Likes|Notifications\w*)\/?$/i,
@@ -48,6 +51,15 @@ function readLimit(headers: Headers, status: number, now: number): Limit | undef
 export const defaultRateReservePercent = 50
 export class RateLimits {
   private buckets = new Map<string, Budget>()
+  readings(now: number) {
+    const readings: RateReading[] = []
+    for (const [key, { limit, remaining, reset }] of this.buckets) {
+      if (reset <= now) continue
+      const [profile, operation] = key.split('/')
+      readings.push({ profile, operation, limit, remaining, reset })
+    }
+    return readings
+  }
   private reservePercent = defaultRateReservePercent
   setReservePercent(percent: number) {
     if (percent === this.reservePercent) return
@@ -93,6 +105,7 @@ export class RateLimits {
       factor: 1,
       next: old?.next ?? 0,
     })
+    return true
   }
   pace(key: string, demand: number, now: number) {
     const b = this.buckets.get(key)
@@ -142,6 +155,7 @@ export class RefreshClock {
   private base = 0
   private elapsed = 0
   private last = 0
+  private step = 0
   private inFlight?: RefreshTimer
   active = false
   get refreshing() {
@@ -152,16 +166,14 @@ export class RefreshClock {
   }
   start(seconds: number, active: boolean, now: number) {
     if (this.inFlight) return
-    const step = this.last ? Math.max(0, Math.min(5, (now - this.last) / 1000)) : 1
+    this.step = this.last ? Math.max(0, Math.min(5, (now - this.last) / 1000)) : 1
     this.last = now
     if (this.base !== seconds) this.elapsed = 0
     this.base = seconds
     this.active = active && seconds > 0
-    if (this.active) this.elapsed += step
   }
   pause() {
     this.active = false
-    this.last = 0
   }
   // The interval starts at the visible handoff. Exclude the download,
   // layout and any time spent waiting to uncover the new page.
@@ -176,12 +188,18 @@ export class RefreshClock {
   update(factor: number, wait: number, notice: boolean, permit: () => boolean) {
     if (this.inFlight) return { timer: this.inFlight, run: false }
     const base = this.base
-    const due = this.elapsed >= base * factor || (notice && factor === 1)
+    const interval = base * factor
+    // A pause still counts toward the effective interval. Preserve the last
+    // five seconds, or less if the pause began closer to the deadline.
+    this.elapsed +=
+      this.active && !wait ? this.step : Math.max(0, Math.min(this.step, interval - 5 - this.elapsed))
+    this.step = 0
+    const due = this.elapsed >= interval || (notice && factor === 1)
     const run = this.active && !wait && due && permit()
     const timer: RefreshTimer = {
       base,
-      interval: Math.ceil(base * factor),
-      remaining: due ? 0 : Math.max(0, Math.ceil(base * factor - this.elapsed)),
+      interval: Math.ceil(interval),
+      remaining: due ? 0 : Math.max(0, Math.ceil(interval - this.elapsed)),
       refreshing: run,
       paused: !this.active || !!wait || (due && !run),
       wait,

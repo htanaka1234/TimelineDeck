@@ -86,6 +86,39 @@ async function videoData(video: HTMLVideoElement) {
 
 const player = '[data-testid=videoComponent],[data-testid=videoPlayer]'
 const attachment = player + ',[data-testid=tweetPhoto]'
+const photo =
+  'article [data-testid=tweetPhoto]:not([role=dialog] *, [data-testid=videoPlayer] *, [data-testid=videoComponent] *, :has(video, [data-testid=videoPlayer], [data-testid=videoComponent], img[src*="video_thumb/"]))'
+
+// Use an overlay so CSS background images and ordinary img elements are
+// blurred together, without blurring the controls or the separate gallery.
+export const blurPhotos = `
+  ${photo} { contain:paint; overflow:hidden!important }
+  ${photo}::after {
+    content:"";position:absolute;inset:0;pointer-events:none;z-index:3;
+    backdrop-filter:blur(14px);background:rgba(127,127,127,.06)
+  }`
+
+export function shrinkPhotos(enabled: boolean) {
+  const old = new Set(document.querySelectorAll('[data-deck-shrink]'))
+  if (enabled) {
+    for (const box of document.querySelectorAll<HTMLElement>(photo)) {
+      // X often absolutely positions the photo inside a proportional frame.
+      // Resize that frame so the next row moves up too. Leave mixed videos alone.
+      let frame = box
+      for (let el = box.parentElement; el && !el.matches(postScope); el = el.parentElement) {
+        if (el.querySelector('[data-testid=tweetText], [data-testid=User-Name], [role=group], video, ' + player))
+          break
+        if (el.style.aspectRatio || el.querySelector(':scope > [style*="padding-bottom"]')) {
+          frame = el
+          break
+        }
+      }
+      if (!frame.hasAttribute('data-deck-shrink')) frame.setAttribute('data-deck-shrink', '')
+      old.delete(frame)
+    }
+  }
+  for (const el of old) el.removeAttribute('data-deck-shrink')
+}
 const playButton =
   '[data-testid=playButton],[aria-label="Play"],[aria-label="Play video"],[aria-label="動画を再生"],[aria-label="再生"]'
 function isVideo(box: HTMLElement) {

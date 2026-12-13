@@ -85,6 +85,7 @@ export function filterTimeline(
   hideAds: boolean,
   en: boolean,
   blocked?: (text: string) => boolean,
+  allowed?: (text: string) => boolean,
 ) {
   const filter = display?.filter
   const hideReposts = display?.showReposts === false
@@ -104,12 +105,14 @@ export function filterTimeline(
       const cell = post.closest('[data-testid=cellInnerDiv]')
       const row = cell && cell.querySelectorAll(tweet).length === 1 ? cell : post
       // Match the post and its quote separately, before scheduling About lookups.
-      if (
-        (hideAds && isAd(post)) ||
-        (hideReposts && isRepost(post, row)) ||
-        (blocked &&
-          Array.from(post.querySelectorAll('[data-testid=tweetText]')).some((el) => blocked(tweetText(el))))
-      ) {
+      const bodies =
+        blocked || allowed ? Array.from(post.querySelectorAll('[data-testid=tweetText]'), tweetText) : []
+      if (blocked && bodies.some(blocked)) {
+        rows.set(row, 'hide')
+        continue
+      }
+      const include = !!allowed && bodies.some(allowed)
+      if (!include && ((hideAds && isAd(post)) || (hideReposts && isRepost(post, row)))) {
         rows.set(row, 'hide')
         continue
       }
@@ -118,16 +121,17 @@ export function filterTimeline(
       const language = postLanguage(
         text?.getAttribute('lang') || text?.querySelector('[lang]')?.getAttribute('lang'),
       )
-      if (filter.languages.length && !filter.languages.includes(language)) {
+      if (!include && filter.languages.length && !filter.languages.includes(language)) {
         rows.set(row, 'hide')
         continue
       }
-      if (!filter.showRegion && !filter.regions.length) continue
+      // Showing a region badge may require a lookup. Never delay an allowed post for it.
+      if (!filter.showRegion && (include || !filter.regions.length)) continue
       const { handle, label } = author(post)
       if (handle) handles.add(handle)
       const code = handle ? regions.get(handle) : 'unknown'
-      if (!code && filter.regions.length) rows.set(row, 'pending')
-      else if (code && !matchesFilter(filter, language, code)) rows.set(row, 'hide')
+      if (!include && !code && filter.regions.length) rows.set(row, 'pending')
+      else if (!include && code && !matchesFilter(filter, language, code)) rows.set(row, 'hide')
       else if (filter.showRegion && label)
         labels.set(label, code ? (filterNames('regions', en).get(code) ?? '') : '…')
     }

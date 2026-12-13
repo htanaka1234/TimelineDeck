@@ -26,6 +26,7 @@ import {
   BrowserSelect,
   DisplayFields,
   FilterFields,
+  ImageFields,
   IconButton,
   Modal,
   ProfileFields,
@@ -164,6 +165,7 @@ function Addons({ profiles }: { profiles: Profile[] }) {
 }
 interface SettingsProps {
   state: State
+  frontDeck?: string
   open: string[]
   navigate: (deck: string, separate?: boolean) => void
   change: (action: Change) => Promise<boolean>
@@ -177,11 +179,13 @@ interface SettingsProps {
 
 function Decks({
   state,
+  frontDeck,
   change,
   navigate,
   open,
   newDeckProfile,
-}: Pick<SettingsProps, 'state' | 'change' | 'navigate' | 'open'> & Pick<SettingsPage, 'newDeckProfile'>) {
+}: Pick<SettingsProps, 'state' | 'change' | 'navigate' | 'open' | 'frontDeck'> &
+  Pick<SettingsPage, 'newDeckProfile'>) {
   const [title, setTitle] = useState('')
   const [edit, setEdit] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -248,11 +252,12 @@ function Decks({
               form()
             ) : (
               <>
-                <div className={'deck-target ' + (opened && state.active === d.id ? 'on' : '')}>
+                <div className={'deck-target ' + (frontDeck === d.id ? 'on' : '')}>
                   <div className="grow">
                     <div className="row deck-heading">
                       <button
                         className="switch-deck"
+                        aria-current={frontDeck === d.id || undefined}
                         onClick={() => navigate(d.id)}
                         title={label}
                         aria-label={label}
@@ -422,6 +427,7 @@ function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' |
 
 export function Settings({
   state,
+  frontDeck,
   open,
   navigate,
   change,
@@ -708,14 +714,24 @@ export function Settings({
               checked={p.prior}
               change={(prior) => pref({ prior })}
             />
-            <WordSettings state={state} change={change} notify={notify} />
+            <WordSettings list="blockedWords" state={state} change={change} notify={notify} />
+            <WordSettings list="allowedWords" state={state} change={change} notify={notify} />
+            <ImageFields
+              value={p.defaults.images}
+              set={(images) => pref({ defaults: { ...p.defaults, images } })}
+              apply={async (images) => {
+                if (await change({ type: 'apply-images', images }))
+                  notify(t('全カラムに画像設定を適用しました', 'Applied image settings to all columns'))
+              }}
+            />
             <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
             <DisplayFields
               defaults
               value={display}
               set={(d) => {
                 setDisplay(d)
-                if (validDisplay(d)) pref({ defaults: { ...d, filter: p.defaults.filter } })
+                if (validDisplay(d))
+                  pref({ defaults: { ...d, filter: p.defaults.filter, images: p.defaults.images } })
               }}
             />
             {!validDisplay(display) && (
@@ -802,7 +818,16 @@ export function Settings({
                   <ProfileFields
                     value={edit}
                     set={setEdit}
-                    defaults={p.defaults.filter}
+                    defaults={p.defaults}
+                    applyImages={async (images) => {
+                      if (await change({ type: 'apply-images', profile: edit.id, images, inherit: !edit.images }))
+                        notify(
+                          t(
+                            'このアカウントの全カラムに画像設定を適用しました',
+                            'Applied image settings to this account’s columns',
+                          ),
+                        )
+                    }}
                     overwrite={async (filter) => {
                       if (await change({ type: 'apply-filters', profile: edit.id, filter, inherit: !edit.filter }))
                         notify(
@@ -860,6 +885,7 @@ export function Settings({
           <Decks
             key={newDeckProfile}
             newDeckProfile={newDeckProfile}
+            frontDeck={frontDeck}
             state={state}
             change={change}
             navigate={navigate}
@@ -972,12 +998,12 @@ export function Settings({
             className="primary"
             disabled={!edit.name.trim()}
             onClick={async () => {
-              const { name, badge, color, edge, snoozedTopics, filter } = edit
+              const { name, badge, color, edge, snoozedTopics, filter, images } = edit
               if (
                 await change({
                   type: 'profile',
                   id: edit.id,
-                  patch: { name, badge, color, edge, snoozedTopics, filter },
+                  patch: { name, badge, color, edge, snoozedTopics, filter, images },
                 })
               )
                 setEdit(undefined)

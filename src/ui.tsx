@@ -56,7 +56,18 @@ import {
   type Signal,
   type State,
 } from './model'
-import { AccountMenu, Badge, UiContext, Help, IconButton, kinds, Modal, Profiles, titleOf } from './controls'
+import {
+  AccountMenu,
+  Badge,
+  UiContext,
+  Help,
+  IconButton,
+  kinds,
+  Modal,
+  Profiles,
+  RateBars,
+  titleOf,
+} from './controls'
 import { AddColumn, AuthMethods, DemoCompose, EditColumn, Setup } from './dialogs'
 import { DemoDetail, DemoFeed, Lightbox, type Interact, type Post } from './demo'
 import { Settings } from './settings'
@@ -66,6 +77,7 @@ import { keyOf, type Panel } from './panels'
 import { applyChange, deckOptions, type Change } from './workspace'
 
 import type { RefreshTimer } from './refresh'
+import { resizeFrom } from './column-resize'
 
 type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location', string>> & {
   still?: string
@@ -127,6 +139,7 @@ function useWebViews(
           const active = !expanded || expanded === c.id
           mounts.push({
             key: c.id,
+            resizeLeft: mounts.length > 0,
             profile: c.profile,
             snoozedTopics: c.kind === 'home' ? account(state, c.profile).snoozedTopics : undefined,
             url: columnUrl(c, account(state, c.profile)),
@@ -205,8 +218,9 @@ function useWebViews(
   }, [state, panel, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion])
 }
 function App({ boot }: { boot: Boot }) {
+  const [limits, setLimits] = useState(boot.limits)
   const { info } = boot
-  const [{ state: committed, open }, setSnapshot] = useState<Snapshot>(boot)
+  const [{ state: committed, open, frontDeck }, setSnapshot] = useState<Snapshot>(boot)
   // Keep controlled inputs and drag feedback responsive while an IPC write is
   // outstanding. Only replay idempotent edits, on top of newer peer snapshots.
   const [edits, setEdits] = useState<{ deck: string; action: Change }[]>([])
@@ -262,7 +276,9 @@ function App({ boot }: { boot: Boot }) {
   }, [])
   async function change(action: Change) {
     const edit = { deck: state.active, action }
-    const immediate = ['preferences', 'window', 'move-column', 'primary', 'default-profile'].includes(action.type)
+    const immediate =
+      ['preferences', 'window', 'move-column', 'primary', 'default-profile'].includes(action.type) ||
+      (action.type === 'edit-column' && action.patch.width !== undefined)
     if (immediate) setEdits((queue) => [...queue, edit])
     const ok = await window.deck.change(state.active, action).catch(() => false)
     if (immediate) setEdits((queue) => queue.filter((item) => item !== edit))
@@ -297,6 +313,8 @@ function App({ boot }: { boot: Boot }) {
     waiting.current = null
   }
   const [drag, setDrag] = useState('')
+  const resizeStart = useRef<{ right: string; id: string; width: number } | null>(null)
+  const [sizing, setSizing] = useState<{ id: string; width: number }>()
   const [insertion, setInsertion] = useState<number | null>(null)
   const [grab, setGrab] = useState<{
     key: string
@@ -452,6 +470,7 @@ function App({ boot }: { boot: Boot }) {
     function cancelInteraction() {
       dismiss()
       stopDrag()
+      stopResize()
       setPreview(false)
       hideLater()
     }
@@ -461,6 +480,9 @@ function App({ boot }: { boot: Boot }) {
       cancelReveal()
     }
   }, [expanded, state.active, drag])
+  useEffect(() => {
+    stopResize()
+  }, [expanded, state.active])
   useEffect(() => {
     setExpanded('')
     setFocus('')
@@ -588,6 +610,33 @@ function App({ boot }: { boot: Boot }) {
     if (to < 0 || to >= columns.length || from < 0 || to === from) return
     void change({ type: 'move-column', id: key, to })
   }
+  function stopResize() {
+    resizeStart.current = null
+    setSizing(undefined)
+  }
+  function resizeColumn(right: string, value: string) {
+    const left = columns[columns.findIndex((c) => c.id === right) - 1]
+    if (!left || expanded || drag) return stopResize()
+    if (value === 'start') {
+      const target = document.getElementById('col-' + left.id)
+      if (!target) return
+      cancelReveal()
+      resizeStart.current = { right, id: left.id, width: target.getBoundingClientRect().width }
+      return
+    }
+    const from = resizeStart.current
+    if (!from || from.right !== right || from.id !== left.id || value === 'cancel') return stopResize()
+    const [phase, amount] = value.split(':')
+    const delta = Number(amount)
+    const width = Math.min(1600, Math.max(300, Math.round(from.width + delta)))
+    const moved = Math.abs(delta) >= 2
+    if (phase === 'move') {
+      setSizing(moved ? { id: left.id, width } : undefined)
+      return
+    }
+    if (moved && width !== left.width) void change({ type: 'edit-column', id: left.id, patch: { width } })
+    stopResize()
+  }
   function boundary(x: number, y: number) {
     const node = surface.current!
     const area = node.getBoundingClientRect()
@@ -710,6 +759,7 @@ function App({ boot }: { boot: Boot }) {
   function keyboard(action: string, key = current?.id, panel?: Panel) {
     if (action === 'quit') return void window.deck.tools('quit')
     if (action === 'escape') {
+      if (resizeStart.current) return stopResize()
       if (grab) {
         stopDrag()
         return
@@ -822,6 +872,7 @@ function App({ boot }: { boot: Boot }) {
     } else if (type === 'post-menu') setPostMenuOpen(value === '1')
     else if (type === 'theme') setDark(value === 'dark')
     else if (type === 'browsers') setBrowsers(JSON.parse(value))
+    else if (type === 'limits') setLimits(JSON.parse(value))
     else if (type === 'idle') setIdle(value === '1')
     else if (type === 'maximized') setMaximized(value === '1')
     else if (type === 'reloadFailed')
@@ -852,6 +903,7 @@ function App({ boot }: { boot: Boot }) {
     else if (type === 'focus' && columns.some((c) => c.id === key)) setFocus(key)
     else if (type === 'wheel' && !expanded) surface.current?.scrollBy({ left: +value })
     else if (type === 'edge') edge(key, value)
+    else if (type === 'resize-column') resizeColumn(key, value)
     else if (type === 'expand') {
       if (value === '1') setExpanded(key)
       else if (expanded === key) setExpanded('')
@@ -960,6 +1012,7 @@ function App({ boot }: { boot: Boot }) {
           <EditColumn
             column={{ ...c, url: columnUrl(c, account(state, c.profile)) }}
             words={prefs.blockedWords}
+            allowed={prefs.allowedWords}
             profiles={state.profiles}
             current={panel.current}
             close={close}
@@ -988,6 +1041,7 @@ function App({ boot }: { boot: Boot }) {
         return (
           <Settings
             state={state}
+            frontDeck={frontDeck}
             navigate={navigate}
             open={open}
             change={change}
@@ -1049,7 +1103,7 @@ function App({ boot }: { boot: Boot }) {
       case 'setup':
         return (
           <Setup
-            defaults={prefs.defaults.filter}
+            defaults={prefs.defaults}
             profile={{ ...panel.profile, snoozedTopics: prefs.defaultSnoozedTopics }}
             close={close}
             done={async (p, next) => {
@@ -1405,6 +1459,7 @@ function App({ boot }: { boot: Boot }) {
   const controls = columns.map(columnControls)
   function columnView(c: Column, i: number) {
     const active = current?.id === c.id
+    const width = sizing?.id === c.id ? sizing.width : c.width
     const { progress, autoStatus, kindIcon, buttons, back, away, timed, enlarged } = controls[i]
     return (
       <section
@@ -1419,7 +1474,7 @@ function App({ boot }: { boot: Boot }) {
           insertion === columns.length && i === columns.length - 1 ? 'insert-after' : '',
           enlarged ? 'expanded' : '',
         ].join(' ')}
-        style={c.width ? { flex: '0 0 ' + c.width + 'px' } : undefined}
+        style={width ? { flex: '0 0 ' + width + 'px' } : undefined}
         onMouseDown={() => setFocus(c.id)}
         onPointerMove={(e) => {
           if (e.buttons || drag || e.pointerType === 'touch') return cancelReveal(c.id)
@@ -1432,6 +1487,13 @@ function App({ boot }: { boot: Boot }) {
         }}
         onPointerLeave={() => cancelReveal(c.id)}
       >
+        {i > 0 && !expanded && !drag && (
+          <div
+            className="resize-grip"
+            aria-hidden="true"
+            onPointerDown={(e) => resizeFrom(e.nativeEvent, (value) => resizeColumn(c.id, value))}
+          />
+        )}
         {progress}
         <header
           className={grab?.key === c.id ? 'col-head grabbed' : 'col-head'}
@@ -1493,6 +1555,8 @@ function App({ boot }: { boot: Boot }) {
             <div
               ref={feedScrollbar}
               className="feed"
+              data-shrink={c.images?.shrink || undefined}
+              data-blur={c.images?.blur || undefined}
               tabIndex={0}
               id={'feed-' + c.id}
               onWheel={() => setFocus(c.id)}
@@ -1511,6 +1575,7 @@ function App({ boot }: { boot: Boot }) {
               <DemoFeed
                 column={c}
                 words={prefs.blockedWords}
+                allowed={prefs.allowedWords}
                 actions={actions}
                 posts={posts}
                 selected={selected[c.id]}
@@ -1951,6 +2016,7 @@ function App({ boot }: { boot: Boot }) {
                   manage={() => setPanel({ mode: 'settings', page: 2 })}
                 />
               )}
+              {!offline && <RateBars readings={limits} profile={profile} narrow={narrow} />}
               <div className="drawer-tools">
                 <button
                   title={settingsTitle}

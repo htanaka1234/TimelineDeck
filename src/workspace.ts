@@ -1,4 +1,4 @@
-import type { BlockedWord } from './blocked-words.ts'
+import type { WordList, WordRule } from './words.ts'
 import {
   demo,
   move,
@@ -10,6 +10,7 @@ import {
   type Column,
   type Deck,
   type DeckOptions,
+  type ImageOptions,
   type Preferences,
   type Profile,
   type State,
@@ -43,10 +44,11 @@ export type Change =
   | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
   | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id' | 'searches'>> }
   | { type: 'apply-topics' }
-  | { type: 'save-word'; word: BlockedWord }
+  | { type: 'save-word'; word: WordRule; list: WordList }
   | { type: 'remove-word'; id: string }
   | { type: 'apply-word'; id: string; enabled: boolean }
   | { type: 'apply-filters'; filter: TimelineFilter; profile?: string; inherit?: boolean }
+  | { type: 'apply-images'; images: ImageOptions; profile?: string; inherit?: boolean }
   | { type: 'posted'; deck: string; primary: string; profile: string }
   | { type: 'saved-search'; profile: string; previous?: string; url?: string }
   | { type: 'create-deck'; id: string; title: string; primary?: string }
@@ -107,23 +109,24 @@ export function applyChange(state: State, target: string, change: Change): State
         profiles: state.profiles.map((p) => (p.id === change.id ? { ...p, ...change.patch } : p)),
       }
     case 'save-word': {
-      const words = state.prefs.blockedWords ?? []
-      const blockedWords = words.some((w) => w.id === change.word.id)
+      const words = state.prefs[change.list] ?? []
+      const next = words.some((w) => w.id === change.word.id)
         ? words.map((w) => (w.id === change.word.id ? change.word : w))
         : [...words, change.word]
-      return { ...state, prefs: { ...state.prefs, blockedWords } }
+      return { ...state, prefs: { ...state.prefs, [change.list]: next } }
     }
     case 'remove-word':
     case 'apply-word': {
-      const words = state.prefs.blockedWords ?? []
       const { id } = change
-      if (!words.some((w) => w.id === id)) return state
+      const list = state.prefs.allowedWords?.some((w) => w.id === id) ? 'allowedWords' : 'blockedWords'
+      const words = state.prefs[list]
+      if (!words?.some((w) => w.id === id)) return state
       const enable = change.type === 'apply-word' && change.enabled
       return {
         ...state,
         prefs:
           change.type === 'remove-word'
-            ? { ...state.prefs, blockedWords: words.filter((w) => w.id !== id) }
+            ? { ...state.prefs, [list]: words.filter((w) => w.id !== id) }
             : state.prefs,
         decks: state.decks.map((d) => ({
           ...d,
@@ -136,23 +139,27 @@ export function applyChange(state: State, target: string, change: Change): State
       }
     }
     case 'apply-filters':
+    case 'apply-images': {
+      const patch = change.type === 'apply-images' ? { images: change.images } : { filter: change.filter }
+      const accountPatch = !change.inherit
+        ? patch
+        : change.type === 'apply-images'
+          ? { images: undefined }
+          : { filter: undefined }
       return {
         ...state,
-        prefs: change.profile
-          ? state.prefs
-          : { ...state.prefs, defaults: { ...state.prefs.defaults, filter: change.filter } },
+        prefs: change.profile ? state.prefs : { ...state.prefs, defaults: { ...state.prefs.defaults, ...patch } },
         profiles: change.profile
-          ? state.profiles.map((p) =>
-              p.id === change.profile ? { ...p, filter: change.inherit ? undefined : change.filter } : p,
-            )
+          ? state.profiles.map((p) => (p.id === change.profile ? { ...p, ...accountPatch } : p))
           : state.profiles,
         decks: state.decks.map((d) => ({
           ...d,
           columns: d.columns.map((c) =>
-            !change.profile || c.profile === change.profile ? { ...c, filter: change.filter } : c,
+            !change.profile || c.profile === change.profile ? { ...c, ...patch } : c,
           ),
         })),
       }
+    }
     case 'apply-topics':
       return {
         ...state,

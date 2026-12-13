@@ -46,6 +46,26 @@ test('budgets follow the account and X operation, without assuming a fixed limit
   limits.observe(search, 1, headers(90, 500, 100), 200, start)
   assert.equal(limits.pace(search, demand, start).factor, 1)
 })
+test('sidebar reports actual account limits, excluding expired or unknown operations', () => {
+  const limits = new RateLimits()
+  assert.equal(timelineOperation('/i/api/2/notifications/all.json'), 'NotificationsAll')
+  assert.equal(timelineOperation('/i/api/2/notifications/mentions.json'), 'NotificationsMentions')
+  limits.observe(search, 1, {}, 200, start)
+  assert.deepEqual(limits.readings(start), [])
+  limits.observe(search, 1, headers(43), 200, start)
+  limits.observe('other/SearchTimeline', 2, headers(0, 60, 75), 200, start)
+  const current = limits.readings(start)
+  assert.deepEqual(
+    current.map((r) => [r.profile, r.operation, r.remaining, r.limit]),
+    [
+      ['account', 'SearchTimeline', 43, 50],
+      ['other', 'SearchTimeline', 0, 75],
+    ],
+  )
+  limits.setReservePercent(100)
+  assert.deepEqual(limits.readings(start + 60000), [current[0]])
+  assert.deepEqual(limits.readings(start + 120000), [])
+})
 test('reserve changes use the full limit, round up and keep outstanding requests counted', () => {
   const limits = new RateLimits()
   limits.observe(search, 1, headers(4, 120, 5), 200, start)
@@ -91,6 +111,30 @@ test('pacing scales actual sends as well as countdowns and leaves the configured
     [60, 180],
     [120, 180],
   ])
+})
+test('pauses count down to five seconds of the effective interval, preserving shorter remainders', () => {
+  const clock = new RefreshClock()
+  let permissions = 0
+  const tick = (s, active, wait = 0) => {
+    clock.start(10, active, start + s * 1000)
+    return clock.update(1.5, wait, false, () => {
+      permissions++
+      return true
+    })
+  }
+  for (let s = 1; s <= 21; s++) {
+    const { timer } = tick(s, false)
+    assert.equal(timer.remaining, Math.max(5, 15 - s))
+    assert.ok(timer.paused)
+  }
+  assert.equal(tick(22, true, 12).timer.remaining, 5)
+  assert.equal(tick(24, true).timer.remaining, 3)
+  clock.pause()
+  assert.equal(tick(29, false).timer.remaining, 3)
+  assert.equal(tick(31, true).timer.remaining, 1)
+  assert.equal(permissions, 0)
+  assert.ok(tick(32, true).run)
+  assert.equal(permissions, 1)
 })
 test('a slow refresh holds at zero, blocks duplicate requests, then waits the full interval after display', () => {
   const clock = new RefreshClock()

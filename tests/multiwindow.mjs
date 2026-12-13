@@ -120,6 +120,24 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
       async () => !(await settings.getByRole('switch', { name: '常に手前に表示' }).isChecked()),
       'Wrong on-top preference for second deck',
     )
+    await button(settings, 'デッキの管理').click()
+    const highlighted = () => settings.locator('.deck-target.on .switch-deck').getAttribute('aria-label')
+    const focusDeck = async (p) =>
+      (await app.browserWindow(p)).evaluate((w) => {
+        w.emit('focus')
+      })
+    await focusDeck(work)
+    assert.equal(await highlighted(), first.title, 'An always-on-top deck remains above an ordinary deck')
+    await apply(page, first.id, { alwaysOnTop: false })
+    await until(async () => (await highlighted()) === second.title, 'Unpinning did not reveal the focused deck')
+    await focusDeck(page)
+    await until(async () => (await highlighted()) === first.title, 'Highlight did not follow focus')
+    await focusDeck(work)
+    await until(async () => (await highlighted()) === second.title, 'Highlight did not move back')
+    assert.equal((await boot(settings)).state.active, second.id)
+    await apply(page, first.id, { alwaysOnTop: true })
+    await button(settings, '全般').click()
+    console.log('Live deck highlight follows focus and topmost windows without retargeting settings')
     await page.keyboard.press('Control+n')
     const draft = await panelWindow(app, 'compose')
     await draft.locator('textarea').fill('残す下書き')
@@ -289,7 +307,34 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
         deck,
         'fetch("/i/api/graphql/fixture/SearchTimeline' + params + '").then(r=>r.text()).catch(()=>"paused")',
       )
+    const meter = (page) => page.locator('.rate-bars progress[aria-label="検索"]')
+    assert.equal(await daily.locator('.rate-bars').count(), 0)
     assert.equal(await read(left, '?remaining=26'), 'ok')
+    await until(
+      async () =>
+        (await meter(daily).getAttribute('value')) === '26' && (await meter(other).getAttribute('max')) === '50',
+      'No shared search usage in sidebar',
+    )
+    assert.equal(await other.locator('.rate-bars progress').count(), 1)
+    const compact = (narrowSidebar) =>
+      daily.evaluate(
+        ([deck, narrowSidebar]) => window.deck.change(deck, { type: 'window', patch: { narrowSidebar } }),
+        [left.id, narrowSidebar],
+      )
+    await daily.mouse.move(580, 340)
+    await compact(true)
+    const ring = daily.getByRole('meter', { name: '検索' })
+    await ring.waitFor()
+    assert.equal(await ring.getAttribute('aria-valuenow'), '26')
+    assert.equal(await ring.getAttribute('aria-valuemax'), '50')
+    assert.ok(
+      await ring.evaluate(
+        (el) => getComputedStyle(el).backgroundImage.includes('52%') && el.offsetWidth === el.offsetHeight,
+      ),
+    )
+    await daily.locator('#navigation').hover()
+    assert.equal(await meter(daily).getAttribute('value'), '26')
+    await compact(false)
     await until(
       async () => (await max(daily)) > 200 && (await max(other)) > 200,
       'Did not combine both decks in the rate budget',
@@ -329,6 +374,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
     })
     await until(async () => (await max(other)) > 180 && (await ready(daily)), 'No shared pacing on restoration')
     assert.equal(await read(right, '?remaining=0'), 'ok')
+    await until(async () => (await meter(daily).getAttribute('value')) === '0', 'Exhausted bucket disappeared')
     await until(
       async () => (await bar(daily).getAttribute('title')).includes('制限解除'),
       'Limit did not propagate',
@@ -336,6 +382,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
     await minimize(other)
     await another(daily, right)
     const reopened = await deckPage(app, right)
+    assert.equal(await meter(reopened).getAttribute('value'), '0')
     await until(
       async () => (await bar(reopened).getAttribute('title')).includes('制限解除'),
       'Reopening discarded the rate limit',

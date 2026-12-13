@@ -577,6 +577,74 @@ aside button > span:not(.badge, .column-kind) {
   background: var(--tint);
   color: var(--accent);
 }
+.rate-bars {
+  display: grid;
+  grid-template-columns: 13px minmax(0, max-content) minmax(28px, 1fr) max-content;
+  column-gap: 5px;
+  color: var(--muted);
+  padding: 0 7px 5px;
+  max-height: min(20vh, 170px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.rate-bars small {
+  grid-column: 1 / -1;
+  display: block;
+  margin-bottom: 3px;
+}
+.rate-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  align-items: center;
+  line-height: 20px;
+}
+.rate-row span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rate-row span:last-child {
+  text-align: right;
+}
+.rate-row progress {
+  width: 100%;
+  height: 4px;
+  appearance: none;
+}
+.rate-row progress::-webkit-progress-bar {
+  background: var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.rate-row progress::-webkit-progress-value {
+  background: var(--accent);
+  opacity: 0.75;
+}
+.narrow .rate-bars {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  gap: 5px;
+  max-height: min(30vh, 226px);
+  padding: 0 1px 4px;
+  scrollbar-width: none;
+}
+.rate-ring {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--sub);
+}
+.rate-ring svg {
+  box-sizing: content-box;
+  background: var(--panel);
+  border-radius: 50%;
+  padding: 5px;
+}
 .drawer-tools {
   border-top: 1px solid var(--line);
   padding-top: 4px;
@@ -857,6 +925,17 @@ kbd {
 .column.timed {
   --progress: 3px;
   --cover: var(--progress);
+}
+.resize-grip {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 6px;
+  z-index: 6;
+  touch-action: none;
+  cursor: col-resize;
+}
+.resize-grip:is(:hover, :active) {
+  box-shadow: inset 2px 0 color-mix(in srgb, var(--accent) 70%, transparent);
 }
 .surface:is(.show-head, .reordering, :has(.col-head :focus-visible)) .column {
   --cover: 44px;
@@ -1186,6 +1265,13 @@ small,
 }
 .post-picture img[src$='fuji.jpg'] {
   object-position: 50% 78%;
+}
+.feed[data-shrink] .post-picture {
+  width: 50%;
+}
+.feed[data-blur] .post-picture img {
+  filter: blur(12px);
+  transform: scale(1.15);
 }
 .post-actions {
   display: flex;

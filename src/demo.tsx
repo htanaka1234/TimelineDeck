@@ -15,7 +15,7 @@ import {
 import { type Column, demo, priorQuery, selectedPostText } from './model'
 import { IconButton, Modal, useText } from './controls'
 import { matchesFilter } from './filters'
-import { matchWords, type BlockedWord } from './blocked-words'
+import { matchWords, type WordRule } from './words'
 
 import type { Post, Action } from './sample-posts'
 export type { Post } from './sample-posts'
@@ -238,13 +238,15 @@ export function DemoFeed({
   posts,
   column,
   words,
+  allowed,
   actions,
   selected,
   login,
 }: {
   posts: Post[]
   column: Pick<Column, 'kind' | 'url' | 'filter' | 'wordIds' | 'homeTab' | 'showReposts'>
-  words?: BlockedWord[]
+  words?: WordRule[]
+  allowed?: WordRule[]
   actions: Interact
   selected?: string
   login: () => void
@@ -253,11 +255,13 @@ export function DemoFeed({
   // The built-in sample timeline is Japanese. Local drafts have no X metadata.
   const sample = (post: Post) => /^\d+$/.test(post.id)
   const blocked = matchWords(words, column.wordIds)
+  const allow = matchWords(allowed, column.wordIds)
   const included = (post: Post) =>
-    (column.showReposts !== false || !post.via) &&
     !blocked?.(post.body) &&
-    (!column.filter ||
-      matchesFilter(column.filter, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown'))
+    (allow?.(post.body) ||
+      ((column.showReposts !== false || !post.via) &&
+        (!column.filter ||
+          matchesFilter(column.filter, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown'))))
   const region = (post: Post) =>
     column.filter?.showRegion ? (sample(post) ? t('日本', 'Japan') : t('不明', 'Unknown')) : undefined
   if (column.kind === 'notifications') {

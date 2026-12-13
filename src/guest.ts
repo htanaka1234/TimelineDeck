@@ -21,12 +21,13 @@ import {
   type Preferences,
   type PostMenuTarget,
 } from './model'
-import { scanMedia, closeMedia } from './media'
+import { scanMedia, closeMedia, shrinkPhotos, blurPhotos } from './media'
 import { overlayScrollbar } from './scrollbar'
 import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
-import { matchWords } from './blocked-words'
+import { matchWords } from './words'
 import { homeTab } from './home-tabs'
 import { layoutPostText } from './post-layout'
+import { showResizeGrip } from './column-resize'
 import { acknowledgeNotifications, firstNotification, notificationBadge } from './notifications'
 
 type Config = Omit<Mount, 'box'> & {
@@ -314,6 +315,7 @@ function alignNotifications() {
 let textFrame = 0
 let alignFirstPost = false
 let blocked: ReturnType<typeof matchWords>
+let allowed: ReturnType<typeof matchWords>
 function layoutText() {
   textFrame = 0
   if (!config) return
@@ -322,8 +324,10 @@ function layoutText() {
     config.prefs.hideAds,
     config.en,
     blocked,
+    allowed,
   )
   if (config.lookupRegions) changed('region-requests', JSON.stringify(authors))
+  shrinkPhotos(config.mode === 'column' && !!config.display.images?.shrink)
   layoutPostText(!!config.prefs.widePostText)
   // Local filters run before paint in the live viewport. Align the first
   // matching row once, without waiting for a stationary X page offscreen.
@@ -431,6 +435,9 @@ function applyDisplay() {
   if (!config || !document.head) return
   const { display, mode, prefs } = config
   const column = mode === 'column'
+  showResizeGrip(column && !!config.resizeLeft && !config.expanded && !config.staging, (value) =>
+    send('resize-column', value),
+  )
   if (column && !scrollbar && document.body && document.scrollingElement instanceof HTMLElement)
     scrollbar = overlayScrollbar(document.scrollingElement)
   const kind = kindOf(location.href)
@@ -447,6 +454,7 @@ function applyDisplay() {
     '[data-deck-wide]{margin-left:calc(-1 * var(--deck-indent))!important;width:calc(100% + var(--deck-indent))!important;max-width:calc(100% + var(--deck-indent))!important;padding-top:var(--deck-gap)!important}',
     '[data-deck-notice]{clip-path:inset(100%)!important;pointer-events:none!important}[data-deck-notice=row]{position:absolute!important}',
     '[data-deck-active]{outline:2px solid #1d9bf0!important;outline-offset:-2px}',
+    '.deck-resize-grip{position:fixed;inset:0 auto 0 0;width:6px;touch-action:none;cursor:col-resize;z-index:2147483646}.deck-resize-grip:hover,.deck-resize-grip:active{box-shadow:inset 2px 0 #1d9bf0aa}',
     column
       ? 'html{scrollbar-width:none!important;scrollbar-gutter:auto!important} [data-testid=primaryColumn]{border-inline-width:0!important}'
       : 'html{scrollbar-width:thin}',
@@ -481,6 +489,10 @@ function applyDisplay() {
     '.deck-prior{margin-left:5px;padding:0 4px;border:none;cursor:pointer;color:inherit;background:transparent;font-size:15px;opacity:.6}.deck-prior:hover{color:#1d9bf0;opacity:1}',
     !prefs.prior ? '.deck-prior{display:none}' : '',
     !prefs.mediaViewer ? '.deck-enlarge{display:none!important}' : '',
+    column && display.images?.blur ? blurPhotos : '',
+    column && display.images?.shrink
+      ? '[data-deck-shrink]{max-width:50%!important;align-self:flex-start!important;width:50%!important}'
+      : '',
   ].join('\n')
   if (!sheet?.isConnected) {
     sheet = document.createElement('style')
@@ -1137,6 +1149,8 @@ function start() {
     schedule()
     if (
       blocked ||
+      allowed ||
+      config?.display.images?.shrink ||
       config?.display.showReposts === false ||
       config?.prefs.hideAds ||
       config?.display.filter ||
@@ -1210,6 +1224,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
   ipc.on('config', (_, c: Config) => {
     if (!c.lookupRegions) last.delete('region-requests')
     blocked = c.mode === 'column' ? matchWords(c.prefs.blockedWords, c.display.wordIds) : undefined
+    allowed = c.mode === 'column' ? matchWords(c.prefs.allowedWords, c.display.wordIds) : undefined
     if (!config) alignFirstPost = c.mode === 'column' && !c.staging && filtersPosts(c.display, c.prefs.hideAds)
     if (!atBase(location.href, c.url) || !filtersPosts(c.display, c.prefs.hideAds)) alignFirstPost = false
     const wasExpanded = config?.expanded

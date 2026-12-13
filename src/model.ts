@@ -1,6 +1,6 @@
 import { validFilter, type TimelineFilter } from './filters.ts'
-import { validWord, type BlockedWord } from './blocked-words.ts'
-import { defaultRateReservePercent } from './refresh.ts'
+import { validWord, type WordRule } from './words.ts'
+import { defaultRateReservePercent, type RateReading } from './refresh.ts'
 
 export type Theme = 'dark' | 'light' | 'system'
 export type Language = 'ja' | 'en' | 'system'
@@ -26,6 +26,7 @@ export interface Profile {
   snoozedTopics?: Topic[]
   // Missing inherits General, an empty string explicitly selects the OS default.
   edge?: string
+  images?: ImageOptions
   searches?: string[]
   filter?: TimelineFilter
 }
@@ -47,7 +48,13 @@ export const destinations = {
 }
 export type Kind = keyof typeof destinations
 export const personal = ['lists', 'likes', 'profile', 'media']
+export type ImageOptions = { shrink: boolean; blur: boolean }
+export const originalImages: ImageOptions = { shrink: false, blur: false }
+function validImages(value?: ImageOptions) {
+  return value === undefined || (typeof value?.shrink === 'boolean' && typeof value.blur === 'boolean')
+}
 export interface Display {
+  images?: ImageOptions
   filter?: TimelineFilter
   wordIds?: string[]
   showReposts?: boolean
@@ -95,7 +102,8 @@ export interface Preferences {
   alwaysOnTop: boolean
   widePostText: boolean
   hideAds: boolean
-  blockedWords?: BlockedWord[]
+  blockedWords?: WordRule[]
+  allowedWords?: WordRule[]
   fontSize?: number
   pageZoom?: number
   language: Language
@@ -227,6 +235,7 @@ export function makeColumn(profile: Profile, kind: Kind, display: Display, value
   if (!xUrl(url)) throw new Error('X URL')
   return {
     ...display,
+    ...(profile.images && { images: profile.images }),
     ...(profile.filter && { filter: profile.filter }),
     id: id(),
     profile: profile.id,
@@ -294,6 +303,7 @@ export function register(state: State, p: Profile): State {
 export function validDisplay(d: Display) {
   return (
     d &&
+    validImages(d.images) &&
     (d.showReposts === undefined || typeof d.showReposts === 'boolean') &&
     (d.homeTab === undefined || d.homeTab === 'forYou' || d.homeTab === 'following') &&
     (d.wordIds === undefined ||
@@ -319,9 +329,12 @@ export function validState(s: State) {
     const once = (k: string) => validId(k) && !seen.has(k) && !!seen.add(k)
     const has = (k: string) => s.profiles.some((p) => p.id === k)
     const pref = s.prefs
-    const words = pref.blockedWords === undefined ? [] : pref.blockedWords
-    if (!Array.isArray(words) || !words.every((w) => validWord(w) && once(w.id))) return false
-    const wordIds = new Set(words.map((w) => w.id))
+    const wordIds = new Set<string>()
+    for (const list of [pref.blockedWords, pref.allowedWords]) {
+      if (list === undefined) continue
+      if (!Array.isArray(list) || !list.every((w) => validWord(w) && once(w.id))) return false
+      for (const w of list) wordIds.add(w.id)
+    }
     return (
       !!s &&
       s.profiles.every(
@@ -333,6 +346,7 @@ export function validState(s: State) {
           typeof p.handle === 'string' &&
           (!p.handle || isHandle(p.handle)) &&
           (p.edge === undefined || typeof p.edge === 'string') &&
+          validImages(p.images) &&
           (p.filter === undefined || validFilter(p.filter)) &&
           (p.searches === undefined || (Array.isArray(p.searches) && p.searches.every((url) => !!xUrl(url)))) &&
           (p.snoozedTopics === undefined || validTopics(p.snoozedTopics)),
@@ -387,6 +401,7 @@ export function validState(s: State) {
 export type Mode = 'column' | 'login' | 'compose' | 'search'
 export type Box = { x: number; y: number; width: number; height: number }
 export type Mount = {
+  resizeLeft?: boolean
   snoozedTopics?: Topic[]
   key: string
   profile: string
@@ -432,8 +447,9 @@ export type Info = {
   winget: boolean
   repository?: string
 }
-export type Snapshot = { state: State; open: string[] }
+export type Snapshot = { state: State; open: string[]; frontDeck?: string }
 export type Boot = Snapshot & {
+  limits: RateReading[]
   info: Info
   idle: boolean
   maximized: boolean

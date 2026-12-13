@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compileWord, matchWords, validWord } from '../src/blocked-words.ts'
+import { compileWord, matchWords, validWord } from '../src/words.ts'
 import { defaults, demo, id, initialState, makeColumn, validState } from '../src/model.ts'
 import { applyChange } from '../src/workspace.ts'
 
@@ -33,7 +33,7 @@ test('edits preserve per-column selections, including disabled columns and unope
   }
   const a = word('一つ目'),
     b = word('二つ目')
-  for (const w of [a, b]) apply({ type: 'save-word', word: w })
+  for (const w of [a, b]) apply({ type: 'save-word', list: 'blockedWords', word: w })
   const home = deck.columns[0]
   apply({ type: 'edit-column', id: home.id, patch: { wordIds: [a.id], homeTab: 'following' } })
   apply({ type: 'apply-word', id: b.id, enabled: true })
@@ -46,7 +46,7 @@ test('edits preserve per-column selections, including disabled columns and unope
   )
   const copy = { ...columns()[0], id: id() }
   apply({ type: 'add-column', column: copy, after: home.id })
-  apply({ type: 'save-word', word: { ...a, pattern: '変更後' } })
+  apply({ type: 'save-word', list: 'blockedWords', word: { ...a, pattern: '変更後' } })
   assert.equal(columns()[1].homeTab, 'following')
   assert.ok(matchWords(state.prefs.blockedWords, columns()[1].wordIds)('変更後'))
   apply({ type: 'apply-word', id: b.id, enabled: false })
@@ -66,5 +66,8 @@ test('edits preserve per-column selections, including disabled columns and unope
     validState(applyChange(state, deck.id, { type: 'edit-column', id: home.id, patch: { homeTab: 'other' } })),
     false,
   )
-  assert.equal(validState(applyChange(state, deck.id, { type: 'save-word', word: word('[') })), false)
+  assert.equal(
+    validState(applyChange(state, deck.id, { type: 'save-word', list: 'blockedWords', word: word('[') })),
+    false,
+  )
 })

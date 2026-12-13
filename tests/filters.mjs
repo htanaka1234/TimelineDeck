@@ -218,6 +218,36 @@ try {
   await button(settings, '上書き保存').click()
   await expectPosts(left, all)
   assert.equal((await saved()).profiles[0].filter, undefined)
+  const images = settings.locator('.image-settings')
+  const shrink = images.getByRole('switch', { name: '画像を縮小' })
+  const blur = images.getByRole('switch', { name: '画像をぼかす' })
+  assert.ok(!(await blur.isChecked()) && !(await shrink.isChecked()))
+  await blur.check()
+  await button(images, 'このアカウントの全カラムに適用').click()
+  await until(async () => (await saved()).profiles[0].images?.blur, 'Image preference not saved')
+  const scoped = await saved()
+  assert.deepEqual(
+    scoped.decks[1].columns.map((c) => c.images?.blur),
+    [true, undefined],
+  )
+  await button(settings, '保存').click()
+  await button(settings, '表示').click()
+  await shrink.check()
+  await until(async () => (await saved()).prefs.defaults.images?.shrink, 'Missing image default')
+  assert.equal((await saved()).decks[0].columns[0].images.blur, true)
+  await button(images, '全てのカラムに適用').click()
+  await until(
+    async () => (await saved()).decks.every((d) => d.columns.every((c) => c.images?.shrink && !c.images.blur)),
+    'Missing all-deck image overwrite',
+  )
+  const overrides = await saved()
+  assert.equal(makeColumn(overrides.profiles[0], 'home', overrides.prefs.defaults).images.blur, true)
+  assert.equal(makeColumn(overrides.profiles[1], 'home', overrides.prefs.defaults).images.shrink, true)
+  assert.deepEqual(
+    overrides.decks[1].columns.map((c) => c.filter),
+    scoped.decks[1].columns.map((c) => c.filter),
+  )
+  console.log('Image defaults, per-account image settings and scoped overwrites passed')
   console.log(
     'Region and post language filters, shared lookups, defaults, open editor and all-deck overwrite passed',
   )

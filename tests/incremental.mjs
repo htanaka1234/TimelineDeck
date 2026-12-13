@@ -502,11 +502,14 @@ try {
   assert.ok(gap >= 0 && gap <= 10, 'Pause indicator should sit next to the column title')
   assert.equal(await read(), 'paused')
   const beforeIdle = await guest(list, 'events.length')
-  const remaining = await bar(list).getAttribute('value')
+  const remaining = Number(await bar(list).getAttribute('value'))
   await fire(list)
   await wait(1500)
   assert.equal(await guest(list, 'events.length'), beforeIdle)
-  assert.equal(await bar(list).getAttribute('value'), remaining)
+  await until(async () => {
+    const value = Number(await bar(list).getAttribute('value'))
+    return remaining <= 5 ? value === remaining : value < remaining && value >= 5
+  }, 'Idle time did not count down to the five-second hold')
   await page.reload()
   await page.waitForSelector('.col-head .auto-status[data-state=idle]', { state: 'attached' })
   await checkAll(true)
