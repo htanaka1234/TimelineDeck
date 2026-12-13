@@ -132,7 +132,13 @@ try {
       async ({ webContents }, [part, code, n]) => {
         const wc = webContents.getAllWebContents().filter((w) => w.getURL().startsWith('https://x.com/' + part))[n]
         if (!wc || wc.isLoading()) return null
-        return wc.executeJavaScript(code)
+        try {
+          return await wc.executeJavaScript(code)
+        } catch (error) {
+          // Switching the search account replaces the page during a read. Poll the new page instead.
+          if (/Render frame was disposed/.test(String(error))) return null
+          throw error
+        }
       },
       [part, code, n],
     )
