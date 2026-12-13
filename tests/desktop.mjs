@@ -487,7 +487,8 @@ try {
       return [
         all.length,
         all.every((w) => w.isAlwaysOnTop()),
-        all.every((w) => !w.isModal() && w.getParentWindow() === null),
+        all.every((w) => !w.isModal()) &&
+          all.filter((w) => w.getParentWindow() === globalThis.testDeck).length === 1,
       ]
     })
   assert.deepEqual(await stack(), [3, true, true])

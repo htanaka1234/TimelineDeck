@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { Layout, Signal, Snapshot, State } from './model'
 import type { Action, Post } from './sample-posts'
 import { samplePosts } from './sample-posts'
-import { keyOf, scoped, type Panel } from './panels'
+import { deckChild, keyOf, scoped, type Panel } from './panels'
 import { applyChange, deckOptions, minimumWidth, type Change } from './workspace'
 import { DeckTray, glide } from './tray'
 import { panelBounds, rememberWindow, WindowPositions } from './windows'
@@ -44,8 +44,7 @@ export function localWindow(options: BrowserWindowConstructorOptions, setup = fa
   return win
 }
 
-// BrowserWindow ownership lives here. A deck is a binding, never an app
-// parent. Only the login flow uses native parenting to stay above Settings.
+// Settings belongs to the app. Search and composition follow their deck.
 export class Desktop {
   private positions: WindowPositions
   private quitting = false
@@ -64,7 +63,7 @@ export class Desktop {
     private test: boolean,
     private read: () => State,
     private persist: (next: State) => void,
-    private open: (url: string) => Promise<boolean>,
+    private open: (url: string, profile?: string) => Promise<boolean>,
     private saveMedia: (win: BrowserWindow, format: string, data: unknown) => Promise<string>,
     private clear: (op: Promise<void>) => void,
   ) {
@@ -167,9 +166,7 @@ export class Desktop {
       this.decks.delete(deck)
       if (!this.quitting) {
         this.record()
-        for (const child of [...this.panels.values()]) {
-          if ((child.deck === deck && scoped(child.panel!)) || (child.warm && !this.decks.size)) child.win.close()
-        }
+        this.releaseChildren(deck)
       }
     }
     surface.views?.clear()
@@ -253,6 +250,14 @@ export class Desktop {
   private panelId(panel: Panel, deck: string) {
     return (scoped(panel) ? deck + '/' : '') + keyOf(panel)
   }
+  private releaseChildren(deck: string) {
+    for (const child of [...this.panels.values()]) {
+      if (child.deck !== deck || !scoped(child.panel!) || child.win.isDestroyed()) continue
+      // Preserve an open draft when its deck is parked or switches away.
+      if (child.panel?.mode === 'compose' && !child.warm) child.win.setParentWindow(null)
+      else child.win.close()
+    }
+  }
   private panelsOnTop() {
     return [...this.decks.keys()].some((id) => this.onTop(id))
   }
@@ -275,7 +280,9 @@ export class Desktop {
       // publish an intermediate snapshot with a missing active deck.
       if (win.isDestroyed() || wc.isDestroyed() || !this.state.decks.some((d) => d.id === deck)) continue
       if (!panel) surface.placement!.setMinimum(this.minimum(deck))
-      const pinned = panel ? top : this.onTop(deck)
+      const owner = panel && deckChild(panel) ? this.decks.get(deck)?.win : undefined
+      if (owner && win.getParentWindow() !== owner) win.setParentWindow(owner)
+      const pinned = !panel || owner ? this.onTop(deck) : top
       if (win.isAlwaysOnTop() !== pinned) win.setAlwaysOnTop(pinned)
       wc.send('snapshot', this.snapshot(surface))
     }
@@ -284,6 +291,7 @@ export class Desktop {
     const current = surface.placement!.position()
     this.positions.remember(surface.deck, current)
     this.decks.delete(surface.deck)
+    this.releaseChildren(surface.deck)
     surface.views?.clear()
     surface.deck = id
     const minimum = this.minimum(id)
@@ -310,18 +318,19 @@ export class Desktop {
   }
   private warmComposer() {
     if (this.quitting) return
-    const current = this.current()
-    const draft = this.panels.get('compose')
     const { prefs, profiles, decks } = this.state
-    if (!current || (draft && !draft.warm)) return
-    if (!prefs.warm || prefs.outsideCompose || !profiles.length) {
-      draft?.win.close()
-      return
+    for (const deck of decks) {
+      const current = this.decks.get(deck.id)
+      const draft = this.panels.get(deck.id + '/compose')
+      if (!current || (draft && !draft.warm)) continue
+      if (!prefs.warm || prefs.outsideCompose || !profiles.length) {
+        draft?.win.close()
+        continue
+      }
+      const profile = (!prefs.reset && deck.lastPoster) || deck.primary
+      if (draft?.panel?.mode === 'compose' && draft.panel.profile === profile) continue
+      void this.panel(current, { mode: 'compose', profile, primary: deck.primary, deck: deck.id }, true)
     }
-    const deck = decks.find((d) => d.id === current.deck)!
-    const profile = (!prefs.reset && deck.lastPoster) || deck.primary
-    if (draft?.panel?.mode === 'compose' && draft.panel.profile === profile) return
-    void this.panel(current, { mode: 'compose', profile, primary: deck.primary, deck: deck.id }, true)
   }
   async panel(sender: Surface | undefined, panel: Panel, warm = false) {
     if (this.quitting) return
@@ -344,14 +353,18 @@ export class Desktop {
       if (!warm && existing !== sender) this.raise(existing.win)
       return
     }
-    const parent = panel.mode === 'login' ? this.panels.get('settings')?.win : undefined
+    const parent = deckChild(panel)
+      ? this.decks.get(deck)?.win
+      : panel.mode === 'login'
+        ? this.panels.get('settings')?.win
+        : undefined
     const win = localWindow({
       ...panelBounds(panel.mode, parent ?? sender?.win, this.panels.size),
       frame: false,
       modal: false,
       parent,
       show: false,
-      alwaysOnTop: this.panelsOnTop(),
+      alwaysOnTop: deckChild(panel) && parent ? this.onTop(deck) : this.panelsOnTop(),
     })
     const surface: Surface = { win, deck, panel, warm }
     this.panels.set(id, surface)
@@ -384,8 +397,7 @@ export class Desktop {
     const watched = new Set<string>()
     for (const current of decks) {
       if (!this.decks.has(current.id)) continue
-      for (const column of current.columns)
-        if (column.kind === 'notifications' && column.refreshSeconds > 0) watched.add(column.profile)
+      for (const column of current.columns) if (column.kind === 'notifications') watched.add(column.profile)
     }
     await sender.views.sync({
       ...layout,

@@ -53,6 +53,8 @@ jobs:
 
       - name: Test topic snoozing and notification columns
         run: node tests/topics.mjs --packaged
+      - name: Test account region and post language filters
+        run: node tests/filters.mjs --packaged
 
       - name: Test incremental refresh and scroll restoration
         run: node tests/incremental.mjs --packaged

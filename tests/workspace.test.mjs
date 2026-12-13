@@ -1,7 +1,52 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { id, initialState, register, validState } from '../src/model.ts'
+import {
+  browserFor,
+  id,
+  initialState,
+  makeColumn,
+  queryUrl,
+  register,
+  searchesFor,
+  validState,
+} from '../src/model.ts'
 import { applyChange, deckOptions, minimumWidth } from '../src/workspace.ts'
+
+test('account browser overrides take precedence, including an explicit system default', () => {
+  const p = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
+  let s = register(initialState(), p)
+  const set = (edge) => {
+    s = applyChange(s, s.active, { type: 'profile', id: p.id, patch: { edge } })
+  }
+  s = applyChange(s, s.active, { type: 'preferences', patch: { edge: 'Profile 1' } })
+  assert.equal(browserFor(s, p.id), 'Profile 1')
+  set('Default')
+  assert.equal(browserFor(s, p.id), 'Default')
+  assert.equal(browserFor(s), 'Profile 1')
+  set('')
+  assert.equal(browserFor(s, p.id), '')
+  set(undefined)
+  assert.equal(browserFor(s, p.id), 'Profile 1')
+})
+
+test('search edits from different windows do not overwrite other searches or cross accounts', () => {
+  const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
+  const b = { ...a, id: id(), handle: 'two' }
+  let s = register(register(initialState(), a), b)
+  const column = makeColumn(b, 'search', s.prefs.defaults, queryUrl('A', true))
+  s = applyChange(s, s.active, { type: 'add-column', column, remember: true })
+  const [previous] = searchesFor(s, b.id)
+  assert.equal(previous, 'https://x.com/search?q=A&f=live')
+  const edit = (patch) => {
+    s = applyChange(s, s.active, { type: 'saved-search', profile: b.id, ...patch })
+  }
+  edit({ url: queryUrl('B') })
+  edit({ previous, url: queryUrl('C', true) })
+  edit({ previous, url: queryUrl('stale') })
+  assert.deepEqual(searchesFor(s, a.id), [])
+  assert.deepEqual(searchesFor(s, b.id), ['https://x.com/search?q=C&f=live', 'https://x.com/search?q=B'])
+  assert.equal(s.decks[0].columns[0].url, column.url)
+})
 
 test('one column plus the persistent part of the sidebar sets the minimum width', () => {
   const {

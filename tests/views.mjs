@@ -689,6 +689,36 @@ try {
     'A media-only post overlapped its avatar',
   )
   await guest('home', 'document.querySelector("#layout-probe").remove()')
+  const hideAds = 'タイムラインと返信欄の広告を非表示'
+  assert.equal(
+    await (await panelWindow(app, 'settings')).getByRole('switch', { name: hideAds }).isChecked(),
+    false,
+  )
+  await guest(
+    'home',
+    `document.documentElement.lang='ja';document.querySelector("main").insertAdjacentHTML("beforeend",\`
+    <section id="ads">
+    <div data-testid="cellInnerDiv" id="paid"><div data-testid="placementTracking"><article data-testid="tweet">Brand</article></div></div>
+    <article id="ordinary" data-testid="tweet"><div data-testid="User-Name"><span>Ad</span></div><div data-testid="tweetText"><span>広告</span></div></article>
+    </section>\`)`,
+  )
+  await visible('home', '#paid', true)
+  await toggle(hideAds, true)
+  await visible('home', '#paid', false)
+  await visible('home', '#ordinary', true)
+  const thread = 'demo_1/status/526'
+  await guest(
+    'home',
+    `history.pushState({},"","/${thread}");document.querySelector('#ads').insertAdjacentHTML('beforeend','<article id="reply" data-testid="tweet"><span>広告</span></article>')`,
+  )
+  await visible(thread, '#reply', false)
+  await guest(thread, 'document.querySelector("#reply span").firstChild.data="通常の返信"')
+  await visible(thread, '#reply', true)
+  await toggle(hideAds, false)
+  await visible(thread, '#paid', true)
+  await guest(thread, 'document.querySelector("#ads").remove();history.back()')
+  await visible('home', 'article', true)
+  console.log('Ad hiding is opt-in, reversible and ignores regular posts and recycled reply rows')
   console.log(
     'Standalone posts and final replies use the full width. Parent and middle posts keep the thread indent.',
   )
@@ -712,6 +742,9 @@ try {
   const enable = '自動更新を開始（73 秒ごと）'
   const rail = page.locator('.rail-column').first()
   await page.locator('.drawer-brand').hover()
+  await rail.locator('kbd').waitFor()
+  assert.equal(await rail.locator('.enable-refresh').isVisible(), false)
+  await rail.hover()
   await rail.getByRole('button', { name: enable }).waitFor()
   assert.equal(await page.locator('.auto-status').count(), 0)
   assert.equal(await progress.count(), 0)
@@ -733,12 +766,14 @@ try {
   await until(() => guest('home', 'innerWidth < 900'), 'Waiting for two columns')
   assert.deepEqual(
     await page.locator('.column > .reload-progress').evaluateAll((els) => els.map((el) => el.max)),
-    [5, 73],
+    [5],
   )
   assert.equal(await page.locator('.col-head .lucide-timer, .rail-column .lucide-timer').count(), 0)
   await testMedia(app, guest, until)
   await showTitleBar(page.locator('.column').last())
+  assert.equal(await page.locator('.column').last().locator('.enable-refresh').count(), 0)
   await page.locator('.col-head .head-actions button:last-child').last().click()
+  assert.ok(await (await field()).isDisabled())
   await click('カラムを削除')
   await click('削除')
   await click('設定')
@@ -929,7 +964,8 @@ try {
   assert.equal(await owner(), await settingsWindow.evaluate((win) => win.id))
   assert.ok(await accountWindow.evaluate((win) => win.isAlwaysOnTop() && !win.isModal()))
   assert.equal(await setup.locator('.topics input').count(), 9)
-  assert.equal(await setup.locator('input[type=number], [role=switch]').count(), 0)
+  assert.equal(await setup.locator('input[type=number]').count(), 0)
+  assert.equal(await setup.getByRole('switch', { name: '投稿者の国・地域を表示' }).isChecked(), false)
   const initialTopic = setup.getByRole('checkbox', { name: 'AI', exact: true })
   assert.ok(await initialTopic.isChecked())
   await initialTopic.uncheck()
@@ -992,7 +1028,56 @@ try {
   const secondEditor = await panelWindow(app, 'settings')
   assert.equal(await secondEditor.getByRole('textbox', { name: '表示名' }).inputValue(), '@demo_2')
   assert.equal((await savedState()).decks[0].primary, addedAccount.profiles[0].id)
+  const browser = secondEditor.getByRole('combobox', { name: 'ブラウザー' })
+  assert.equal(await browser.inputValue(), 'inherit')
+  await browser.selectOption({ value: '' })
+  const saved = secondEditor.locator('.saved-searches')
+  await saved.locator('input').fill('東京')
+  await saved.getByRole('button', { name: '追加' }).click()
+  await saved.getByRole('button', { name: '編集' }).click()
+  assert.equal(await saved.locator('input').inputValue(), '東京')
+  await saved.locator('input').fill('東京タワー')
+  await saved.locator('select').selectOption('top')
+  await saved.getByRole('button', { name: '更新' }).click()
+  await saved.getByText('東京タワー').waitFor()
+  await secondEditor.getByRole('button', { name: '保存', exact: true }).click()
+  await secondEditor.getByRole('heading', { name: '既定のアカウント' }).waitFor()
+  assert.equal((await savedState()).profiles[1].edge, '')
   await closePanel(app, '閉じる', 'settings')
+  await page.keyboard.press('Control+k')
+  await page.locator('.searchbox input').fill('')
+  await page.getByRole('button', { name: '詳細検索と保存済み検索' }).click()
+  const advanced = await panelWindow(app, 'search')
+  const searchAccount = advanced.getByRole('combobox', { name: 'アカウント' })
+  const suggestion = advanced.locator('.suggestions .link').filter({ hasText: '東京タワー' })
+  assert.equal(await suggestion.count(), 0)
+  await searchAccount.selectOption(addedAccount.profiles[1].id)
+  await suggestion.click()
+  await until(
+    () =>
+      guest(
+        'search',
+        'document.querySelector("header a").pathname==="/demo_2" && !new URL(location.href).searchParams.has("f")',
+      ),
+    'Saved search opened with the wrong account or order',
+  )
+  await searchAccount.selectOption(addedAccount.profiles[0].id)
+  await until(
+    () => guest('search', 'document.querySelector("header a").pathname==="/demo_1"'),
+    'Search results did not change session',
+  )
+  await advanced.getByRole('button', { name: '検索を保存' }).click()
+  await advanced.getByRole('button', { name: '保存済み' }).waitFor()
+  await advanced.locator('.search-form input').fill('')
+  await advanced
+    .locator('.suggestions .line')
+    .filter({ hasText: '東京タワー' })
+    .getByRole('button', { name: '削除' })
+    .click()
+  await suggestion.waitFor({ state: 'detached' })
+  assert.equal((await savedState()).profiles[1].searches.length, 1)
+  await closePanel(app, '閉じる', 'search')
+  console.log('Per-account browser preference, saved search edits and live search session switches passed')
   console.log(
     'Account setup stays above settings and saves independently. Only an explicit choice creates a column.',
   )

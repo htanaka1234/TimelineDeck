@@ -123,8 +123,16 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     await page.keyboard.press('Control+n')
     const draft = await panelWindow(app, 'compose')
     await draft.locator('textarea').fill('残す下書き')
+    const windowId = async (p) => (await app.browserWindow(p)).evaluate((win) => win.id)
+    const parentId = async (p) => (await app.browserWindow(p)).evaluate((win) => win.getParentWindow()?.id)
+    assert.equal(await parentId(draft), await windowId(page))
     await work.keyboard.press('Control+n')
-    assert.equal(app.windows().length, 4)
+    await until(() => app.windows().length === 5, 'Missing second composer')
+    const otherDraft = app.windows().find((p) => ![page, work, settings, draft].includes(p))
+    await otherDraft.locator('textarea').fill('仕事の下書き')
+    assert.equal(await parentId(otherDraft), await windowId(work))
+    assert.equal(await draft.locator('textarea').inputValue(), '残す下書き')
+    await closePanel(otherDraft)
     await Promise.all(
       [page, work].map(async (target, i) => {
         await target.locator('.searchbox input').fill('検索' + i)
@@ -144,6 +152,8 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     )
     await Promise.all(
       searches.map(async (search) => {
+        const workSearch = (await search.locator('.search-form input').inputValue()) === '検索1'
+        assert.equal(await parentId(search), await windowId(workSearch ? work : page))
         await search.locator('.search-form button').click()
         await Promise.all([search.waitForEvent('close'), button(search, 'カラムに追加').click()])
       }),
@@ -158,6 +168,7 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     assert.equal(updated.decks[1].pinSidebar, false)
     await minimize(page)
     assert.equal(await draft.locator('textarea').inputValue(), '残す下書き')
+    assert.equal(await parentId(draft), undefined)
     assert.ok(!settings.isClosed())
     assert.equal((await boot(work)).state.decks.length, 2)
     await work.locator('#navigation').hover()
@@ -166,6 +177,7 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     assert.deepEqual(await position(app, recreated), boundsA)
     assert.equal(await recreated.locator('.column').count(), 5)
     assert.ok(await pinned(recreated))
+    assert.equal(await parentId(draft), await windowId(recreated))
     await closePanel(draft)
     await closePanel(settings)
     await work.evaluate(() => window.deck.tools('maximize'))

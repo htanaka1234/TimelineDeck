@@ -1,8 +1,11 @@
 import {
+  demo,
   move,
   register,
   removeProfile,
   savedSearch,
+  searchesFor,
+  xUrl,
   type Column,
   type Deck,
   type DeckOptions,
@@ -10,6 +13,7 @@ import {
   type Profile,
   type State,
 } from './model.ts'
+import type { TimelineFilter } from './filters.ts'
 
 // Files from single-window releases store these three defaults globally.
 // An override (including false) belongs only to its deck.
@@ -36,10 +40,11 @@ export type Change =
   | { type: 'window'; patch: DeckOptions }
   | { type: 'register'; profile: Profile }
   | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
-  | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id'>> }
+  | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id' | 'searches'>> }
   | { type: 'apply-topics' }
+  | { type: 'apply-filters'; filter: TimelineFilter; profile?: string; inherit?: boolean }
   | { type: 'posted'; deck: string; primary: string; profile: string }
-  | { type: 'forget-search'; url: string }
+  | { type: 'saved-search'; profile: string; previous?: string; url?: string }
   | { type: 'create-deck' | 'rename-deck'; id: string; title: string }
   | { type: 'remove-deck'; id: string }
   | { type: 'move-deck'; id: string; to: number }
@@ -47,6 +52,18 @@ export type Change =
   | { type: 'edit-column'; id: string; patch: Partial<Omit<Column, 'id'>> }
   | { type: 'move-column'; id: string; to: number }
   | { type: 'remove-column'; id: string }
+
+function editSearch(state: State, profile: string, url?: string, previous?: string): State {
+  const list = searchesFor(state, profile)
+  if (previous && !list.includes(previous)) return state
+  const rest = previous ? list.filter((u) => u !== previous) : list
+  const normalized = url && xUrl(url)
+  if (url && !normalized) return state
+  const searches = normalized ? savedSearch(normalized, rest) : rest
+  if (url && searches === rest) return state
+  if (!state.profiles.length && profile === demo.id) return { ...state, searches }
+  return { ...state, profiles: state.profiles.map((p) => (p.id === profile ? { ...p, searches } : p)) }
+}
 
 // Apply each command to the latest committed state, never to a renderer's copy.
 // The main process supplies the originating deck, even for detached editors.
@@ -84,13 +101,31 @@ export function applyChange(state: State, target: string, change: Change): State
         ...state,
         profiles: state.profiles.map((p) => (p.id === change.id ? { ...p, ...change.patch } : p)),
       }
+    case 'apply-filters':
+      return {
+        ...state,
+        prefs: change.profile
+          ? state.prefs
+          : { ...state.prefs, defaults: { ...state.prefs.defaults, filter: change.filter } },
+        profiles: change.profile
+          ? state.profiles.map((p) =>
+              p.id === change.profile ? { ...p, filter: change.inherit ? undefined : change.filter } : p,
+            )
+          : state.profiles,
+        decks: state.decks.map((d) => ({
+          ...d,
+          columns: d.columns.map((c) =>
+            !change.profile || c.profile === change.profile ? { ...c, filter: change.filter } : c,
+          ),
+        })),
+      }
     case 'apply-topics':
       return {
         ...state,
         profiles: state.profiles.map((p) => ({ ...p, snoozedTopics: [...state.prefs.defaultSnoozedTopics] })),
       }
-    case 'forget-search':
-      return { ...state, searches: state.searches.filter((url) => url !== change.url) }
+    case 'saved-search':
+      return editSearch(state, change.profile, change.url, change.previous)
     case 'create-deck':
       return {
         ...state,
@@ -125,8 +160,7 @@ export function applyChange(state: State, target: string, change: Change): State
       const index = change.after ? columns.findIndex((c) => c.id === change.after) + 1 : columns.length
       if (change.after && !index) throw Error('Missing original column')
       const next = edit({ columns: columns.toSpliced(index, 0, change.column) })
-      if (change.remember) next.searches = savedSearch(change.column.url, state.searches)
-      return next
+      return change.remember ? editSearch(next, change.column.profile, change.column.url) : next
     }
     case 'edit-column':
       return edit({ columns: columns.map((c) => (c.id === change.id ? { ...c, ...change.patch } : c)) })

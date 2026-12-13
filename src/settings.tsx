@@ -19,9 +19,22 @@ import {
   Check,
   Pencil,
 } from 'lucide-react'
-import { Badge, DisplayFields, IconButton, Modal, ProfileFields, SnoozeTopics, Switch, useText } from './controls'
+import {
+  Badge,
+  BrowserSelect,
+  DisplayFields,
+  FilterFields,
+  IconButton,
+  Modal,
+  ProfileFields,
+  SnoozeTopics,
+  Switch,
+  useText,
+} from './controls'
 import {
   validDisplay,
+  searchesFor,
+  queryUrl,
   id,
   demo,
   type Addon,
@@ -293,6 +306,77 @@ function Decks({ state, change, navigate, open }: Pick<SettingsProps, 'state' | 
   )
 }
 
+function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' | 'change'> & { profile: string }) {
+  const t = useText()
+  const [previous, edit] = useState('')
+  const searches = searchesFor(state, profile)
+  const current = searches.includes(previous) ? previous : ''
+  const params = current ? new URL(current).searchParams : undefined
+  return (
+    <section className="saved-searches">
+      <h3>{t('保存済み検索', 'Saved searches')}</h3>
+      <form
+        key={current}
+        className="row"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const form = e.currentTarget
+          const data = new FormData(form)
+          const query = String(data.get('query')).trim()
+          if (!query) return
+          const url = new URL(current || queryUrl(query))
+          url.searchParams.set('q', query)
+          if (data.get('order') === 'top') url.searchParams.delete('f')
+          else url.searchParams.set('f', String(data.get('order')))
+          if (await change({ type: 'saved-search', profile, previous: current, url: url.href })) {
+            form.reset()
+            edit('')
+          }
+        }}
+      >
+        <input
+          required
+          autoFocus={!!current}
+          name="query"
+          placeholder={t('キーワード', 'Keywords')}
+          aria-label={t('検索条件', 'Search query')}
+          defaultValue={params?.get('q') ?? ''}
+        />
+        <select
+          name="order"
+          aria-label={t('並び順', 'Order')}
+          defaultValue={params?.get('f') ?? (current ? 'top' : 'live')}
+        >
+          <option value="live">{t('最新', 'Latest')}</option>
+          <option value="top">{t('話題', 'Top')}</option>
+          {params?.get('f') && !['top', 'live'].includes(params.get('f')!) && (
+            <option value={params.get('f')!}>{params.get('f')}</option>
+          )}
+        </select>
+        <button className="secondary">{current ? t('更新', 'Update') : t('追加', 'Add')}</button>
+        {current && <IconButton icon={X} label={t('キャンセル', 'Cancel')} onClick={() => edit('')} />}
+      </form>
+      {searches.map((url) => {
+        const p = new URL(url).searchParams
+        return (
+          <div className="line" key={url}>
+            <span className="grow">
+              {p.get('q')}
+              <small>{p.get('f') === 'live' ? t('最新', 'Latest') : p.get('f') || t('話題', 'Top')}</small>
+            </span>
+            <IconButton icon={Pencil} label={t('編集', 'Edit')} onClick={() => edit(url)} />
+            <IconButton
+              icon={Trash2}
+              label={t('削除', 'Delete')}
+              onClick={() => change({ type: 'saved-search', profile, previous: url })}
+            />
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
 export function Settings({
   state,
   open,
@@ -429,17 +513,7 @@ export function Settings({
               checked={p.outsideTime}
               change={(outsideTime) => pref({ outsideTime })}
             />
-            <label className="line">
-              {t('ブラウザー', 'Browser')}
-              <select value={p.edge} onChange={(e) => pref({ edge: e.target.value })}>
-                <option value="">{t('システム既定', 'System default')}</option>
-                {info.edge.map((k) => (
-                  <option key={k} value={k}>
-                    Edge · {k}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <BrowserSelect value={p.edge} change={(edge) => pref({ edge })} />
             <p className="hint">
               {t(
                 '外部で開くと、ブラウザー側のログインアカウントが使われます。',
@@ -513,6 +587,12 @@ export function Settings({
               change={(widePostText) => pref({ widePostText })}
             />
             <Switch
+              label={t('タイムラインと返信欄の広告を非表示', 'Hide ads in timelines and replies')}
+              detail={t('X が広告と明示したポストを非表示にします。', 'Hide posts marked as ads by X.')}
+              checked={p.hideAds}
+              change={(hideAds) => pref({ hideAds })}
+            />
+            <Switch
               label={t('画像と動画の拡大', 'Enlarge photos and videos')}
               detail={t(
                 '拡大ボタンを表示し、X で画像や全画面動画を開くとカラムを広げます。',
@@ -539,7 +619,7 @@ export function Settings({
               value={display}
               set={(d) => {
                 setDisplay(d)
-                if (validDisplay(d)) pref({ defaults: d })
+                if (validDisplay(d)) pref({ defaults: { ...d, filter: p.defaults.filter } })
               }}
             />
             {!validDisplay(display) && (
@@ -550,6 +630,19 @@ export function Settings({
                 )}
               </small>
             )}
+            <FilterFields
+              value={p.defaults.filter}
+              set={(filter) => pref({ defaults: { ...p.defaults, filter } })}
+              overwrite={async (filter) => {
+                if (await change({ type: 'apply-filters', filter }))
+                  notify(
+                    t(
+                      '全カラムに国・地域と言語の設定を適用しました',
+                      'Updated regions and languages in all columns',
+                    ),
+                  )
+              }}
+            />
             <h3>{t('スヌーズするトピックの既定値', 'Default snoozed topics')}</h3>
             <SnoozeTopics
               value={p.defaultSnoozedTopics}
@@ -588,8 +681,8 @@ export function Settings({
                   </h3>
                   <p>
                     {t(
-                      'ログイン情報と、このアカウントのカラムをすべて削除します。',
-                      'Removes local sign-in data and all columns for this account.',
+                      'このアカウントのログイン情報、カラム、保存済み検索をすべて削除します。',
+                      'Removes local sign-in data, saved searches and all columns for this account.',
                     )}
                   </p>
                   <div className="row">
@@ -610,7 +703,17 @@ export function Settings({
                 </>
               ) : (
                 <>
-                  <ProfileFields value={edit} set={setEdit} />
+                  <ProfileFields
+                    value={edit}
+                    set={setEdit}
+                    defaults={p.defaults.filter}
+                    overwrite={async (filter) => {
+                      if (await change({ type: 'apply-filters', profile: edit.id, filter, inherit: !edit.filter }))
+                        notify(
+                          t('このアカウントの全カラムに適用しました', 'Applied to all columns for this account'),
+                        )
+                    }}
+                  />
                   <div className="line">
                     <button className="link danger-text" onClick={() => setDeleting(true)}>
                       {t('アカウントを削除', 'Remove account')}
@@ -619,14 +722,19 @@ export function Settings({
                       className="primary"
                       disabled={!edit.name.trim()}
                       onClick={() => {
-                        const { name, badge, color, snoozedTopics } = edit
-                        void change({ type: 'profile', id: edit.id, patch: { name, badge, color, snoozedTopics } })
+                        const { name, badge, color, edge, snoozedTopics, filter } = edit
+                        void change({
+                          type: 'profile',
+                          id: edit.id,
+                          patch: { name, badge, color, edge, snoozedTopics, filter },
+                        })
                         setEdit(undefined)
                       }}
                     >
                       {t('保存', 'Save')}
                     </button>
                   </div>
+                  <SavedSearches key={edit.id} state={state} profile={edit.id} change={change} />
                 </>
               )}
             </>
@@ -687,22 +795,7 @@ export function Settings({
                 {t('保存先と設定の復元', 'Storage and restore')}
               </button>
             </div>
-            <h3>{t('保存済み検索', 'Saved searches')}</h3>
-            {!state.searches.length && (
-              <p className="hint">
-                {t('検索をカラムに追加すると、ここに保存されます。', 'Add a search column to save a query.')}
-              </p>
-            )}
-            {state.searches.map((u) => (
-              <div className="line" key={u}>
-                {new URL(u).searchParams.get('q')}
-                <IconButton
-                  label={t('削除', 'Delete')}
-                  icon={Trash2}
-                  onClick={() => change({ type: 'forget-search', url: u })}
-                />
-              </div>
-            ))}
+            {!state.profiles.length && <SavedSearches state={state} profile={demo.id} change={change} />}
           </>
         )}
         {page === 6 && (

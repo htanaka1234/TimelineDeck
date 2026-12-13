@@ -1,0 +1,158 @@
+import { _electron } from 'playwright-core'
+import { mkdtemp } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { id, initialState, register, makeColumn, defaults } from '../src/model.ts'
+import { paintHiddenWindow, panelWindow, closePanel, setIdleSeconds, until } from './windows.mjs'
+
+const dir = await mkdtemp(path.resolve('.test-filter-'))
+const executablePath = process.argv.includes('--packaged')
+  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
+  : undefined
+const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
+const app = await _electron.launch({
+  env,
+  executablePath,
+  args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
+})
+try {
+  const page = await app.firstWindow()
+  await setIdleSeconds(app, 0)
+  await paintHiddenWindow(app, page)
+  await page.waitForSelector('.app')
+  const account = { id: id(), name: 'Sample', handle: 'fixture', badge: 'F', color: '#0055ff' }
+  const other = { ...account, id: id(), handle: 'other', name: 'Other' }
+  const state = register(register(initialState(), account), other)
+  state.prefs = { ...state.prefs, pinSidebar: true, pinToolbar: true }
+  const [deck] = state.decks
+  const col = (kind) => makeColumn(account, kind, { ...defaults, refreshSeconds: 0 })
+  deck.columns = [col('home'), col('bookmarks')]
+  state.decks.push({ ...deck, id: id(), columns: [col('likes'), makeColumn(other, 'home', defaults)] })
+  await app.evaluate(({ session }, profile) => {
+    globalThis.testDeck.setContentSize(1100, 700)
+    globalThis.about = []
+    const html = (body) =>
+      new Response('<!doctype html><html lang="ja"><meta charset="utf-8"><main>' + body + '</main></html>', {
+        headers: { 'content-type': 'text/html' },
+      })
+    session.fromPartition('persist:deck-' + profile).protocol.handle('https', (req) => {
+      const url = new URL(req.url)
+      if (url.origin !== 'https://x.com') return new Response('', { status: 403 })
+      if (url.pathname.endsWith('/about')) {
+        globalThis.about.push(url.pathname)
+        return html(
+          url.pathname === '/fuji/about'
+            ? '<h2>このアカウントについて</h2><div>アカウントの所在地</div><div>Japan</div><div>接続元</div><div>United States</div>'
+            : '<div role="dialog"><div>Account based in</div><div>United States</div></div>',
+        )
+      }
+      const post = (handle, lang, n) =>
+        '<div data-testid="cellInnerDiv"><article data-testid="tweet" id="p' +
+        n +
+        '">' +
+        '<a href="/' +
+        handle +
+        '/status/' +
+        n +
+        '"><time>4m</time></a><div data-testid="tweetText" lang="' +
+        lang +
+        '">Post ' +
+        n +
+        '</div></article></div>'
+      return html(post('fuji', 'ja', 1) + post('city', 'ja', 2) + post('other', 'en', 3) + post('fuji', 'ja', 4))
+    })
+  }, account.id)
+  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  await page.reload()
+  const posts = (column) =>
+    app.evaluate(({ webContents }, url) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+      if (!wc || wc.isLoading()) return ''
+      return wc.executeJavaScript(
+        `[...document.querySelectorAll('article')].filter(el=>el.checkVisibility()).map(el=>el.id+':'+(el.querySelector('time').dataset.deckRegion||'')).join(',')`,
+      )
+    }, column.url)
+  const [left, right] = deck.columns
+  const all = 'p1:,p2:,p3:,p4:'
+  const expectPosts = (col, expected) =>
+    until(async () => (await posts(col)) === expected, 'Missing posts ' + expected, 20000)
+  const visits = () => app.evaluate(() => globalThis.about)
+  const saved = () => page.evaluate(async () => (await window.deck.boot()).state)
+  const button = (p, name) => p.getByRole('button', { name, exact: true })
+  const choices = async (p, index) => {
+    const section = p.locator('.filter-choices').nth(index)
+    await section.locator('summary').click()
+    await section.locator('input[type=search]').waitFor()
+    return section
+  }
+  const check = (section, name) => section.getByRole('checkbox', { name, exact: true }).check()
+  await expectPosts(left, all)
+  await expectPosts(right, all)
+  await button(page, '設定').click()
+  const settings = await panelWindow(app, 'settings')
+  await button(settings, '表示').click()
+  const langs = await choices(settings, 1)
+  await check(langs, '日本語')
+  await until(
+    async () => (await saved()).prefs.defaults.filter?.languages.includes('ja'),
+    'Language default not saved',
+  )
+  assert.equal(await posts(left), all)
+  await button(settings, '上書き保存').click()
+  await expectPosts(left, 'p1:,p2:,p4:')
+  await expectPosts(right, 'p1:,p2:,p4:')
+  assert.deepEqual(await visits(), [])
+  const row = page.locator('.rail-column').first()
+  await row.hover()
+  await button(row, 'カラム設定').click()
+  const editor = await panelWindow(app, 'edit')
+  await editor.locator('dialog input').first().fill('テスト')
+  const areas = await choices(settings, 0)
+  await check(areas, '日本')
+  await settings.getByRole('switch', { name: '投稿者の国・地域を表示' }).check()
+  await button(settings, '上書き保存').click()
+  await expectPosts(left, 'p1:日本,p4:日本')
+  await expectPosts(right, 'p1:日本,p4:日本')
+  const defaultsAfter = (await saved()).prefs.defaults.filter
+  assert.deepEqual(defaultsAfter, { regions: ['JP'], languages: ['ja'], showRegion: true })
+  assert.deepEqual((await saved()).decks[1].columns[0].filter, defaultsAfter)
+  assert.equal(await editor.locator('dialog input').first().inputValue(), 'テスト')
+  const local = await choices(editor, 0)
+  await local.getByRole('checkbox', { name: '日本', exact: true }).uncheck()
+  await check(local, 'アメリカ合衆国')
+  await closePanel(app, '適用', 'edit')
+  await expectPosts(left, 'p2:アメリカ合衆国')
+  assert.deepEqual((await visits()).sort(), ['/city/about', '/fuji/about'])
+  assert.equal(await posts(right), 'p1:日本,p4:日本')
+  assert.equal((await saved()).decks[0].columns[0].title, 'テスト')
+  await button(areas, '指定を解除').click()
+  await button(langs, '指定を解除').click()
+  await settings.getByRole('switch', { name: '投稿者の国・地域を表示' }).uncheck()
+  await button(settings, '上書き保存').click()
+  await expectPosts(left, all)
+  await expectPosts(right, all)
+  await button(settings, 'アカウント').click()
+  await button(settings, '編集').first().click()
+  const language = await choices(settings, 1)
+  await check(language, '英語')
+  await button(settings, '上書き保存').click()
+  await expectPosts(left, 'p3:')
+  await expectPosts(right, 'p3:')
+  const after = await saved()
+  assert.deepEqual(after.profiles[0].filter.languages, ['en'])
+  assert.deepEqual(after.prefs.defaults.filter.languages, [])
+  assert.deepEqual(
+    after.decks[1].columns.map((c) => c.filter.languages),
+    [['en'], []],
+  )
+  assert.deepEqual(makeColumn(after.profiles[0], 'home', after.prefs.defaults).filter.languages, ['en'])
+  await button(settings, '既定値に戻す').click()
+  await button(settings, '上書き保存').click()
+  await expectPosts(left, all)
+  assert.equal((await saved()).profiles[0].filter, undefined)
+  console.log(
+    'Region and post language filters, shared lookups, defaults, open editor and all-deck overwrite passed',
+  )
+} finally {
+  await app.close()
+}

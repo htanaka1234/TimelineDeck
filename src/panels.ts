@@ -19,6 +19,10 @@ export function keyOf(panel: Panel) {
   return panel.mode
 }
 
+export function deckChild(panel: Panel) {
+  return panel.mode === 'compose' || panel.mode === 'search'
+}
+
 export function scoped(panel: Panel) {
-  return panel.mode === 'add' || panel.mode === 'edit' || panel.mode === 'search'
+  return panel.mode === 'add' || panel.mode === 'edit' || deckChild(panel)
 }

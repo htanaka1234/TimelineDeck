@@ -60,7 +60,7 @@ const api = {
   postMenu: (selection: string, body: string, author: string) =>
     ipcRenderer.send('post-menu', selection, body, author),
   onSignal: (listener: (signal: Signal) => void) => subscribe('signal', listener),
-  link: (url: string) => ipcRenderer.invoke('open', url) as Promise<boolean>,
+  link: (url: string, profile?: string) => ipcRenderer.invoke('open', url, profile) as Promise<boolean>,
   tools: (action: string) => ipcRenderer.invoke('tools', action) as Promise<string>,
   extensions: (cmd: AddonCommand): Promise<Addon[]> => ipcRenderer.invoke('extensions', cmd),
 }

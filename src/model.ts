@@ -1,3 +1,5 @@
+import { validFilter, type TimelineFilter } from './filters.ts'
+
 export type Theme = 'dark' | 'light' | 'system'
 export type Language = 'ja' | 'en' | 'system'
 export const snoozeTopics = {
@@ -20,6 +22,10 @@ export interface Profile {
   color: string
   handle: string
   snoozedTopics?: Topic[]
+  // Missing inherits General, an empty string explicitly selects the OS default.
+  edge?: string
+  searches?: string[]
+  filter?: TimelineFilter
 }
 export const destinations = {
   home: '/home',
@@ -40,6 +46,7 @@ export const destinations = {
 export type Kind = keyof typeof destinations
 export const personal = ['lists', 'likes', 'profile', 'media']
 export interface Display {
+  filter?: TimelineFilter
   width: number
   sidebar: boolean
   composer: boolean
@@ -73,6 +80,7 @@ export interface Preferences {
   narrowSidebar?: boolean
   alwaysOnTop: boolean
   widePostText: boolean
+  hideAds: boolean
   fontSize?: number
   language: Language
   defaults: Display
@@ -93,6 +101,7 @@ export interface State {
   primary: string
   decks: Deck[]
   active: string
+  // Demo mode only. Previous releases shared this list across all accounts.
   searches: string[]
   prefs: Preferences
 }
@@ -102,6 +111,7 @@ export const initialPrefs: Preferences = {
   theme: 'dark',
   alwaysOnTop: false,
   widePostText: true,
+  hideAds: false,
   language: 'ja',
   defaults,
   defaultSnoozedTopics: [],
@@ -158,6 +168,13 @@ export function savedSearch(url: string, saved: string[]) {
   const key = u.href
   return [key, ...saved.filter((old) => old !== key)].slice(0, 100)
 }
+export function searchesFor(state: State, profile: string) {
+  if (!state.profiles.length && profile === demo.id) return state.searches
+  return state.profiles.find((p) => p.id === profile)?.searches ?? []
+}
+export function browserFor(state: State, profile?: string) {
+  return state.profiles.find((p) => p.id === profile)?.edge ?? state.prefs.edge
+}
 export function kindOf(url: string): Kind {
   const p = new URL(url).pathname.replace(/\/$/, '')
   if (p === '/i/history' || p === '/bookmarks') return 'bookmarks'
@@ -192,6 +209,7 @@ export function makeColumn(profile: Profile, kind: Kind, display: Display, value
   if (!xUrl(url)) throw new Error('X URL')
   return {
     ...display,
+    ...(profile.filter && { filter: profile.filter }),
     id: id(),
     profile: profile.id,
     kind: value ? kindOf(url) : kind,
@@ -240,9 +258,14 @@ export function removeProfile(state: State, key: string): State {
 export function register(state: State, p: Profile): State {
   return {
     ...state,
+    searches: [],
     profiles: [
       ...state.profiles,
-      { ...p, snoozedTopics: [...(p.snoozedTopics ?? state.prefs.defaultSnoozedTopics)] },
+      {
+        ...p,
+        searches: state.profiles.length ? [] : state.searches,
+        snoozedTopics: [...(p.snoozedTopics ?? state.prefs.defaultSnoozedTopics)],
+      },
     ],
     decks: state.profiles.length
       ? state.decks
@@ -253,6 +276,7 @@ export function register(state: State, p: Profile): State {
 export function validDisplay(d: Display) {
   return (
     d &&
+    (d.filter === undefined || validFilter(d.filter)) &&
     Number.isInteger(d.width) &&
     (d.width === 0 || (d.width >= 300 && d.width <= 1600)) &&
     Number.isInteger(d.refreshSeconds) &&
@@ -283,6 +307,9 @@ export function validState(s: State) {
           /^#[a-f0-9]{6}$/i.test(p.color) &&
           typeof p.handle === 'string' &&
           (!p.handle || isHandle(p.handle)) &&
+          (p.edge === undefined || typeof p.edge === 'string') &&
+          (p.filter === undefined || validFilter(p.filter)) &&
+          (p.searches === undefined || (Array.isArray(p.searches) && p.searches.every((url) => !!xUrl(url)))) &&
           (p.snoozedTopics === undefined || validTopics(p.snoozedTopics)),
       ) &&
       (s.profiles.length ? has(s.primary) : s.primary === '') &&

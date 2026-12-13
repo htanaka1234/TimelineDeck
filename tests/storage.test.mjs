@@ -39,6 +39,38 @@ test('renaming imports settings once, retaining both legacy and custom session p
   }
 })
 
+test('shared searches migrate once into separate account lists with ad hiding off', () => {
+  const dir = fs.mkdtempSync(path.resolve('.test-deck-'))
+  const file = path.join(dir, 'deck.json')
+  const paths = { profile: dir, session: dir }
+  const one = { id: id(), handle: 'one', name: 'One', color: '#268de6', badge: '1' }
+  const old = register(register(initialState(), one), { ...one, id: id(), handle: 'two' })
+  for (const p of old.profiles) delete p.searches
+  old.prefs = { ...old.prefs }
+  delete old.prefs.hideAds
+  old.searches = ['https://x.com/search?q=Tokyo&f=live']
+  try {
+    fs.writeFileSync(file, JSON.stringify(old))
+    const { state } = readSettings(file, paths)
+    assert.equal(state.prefs.hideAds, false)
+    assert.deepEqual(state.searches, [])
+    assert.deepEqual(
+      state.profiles.map((p) => p.searches),
+      [old.searches, old.searches],
+    )
+    state.profiles[0].searches.pop()
+    writeSettings(file, state, paths)
+    const restored = register(readSettings(file, paths).state, { ...one, id: id(), handle: 'three' })
+    assert.deepEqual(
+      restored.profiles.map((p) => p.searches),
+      [[], old.searches, []],
+    )
+  } finally {
+    fs.unlinkSync(file)
+    fs.rmdirSync(dir)
+  }
+})
+
 test('legacy decks inherit the old primary once and keep independent choices after restore', () => {
   const dir = fs.mkdtempSync(path.resolve('.test-deck-'))
   const file = path.join(dir, 'deck.json')

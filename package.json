@@ -1,7 +1,7 @@
 {
   "name": "timelinedeck",
   "productName": "TimelineDeck",
-  "version": "1.0.0-alpha.5.1",
+  "version": "1.0.0-alpha.5.2",
   "description": "TimelineDeckは、X公式Webサイトの表示レイアウトをカスタマイズし、複数のタイムラインを一画面で閲覧・管理できるデスクトップアプリです。本アプリはX Corp.が提供・公認する製品ではありません。",
   "homepage": "https://github.com/htanaka1234/TimelineDeck",
   "private": true,
@@ -12,7 +12,7 @@
     "start": "npm run build && electron .",
     "check": "tsc --noEmit",
     "test": "npm run build && node --test tests/*.test.mjs",
-    "test:ui": "npm run build && node tests/desktop.mjs && node tests/multiwindow.mjs && node tests/views.mjs && node tests/topics.mjs && node tests/incremental.mjs",
+    "test:ui": "npm run build && node tests/desktop.mjs && node tests/multiwindow.mjs && node tests/views.mjs && node tests/topics.mjs && node tests/filters.mjs && node tests/incremental.mjs",
     "test:login": "npm run build && node tests/login.mjs",
     "test:storage": "npm run build && node tests/storage.mjs",
     "test:installer": "pwsh -NoProfile -File tests/installer.ps1",

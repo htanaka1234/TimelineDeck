@@ -1,0 +1,56 @@
+# TimelineDeck の開発
+
+[インストール](../README.md) · [更新と設定の復元](maintenance.md)
+
+## ソースから起動する
+
+Windows x64、Node.js 24、npm 12 で開発しています。
+初回は npm レジストリと Electron の配布元に接続できる環境が必要です。
+
+```powershell
+npm ci
+npm start
+```
+
+| コマンド | 内容 |
+| --- | --- |
+| `npm run check` | TypeScript の型検査 |
+| `npm test` | ビルドと単体テスト |
+| `npm run test:ui` | 専用プロファイルでデモを操作し、ローカルの模擬ページでアカウント分離や投稿画面を検証 |
+| `npm run test:storage` | 一時フォルダーで設定の復元、保存先の分離、再起動後のセッションを検証 |
+| `npm run test:login` | 未ログインの専用プロファイルで実際の X ログインフォームを確認。認証情報の入力なし |
+| `npm run package` | Windows 用実行ファイルと必要なファイルを `out` に出力 |
+| `npm run package -- arm64` | Windows ARM64 版をビルド |
+| `npm run zip` | ビルド済みの Windows x64 版を ZIP にまとめ、照合用の `.sha256` ファイルを出力 |
+| `npm run installer` | Windows x64 版とインストーラー、照合用の `.sha256` ファイルを `out` に出力 |
+| `npm run test:installer` | ビルドしたインストーラーで一時インストール、上書き、設定の復元、アンインストールを検証。既存の登録や同名ショートカットがある場合は中止 |
+| `node tests/desktop.mjs --packaged` | Windows x64 版の実行ファイルでデモと復元を検証 |
+| `node tests/multiwindow.mjs --packaged` | 複数デッキの同時編集、下書き、トレイ常駐と復元対象、最小幅とサイズの復元、セッションと取得制限の共有を検証 |
+| `node tests/views.mjs --packaged` | Windows x64 版の実行ファイルでローカルの模擬 X ページを操作して検証 |
+| `node tests/topics.mjs --packaged` | 模擬アカウントでスヌーズの再設定と通知の未読数に応じた更新・既読処理を検証 |
+| `node tests/filters.mjs --packaged` | 国・地域の表示、言語による絞り込み、アカウントと全デッキへの反映を検証 |
+| `node tests/incremental.mjs --packaged` | 差分取得、表示位置の復元、レート制限と自動更新の一時停止・再開を検証 |
+| `node tests/portable.mjs` | ZIP の SHA-256 を照合し、展開した各ファイルをビルド元と比較 |
+
+インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1) を取得し、SHA-256 と[発行元の署名](https://jrsoftware.org/inno-setup/downloads/verify)を確認してから `node_modules\.cache` に展開します。サイレントインストールでは対話式の設定復元と自動起動を省略します。
+
+テストの画面キャプチャとプロファイルは `.test-*` に保存します。
+画像の出典は [NOTICE.txt](../NOTICE.txt) を参照してください。
+
+## 配布用ビルドの更新設定
+
+配布時には `package.json` の `repository.url` でフィードバック先、`wingetId` で登録済みの更新対象、`updateFeed` で [Electron の更新先](https://www.electronjs.org/docs/latest/api/auto-updater) を指定できます。
+ZIP 版の更新先を設定したビルドでは、GitHub の安定版リリースにある `TimelineDeck-win32-x64.zip` または `TimelineDeck-win32-arm64.zip` が更新対象です。
+新しいバージョンのダウンロードを承認すると、アプリは GitHub の配布情報に含まれる SHA-256 と照合し、ダウンロードフォルダーに展開して新版で再起動します。
+旧版は元のフォルダーに残ります。
+
+## CI
+
+`main` へのプッシュと `main` 宛てのプルリクエストで CI を実行します。[GitHub Actions](https://github.com/htanaka1234/TimelineDeck/actions/workflows/ci.yml) から手動でも実行できます。
+Windows Server 2025 と Node.js 24.23.0 で `npm ci` を実行し、型検査、単体テスト、Windows x64 版のビルド、インストールと設定復元、画面操作、ZIP の検証を行います。
+画面操作にはローカルの模擬ページを使います。実際の X に接続する `npm run test:login` は CI の対象外です。
+
+画面テストは一つずつ実行します。非表示のウィンドウでも描画が続くように、テスト中だけ Electron の描画フレームを購読します。通常起動時の描画や自動更新には影響しません。
+手元で画面テストを再現するには、`npm run package` の後、上の表の `--packaged` 付きコマンドを順番に実行してください。
+
+`main` での検証に成功すると、インストーラー、ZIP とそれぞれの `.sha256` を実行結果の `TimelineDeck-win32-x64` に 1 日間保存します。GitHub Releases への公開は手動です。

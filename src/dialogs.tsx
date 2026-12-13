@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,7 +18,16 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { DisplayFields, IconButton, kinds, Modal, Profiles, ProfileFields, useText } from './controls'
+import {
+  DisplayFields,
+  FilterFields,
+  IconButton,
+  kinds,
+  Modal,
+  Profiles,
+  ProfileFields,
+  useText,
+} from './controls'
 import {
   queryUrl,
   xUrl,
@@ -210,10 +219,14 @@ export function EditColumn({
   const t = useText()
   const [original] = useState(column)
   const [v, set] = useState(column)
+  // A global overwrite also updates open editors without discarding other inputs.
+  useEffect(() => set((current) => ({ ...current, filter: column.filter })), [JSON.stringify(column.filter)])
   const [confirm, setConfirm] = useState(false)
   const url = xUrl(v.url)
-  const valid = !!url && validDisplay(v) && (!profiles.length || profiles.some((p) => p.id === v.profile))
-  const result = () => ({ ...v, url, kind: v.self ? v.kind : kindOf(url) })
+  const notifications = !!url && kindOf(url) === 'notifications'
+  const settings = notifications ? { ...v, refreshSeconds: original.refreshSeconds } : v
+  const valid = !!url && validDisplay(settings) && (!profiles.length || profiles.some((p) => p.id === v.profile))
+  const result = () => ({ ...settings, url, kind: v.self ? v.kind : kindOf(url) })
   const changeUrl = (value: string) => set({ ...v, self: false, url: value })
   return (
     <Modal
@@ -254,7 +267,11 @@ export function EditColumn({
                 const next = result()
                 save(
                   Object.fromEntries(
-                    Object.entries(next).filter(([field, value]) => value !== original[field as keyof Column]),
+                    Object.entries(next).filter(([field, value]) =>
+                      field === 'filter'
+                        ? JSON.stringify(value) !== JSON.stringify(column.filter)
+                        : value !== original[field as keyof Column],
+                    ),
                   ),
                 )
               }}
@@ -315,16 +332,19 @@ export function EditColumn({
       <button className="link" disabled={!current || current === v.url} onClick={() => changeUrl(current!)}>
         {t('現在のページをベース URL にする', 'Use current page as base URL')}
       </button>
-      <DisplayFields value={v} set={(d) => set({ ...v, ...d })} />
+      <DisplayFields value={v} notifications={notifications} set={(d) => set({ ...v, ...d })} />
+      <FilterFields value={v.filter} set={(filter) => set({ ...v, filter })} />
     </Modal>
   )
 }
 export function Setup({
   profile,
+  defaults,
   done,
   close,
 }: {
   profile: Profile
+  defaults?: Profile['filter']
   done: (profile: Profile, openColumns: boolean) => void
   close: () => void
 }) {
@@ -365,7 +385,7 @@ export function Setup({
           />
         </label>
       )}
-      <ProfileFields value={p} set={setP} />
+      <ProfileFields value={p} set={setP} defaults={defaults} />
     </Modal>
   )
 }

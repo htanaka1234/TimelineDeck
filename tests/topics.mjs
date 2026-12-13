@@ -226,8 +226,8 @@ try {
   const inbox = column(a, 'notifications')
   const source = column(a, 'home', 0)
   const separate = column(b, 'notifications?account=other')
-  const disabled = column(a, 'notifications?off=1', 0)
-  watched.decks[0].columns = [inbox, source, separate, disabled]
+  const zeroInterval = column(a, 'notifications?off=1', 0)
+  watched.decks[0].columns = [inbox, source, separate, zeroInterval]
   await app.evaluate(
     ({ session, BrowserWindow }, ids) => {
       globalThis.testDeck.setContentSize(1400, 700)
@@ -282,10 +282,10 @@ try {
   await guest(inbox, 'document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
   await until(async () => (await visits())[0] === 2, 'No notification refresh after hover')
   await wait(1700)
-  assert.deepEqual(await visits(), [2, 1, 1, 1])
+  assert.deepEqual(await visits(), [2, 1, 1, 2])
   await guest(source, 'badge.setAttribute("aria-label","3 unread notifications")')
   await wait(1300)
-  assert.deepEqual(await visits(), [2, 1, 1, 1])
+  assert.deepEqual(await visits(), [2, 1, 1, 2])
   await guest(
     inbox,
     'dispatchEvent(new WheelEvent("wheel",{deltaY:250}));scrollTo(0,250);badge.textContent="４＋"',
@@ -293,19 +293,20 @@ try {
   await wait(1500)
   assert.deepEqual(await guest(inbox, '[visit,scrollY,read]'), [2, 250, 0])
   await guest(inbox, 'scrollTo(0,0)')
-  await until(async () => (await visits())[0] === 3, 'The notification page did not observe its own badge')
+  await until(async () => {
+    const counts = await visits()
+    return counts[0] === 3 && counts[3] === 3
+  }, 'The notification page did not observe its own badge')
   await setIdleSeconds(app, 3700)
   await page.waitForSelector('#col-' + inbox.id + ' .auto-status[data-state=idle]', { state: 'attached' })
   await guest(source, 'badge.setAttribute("aria-label","10 unread notifications")')
   await wait(1400)
-  assert.deepEqual(await visits(), [3, 1, 1, 1])
+  assert.deepEqual(await visits(), [3, 1, 1, 3])
   await setIdleSeconds(app, 0)
   await until(async () => (await visits())[0] === 4, 'An unread increase was lost during idle')
   await wait(1500)
-  assert.deepEqual(await visits(), [4, 1, 1, 1])
-  console.log(
-    'Unread increases refresh only enabled notifications on the matching account and wait for the reader.',
-  )
+  assert.deepEqual(await visits(), [4, 1, 1, 4])
+  console.log('Unread increases refresh the matching account even at a zero interval, and wait for the reader.')
 } finally {
   await app.close()
 }

@@ -276,6 +276,44 @@ aside button > span:not(.badge, .column-kind) {
   padding: 4px 0;
   overflow-y: auto;
 }
+.filter-choices {
+  border-block-end: 1px solid var(--lightline);
+}
+.filter-choices summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+.filter-choices summary span {
+  font-size: 13px;
+  margin-left: 12px;
+  color: var(--accent);
+}
+.timeline-filter .secondary {
+  flex-shrink: 0;
+}
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(142px, 1fr));
+  max-height: 158px;
+  overflow: auto;
+  gap: 2px 10px;
+  padding: 6px 0;
+  margin: 4px 0 10px;
+  scrollbar-width: thin;
+}
+.filter-grid label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 27px;
+  cursor: pointer;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.filter-grid input {
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
 .snooze {
   padding: 10px 0;
 }
@@ -341,8 +379,7 @@ aside button > span:not(.badge, .column-kind) {
 .rail-column kbd {
   margin-right: 6px;
 }
-.rail-column:not(:hover, :focus-within) .head-actions:not(:has(.enable-refresh)),
-.rail-column:not(:hover, :focus-within) .head-actions .icon:not(.enable-refresh) {
+.rail-column:not(:hover, :has(:focus-visible)) > :is(.head-actions, .icon, .auto-status) {
   display: none;
 }
 .rail-column > .icon,
@@ -353,7 +390,7 @@ aside button > span:not(.badge, .column-kind) {
 .rail-column:is(:hover, :focus-within) {
   background: var(--over);
 }
-.rail-column:is(:hover, :focus-within) kbd {
+.rail-column:is(:hover, :has(:focus-visible)) kbd {
   display: none;
 }
 .rail-column .reload-progress {
@@ -1647,6 +1684,34 @@ footer > span {
 }
 .search-form {
   padding: 13px 18px;
+}
+.search-form select,
+.suggestions .link :is(small, svg) {
+  flex-shrink: 0;
+}
+.suggestions .link {
+  min-width: 0;
+}
+.suggestions .link span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved-searches input {
+  flex: 1;
+  min-width: 0;
+}
+.saved-searches .secondary {
+  flex-shrink: 0;
+}
+.search-modal footer .profile-select {
+  max-width: 45%;
+}
+.search-modal footer .profile-select :is(b, select) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 .suggestions {
   padding: 0 20px 20px;

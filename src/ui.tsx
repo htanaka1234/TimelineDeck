@@ -45,6 +45,8 @@ import {
   listId,
   makeColumn,
   queryUrl,
+  savedSearch,
+  searchesFor,
   shortcut,
   xUrl,
   type Boot,
@@ -523,7 +525,7 @@ function App({ boot }: { boot: Boot }) {
   }
   function compose(reply?: Post) {
     if (!offline && prefs.outsideCompose) {
-      void window.deck.link(composeUrl)
+      void window.deck.link(composeUrl, postingAccount)
       return
     }
     setPanel({ mode: 'compose', profile: postingAccount, deck: deck.id, primary: deck.primary, reply })
@@ -794,6 +796,7 @@ function App({ boot }: { boot: Boot }) {
   }
   function signal({ key, type, value = '', profile: who }: Signal) {
     const target = panel && keyOf(panel) === key ? panel : undefined
+    if (target?.mode === 'search' && who && target.profile !== who) return
     if (type === 'reveal-column') {
       if (expanded) command(expanded, 'escape')
       setExpanded('')
@@ -1043,6 +1046,7 @@ function App({ boot }: { boot: Boot }) {
       case 'setup':
         return (
           <Setup
+            defaults={prefs.defaults.filter}
             profile={{ ...panel.profile, snoozedTopics: prefs.defaultSnoozedTopics }}
             close={close}
             done={async (p, openColumns) => {
@@ -1097,6 +1101,8 @@ function App({ boot }: { boot: Boot }) {
       case 'search': {
         const url = panel.url
         const displayUrl = page('search').location || url
+        const searches = searchesFor(state, panel.profile)
+        const savable = url && savedSearch(displayUrl, [])[0]
         // Only a search opened from outside should replace the user's text.
         const update = (patch: Partial<typeof panel>) => setPanel({ ...panel, query: undefined, ...patch })
         const changed = () => update({ url: '' })
@@ -1106,14 +1112,26 @@ function App({ boot }: { boot: Boot }) {
             className={url ? 'native search-modal' : 'search-modal'}
             close={close}
             footer={
-              url ? (
-                <>
-                  <Profiles
-                    items={state.profiles}
-                    value={panel.profile}
-                    change={(profile) => update({ profile })}
-                  />
-                  <div className="grow" />
+              <>
+                <Profiles
+                  items={state.profiles}
+                  value={panel.profile}
+                  change={(profile) => {
+                    setPage('search', { location: '', error: '' })
+                    update({ profile })
+                  }}
+                />
+                <div className="grow" />
+                {savable && (
+                  <button
+                    className="secondary"
+                    disabled={searches.includes(savable)}
+                    onClick={() => change({ type: 'saved-search', profile: panel.profile, url: savable })}
+                  >
+                    {searches.includes(savable) ? t('保存済み', 'Saved') : t('検索を保存', 'Save search')}
+                  </button>
+                )}
+                {url && (
                   <button
                     className="primary"
                     onClick={async () => {
@@ -1123,8 +1141,8 @@ function App({ boot }: { boot: Boot }) {
                     <Plus size={16} />
                     {t('カラムに追加', 'Add as column')}
                   </button>
-                </>
-              ) : null
+                )}
+              </>
             }
           >
             <form
@@ -1180,26 +1198,31 @@ function App({ boot }: { boot: Boot }) {
             ) : (
               <div className="suggestions">
                 <h3>{t('保存済み検索', 'Saved searches')}</h3>
-                {!state.searches.length && (
+                {!searches.length && (
                   <p className="hint">
                     {t(
-                      '検索結果をカラムに追加すると、検索条件がここに残ります。',
-                      'Searches appear here when you add them to a deck.',
+                      '検索を保存するか、検索結果をカラムに追加すると、ここに表示されます。',
+                      'Save a search or add it to a deck to see it here.',
                     )}
                   </p>
                 )}
-                {state.searches
+                {searches
                   .filter((u) => !query || new URL(u).searchParams.get('q')?.includes(query))
                   .map((u) => (
                     <div className="line" key={u}>
                       <button className="link" onClick={() => search('', false, u, panel.profile)}>
                         <Search size={16} />
-                        {new URL(u).searchParams.get('q')}
+                        <span title={new URL(u).searchParams.get('q') ?? ''}>
+                          {new URL(u).searchParams.get('q')}
+                        </span>
+                        <small>
+                          {new URL(u).searchParams.get('f') === 'live' ? t('最新', 'Latest') : t('話題', 'Top')}
+                        </small>
                       </button>
                       <IconButton
                         icon={Trash2}
                         label={t('削除', 'Delete')}
-                        onClick={() => change({ type: 'forget-search', url: u })}
+                        onClick={() => change({ type: 'saved-search', profile: panel.profile, previous: u })}
                       />
                     </div>
                   ))}
@@ -1224,8 +1247,9 @@ function App({ boot }: { boot: Boot }) {
     const enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
     const away = !atBase(currentUrl, columnUrl(c, account(state, c.profile)))
-    const base = c.refreshSeconds
-    const timer = p.timer?.base === base ? p.timer : undefined
+    const notifications = c.kind === 'notifications'
+    const base = notifications ? 0 : c.refreshSeconds
+    const timer = !notifications && p.timer?.base === base ? p.timer : undefined
     // A live guest may outlast a shell reload and not repeat its last status.
     const reported = timer?.refreshing
       ? 'running'
@@ -1234,17 +1258,18 @@ function App({ boot }: { boot: Boot }) {
         : timer && !timer.paused
           ? 'running'
           : 'busy'
-    const status = !base
-      ? 'off'
-      : enlarged
-        ? 'media'
-        : idle
-          ? 'idle'
-          : timer?.wait
-            ? 'limit'
-            : away
-              ? 'away'
-              : reported
+    const status =
+      !base && !notifications
+        ? 'off'
+        : enlarged
+          ? 'media'
+          : idle
+            ? 'idle'
+            : timer?.wait
+              ? 'limit'
+              : away
+                ? 'away'
+                : reported
     const enableSeconds = prefs.defaults.refreshSeconds || defaults.refreshSeconds
     const interval = timer?.interval ?? base
     const timed = !offline && !enlarged && interval > 0 && !p.error
@@ -1301,7 +1326,7 @@ function App({ boot }: { boot: Boot }) {
       </span>
     )
     const reason = t('自動更新を一時停止中', 'Auto refresh paused') + ' · ' + (statusLabel[status] ?? reloadLabel)
-    const autoStatus = !offline && base > 0 && paused && (
+    const autoStatus = !offline && (notifications || base > 0) && paused && (
       <span
         className="auto-status"
         data-state={status === 'running' ? 'waiting' : status}
@@ -1314,7 +1339,7 @@ function App({ boot }: { boot: Boot }) {
     )
     const buttons = (
       <div className="head-actions">
-        {!offline && !base && (
+        {!offline && !notifications && !base && (
           <IconButton
             className="enable-refresh"
             icon={Play}
@@ -1341,7 +1366,7 @@ function App({ boot }: { boot: Boot }) {
             icon={ExternalLink}
             label={t('外部で開く', 'Open externally')}
             size={16}
-            onClick={() => window.deck.link(currentUrl)}
+            onClick={() => window.deck.link(currentUrl, c.profile)}
           />
         )}
         <IconButton
@@ -1491,13 +1516,13 @@ function App({ boot }: { boot: Boot }) {
   )
   if (panel)
     return (
-      <UiContext.Provider value={{ en, avatars }}>
+      <UiContext.Provider value={{ en, avatars, edge: info.edge }}>
         {renderPanel(panel)}
         {message}
       </UiContext.Provider>
     )
   return (
-    <UiContext.Provider value={{ en, avatars }}>
+    <UiContext.Provider value={{ en, avatars, edge: info.edge }}>
       <div
         className={[
           'app',
@@ -1859,7 +1884,7 @@ function App({ boot }: { boot: Boot }) {
                           <>
                             {back}
                             {autoStatus}
-                            {i < 9 && <kbd>{i + 1}</kbd>}
+                            <kbd>{i + 1}</kbd>
                             {buttons}
                           </>
                         )}

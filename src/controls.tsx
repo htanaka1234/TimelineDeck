@@ -21,8 +21,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { demo, snoozeTopics, type Topic, type Column, type Kind, type Profile, type Display } from './model'
+import { allPosts, filterNames, type FilterField, type TimelineFilter } from './filters'
 
-export const UiContext = createContext<{ en: boolean; avatars?: Record<string, string> }>({ en: false })
+export const UiContext = createContext<{ en: boolean; avatars?: Record<string, string>; edge?: string[] }>({
+  en: false,
+})
 export const useText = () => {
   const { en } = useContext(UiContext)
   return (ja: string, english: string) => (en ? english : ja)
@@ -283,10 +286,12 @@ export function DisplayFields({
   value: v,
   set,
   defaults = false,
+  notifications = false,
 }: {
   value: Display
   set: (v: Display) => void
   defaults?: boolean
+  notifications?: boolean
 }) {
   const t = useText()
   return (
@@ -326,24 +331,176 @@ export function DisplayFields({
         <span>
           {t('自動更新間隔（秒）', 'Auto refresh interval (seconds)')}
           <small>
-            {defaults
-              ? t('新しいカラムに適用。5〜86400 秒、0 で無効', 'For new columns. 5–86400 seconds, 0 to disable.')
-              : t(
-                  '5〜86400 秒、0 で無効。閲覧中・入力中は一時停止',
-                  '5–86400 seconds, 0 to disable. Pauses while reading or typing.',
-                )}
+            {notifications
+              ? t(
+                  '通知は未読数が増えると自動取得します',
+                  'Notifications refresh automatically when the unread count increases.',
+                )
+              : defaults
+                ? t('新しいカラムに適用。5〜86400 秒、0 で無効', 'For new columns. 5–86400 seconds, 0 to disable.')
+                : t(
+                    '5〜86400 秒、0 で無効。閲覧中・入力中は一時停止',
+                    '5–86400 seconds, 0 to disable. Pauses while reading or typing.',
+                  )}
           </small>
         </span>
         <input
           type="number"
           id="refresh-seconds"
+          disabled={notifications}
           min={0}
           max={86400}
-          value={v.refreshSeconds}
+          value={notifications ? '' : v.refreshSeconds}
           onChange={(e) => set({ ...v, refreshSeconds: +e.target.value })}
         />
       </label>
     </>
+  )
+}
+function FilterChoices({
+  field,
+  selected,
+  set,
+}: {
+  field: FilterField
+  selected: string[]
+  set: (next: string[]) => void
+}) {
+  const { en } = useContext(UiContext)
+  const t = useText()
+  const [query, search] = useState('')
+  const [open, expand] = useState(false)
+  const regions = field === 'regions'
+  const title = regions ? t('国・地域', 'Countries and regions') : t('ポストの言語', 'Post languages')
+  const names = filterNames(field, en)
+  const caption =
+    selected
+      .slice(0, 3)
+      .map((code) => names.get(code))
+      .join(t('、', ', ')) + (selected.length > 3 ? ' +' + (selected.length - 3) : '')
+  const choices = React.useMemo(() => {
+    const first = regions
+      ? ['JP', 'US', 'unknown', 'TW', 'KR', 'CN', 'eap']
+      : ['ja', 'en', 'unknown', 'zh', 'ko', 'es']
+    const collator = new Intl.Collator(en ? 'en' : 'ja')
+    return first.concat(
+      [...names.keys()]
+        .filter((k) => !first.includes(k))
+        .sort((a, b) => collator.compare(names.get(a)!, names.get(b)!)),
+    )
+  }, [names, regions, en])
+  const needle = query.trim().toLowerCase()
+  const alternatives = needle ? filterNames(field, !en) : undefined
+  const matches = choices.filter(
+    (code) =>
+      !needle ||
+      code.toLowerCase() === needle ||
+      names.get(code)?.toLowerCase().includes(needle) ||
+      alternatives?.get(code)?.toLowerCase().includes(needle),
+  )
+  return (
+    <details className="filter-choices" onToggle={(e) => expand(e.currentTarget.open)}>
+      <summary>
+        <strong>{title}</strong>
+        <span>{caption || t('すべて', 'All')}</span>
+      </summary>
+      {open && (
+        <>
+          <div className="row">
+            <input
+              type="search"
+              className="grow"
+              value={query}
+              placeholder={t('候補を検索', 'Find options')}
+              aria-label={title + t('を検索', ' search')}
+              onChange={(e) => search(e.target.value)}
+            />
+            <button className="link" type="button" disabled={!selected.length} onClick={() => set([])}>
+              {t('指定を解除', 'Clear selection')}
+            </button>
+          </div>
+          <div role="group" aria-label={title} className="filter-grid">
+            {!matches.length && <small>{t('該当する候補はありません', 'No matches')}</small>}
+            {matches.map((code) => (
+              <label key={code}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(code)}
+                  onChange={(e) =>
+                    set(e.target.checked ? [...selected, code] : selected.filter((key) => key !== code))
+                  }
+                />
+                {names.get(code)}
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+    </details>
+  )
+}
+
+export function FilterFields({
+  value = allPosts,
+  set,
+  overwrite,
+  account = false,
+}: {
+  value?: TimelineFilter
+  set: (v: TimelineFilter) => void
+  overwrite?: (v: TimelineFilter) => void
+  account?: boolean
+}) {
+  const t = useText()
+  return (
+    <section className="timeline-filter">
+      <h3>
+        {overwrite || account
+          ? t('国・地域と言語の既定値', 'Default regions and languages')
+          : t('国・地域と言語', 'Regions and languages')}
+      </h3>
+      <Switch
+        label={t('投稿者の国・地域を表示', 'Show author country or region')}
+        checked={value.showRegion}
+        change={(showRegion) => set({ ...value, showRegion })}
+      />
+      <p className="hint">
+        {t(
+          '未指定ならすべて表示します。両方を指定すると、投稿者の国・地域とポストの言語がどちらも条件に合うポストだけを表示します。',
+          'Leave either list empty to allow all. Posts must match both lists when both are set.',
+        )}
+      </p>
+      <FilterChoices field="regions" selected={value.regions} set={(regions) => set({ ...value, regions })} />
+      <FilterChoices
+        field="languages"
+        selected={value.languages}
+        set={(languages) => set({ ...value, languages })}
+      />
+      <small className="hint">
+        {t(
+          '国・地域を表示または指定すると、X の「このアカウントについて」を追加で読み込みます。確認できない場合は「不明」として扱います。',
+          'Showing or filtering by region loads X’s About this account pages. Unavailable values count as Unknown.',
+        )}
+      </small>
+      {overwrite && (
+        <div className="line">
+          <small>
+            {account
+              ? t(
+                  'このアカウントの国・地域と言語を保存し、全デッキでこのアカウントを使うカラムに適用します。',
+                  'Save these preferences and apply them only to columns using this account in every deck.',
+                )
+              : t(
+                  '新しいカラムに適用します。「上書き保存」で全デッキの既存カラムにも反映します。',
+                  'Used for new columns. Overwrite applies these settings to all columns in all decks.',
+                )}
+          </small>
+          <button className="secondary" type="button" onClick={() => overwrite(value)}>
+            {t('上書き保存', 'Overwrite')}
+          </button>
+        </div>
+      )}
+    </section>
   )
 }
 export function SnoozeTopics({ value, set }: { value: Topic[]; set: (topics: Topic[]) => void }) {
@@ -372,7 +529,49 @@ export function SnoozeTopics({ value, set }: { value: Topic[]; set: (topics: Top
   )
 }
 
-export function ProfileFields({ value: p, set }: { value: Profile; set: (v: Profile) => void }) {
+export function BrowserSelect({
+  value,
+  change,
+  inherit = false,
+}: {
+  value?: string
+  change: (v: string) => void
+  inherit?: boolean
+}) {
+  const t = useText()
+  const { edge = [] } = useContext(UiContext)
+  return (
+    <label className="line">
+      {t('ブラウザー', 'Browser')}
+      <select value={value ?? 'inherit'} onChange={(e) => change(e.target.value)}>
+        {inherit && <option value="inherit">{t('既定（全般の設定）', 'Default (General)')}</option>}
+        <option value="">{t('システム既定', 'System default')}</option>
+        {value && !edge.includes(value) && (
+          <option value={value} disabled>
+            Edge · {value} {t('（利用不可）', '(unavailable)')}
+          </option>
+        )}
+        {edge.map((k) => (
+          <option key={k} value={k}>
+            Edge · {k}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+export function ProfileFields({
+  value: p,
+  set,
+  defaults,
+  overwrite,
+}: {
+  value: Profile
+  set: (v: Profile) => void
+  defaults?: TimelineFilter
+  overwrite?: (v: TimelineFilter) => void
+}) {
   const t = useText()
   return (
     <>
@@ -396,8 +595,30 @@ export function ProfileFields({ value: p, set }: { value: Profile; set: (v: Prof
           <input type="color" value={p.color} onChange={(e) => set({ ...p, color: e.target.value })} />
         </label>
       </div>
+      <BrowserSelect inherit value={p.edge} change={(v) => set({ ...p, edge: v === 'inherit' ? undefined : v })} />
       <h3>{t('スヌーズするトピック', 'Snoozed topics')}</h3>
       <SnoozeTopics value={p.snoozedTopics ?? []} set={(snoozedTopics) => set({ ...p, snoozedTopics })} />
+      <FilterFields
+        account
+        value={p.filter ?? defaults}
+        set={(filter) => set({ ...p, filter })}
+        overwrite={overwrite}
+      />
+      <div className="line">
+        <small>
+          {p.filter
+            ? t('新しいカラムにこのアカウントの設定を使います。', 'New columns use this account’s settings.')
+            : t('「表示」の既定値を使用中です。', 'Using the defaults from Appearance.')}
+        </small>
+        <button
+          type="button"
+          className="link"
+          disabled={!p.filter}
+          onClick={() => set({ ...p, filter: undefined })}
+        >
+          {t('既定値に戻す', 'Use defaults')}
+        </button>
+      </div>
     </>
   )
 }

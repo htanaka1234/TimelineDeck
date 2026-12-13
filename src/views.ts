@@ -32,6 +32,7 @@ import {
 import { defaultOperation, RateLimits, RefreshClock, timelineOperation, type RefreshTimer } from './refresh'
 import { Extensions } from './extensions'
 import { Snoozes } from './snooze-scheduler'
+import { Regions } from './regions'
 import { watchVisibility } from './visibility'
 import { watchCaption } from './windows'
 
@@ -65,8 +66,8 @@ type Pane = {
     timer: NodeJS.Timeout
   }
 }
-function watchesUnread({ mode, display, url }: Mount) {
-  return mode === 'column' && display.refreshSeconds > 0 && kindOf(url) === 'notifications'
+function watchesUnread({ mode, url }: Mount) {
+  return mode === 'column' && kindOf(url) === 'notifications'
 }
 
 export function isXPage(url: string) {
@@ -88,6 +89,7 @@ export function isSystemIdle(minutes: number) {
 // WebContents, including replacement pages while a reload is in progress.
 export class ViewSessions {
   readonly limits = new RateLimits()
+  readonly regions = new Regions()
   readonly snoozes = new Snoozes((profile) => this.sessionFor(profile))
   readonly owners = new Map<number, { views: Views; pane: Pane }>()
   readonly windows = new Set<Views>()
@@ -144,6 +146,7 @@ export class ViewSessions {
       })
       ses.webRequest.onBeforeRedirect(filter, finish)
       ses.webRequest.onResponseStarted(filter, (details) => {
+        this.regions.response(details.webContentsId, details.statusCode, details.responseHeaders)
         const operation = finish(details)
         if (
           !operation ||
@@ -204,6 +207,7 @@ export class ViewSessions {
     this.extensions.detach(id)
     this.accounts.delete(id)
     this.limits.forget(id)
+    this.regions.forget(id)
     const ses = this.sessionFor(id)
     await ses.clearData()
     await ses.clearCache()
@@ -220,7 +224,7 @@ export class Views {
   constructor(
     private win: BrowserWindow,
     private sessions: ViewSessions,
-    private open: (url: string) => Promise<boolean>,
+    private open: (url: string, profile?: string) => Promise<boolean>,
     private saveMedia: (format: string, data: unknown) => Promise<string>,
     test = false,
     isDeck = true,
@@ -274,13 +278,21 @@ export class Views {
       return
     }
     if (typeof value !== 'string' || value.length > 8192) return
+    if (type === 'region-requests') {
+      if (this.canLookupRegions(pane)) {
+        try {
+          this.sessions.regions.watch(e.sender, pane.spec.profile, JSON.parse(value))
+        } catch {}
+      }
+      return
+    }
     if (type === 'snooze-change' && pane.spec.snoozedTopics?.length)
       this.sessions.snoozes.recheck(pane.spec.profile)
     else if (type === 'refresh-tick') this.refreshTick(pane, value)
     else if (type === 'notifications-increased' && pane.spec.mode === 'column') {
       const count = Number(value)
       if (!Number.isSafeInteger(count) || count <= 0) return
-      // Let the normal clock handle pause conditions and rate limits.
+      // Use the same pause conditions and rate limits as scheduled refreshes.
       // Coalesce identical signals while loading, but keep a later
       // increase for the replacement page if its request already began.
       for (const controller of this.sessions.windows)
@@ -315,7 +327,7 @@ export class Views {
       this.sessions.avatar(pane.spec.profile, value)
     else if (type === 'listName' && listId(e.sender.getURL()) && value.length <= 160)
       this.report(pane, type, value)
-    else if (type === 'external' && xUrl(value)) void this.open(xUrl(value))
+    else if (type === 'external' && xUrl(value)) void this.open(xUrl(value), pane.spec.profile)
     else if (type === 'expand' && pane.spec.mode === 'column') {
       pane.viewer = value === '1'
       if (pane.viewer) {
@@ -419,7 +431,7 @@ export class Views {
           click: () => {
             const url = new URL('https://www.google.com/search')
             url.searchParams.set('q', text)
-            void this.open(url.href)
+            void this.open(url.href, pane?.spec.profile)
           },
         },
       )
@@ -431,7 +443,7 @@ export class Views {
     const openItem = (label: string, raw: unknown) => {
       if (typeof raw !== 'string' || raw.length > 8192) return
       const url = webUrl(raw)
-      if (url) items.push({ label, click: () => void this.open(url.href) })
+      if (url) items.push({ label, click: () => void this.open(url.href, pane?.spec.profile) })
     }
     if (typeof target.post === 'string')
       openItem(en ? 'Open post in browser' : 'ポストをブラウザで開く', postUrl(target.post))
@@ -571,13 +583,13 @@ export class Views {
       this.configure()
     }
     wc.setWindowOpenHandler(({ url }) => {
-      if (webUrl(url)) void this.open(url)
+      if (webUrl(url)) void this.open(url, spec.profile)
       return { action: 'deny' }
     })
     wc.on('will-navigate', (e, url) => {
       if (isXPage(url)) return
       e.preventDefault()
-      if (webUrl(url)) void this.open(url)
+      if (webUrl(url)) void this.open(url, spec.profile)
     })
     wc.on('will-redirect', (e, url, _inPlace, main) => {
       if (main && !isXPage(url)) {
@@ -717,16 +729,18 @@ export class Views {
       !p.viewer &&
       !p.spec.expanded &&
       atBase(wc.getURL(), url)
+    const bucket = profile + '/' + p.operation
+    if (watchesUnread(p.spec)) {
+      if (active && p.unreadPending && this.sessions.limits.take(bucket, wc.id, now))
+        this.command(p.spec.key, 'reload')
+      return
+    }
     p.clock.start(interval, active, now)
     if (!interval) return
-    const bucket = profile + '/' + p.operation
     const demand = this.sessions.demand(profile, p.operation)
     const { factor, wait } = this.sessions.limits.pace(bucket, demand, now)
-    const { timer, run } = p.clock.update(
-      factor,
-      wait,
-      !!p.unreadPending || state === 'notice' || state === 'pending',
-      () => this.sessions.limits.take(bucket, wc.id, now),
+    const { timer, run } = p.clock.update(factor, wait, state === 'notice' || state === 'pending', () =>
+      this.sessions.limits.take(bucket, wc.id, now),
     )
     this.reportTimer(p, timer)
     if (!run) return
@@ -935,6 +949,19 @@ export class Views {
       [...this.panes.values()].some((p) => p.spec.mode === 'column' && p.editing && !p.viewer && !p.spec.expanded)
     )
   }
+  private canLookupRegions(p: Pane) {
+    const { mode, display, expanded, key } = p.spec
+    return (
+      mode === 'column' &&
+      (display.filter?.showRegion || !!display.filter?.regions.length) &&
+      !this.updatesPaused &&
+      p.host.getVisible() &&
+      !p.viewer &&
+      !expanded &&
+      !p.failed &&
+      this.panes.get(key) === p
+    )
+  }
   private configure() {
     if (!this.layout) return
     const { prefs, en } = this.layout
@@ -953,8 +980,11 @@ export class Views {
       )
         p.clock.pause()
       const { box, ...spec } = p.spec
+      const lookupRegions = this.canLookupRegions(p)
+      if (!lookupRegions) this.sessions.regions.unwatch(p.view.webContents)
       const config = {
         ...spec,
+        lookupRegions,
         prefs,
         en,
         busy: paused || this.pending.has(spec.key),
@@ -1014,7 +1044,6 @@ export class Views {
         this.stopRefresh(pane)
       if (pane.spec.display.refreshSeconds !== spec.display.refreshSeconds) {
         pane.clock = new RefreshClock()
-        if (!spec.display.refreshSeconds) pane.unreadPending = undefined
         pane.lastTimer = undefined
       }
       pane.spec = spec
@@ -1023,7 +1052,6 @@ export class Views {
       const next = this.pending.get(spec.key)
       if (next) {
         next.spec = spec
-        if (!spec.display.refreshSeconds) next.unreadPending = undefined
         this.position(next)
       }
       if (spec.mode === 'compose') {
@@ -1046,6 +1074,7 @@ export class Views {
     this.dispose(p)
   }
   private dispose(p: Pane) {
+    this.sessions.regions.unwatch(p.view.webContents)
     clearTimeout(p.timeout)
     clearTimeout(p.swap)
     this.sessions.owners.delete(p.view.webContents.id)

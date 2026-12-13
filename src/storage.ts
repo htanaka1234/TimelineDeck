@@ -47,6 +47,7 @@ export function readSettings(file: string, fallback: StoragePaths) {
     raw.prefs = {
       alwaysOnTop: false,
       widePostText: true,
+      hideAds: false,
       idleMinutes: initialPrefs.idleMinutes,
       defaultSnoozedTopics: [],
       ...prefs,
@@ -63,6 +64,10 @@ export function readSettings(file: string, fallback: StoragePaths) {
     delete raw.last
   }
   if (!validState(raw)) throw Error('Invalid TimelineDeck settings')
+  if (raw.profiles.length && raw.searches.length) {
+    for (const profile of raw.profiles) profile.searches ??= [...raw.searches]
+    raw.searches = []
+  }
   const { storage, ...state } = raw
   if (storage !== undefined && (typeof storage?.profile !== 'string' || typeof storage?.session !== 'string'))
     throw Error('Invalid storage paths')

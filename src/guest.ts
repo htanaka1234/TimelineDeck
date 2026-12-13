@@ -22,6 +22,7 @@ import {
 } from './model'
 import { scanMedia, closeMedia } from './media'
 import { overlayScrollbar } from './scrollbar'
+import { filterTimeline, receiveRegions } from './timeline-filter'
 import { layoutPostText } from './post-layout'
 import { acknowledgeNotifications, firstNotification, notificationBadge } from './notifications'
 
@@ -31,6 +32,7 @@ type Config = Omit<Mount, 'box'> & {
   paused: boolean
   staging: boolean
   watchNotifications: boolean
+  lookupRegions: boolean
   visible: boolean
   en: boolean
 }
@@ -270,8 +272,7 @@ function observeUnread() {
   const badge = notificationBadge()
   if (config?.watchNotifications && badge) {
     if (lastUnread !== undefined && badge.count > lastUnread) {
-      if (kindOf(config.url) === 'notifications' && config.display.refreshSeconds)
-        unreadOnRow = firstNotification()
+      if (kindOf(config.url) === 'notifications') unreadOnRow = firstNotification()
       send('notifications-increased', String(badge.count))
     }
     if (!badge.count) unreadOnRow = null
@@ -312,6 +313,13 @@ function scheduleTextLayout() {
   if (textFrame || !config || !['column', 'search'].includes(config.mode)) return
   textFrame = requestAnimationFrame(() => {
     textFrame = 0
+    if (!config) return
+    const authors = filterTimeline(
+      config.mode === 'column' ? config.display.filter : undefined,
+      config.prefs.hideAds,
+      config.en,
+    )
+    if (config.lookupRegions) changed('region-requests', JSON.stringify(authors))
     layoutPostText(!!config?.prefs.widePostText)
     keepPostInPlace()
   })
@@ -329,6 +337,11 @@ function applyDisplay() {
   } else if (column) markHomeHeader()
   // Remove only our own hiding rules when a switch is on. X owns its responsive layout.
   const css = [
+    `[data-deck-filter=hide]{display:none!important}
+    [data-deck-filter=pending]{overflow:hidden!important;height:36px!important;display:block!important;text-align:center}
+    [data-deck-filter=pending]>*{display:none!important}
+    [data-deck-filter=pending]::before{content:"${config.en ? 'Checking region…' : '国・地域を確認中…'}";font:13px/36px system-ui;opacity:.65}
+    [data-deck-region]::after{content:" · " attr(data-deck-region);font-size:.9em;opacity:.88}`,
     '[data-deck-wide]{margin-left:calc(-1 * var(--deck-indent))!important;width:calc(100% + var(--deck-indent))!important;max-width:calc(100% + var(--deck-indent))!important;padding-top:var(--deck-gap)!important}',
     '[data-deck-notice]{clip-path:inset(100%)!important;pointer-events:none!important}[data-deck-notice=row]{position:absolute!important}',
     '[data-deck-active]{outline:2px solid #1d9bf0!important;outline-offset:-2px}',
@@ -801,7 +814,8 @@ function tick() {
   const notice = follows && !readingOlder ? newPostsButton() : null
   if (follows) scroll = timelineScroll(notice)
   const blocked = busy || !config.visible || !!scrollbar?.dragging
-  const status = reloadStatus(display.refreshSeconds > 0, base, scroll, input, blocked, pointed)
+  const enabled = display.refreshSeconds > 0 || kindOf(url) === 'notifications'
+  const status = reloadStatus(enabled, base, scroll, input, blocked, pointed)
   changed('auto', status)
   if (!follows) {
     firstAtTop = undefined
@@ -813,7 +827,7 @@ function tick() {
     if (scrollY > 5 && performance.now() >= settleUntil) followBatch()
     showTop()
   }
-  if (display.refreshSeconds) {
+  if (enabled) {
     const pending = notice && notice !== lastNotice
     send('refresh-tick', ready ? (pending ? 'notice' : 'ready') : pending ? 'pending' : 'paused')
   }
@@ -848,7 +862,9 @@ function activateTimeline(key: string) {
 }
 function navigate(step: number) {
   stopFollowing()
-  const posts = [...document.querySelectorAll<HTMLElement>('article[data-testid=tweet]')]
+  const posts = [...document.querySelectorAll<HTMLElement>('article[data-testid=tweet]')].filter(
+    (el) => !el.closest('[data-deck-filter]'),
+  )
   const pos = selected ? posts.indexOf(selected) : -1
   const target =
     pos < 0
@@ -993,12 +1009,17 @@ function start() {
   new MutationObserver((mutations) => {
     maskNotices(mutations)
     schedule()
-    if (config?.prefs.widePostText && mutations.some((m) => m.type === 'childList')) scheduleTextLayout()
+    if (
+      config?.prefs.hideAds ||
+      config?.display.filter ||
+      (config?.prefs.widePostText && mutations.some((m) => m.type === 'childList'))
+    )
+      scheduleTextLayout()
     keepPostInPlace()
   }).observe(document.documentElement, {
     childList: true,
     characterData: true,
-    attributeFilter: ['aria-label'],
+    attributeFilter: ['aria-label', 'data-testid', 'lang', 'href'],
     subtree: true,
   })
   applyDisplay()
@@ -1052,7 +1073,12 @@ function start() {
   })
 }
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
+  ipc.on('author-regions', (_, results: Record<string, string>) => {
+    receiveRegions(results)
+    scheduleTextLayout()
+  })
   ipc.on('config', (_, c: Config) => {
+    if (!c.lookupRegions) last.delete('region-requests')
     const wasExpanded = config?.expanded
     if (!config && c.mode === 'column' && notificationsPage() && kindOf(location.href) === kindOf(c.url)) {
       notificationStart = location.pathname
@@ -1061,8 +1087,10 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     if (c.expanded || c.paused || !c.visible) stopFollowing()
     // The shell can be reloaded while paused. Re-send Home's status on resume.
     if (c.paused) last.delete('auto')
-    if (!c.watchNotifications) lastUnread = undefined
-    if (!c.display.refreshSeconds) unreadOnRow = null
+    if (!c.watchNotifications) {
+      lastUnread = undefined
+      unreadOnRow = null
+    }
     if (c.expanded && !wasExpanded && !position)
       position = clicked && Date.now() - clicked.time < 2000 ? clicked : readingPosition()
     config = c

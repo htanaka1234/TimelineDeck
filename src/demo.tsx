@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { type Column, demo, priorQuery, selectedPostText } from './model'
 import { IconButton, Modal, useText } from './controls'
+import { matchesFilter } from './filters'
 
 import type { Post, Action } from './sample-posts'
 export type { Post } from './sample-posts'
@@ -92,7 +93,17 @@ export type Interact = {
   search: (q: string) => void
   copy: (p: Post) => void
 }
-function Tweet({ p, actions, selected }: { p: Post; actions: Interact; selected?: boolean }) {
+function Tweet({
+  p,
+  actions,
+  selected,
+  region,
+}: {
+  p: Post
+  actions: Interact
+  selected?: boolean
+  region?: string
+}) {
   const t = useText()
   function menu(e: React.MouseEvent) {
     e.stopPropagation()
@@ -115,6 +126,7 @@ function Tweet({ p, actions, selected }: { p: Post; actions: Interact; selected?
           <b>{p.name}</b>
           {p.verified && <BadgeCheck aria-label={t('認証済み', 'Verified')} className="verified" size={16} />}
           <span className="handle">@{p.handle}</span>
+          {region && <span className="when">{region}</span>}
           <span className="when">
             ·{' '}
             {p.minutes > 59
@@ -219,12 +231,19 @@ export function DemoFeed({
   login,
 }: {
   posts: Post[]
-  column: Pick<Column, 'kind' | 'url'>
+  column: Pick<Column, 'kind' | 'url' | 'filter'>
   actions: Interact
   selected?: string
   login: () => void
 }) {
   const t = useText()
+  // The built-in sample timeline is Japanese. Local drafts have no X metadata.
+  const sample = (post: Post) => /^\d+$/.test(post.id)
+  const included = (post: Post) =>
+    !column.filter ||
+    matchesFilter(column.filter, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown')
+  const region = (post: Post) =>
+    column.filter?.showRegion ? (sample(post) ? t('日本', 'Japan') : t('不明', 'Unknown')) : undefined
   if (column.kind === 'notifications') {
     const alerts = [
       ['like', 'すず', 'flower', '1', '週末の朝、少し早く起きて近くの公園を散歩。光がきれいだった。'],
@@ -239,15 +258,13 @@ export function DemoFeed({
     return (
       <>
         {alerts.map(([kind, name, pic, min, body]) => {
-          if (kind === 'reply')
+          if (kind === 'reply') {
+            const reply = posts.find((p) => p.id === min)!
+            if (!included(reply)) return null
             return (
-              <Tweet
-                key={min}
-                p={posts.find((p) => p.id === min)!}
-                selected={selected === min}
-                actions={actions}
-              />
+              <Tweet key={min} p={reply} region={region(reply)} selected={selected === min} actions={actions} />
             )
+          }
           const Icon = kind === 'like' ? Heart : kind === 'follow' ? UserRoundPlus : Repeat2
           const msg =
             kind === 'like'
@@ -287,7 +304,7 @@ export function DemoFeed({
       </>
     )
   }
-  const list = getPosts(column, posts)
+  const list = getPosts(column, posts).filter(included)
   if (!list.length)
     return (
       <div className="empty">
@@ -300,7 +317,7 @@ export function DemoFeed({
   return (
     <>
       {list.map((p) => (
-        <Tweet key={p.id} p={p} selected={selected === p.id} actions={actions} />
+        <Tweet key={p.id} p={p} selected={selected === p.id} actions={actions} region={region(p)} />
       ))}
     </>
   )

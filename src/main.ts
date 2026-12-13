@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import {
   initialState,
   webUrl,
+  browserFor,
   type Boot,
   type State,
   type AddonCommand,
@@ -80,12 +81,13 @@ function edgeInfo() {
   return { exe, profiles: profiles.length ? profiles : ['Default'] }
 }
 const edge: { exe?: string; profiles: string[] } = isWin ? edgeInfo() : { exe: undefined, profiles: [] }
-async function open(url: string) {
+async function open(url: string, profile?: string) {
   const u = webUrl(url)
   if (!u) return false
   try {
-    if (edge.exe && edge.profiles.includes(state.prefs.edge)) {
-      const child = spawn(edge.exe, ['--profile-directory=' + state.prefs.edge, u.href], {
+    const browser = browserFor(state, profile)
+    if (edge.exe && edge.profiles.includes(browser)) {
+      const child = spawn(edge.exe, ['--profile-directory=' + browser, u.href], {
         shell: false,
         detached: true,
         stdio: 'ignore',
@@ -318,7 +320,7 @@ async function launch() {
   handle('navigate', (sender, id, separate) => manager.navigate(sender, id, separate))
   handle('panel', (sender, panel) => manager.panel(sender, panel))
   handle('demo', (sender, post, action) => manager.demo(sender, post, action))
-  handle('open', (_, url) => open(url))
+  handle('open', (_, url, profile) => open(url, profile))
   handle('extensions', (_, cmd: AddonCommand) => manager.addons(cmd, english()))
   handle('tools', async (sender, action: string) => {
     const { win, placement } = sender
