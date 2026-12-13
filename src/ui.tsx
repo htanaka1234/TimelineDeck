@@ -26,7 +26,6 @@ import {
   SlidersHorizontal,
   Square,
   Copy,
-  Timer,
   Trash2,
   X,
 } from 'lucide-react'
@@ -56,7 +55,7 @@ import {
   type Signal,
   type State,
 } from './model'
-import { Badge, UiContext, Help, IconButton, kinds, Modal, Profiles, titleOf } from './controls'
+import { AccountMenu, Badge, UiContext, Help, IconButton, kinds, Modal, Profiles, titleOf } from './controls'
 import { AddColumn, AuthMethods, Decks, DemoCompose, EditColumn, Setup } from './dialogs'
 import { DemoDetail, DemoFeed, Lightbox, samplePosts, type Interact, type Post } from './demo'
 import { Settings } from './settings'
@@ -74,7 +73,6 @@ type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location', string>> &
 }
 const empty: Page = {}
 const account = (s: State, key: string) => s.profiles.find((p) => p.id === key) || s.profiles[0] || demo
-const composerProfile = (s: State) => (s.prefs.reset ? s.primary : s.last || s.primary)
 const pagePath = (url?: string) => (url ? new URL(url).pathname.replace(/\/$/, '') : '')
 const feedScrollbar = (el: HTMLDivElement | null) => (el ? overlayScrollbar(el).dispose : undefined)
 
@@ -86,6 +84,7 @@ function pointerOver(e: React.PointerEvent, selector: string) {
 
 function useWebViews(
   state: State,
+  postingAccount: string,
   panels: PanelWindow[],
   en: boolean,
   expanded: string,
@@ -175,7 +174,7 @@ function useWebViews(
       ) {
         mounts.push({
           key: 'compose',
-          profile: composer?.mode === 'compose' ? composer.profile : composerProfile(state),
+          profile: composer?.mode === 'compose' ? composer.profile : postingAccount,
           url: composeUrl,
           mode: 'compose',
           display: defaults,
@@ -213,7 +212,7 @@ function useWebViews(
       for (const { win } of panels) win.removeEventListener('resize', sync)
       observer.disconnect()
     }
-  }, [state, panels, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion])
+  }, [state, postingAccount, panels, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion])
 }
 
 function App({ boot }: { boot: Boot }) {
@@ -299,10 +298,11 @@ function App({ boot }: { boot: Boot }) {
     0,
   )
   const current = columns[index]
-  const profile = account(state, current?.profile || state.primary)
   const offline = !state.profiles.length
   const { prefs } = state
-  const toolbar = !!prefs.pinToolbar || postMenuOpen || revealed || !columns.length
+  const profile = account(state, deck.primary)
+  const postingAccount = prefs.reset ? profile.id : deck.lastPoster || profile.id
+  const toolbar = maximized || !!prefs.pinToolbar || postMenuOpen || revealed || !columns.length
   const hideLater = useCallback((delay = 160) => {
     overToolbar.current = false
     window.clearTimeout(hideTimer.current)
@@ -400,6 +400,7 @@ function App({ boot }: { boot: Boot }) {
   const command = window.deck.command
   useWebViews(
     state,
+    postingAccount,
     panels,
     en,
     expanded,
@@ -505,7 +506,7 @@ function App({ boot }: { boot: Boot }) {
       return
     }
     setPage('compose', { error: '', location: '' })
-    setPanel({ mode: 'compose', profile: offline ? demo.id : composerProfile(state), reply })
+    setPanel({ mode: 'compose', profile: postingAccount, deck: deck.id, primary: deck.primary, reply })
   }
   function search(text = '', prior = false, url = '', who = profile.id) {
     const q = url ? new URL(url).searchParams.get('q') || text : text
@@ -541,6 +542,12 @@ function App({ boot }: { boot: Boot }) {
     if (!sidebar) setPreview(false)
     surface.current?.scrollTo({ left: 0 })
     removePanel({ mode: 'decks' })
+  }
+  function selectAccount(primary: string) {
+    setState((s) => ({
+      ...s,
+      decks: s.decks.map((d) => (d.id === s.active ? { ...d, primary, lastPoster: undefined } : d)),
+    }))
   }
   function add(column: Column, remember = true) {
     setState((s) => ({
@@ -822,7 +829,15 @@ function App({ boot }: { boot: Boot }) {
       if (value === '1') setExpanded(key)
       else if (expanded === key) setExpanded('')
     } else if (type === 'close' && panel?.mode === 'compose' && panel.profile === who) {
-      setState((s) => ({ ...s, last: s.prefs.reset ? s.primary : who! }))
+      // A draft can outlive a deck switch or an explicit account change.
+      setState((s) => ({
+        ...s,
+        decks: s.decks.map((d) =>
+          d.id === panel.deck && d.primary === panel.primary
+            ? { ...d, lastPoster: s.prefs.reset || who === d.primary ? undefined : who }
+            : d,
+        ),
+      }))
       removePanel(panel)
     } else if (type === 'drop') addLink(value, account(state, who!))
     else if (type === 'post-search') search(value, false, queryUrl(value, true), who)
@@ -913,7 +928,8 @@ function App({ boot }: { boot: Boot }) {
           <AddColumn
             state={state}
             close={close}
-            current={profile}
+            selected={account(state, panel.profile)}
+            setProfile={(profile) => setPanel({ ...panel, profile })}
             add={(c) => {
               add(c)
               close()
@@ -967,7 +983,7 @@ function App({ boot }: { boot: Boot }) {
             close={close}
             login={login}
             storage={() => setPanel({ mode: 'storage' })}
-            first={panel.page}
+            first={panel}
             info={info}
             notify={notify}
           />
@@ -1022,14 +1038,12 @@ function App({ boot }: { boot: Boot }) {
       case 'setup':
         return (
           <Setup
-            profile={panel.profile}
-            initial={prefs.defaults}
+            profile={{ ...panel.profile, snoozedTopics: prefs.defaultSnoozedTopics }}
             close={close}
-            done={(p, d) => {
-              const s = register(state, p, d)
-              setState(s)
+            done={(p, openColumns) => {
+              setState((s) => register(s, p))
               removePanel(panel)
-              setPending(s.decks.find((o) => o.id === s.active)!.columns.at(-1)!.id)
+              if (openColumns) setPanel({ mode: 'add', profile: p.id })
             }}
           />
         )
@@ -1231,7 +1245,6 @@ function App({ boot }: { boot: Boot }) {
             : away
               ? 'away'
               : reported
-    const autoLabel = t('自動更新', 'Auto refresh') + (base ? ' ON' : ' OFF')
     const enableSeconds = prefs.defaults.refreshSeconds || defaults.refreshSeconds
     const interval = timer?.interval ?? base
     const timed = !offline && !enlarged && interval > 0 && !p.error
@@ -1268,7 +1281,6 @@ function App({ boot }: { boot: Boot }) {
       scroll: t('先頭に戻ると再開', 'Return to top to resume'),
       busy: t('操作中のため停止', 'Paused while busy'),
       away: t('元のページに戻ると再開', 'Return to the original page to resume'),
-      off: t('カラム設定で自動更新間隔を指定できます', 'Set the interval in column settings'),
     }
     const progress = timed && (
       <progress
@@ -1281,31 +1293,30 @@ function App({ boot }: { boot: Boot }) {
         title={reloadLabel}
       />
     )
-    const indicators = (
-      <>
-        {!offline && (
-          <span
-            className="auto-status"
-            data-state={status}
-            role="img"
-            aria-label={autoLabel + ' · ' + statusLabel[status]}
-            title={autoLabel + ' · ' + statusLabel[status]}
-          >
-            {paused ? (
-              <Pause size={14} fill="currentColor" aria-hidden="true" />
-            ) : (
-              <Timer size={15} aria-hidden="true" />
-            )}
-            {!base && 'OFF'}
-          </span>
-        )}
+    const Icon = kinds[c.kind][0]
+    const kindIcon = (
+      <span className="column-kind">
+        <Icon className="kind-icon" size={20} />
         {state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
-      </>
+      </span>
+    )
+    const reason = t('自動更新を一時停止中', 'Auto refresh paused') + ' · ' + (statusLabel[status] ?? reloadLabel)
+    const autoStatus = !offline && base > 0 && paused && (
+      <span
+        className="auto-status"
+        data-state={status === 'running' ? 'waiting' : status}
+        role="img"
+        aria-label={reason}
+        title={reason}
+      >
+        <Pause size={14} fill="currentColor" aria-hidden="true" />
+      </span>
     )
     const buttons = (
       <div className="head-actions">
         {!offline && !base && (
           <IconButton
+            className="enable-refresh"
             icon={Play}
             size={15}
             label={t(
@@ -1355,13 +1366,12 @@ function App({ boot }: { boot: Boot }) {
     const back = away && (
       <IconButton icon={ArrowLeft} label={t('戻る', 'Back')} onClick={() => command(c.id, 'back')} />
     )
-    return { progress, indicators, buttons, back, away, timed, enlarged }
+    return { progress, autoStatus, kindIcon, buttons, back, away, timed, enlarged }
   }
   const controls = columns.map(columnControls)
   function columnView(c: Column, i: number) {
-    const Icon = kinds[c.kind][0]
     const active = current?.id === c.id
-    const { progress, indicators, buttons, back, away, timed, enlarged } = controls[i]
+    const { progress, autoStatus, kindIcon, buttons, back, away, timed, enlarged } = controls[i]
     return (
       <section
         key={c.id}
@@ -1413,7 +1423,8 @@ function App({ boot }: { boot: Boot }) {
             if (!(e.target as Element).closest('button')) reload(c.id)
           }}
         >
-          {back || <Icon className="kind-icon" size={20} />}
+          {back}
+          {kindIcon}
           <button
             className="col-title"
             title={title(c) + ' · Ctrl+' + (i + 1)}
@@ -1423,7 +1434,7 @@ function App({ boot }: { boot: Boot }) {
           >
             {title(c)}
           </button>
-          {indicators}
+          {autoStatus}
           {buttons}
         </header>
         {offline ? (
@@ -1476,7 +1487,7 @@ function App({ boot }: { boot: Boot }) {
   const deckTitle = deck.title || t('メインデッキ', 'Main deck')
   const settingsTitle = t('設定', 'Settings')
   const reloadTitle = t('全カラムを更新', 'Reload all')
-  const addPanel = () => setPanel({ mode: 'add' })
+  const addPanel = () => setPanel({ mode: 'add', profile: profile.id })
   return (
     <UiContext.Provider value={{ en, avatars }}>
       <div
@@ -1582,11 +1593,14 @@ function App({ boot }: { boot: Boot }) {
               <IconButton
                 icon={Pin}
                 size={16}
-                aria-pressed={!!prefs.pinToolbar}
+                disabled={maximized}
+                aria-pressed={maximized || !!prefs.pinToolbar}
                 label={
-                  prefs.pinToolbar
-                    ? t('操作バーを自動で隠す', 'Auto-hide toolbar')
-                    : t('操作バーを常に表示', 'Pin toolbar')
+                  maximized
+                    ? t('最大化中は常に表示', 'Always visible while maximized')
+                    : prefs.pinToolbar
+                      ? t('操作バーを自動で隠す', 'Auto-hide toolbar')
+                      : t('操作バーを常に表示', 'Pin toolbar')
                 }
                 onClick={() => setState((s) => ({ ...s, prefs: { ...s.prefs, pinToolbar: !s.prefs.pinToolbar } }))}
               />
@@ -1778,8 +1792,7 @@ function App({ boot }: { boot: Boot }) {
               ) : (
                 <nav className="rail-nav" aria-label={t('カラム', 'Columns')}>
                   {columns.map((c, i) => {
-                    const Icon = kinds[c.kind][0]
-                    const { progress, indicators, buttons, back, away } = controls[i]
+                    const { progress, autoStatus, kindIcon, buttons, back, away } = controls[i]
                     const selected = current?.id === c.id
                     return (
                       <div
@@ -1801,7 +1814,6 @@ function App({ boot }: { boot: Boot }) {
                           if (!(e.target as Element).closest('.icon')) reload(c.id)
                         }}
                       >
-                        {!narrow && back}
                         <button
                           className="rail-target"
                           title={title(c)}
@@ -1816,12 +1828,13 @@ function App({ boot }: { boot: Boot }) {
                             go(c.id, true)
                           }}
                         >
-                          {(narrow || !away) && <Icon size={17} />}
+                          {kindIcon}
                           {!narrow && <span>{title(c)}</span>}
                         </button>
                         {!narrow && (
                           <>
-                            {indicators}
+                            {back}
+                            {autoStatus}
                             {i < 9 && <kbd>{i + 1}</kbd>}
                             {buttons}
                           </>
@@ -1850,15 +1863,18 @@ function App({ boot }: { boot: Boot }) {
                 </nav>
               )}
               {!offline && (
-                <button
-                  className="drawer-account"
-                  aria-label={t('アカウント', 'Accounts')}
-                  title={profile.name}
-                  onClick={() => setPanel({ mode: 'settings', page: 2 })}
-                >
-                  <Badge profile={profile} />
-                  {!narrow && <span>{profile.name}</span>}
-                </button>
+                <AccountMenu
+                  profiles={state.profiles}
+                  current={profile}
+                  narrow={narrow}
+                  expand={() => setPreview(true)}
+                  select={selectAccount}
+                  edit={() => setPanel({ mode: 'settings', page: 2, edit: profile })}
+                  create={() => {
+                    setPanel({ mode: 'settings', page: 2 })
+                    login()
+                  }}
+                />
               )}
               <div className="drawer-tools">
                 <button

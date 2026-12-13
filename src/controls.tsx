@@ -1,9 +1,11 @@
-import React, { createContext, useContext } from 'react'
+import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   AtSign,
   Bell,
   Bookmark,
   CalendarClock,
+  Check,
+  ChevronUp,
   Compass,
   Heart,
   Home,
@@ -11,13 +13,15 @@ import {
   Link2,
   List,
   Mail,
+  Pencil,
   Search,
+  UserPlus,
   Users,
   UserRound,
   X,
   type LucideIcon,
 } from 'lucide-react'
-import { demo, type Column, type Kind, type Profile, type Display } from './model'
+import { demo, snoozeTopics, type Topic, type Column, type Kind, type Profile, type Display } from './model'
 
 export const UiContext = createContext<{ en: boolean; avatars?: Record<string, string> }>({ en: false })
 export const useText = () => {
@@ -72,6 +76,131 @@ export function Badge({ profile: p }: { profile: Profile }) {
     </span>
   )
 }
+
+export function AccountMenu({
+  profiles,
+  current,
+  narrow,
+  expand,
+  select,
+  edit,
+  create,
+}: {
+  profiles: Profile[]
+  current: Profile
+  narrow: boolean
+  expand: () => void
+  select: (id: string) => void
+  edit: () => void
+  create: () => void
+}) {
+  const t = useText()
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (narrow) setOpen(false)
+    else if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked=true]')?.focus()
+  }, [open, narrow])
+  useEffect(() => {
+    if (!open) return
+    const dismiss = () => setOpen(false)
+    window.addEventListener('blur', dismiss)
+    return () => window.removeEventListener('blur', dismiss)
+  }, [open])
+  function close() {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+  function keydown(e: React.KeyboardEvent) {
+    if (!open) return
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      close()
+      return
+    }
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const buttons = Array.from(menu.current!.querySelectorAll('button'))
+    const i = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    const next = (i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
+    buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : next].focus()
+  }
+  return (
+    <div
+      className="account-switcher"
+      onKeyDown={keydown}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+      }}
+    >
+      <button
+        className="drawer-account"
+        ref={trigger}
+        aria-label={t('アカウント', 'Accounts')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={current.name}
+        onClick={() => {
+          if (narrow) expand()
+          setOpen(!open)
+        }}
+      >
+        <Badge profile={current} />
+        {!narrow && (
+          <>
+            <span>{current.name}</span>
+            <ChevronUp size={15} />
+          </>
+        )}
+      </button>
+      {open && (
+        <div
+          className="account-menu"
+          ref={menu}
+          role="menu"
+          aria-labelledby="deck-account-heading"
+          tabIndex={-1}
+          onClick={(e) => {
+            if ((e.target as Element).closest('button')) close()
+          }}
+        >
+          <small id="deck-account-heading">
+            {t('このデッキのメインアカウント', 'Primary account for this deck')}
+          </small>
+          <div className="account-list">
+            {profiles.map((p) => (
+              <button
+                key={p.id}
+                role="menuitemradio"
+                aria-checked={p.id === current.id}
+                tabIndex={-1}
+                onClick={() => select(p.id)}
+              >
+                <Badge profile={p} />
+                <span>
+                  {p.name}
+                  {p.handle && p.name !== '@' + p.handle && <small>@{p.handle}</small>}
+                </span>
+                {p.id === current.id && <Check size={16} />}
+              </button>
+            ))}
+          </div>
+          <button role="menuitem" tabIndex={-1} onClick={edit}>
+            <Pencil size={16} />
+            {t('設定変更', 'Edit account')}
+          </button>
+          <button role="menuitem" tabIndex={-1} onClick={create}>
+            <UserPlus size={17} />
+            {t('新規作成', 'Add account')}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function Profiles({
   items,
   value,
@@ -213,6 +342,32 @@ export function DisplayFields({
     </>
   )
 }
+export function SnoozeTopics({ value, set }: { value: Topic[]; set: (topics: Topic[]) => void }) {
+  const t = useText()
+  return (
+    <div className="snooze">
+      <p className="hint">
+        {t(
+          'ホームの「おすすめ」で、選んだトピックのスヌーズが切れるたびに再設定します。Xのアカウント全体に反映されます。チェックを外すと次回から再設定しません。',
+          'Renew snoozes on the Home For you tab when they expire. This affects your whole X account. Uncheck to stop future renewals.',
+        )}
+      </p>
+      <div className="topics">
+        {(Object.keys(snoozeTopics) as Topic[]).map((id) => (
+          <label key={id}>
+            <input
+              type="checkbox"
+              checked={value.includes(id)}
+              onChange={(e) => set(e.target.checked ? [...value, id] : value.filter((topic) => topic !== id))}
+            />
+            {t(snoozeTopics[id][0], snoozeTopics[id][1])}
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function ProfileFields({ value: p, set }: { value: Profile; set: (v: Profile) => void }) {
   const t = useText()
   return (
@@ -237,6 +392,8 @@ export function ProfileFields({ value: p, set }: { value: Profile; set: (v: Prof
           <input type="color" value={p.color} onChange={(e) => set({ ...p, color: e.target.value })} />
         </label>
       </div>
+      <h3>{t('スヌーズするトピック', 'Snoozed topics')}</h3>
+      <SnoozeTopics value={p.snoozedTopics ?? []} set={(snoozedTopics) => set({ ...p, snoozedTopics })} />
     </>
   )
 }

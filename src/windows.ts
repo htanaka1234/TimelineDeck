@@ -159,7 +159,10 @@ export class PanelWindows {
       const kind = key.startsWith('edit-') ? 'edit' : key
       if (url !== 'about:blank' || !frameName.startsWith('deck-') || !Object.hasOwn(sizes, kind))
         return { action: 'deny' }
-      const bounds = main.getBounds()
+      // Keep account setup and its optional column picker above Settings.
+      const accountFlow = key === 'login' || (key === 'add' && this.children.has('login'))
+      const parent = accountFlow ? (this.children.get('settings') ?? main) : main
+      const bounds = parent.getBounds()
       const work = screen.getDisplayMatching(bounds).workArea
       const [w, h] = sizes[kind]
       const width = Math.min(w, work.width),
@@ -176,7 +179,7 @@ export class PanelWindows {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          parent: main,
+          parent,
           modal: false,
           frame: false,
           show: !test,
@@ -202,13 +205,28 @@ export class PanelWindows {
     wc.on('did-create-window', (child, { frameName }) => {
       const key = frameName.slice(5)
       this.children.set(key, child)
+      if (key === 'settings') {
+        const login = this.children.get('login')
+        if (login && !login.isDestroyed()) login.setParentWindow(child)
+      }
       child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       child.webContents.on('will-navigate', (e) => e.preventDefault())
       if (test) child.webContents.setBackgroundThrottling(false)
-      child.once('close', () => {
-        if (this.children.get(key) === child) this.children.delete(key)
+      const detach = () => {
+        if (this.children.get(key) !== child) return
+        this.children.delete(key)
+        if (main.isDestroyed() || child.isDestroyed()) return
+        if (key === 'settings') {
+          for (const panel of child.getChildWindows()) {
+            if (!panel.isDestroyed()) panel.setParentWindow(main)
+          }
+        }
         onClose(child)
-      })
+      }
+      // A popup closed with window.close() can skip the native close
+      // event. Move its dependents before the owner window is destroyed.
+      child.once('close', detach)
+      child.webContents.once('destroyed', detach)
     })
   }
   setOnTop(value: boolean) {

@@ -6,13 +6,14 @@ import type { Post } from './demo'
 export type Panel =
   | { mode: 'login'; profile: Profile; choose?: boolean; prompted?: boolean }
   | { mode: 'setup'; profile: Profile }
-  | { mode: 'compose'; profile: string; reply?: Post }
+  | { mode: 'compose'; profile: string; deck: string; primary: string; reply?: Post }
   | { mode: 'search'; profile: string; url: string; prior?: boolean }
   | { mode: 'edit'; column: string }
-  | { mode: 'settings'; page: number }
+  | { mode: 'settings'; page: number; edit?: Profile }
   | { mode: 'picture'; src: string }
   | { mode: 'detail'; post: string }
-  | { mode: 'add' | 'decks' | 'help' | 'storage' }
+  | { mode: 'add'; profile: string }
+  | { mode: 'decks' | 'help' | 'storage' }
 
 export type PanelWindow = { key: string; panel: Panel; win: Window; body: HTMLElement }
 

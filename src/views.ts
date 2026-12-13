@@ -16,6 +16,7 @@ import {
   atBase,
   followsTimeline,
   isHandle,
+  kindOf,
   postUrl,
   type PostMenuTarget,
   listId,
@@ -54,6 +55,7 @@ type Pane = {
   lastTimer?: string
   operation?: string
   missedUpdates: number
+  unreadPending?: number
   recovery?: boolean
   refresh?: {
     method: RefreshMethod
@@ -62,6 +64,10 @@ type Pane = {
     timer: NodeJS.Timeout
   }
 }
+function watchesUnread({ mode, display, url }: Mount) {
+  return mode === 'column' && display.refreshSeconds > 0 && kindOf(url) === 'notifications'
+}
+
 export function isXPage(url: string) {
   const u = webUrl(url)
   return (
@@ -144,7 +150,19 @@ export class Views {
       if (typeof value !== 'string' || value.length > 8192) return
       if (type === 'snooze-change' && pane.spec.snoozedTopics?.length) this.snoozes.recheck(pane.spec.profile)
       else if (type === 'refresh-tick') this.refreshTick(pane, value)
-      else if (type === 'incremental') {
+      else if (type === 'notifications-increased' && pane.spec.mode === 'column') {
+        const count = Number(value)
+        if (!Number.isSafeInteger(count) || count <= 0) return
+        // Let the normal clock handle pause conditions and rate limits.
+        // Coalesce identical signals while loading, but keep a later
+        // increase for the replacement page if its request already began.
+        for (const target of this.panes.values()) {
+          if (target.spec.profile !== pane.spec.profile || !watchesUnread(target.spec)) continue
+          const next = this.pending.get(target.spec.key)
+          if (!next) target.unreadPending = count
+          else if (count !== target.unreadPending) next.unreadPending = count
+        }
+      } else if (type === 'incremental') {
         if (value === 'home' || value === 'notice' || value === 'capture' || value === 'short' || value === 'tab')
           void this.captureTimeline(pane, value)
         else if (value === 'ready') this.beginRefresh(pane)
@@ -644,8 +662,11 @@ export class Views {
       if (other.spec.profile === profile && other.operation === p.operation) demand += other.clock.demand
     }
     const { factor, wait } = this.limits.pace(bucket, demand, now)
-    const { timer, run } = p.clock.update(factor, wait, state === 'notice' || state === 'pending', () =>
-      this.limits.take(bucket, wc.id, now),
+    const { timer, run } = p.clock.update(
+      factor,
+      wait,
+      !!p.unreadPending || state === 'notice' || state === 'pending',
+      () => this.limits.take(bucket, wc.id, now),
     )
     this.reportTimer(p, timer)
     if (!run) return
@@ -840,7 +861,11 @@ export class Views {
     this.pending.delete(key)
     this.dispose(next)
     const current = this.panes.get(key)
-    if (current) this.finishClock(current)
+    if (current) {
+      if (watchesUnread(current.spec))
+        current.unreadPending = next.unreadPending ?? (failed ? undefined : current.unreadPending)
+      this.finishClock(current)
+    }
     if (failed && current) this.report(current, 'reloadFailed')
     this.configure()
   }
@@ -856,8 +881,10 @@ export class Views {
     const paused = this.busy()
     const topics = new Map<string, Topic[]>()
     const visible = new Set<string>()
+    const watched = new Set<string>()
     for (const p of this.panes.values()) {
       const { spec } = p
+      if (watchesUnread(spec)) watched.add(spec.profile)
       if (spec.mode !== 'column' || !spec.snoozedTopics?.length || new URL(spec.url).pathname !== '/home') continue
       topics.set(spec.profile, spec.snoozedTopics)
       if (
@@ -892,6 +919,7 @@ export class Views {
         paused: this.updatesPaused,
         visible: p.host.getVisible(),
         staging: this.pending.get(spec.key) === p,
+        watchNotifications: spec.mode === 'column' && watched.has(spec.profile),
       }
       const encoded = JSON.stringify(config)
       if (p.previous !== encoded) {
@@ -963,6 +991,7 @@ export class Views {
         this.stopRefresh(pane)
       if (pane.spec.display.refreshSeconds !== spec.display.refreshSeconds) {
         pane.clock = new RefreshClock()
+        if (!spec.display.refreshSeconds) pane.unreadPending = undefined
         pane.lastTimer = undefined
       }
       pane.spec = spec
@@ -971,6 +1000,7 @@ export class Views {
       const next = this.pending.get(spec.key)
       if (next) {
         next.spec = spec
+        if (!spec.display.refreshSeconds) next.unreadPending = undefined
         this.position(next)
       }
       if (spec.mode === 'compose') {

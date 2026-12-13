@@ -86,13 +86,25 @@ test('search history keeps order, UTF-8 and ordering filters, ignoring tracking'
   assert.ok(atBase(first, saved[0]))
   assert.ok(!atBase(first, plain))
 })
-test('initial setup replaces sample columns, self columns follow handles, removal affects every deck', () => {
+test('registration only clears demo columns, self columns follow handles, removal affects every deck', () => {
   const one = { id: id(), handle: 'one', name: 'First', color: '#eca012', badge: '1' }
   const two = { ...one, id: id(), handle: 'two' }
-  const state = register(register(initialState(), one, defaults), two, defaults)
+  const first = register(initialState(), one)
+  assert.deepEqual(first.decks[0].columns, [])
+  assert.ok(validState(first))
   const lists = makeColumn(one, 'lists', defaults)
-  state.decks.push({ id: id(), title: 'Lists', columns: [lists] })
-  assert.equal(state.decks[0].columns.length, 2)
+  const home = makeColumn(one, 'home', defaults)
+  first.decks[0].columns.push(home)
+  first.decks.push({ id: id(), title: 'Lists', primary: one.id, columns: [lists] })
+  const state = register(first, two)
+  assert.equal(state.active, first.active)
+  assert.deepEqual(
+    state.decks.map((d) => d.columns),
+    [[home], [lists]],
+  )
+  assert.equal(state.primary, one.id)
+  assert.equal(state.decks[0].primary, one.id)
+  state.decks[0].columns.push(makeColumn(two, 'notifications', defaults))
   assert.equal(columnUrl(lists, two), 'https://x.com/two/lists')
   assert.equal(
     columnUrl(makeColumn(one, 'url', defaults, 'https://x.com/one/lists'), two),
@@ -101,17 +113,47 @@ test('initial setup replaces sample columns, self columns follow handles, remova
   assert.ok(validState(state))
   const clean = removeProfile(state, one.id)
   assert.equal(clean.decks[1].columns.length, 0)
-  assert.equal(clean.last, two.id)
+  assert.deepEqual(
+    clean.decks.map((d) => d.primary),
+    [two.id, two.id],
+  )
   assert.equal(clean.primary, two.id)
   assert.ok(validState(clean))
   clean.decks[0].columns[0].url = 'https://notx.com'
   assert.ok(!validState(clean))
 })
-test('new accounts get their own copy of the current snooze defaults', () => {
+test('removing an account repairs only the decks that used it, including the last posting account', () => {
+  const a = { id: id(), handle: 'a', name: 'A', color: '#eca012', badge: 'A' }
+  const b = { ...a, id: id(), handle: 'b' }
+  const c = { ...a, id: id(), handle: 'c' }
+  const state = [a, b, c].reduce(register, initialState())
+  state.primary = c.id
+  state.decks.push({ id: id(), title: 'Work', primary: b.id, lastPoster: a.id, columns: [] })
+  const removed = removeProfile(state, a.id)
+  assert.deepEqual(
+    removed.decks.map((d) => d.primary),
+    [c.id, b.id],
+  )
+  assert.equal(removed.decks[1].lastPoster, undefined)
+  assert.ok(validState(removed))
+  const empty = removeProfile(removeProfile(removed, c.id), b.id)
+  assert.ok(validState(empty))
+  assert.deepEqual(
+    register(empty, b).decks.map((d) => d.primary),
+    [b.id, b.id],
+  )
+})
+test('adding an account leaves shared column defaults alone and copies snoozes independently', () => {
   const profile = { id: id(), handle: 'one', name: 'First', color: '#eca012', badge: '1' }
-  const before = register(initialState(), profile, defaults)
-  before.prefs.defaultSnoozedTopics = ['sports', 'ai']
-  const after = register(before, { ...profile, id: id() }, defaults)
+  const before = register(initialState(), profile)
+  const shared = { ...defaults, width: 425, sidebar: true, header: false, composer: true, refreshSeconds: 82 }
+  before.prefs = { ...before.prefs, defaults: shared, defaultSnoozedTopics: ['sports', 'ai'] }
+  const after = register(before, { ...profile, id: id() })
+  assert.deepEqual(after.prefs.defaults, shared)
+  assert.equal(after.decks[0].columns.length, 0)
+  const custom = register(after, { ...profile, id: id(), snoozedTopics: [] })
+  assert.deepEqual(custom.profiles[2].snoozedTopics, [])
+  assert.deepEqual(custom.prefs.defaultSnoozedTopics, ['sports', 'ai'])
   assert.deepEqual(
     after.profiles.map((p) => p.snoozedTopics),
     [[], ['sports', 'ai']],

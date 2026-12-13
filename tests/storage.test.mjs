@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import path from 'node:path'
 import fs from 'node:fs'
-import { initialState } from '../src/model.ts'
+import { id, initialState, register } from '../src/model.ts'
 import { importPreviousSettings, prepareStorage, readSettings, writeSettings } from '../src/storage.ts'
 
 test('renaming imports settings once, retaining both legacy and custom session paths', () => {
@@ -36,6 +36,36 @@ test('renaming imports settings once, retaining both legacy and custom session p
       fs.rmdirSync(path.dirname(file))
       fs.rmdirSync(root)
     }
+  }
+})
+
+test('legacy decks inherit the old primary once and keep independent choices after restore', () => {
+  const dir = fs.mkdtempSync(path.resolve('.test-deck-'))
+  const file = path.join(dir, 'deck.json')
+  const paths = { profile: dir, session: dir }
+  const one = { id: id(), handle: 'one', name: 'One', color: '#268de6', badge: '1' }
+  const two = { ...one, id: id(), handle: 'two' }
+  const old = register(register(initialState(), one), two)
+  delete old.decks[0].primary
+  old.decks.push({ id: id(), title: 'Work', columns: [] })
+  old.last = two.id
+  try {
+    fs.writeFileSync(file, JSON.stringify(old))
+    const { state } = readSettings(file, paths)
+    assert.deepEqual(
+      state.decks.map((d) => d.primary),
+      [one.id, one.id],
+    )
+    assert.equal(state.decks[0].lastPoster, two.id)
+    assert.equal(state.decks[1].lastPoster, undefined)
+    state.decks[1].primary = two.id
+    writeSettings(file, state, paths)
+    assert.deepEqual(readSettings(file, paths).state, state)
+    state.decks[1].primary = id()
+    assert.throws(() => writeSettings(file, state, paths), /Invalid/)
+  } finally {
+    fs.unlinkSync(file)
+    fs.rmdirSync(dir)
   }
 })
 

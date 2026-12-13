@@ -1,5 +1,28 @@
 import { setTimeout as wait } from 'node:timers/promises'
 
+// A hidden Windows compositor can drop to one frame per second after
+// pointer input, even with JS throttling disabled. Keep requesting changed
+// frames for Playwright's hit tests without displaying or recording them.
+export async function paintHiddenWindow(app, page) {
+  const win = await app.browserWindow(page)
+  await win.evaluate(({ webContents }) => {
+    webContents.setBackgroundThrottling(false)
+    const paint = (wc) => wc.beginFrameSubscription(true, () => {})
+    paint(webContents)
+    webContents.on('did-create-window', (child) => paint(child.webContents))
+  })
+}
+
+// Measure elapsed time including IPC. Counting polls gives very different
+// deadlines on a busy Windows runner and on a local machine.
+export async function until(check, message, ms = 12000) {
+  const end = performance.now() + ms
+  while (!(await check())) {
+    if (performance.now() >= end) throw Error(message + ' (waited ' + ms + ' ms)')
+    await wait(80)
+  }
+}
+
 // Only replace the idle reading. Keep real Electron timers and all
 // WebContents running even on a build machine with no physical input.
 export async function setIdleSeconds(app, seconds) {
@@ -33,6 +56,14 @@ export async function panelWindow(app, name = '') {
 
 export const panelClick = async (app, name, kind) =>
   (await panelWindow(app, kind)).getByRole('button', { name, exact: true }).first().click()
+
+// A React portal updates the deck before Electron has destroyed its window.
+// Do not send the next input or reopen a window with the same name in between.
+export async function closePanel(app, name, kind) {
+  const panel = await panelWindow(app, kind)
+  const button = panel.getByRole('button', { name, exact: true }).first()
+  await Promise.all([panel.waitForEvent('close'), button.click()])
+}
 
 export const panelSwitch = async (app, name, on) =>
   (await panelWindow(app)).getByRole('switch', { name }).setChecked(on)

@@ -1,5 +1,5 @@
 // The real Electron views run against a local snooze menu and notifications in an isolated account.
-import { panelWindow, panelClick, setIdleSeconds } from './windows.mjs'
+import { closePanel, paintHiddenWindow, panelWindow, panelClick, setIdleSeconds, until } from './windows.mjs'
 import assert from 'node:assert/strict'
 import { _electron } from 'playwright-core'
 import path from 'node:path'
@@ -16,22 +16,15 @@ const app = await _electron.launch({
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + root],
   env,
 })
-async function until(check, message, ms = 12000) {
-  const end = Date.now() + ms
-  while (Date.now() < end) {
-    if (await check()) return
-    await wait(80)
-  }
-  throw Error(message)
-}
 try {
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), root)
   await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
+  await paintHiddenWindow(app, page)
   await page.waitForSelector('.app')
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
   const other = { ...profile, id: id(), name: 'Secondary', handle: 'other', snoozedTopics: ['gaming'] }
-  const state = register(register(initialState(), profile, defaults), other, defaults)
+  const state = register(register(initialState(), profile), other)
   const make = (url) => makeColumn(profile, 'url', { ...defaults, refreshSeconds: 0 }, url)
 
   const home = make('https://x.com/home')
@@ -39,7 +32,6 @@ try {
   state.decks[0].columns = [home, notices]
   await app.evaluate(({ BrowserWindow, session }, profile) => {
     const win = BrowserWindow.getAllWindows()[0]
-    win.webContents.setBackgroundThrottling(false)
     win.setContentSize(1060, 700)
     session.fromPartition('persist:deck-' + profile).protocol.handle('https', (req) => {
       const url = new URL(req.url)
@@ -117,7 +109,7 @@ try {
     BrowserWindow.getAllWindows()[0].emit('hide')
   })
   assert.equal(await guest(notices, 'insert();scrollY'), 75)
-  await wait(1500)
+  await until(() => guest(notices, 'window.lateOffset===113 && scrollY===0'), 'Notification offset not restored')
   assert.deepEqual(await guest(notices, '[window.lateOffset,scrollY]'), [113, 0])
   assert.equal(await guest(notices, 'read'), 0)
   await app.evaluate(({ BrowserWindow }) => {
@@ -217,12 +209,105 @@ try {
     async () => (await selections()).every((s) => s.length === 0),
     'An empty default did not clear all selections',
   )
-  await panelClick(app, '閉じる', 'settings')
+  await closePanel(app, '閉じる', 'settings')
   assert.equal(await guest(notices, 'scrollY'), 250, 'A settings change restarted the initial scroll correction')
   assert.equal(await history(), 'AIAI')
   assert.equal(await guest(notices, 'read'), 1)
   console.log(
     'Snoozes renew only selected, expired topics. Visible notifications were widened and acknowledged once.',
+  )
+
+  // Separate fixtures keep the counts in the real web contents, including
+  // the staged page. Reloading one column must not reload its neighbours.
+  const a = { ...profile, id: id() }
+  const b = { ...other, id: id(), snoozedTopics: [] }
+  const watched = register(register(initialState(), a), b)
+  const column = (account, route, seconds = 300) =>
+    makeColumn(account, 'url', { ...defaults, refreshSeconds: seconds }, 'https://x.com/' + route)
+  const inbox = column(a, 'notifications')
+  const source = column(a, 'home', 0)
+  const separate = column(b, 'notifications?account=other')
+  const disabled = column(a, 'notifications?off=1', 0)
+  watched.decks[0].columns = [inbox, source, separate, disabled]
+  await app.evaluate(
+    ({ session, BrowserWindow }, ids) => {
+      BrowserWindow.getAllWindows()
+        .find((w) => !w.getParentWindow())
+        .setContentSize(1400, 700)
+      for (const id of ids) {
+        const visits = new Map()
+        session.fromPartition('persist:deck-' + id).protocol.handle('https', (req) => {
+          const url = new URL(req.url)
+          if (url.origin !== 'https://x.com') return new Response('', { status: 403 })
+          const n = (visits.get(req.url) || 0) + 1
+          visits.set(req.url, n)
+          return new Response(
+            `<!DOCTYPE html><meta charset="utf-8"><title>${n}</title>
+          <header role="banner"><a href="/notifications" data-testid="AppTabBar_Notifications_Link"><span></span></a></header>
+          <main style="height:2500px"><article data-testid="notification">Visit ${n}</article></main>
+          <script>
+          window.visit=${n}; window.read=0
+          window.badge=document.querySelector('a span')
+          if(location.pathname==='/home')badge.setAttribute('aria-label','未読２件')
+          document.querySelector('a').onclick=e=>{e.preventDefault();read++;badge.textContent=''}
+          </script>`,
+            { headers: { 'content-type': 'text/html' } },
+          )
+        })
+      }
+    },
+    [a.id, b.id],
+  )
+  assert.ok(await page.evaluate((s) => window.deck.save(s), watched))
+  await page.reload()
+  await page.waitForSelector('#web-' + inbox.id)
+  // Read the displayed page's revision synchronously. An asynchronous
+  // script in the old renderer can race its disposal during the swap.
+  const visits = () =>
+    app.evaluate(
+      ({ BrowserWindow }, urls) => {
+        const hosts = BrowserWindow.getAllWindows().find((w) => !w.getParentWindow()).contentView.children
+        const contents = hosts.filter((v) => v.getVisible()).map((v) => v.children[0]?.webContents)
+        return urls.map((url) => Number(contents.find((w) => w?.getURL() === url)?.getTitle()))
+      },
+      watched.decks[0].columns.map((c) => c.url),
+    )
+  await until(async () => (await visits()).every((v) => v === 1), 'Missing notification badge fixtures')
+  await wait(1400)
+  await guest(source, 'badge.setAttribute("aria-label","1 unread notification")')
+  await wait(1300)
+  assert.deepEqual(await visits(), [1, 1, 1, 1])
+  await guest(inbox, 'document.documentElement.dispatchEvent(new MouseEvent("mouseenter"))')
+  await guest(source, 'badge.setAttribute("aria-label","未読３件")')
+  await guest(inbox, 'badge.textContent="３"')
+  await wait(1700)
+  assert.deepEqual(await guest(inbox, '[visit,read]'), [1, 0])
+  await guest(inbox, 'document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
+  await until(async () => (await visits())[0] === 2, 'No notification refresh after hover')
+  await wait(1700)
+  assert.deepEqual(await visits(), [2, 1, 1, 1])
+  await guest(source, 'badge.setAttribute("aria-label","3 unread notifications")')
+  await wait(1300)
+  assert.deepEqual(await visits(), [2, 1, 1, 1])
+  await guest(
+    inbox,
+    'dispatchEvent(new WheelEvent("wheel",{deltaY:250}));scrollTo(0,250);badge.textContent="４＋"',
+  )
+  await wait(1500)
+  assert.deepEqual(await guest(inbox, '[visit,scrollY,read]'), [2, 250, 0])
+  await guest(inbox, 'scrollTo(0,0)')
+  await until(async () => (await visits())[0] === 3, 'The notification page did not observe its own badge')
+  await setIdleSeconds(app, 3700)
+  await page.waitForSelector('#col-' + inbox.id + ' .auto-status[data-state=idle]', { state: 'attached' })
+  await guest(source, 'badge.setAttribute("aria-label","10 unread notifications")')
+  await wait(1400)
+  assert.deepEqual(await visits(), [3, 1, 1, 1])
+  await setIdleSeconds(app, 0)
+  await until(async () => (await visits())[0] === 4, 'An unread increase was lost during idle')
+  await wait(1500)
+  assert.deepEqual(await visits(), [4, 1, 1, 1])
+  console.log(
+    'Unread increases refresh only enabled notifications on the matching account and wait for the reader.',
   )
 } finally {
   await app.close()

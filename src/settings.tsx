@@ -12,11 +12,9 @@ import {
   Check,
   Pencil,
 } from 'lucide-react'
-import { Badge, DisplayFields, IconButton, Modal, ProfileFields, Switch, useText } from './controls'
+import { Badge, DisplayFields, IconButton, Modal, ProfileFields, SnoozeTopics, Switch, useText } from './controls'
 import {
   validDisplay,
-  snoozeTopics,
-  type Topic,
   removeProfile,
   type Addon,
   type AddonCommand,
@@ -140,32 +138,6 @@ function Addons({ profiles }: { profiles: Profile[] }) {
     </>
   )
 }
-function SnoozeTopics({ value, set }: { value: Topic[]; set: (topics: Topic[]) => void }) {
-  const t = useText()
-  return (
-    <div className="snooze">
-      <p className="hint">
-        {t(
-          'ホームの「おすすめ」で、選んだトピックのスヌーズが切れるたびに再設定します。Xのアカウント全体に反映されます。チェックを外すと次回から再設定しません。',
-          'Renew snoozes on the Home For you tab when they expire. This affects your whole X account. Uncheck to stop future renewals.',
-        )}
-      </p>
-      <div className="topics">
-        {(Object.keys(snoozeTopics) as Topic[]).map((id) => (
-          <label key={id}>
-            <input
-              type="checkbox"
-              checked={value.includes(id)}
-              onChange={(e) => set(e.target.checked ? [...value, id] : value.filter((topic) => topic !== id))}
-            />
-            {t(snoozeTopics[id][0], snoozeTopics[id][1])}
-          </label>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export function Settings({
   state,
   setState,
@@ -182,12 +154,12 @@ export function Settings({
   close: () => void
   login: () => void
   storage: () => void
-  first: number
+  first: { page: number; edit?: Profile }
   notify: (m: string) => void
 }) {
   const t = useText()
-  const [page, setPage] = useState(first)
-  const [edit, setEdit] = useState<Profile>()
+  const [page, setPage] = useState(first.page)
+  const [edit, setEdit] = useState(first.edit)
   const [deleting, setDeleting] = useState(false)
   const [display, setDisplay] = useState(state.prefs.defaults)
   const [idleMinutes, setIdleMinutes] = useState(String(state.prefs.idleMinutes))
@@ -223,8 +195,8 @@ export function Settings({
     }
   }
   useEffect(() => {
-    setPage(first)
-    setEdit(undefined)
+    setPage(first.page)
+    setEdit((draft) => (draft?.id === first.edit?.id ? draft : first.edit))
     setDeleting(false)
   }, [first])
   return (
@@ -289,7 +261,10 @@ export function Settings({
               change={(warm) => pref({ warm })}
             />
             <Switch
-              label={t('投稿後はメインアカウントに戻す', 'Return to primary after posting')}
+              label={t(
+                '投稿後はデッキのメインアカウントに戻す',
+                'Return to the deck’s primary account after posting',
+              )}
               checked={p.reset}
               change={(reset) => pref({ reset })}
             />
@@ -491,11 +466,6 @@ export function Settings({
               ) : (
                 <>
                   <ProfileFields value={edit} set={setEdit} />
-                  <h3>{t('スヌーズするトピック', 'Snoozed topics')}</h3>
-                  <SnoozeTopics
-                    value={edit.snoozedTopics ?? []}
-                    set={(snoozedTopics) => setEdit({ ...edit, snoozedTopics })}
-                  />
                   <div className="line">
                     <button className="link danger-text" onClick={() => setDeleting(true)}>
                       {t('アカウントを削除', 'Remove account')}
@@ -516,6 +486,13 @@ export function Settings({
             </>
           ) : (
             <>
+              <h3>{t('既定のアカウント', 'Default account')}</h3>
+              <p className="hint">
+                {t(
+                  '新しく作成するデッキのメインアカウントです。既存のデッキではサイドバーから変更できます。',
+                  'New decks start with this account. Use the sidebar to change the primary account of an existing deck.',
+                )}
+              </p>
               {state.profiles.map((profile) => (
                 <div className="line" key={profile.id}>
                   <Badge profile={profile} />
@@ -525,10 +502,11 @@ export function Settings({
                   </b>
                   <button
                     className={'chip ' + (state.primary === profile.id ? 'on' : '')}
-                    onClick={() => setState((s) => ({ ...s, primary: profile.id, last: profile.id }))}
+                    aria-pressed={state.primary === profile.id}
+                    onClick={() => setState((s) => ({ ...s, primary: profile.id }))}
                   >
                     {state.primary === profile.id && <Check size={14} />}
-                    {t('メイン', 'Primary')}
+                    {t('既定', 'Default')}
                   </button>
                   <IconButton label={t('編集', 'Edit')} icon={Pencil} onClick={() => setEdit(profile)} />
                 </div>

@@ -57,6 +57,8 @@ export interface Column extends Display {
 export interface Deck {
   id: string
   title: string
+  primary: string
+  lastPoster?: string
   columns: Column[]
 }
 export interface Preferences {
@@ -82,8 +84,8 @@ export interface Preferences {
 }
 export interface State {
   profiles: Profile[]
+  // Default for newly created decks. Existing decks keep their own choice.
   primary: string
-  last: string
   decks: Deck[]
   active: string
   searches: string[]
@@ -203,6 +205,7 @@ export function initialState(): State {
   const deck: Deck = {
     id: id(),
     title: '',
+    primary: '',
     columns: [
       makeColumn(demo, 'home', defaults),
       makeColumn(demo, 'notifications', defaults),
@@ -210,7 +213,7 @@ export function initialState(): State {
       makeColumn(demo, 'bookmarks', defaults),
     ],
   }
-  return { profiles: [], primary: '', last: '', decks: [deck], active: deck.id, searches: [], prefs: initialPrefs }
+  return { profiles: [], primary: '', decks: [deck], active: deck.id, searches: [], prefs: initialPrefs }
 }
 export function move<T>(list: T[], from: number, to: number) {
   if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list
@@ -221,25 +224,25 @@ export function move<T>(list: T[], from: number, to: number) {
 export function removeProfile(state: State, key: string): State {
   const profiles = state.profiles.filter((p) => p.id !== key)
   const primary = state.primary === key ? profiles[0]?.id || '' : state.primary
-  const decks = state.decks.map((d) => ({ ...d, columns: d.columns.filter((c) => c.profile !== key) }))
-  return { ...state, profiles, primary, last: state.last === key ? primary : state.last, decks }
+  const decks = state.decks.map((d) => ({
+    ...d,
+    primary: d.primary === key ? primary : d.primary,
+    lastPoster: d.primary === key || d.lastPoster === key ? undefined : d.lastPoster,
+    columns: d.columns.filter((c) => c.profile !== key),
+  }))
+  return { ...state, profiles, primary, decks }
 }
-export function register(state: State, p: Profile, display: Display): State {
-  const decks = state.decks.map((d) => {
-    const columns = d.columns.filter((c) => c.profile !== demo.id)
-    if (d.id === state.active) columns.push(makeColumn(p, 'home', display))
-    return { ...d, columns }
-  })
+export function register(state: State, p: Profile): State {
   return {
     ...state,
     profiles: [
       ...state.profiles,
       { ...p, snoozedTopics: [...(p.snoozedTopics ?? state.prefs.defaultSnoozedTopics)] },
     ],
-    decks,
+    decks: state.profiles.length
+      ? state.decks
+      : state.decks.map((d) => ({ ...d, primary: p.id, columns: d.columns.filter((c) => c.profile !== demo.id) })),
     primary: state.primary || p.id,
-    last: state.last || p.id,
-    prefs: { ...state.prefs, defaults: display },
   }
 }
 export function validDisplay(d: Display) {
@@ -277,12 +280,14 @@ export function validState(s: State) {
           (!p.handle || isHandle(p.handle)) &&
           (p.snoozedTopics === undefined || validTopics(p.snoozedTopics)),
       ) &&
-      (!s.profiles.length || (has(s.last) && has(s.primary))) &&
+      (s.profiles.length ? has(s.primary) : s.primary === '') &&
       s.decks.some((d) => d.id === s.active) &&
       s.decks.every(
         (d) =>
           once(d.id) &&
           typeof d.title === 'string' &&
+          (s.profiles.length ? has(d.primary) : d.primary === '') &&
+          (d.lastPoster === undefined || has(d.lastPoster)) &&
           d.columns.every(
             (c) =>
               once(c.id) &&

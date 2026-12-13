@@ -23,13 +23,14 @@ import {
 import { scanMedia, closeMedia } from './media'
 import { overlayScrollbar } from './scrollbar'
 import { layoutPostText } from './post-layout'
-import { acknowledgeNotifications, firstNotification } from './notifications'
+import { acknowledgeNotifications, firstNotification, notificationBadge } from './notifications'
 
 type Config = Omit<Mount, 'box'> & {
   prefs: Preferences
   busy: boolean
   paused: boolean
   staging: boolean
+  watchNotifications: boolean
   visible: boolean
   en: boolean
 }
@@ -261,6 +262,24 @@ function listName() {
 let activeList: string | undefined
 let scrollbar: ReturnType<typeof overlayScrollbar> | undefined
 const notificationsPage = () => /^\/notifications(?:\/mentions)?\/?$/.test(location.pathname)
+// Establish a separate baseline in every document, including after
+// a reload. The first count is already covered by the initial page load.
+let lastUnread: number | undefined
+let unreadOnRow: Element | null = null
+function observeUnread() {
+  const badge = notificationBadge()
+  if (config?.watchNotifications && badge) {
+    if (lastUnread !== undefined && badge.count > lastUnread) {
+      if (kindOf(config.url) === 'notifications' && config.display.refreshSeconds)
+        unreadOnRow = firstNotification()
+      send('notifications-increased', String(badge.count))
+    }
+    if (!badge.count) unreadOnRow = null
+    lastUnread = badge.count
+  }
+  return badge
+}
+
 let notificationStart: string | undefined
 function stopNotificationStart() {
   if (!notificationStart) return
@@ -477,6 +496,7 @@ function scan() {
     changed('auth-options', (prompt ? 'prompt,' : '') + [...methods.keys()].join(','))
   }
   if (mode !== 'column') return
+  if (config.watchNotifications) observeUnread()
   if (!config.display.header && kindOf(location.href) === 'home') markHomeHeader()
   const currentList = listId(location.href)
   if (activeList !== currentList) {
@@ -759,11 +779,27 @@ function tick() {
   const input = drafting()
   changed('editing', input ? '1' : '0')
   const base = atBase(location.href, url)
-  if (!busy && config.visible && !input && base && notificationsPage()) acknowledgeNotifications()
+  const notifications = base && notificationsPage()
+  let scroll = scrollY
+  if (notifications && scroll <= 5) {
+    // X can scroll an inner list with the document still at the top.
+    for (
+      let el = firstNotification()?.parentElement;
+      el && el !== document.scrollingElement;
+      el = el.parentElement
+    )
+      scroll = Math.max(scroll, el.scrollTop)
+  }
+  if (!busy && config.visible && !input && notifications && scroll <= 5) {
+    const badge = observeUnread()
+    // A new badge can precede X's timeline update. Don't mark the new
+    // notification as read while the previous first row is still on screen.
+    if (!unreadOnRow || unreadOnRow !== firstNotification()) acknowledgeNotifications(badge)
+  }
   const pointed = last.get('pointed') === '1'
   const follows = base && followsTimeline(url, display.refreshSeconds)
   const notice = follows && !readingOlder ? newPostsButton() : null
-  const scroll = follows ? timelineScroll(notice) : scrollY
+  if (follows) scroll = timelineScroll(notice)
   const blocked = busy || !config.visible || !!scrollbar?.dragging
   const status = reloadStatus(display.refreshSeconds > 0, base, scroll, input, blocked, pointed)
   changed('auto', status)
@@ -1025,6 +1061,8 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     if (c.expanded || c.paused || !c.visible) stopFollowing()
     // The shell can be reloaded while paused. Re-send Home's status on resume.
     if (c.paused) last.delete('auto')
+    if (!c.watchNotifications) lastUnread = undefined
+    if (!c.display.refreshSeconds) unreadOnRow = null
     if (c.expanded && !wasExpanded && !position)
       position = clicked && Date.now() - clicked.time < 2000 ? clicked : readingPosition()
     config = c

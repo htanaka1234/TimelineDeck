@@ -4,7 +4,15 @@ import path from 'node:path'
 import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
 import { capturePicker } from './auth-picker.mjs'
-import { panelClick, panelSwitch, panelWindow, setIdleSeconds } from './windows.mjs'
+import {
+  closePanel,
+  paintHiddenWindow,
+  panelClick,
+  panelSwitch,
+  panelWindow,
+  setIdleSeconds,
+  until,
+} from './windows.mjs'
 import { showTitleBar } from './titlebar.mjs'
 import { testMedia } from './media.mjs'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -23,12 +31,7 @@ const app = await _electron.launch({
 try {
   await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
-  // The test window stays hidden. Allow Chromium to draw frames for the sign-in picker screenshot.
-  await app.evaluate(({ BrowserWindow }) =>
-    BrowserWindow.getAllWindows()
-      .find((w) => !w.getParentWindow())
-      .webContents.setBackgroundThrottling(false),
-  )
+  await paintHiddenWindow(app, page)
   page.setDefaultTimeout(7000)
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir)
   const extension = path.join(dir, 'extensions', 'fixture')
@@ -116,11 +119,13 @@ try {
     if (name === 'カラム設定' || name === '再読み込み') {
       const column = page.locator('.column').first()
       await showTitleBar(column)
-      return column.getByRole('button', { name, exact: true }).click()
+      const button = column.locator('.col-head').getByRole('button', { name, exact: true })
+      await button.hover()
+      return button.click()
     }
     if (['X にログイン', '設定', 'アカウント', 'カラムに追加'].includes(name))
       return page.getByRole('button', { name, exact: true }).first().click()
-    if (name === 'ホームを追加して開始') return panelClick(app, name, 'login')
+    if (['閉じる', '適用', '削除'].includes(name)) return closePanel(app, name)
     return panelClick(app, name)
   }
   async function guest(part, code, n = 0) {
@@ -132,13 +137,6 @@ try {
       },
       [part, code, n],
     )
-  }
-  async function until(probe, label, limit = 10000) {
-    for (let i = 0; i < limit / 150; i++) {
-      if (await probe()) return
-      await wait(150)
-    }
-    throw Error(label)
   }
   await page.waitForSelector('.app')
   if (process.platform === 'win32') {
@@ -164,7 +162,17 @@ try {
   await click('X の画面に戻る')
   await click('別の認証方法')
   await click('認証アプリ')
-  await click('ホームを追加して開始')
+  await panelClick(app, '設定を完了', 'login')
+  await until(() => login.isClosed(), 'Account setup did not close')
+  await page.locator('.surface > .empty').waitFor()
+  assert.equal(await page.locator('.column').count(), 0)
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1)
+  const savedState = () => page.evaluate(async () => (await window.deck.boot()).state)
+  const firstAccount = await savedState()
+  assert.equal(firstAccount.profiles[0].handle, 'demo_1')
+  assert.deepEqual(firstAccount.decks[0].columns, [])
+  await page.locator('.empty').getByRole('button', { name: 'カラムを追加' }).click()
+  await closePanel(app, 'ホーム', 'add')
   console.log('Alternate authentication uses only enabled X options; login state survives the picker')
   await until(() => guest('home', '!!document.querySelector("header")'), 'No home timeline')
   assert.equal(await page.locator('.column').count(), 1)
@@ -226,7 +234,7 @@ try {
   // Only the strip outside the columns reveals the application toolbar.
   await page.mouse.move(150, 10)
   await page.mouse.move(180, 200)
-  await wait(380)
+  await page.waitForSelector('.app.quiet', { timeout: 1600 })
   assert.equal(await page.locator('.topbar').isVisible(), false)
   await page.mouse.move(150, 10)
   await page.waitForSelector('.app.tools-open', { timeout: 1600 })
@@ -236,11 +244,27 @@ try {
   await moveInView(110)
   await page.waitForSelector('.app.quiet', { timeout: 1600 })
   assert.deepEqual(await viewport(), normal)
+  // Playwright and sendInputEvent target different renderers. Park the
+  // shell pointer outside the toolbar so its next paint cannot re-enter it
+  // and cancel the native view's title dwell.
+  await page.mouse.move(180, normal.top + 110)
+  await page.evaluate(() => {
+    window.edges = []
+    window.stopEdges = window.deck.onSignal(({ type, value }) => {
+      if (type === 'edge') window.edges.push(value.split(':')[0])
+    })
+  })
   await moveInView(20, 90)
+  await until(() => page.evaluate(() => window.edges.includes('body')), 'Fast pass did not reach the body')
   await wait(380)
   assert.deepEqual(await viewport(), normal)
   await moveInView(20)
   await until(async () => (await viewport())?.clip === 44, 'Native view covered the title bar')
+  const edges = await page.evaluate(() => {
+    window.stopEdges()
+    return window.edges.slice(0, 3)
+  })
+  assert.deepEqual(edges, ['title', 'body', 'title'], 'Native pointer sequence was interrupted')
   assert.deepEqual(await viewport(), { ...normal, clip: 44 })
   await page.mouse.move(80, normal.top + 22)
   // The native/renderer handoff may report a leave inside the same title.
@@ -668,16 +692,19 @@ try {
   await (await field()).fill('0')
   await click('適用')
   const auto = page.locator('.col-head .auto-status').first()
-  assert.equal(await auto.textContent(), 'OFF')
-  assert.equal(await auto.locator('svg').count(), 1)
+  const enable = '自動更新を開始（73 秒ごと）'
+  const rail = page.locator('.rail-column').first()
+  await page.locator('.drawer-brand').hover()
+  await rail.getByRole('button', { name: enable }).waitFor()
+  assert.equal(await page.locator('.auto-status').count(), 0)
   assert.equal(await progress.count(), 0)
   await showTitleBar(page.locator('.column').first())
-  await page.locator('.col-head').getByRole('button', { name: '自動更新を開始（73 秒ごと）' }).click()
+  await page.locator('.col-head').getByRole('button', { name: enable }).click()
   await click('カラム設定')
   assert.equal(await (await field()).inputValue(), '73')
   await (await field()).fill('5')
   await click('適用')
-  assert.match(await auto.getAttribute('aria-label'), /^自動更新 ON/)
+  assert.equal(await page.locator('.enable-refresh').count(), 0)
   await visible('home', '.deck-prior', true)
   await visible('home', '.deck-enlarge', true)
   await page.locator('.surface').evaluate((el) => {
@@ -691,7 +718,7 @@ try {
     await page.locator('.column > .reload-progress').evaluateAll((els) => els.map((el) => el.max)),
     [5, 73],
   )
-  assert.equal(await page.locator('.col-head .auto-status').count(), 2)
+  assert.equal(await page.locator('.col-head .lucide-timer, .rail-column .lucide-timer').count(), 0)
   await testMedia(app, guest, until)
   await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
@@ -723,11 +750,12 @@ try {
   })()`,
   )
   await page.waitForSelector('.col-head .auto-status[data-state=scroll] svg')
-  assert.equal(await auto.getAttribute('title'), '自動更新 ON · 先頭に戻ると再開')
+  assert.equal(await auto.getAttribute('title'), '自動更新を一時停止中 · 先頭に戻ると再開')
+  assert.equal(await rail.locator('.auto-status .lucide-pause').count(), 1)
   assert.equal(await guest('home', '!!document.querySelector("#new-posts")'), true)
   await guest('home', 'document.getElementById("new-posts").style.display="none"; window.scrollTo(0,0)')
-  await page.waitForSelector('.col-head .auto-status[data-state=running]')
-  assert.equal(await auto.locator('svg.lucide-timer').count(), 1)
+  await page.waitForSelector('.column > .reload-progress[data-paused=false]')
+  assert.equal(await page.locator('.auto-status').count(), 0)
   await guest(
     'home',
     `document.documentElement.dispatchEvent(new MouseEvent("mouseenter"))
@@ -736,7 +764,7 @@ try {
     window.scrollTo(0,54)`,
   )
   await page.waitForSelector('.col-head .auto-status[data-state=hover] svg')
-  assert.equal(await auto.getAttribute('title'), '自動更新 ON · ポインターを外すと新着を表示')
+  assert.equal(await auto.getAttribute('title'), '自動更新を一時停止中 · ポインターを外すと新着を表示')
   assert.equal(await progress.evaluate((el) => el.max), 5)
   assert.equal(await progress.evaluate((el) => el.getBoundingClientRect().height), 3)
   assert.equal(await fetchTimeline(), 'ok')
@@ -758,7 +786,7 @@ try {
     'A remaining text selection paused home refresh after menu dismissal',
     3500,
   )
-  await page.waitForSelector('.col-head .auto-status[data-state=running]')
+  await page.waitForSelector('.column > .reload-progress[data-paused=false]')
   console.log('Home waits for hover and menu dismissal, then follows new posts even with highlighted text')
   await click('カラム設定')
   await (await field()).fill('60')
@@ -769,6 +797,7 @@ try {
     'No reload countdown',
   )
   await showTitleBar(page.locator('.column').first())
+  await page.locator('.col-head').first().hover()
   await until(
     async () => (await progress.getAttribute('data-paused')) === 'true',
     'Header hover did not pause reload',
@@ -858,11 +887,93 @@ try {
     'Like not triggered',
   )
   await click('アカウント')
-  await click('X アカウントを追加')
-  await click('ホームを追加して開始')
+  const accountMenu = page.getByRole('menu')
+  const chooseAccount = (handle) => accountMenu.getByRole('menuitemradio').filter({ hasText: handle }).click()
+  await accountMenu.waitFor()
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1)
+  await accountMenu.getByRole('menuitem', { name: '設定変更' }).click()
+  const editor = await panelWindow(app, 'settings')
+  assert.equal(await editor.getByRole('textbox', { name: '表示名' }).inputValue(), '@demo_1')
+  await panelClick(app, '全般', 'settings')
+  await panelSwitch(app, '常に手前に表示', true)
+  await panelClick(app, '表示', 'settings')
+  await editor.getByRole('checkbox', { name: 'AI', exact: true }).check()
   await panelClick(app, '閉じる', 'settings')
+  await until(() => editor.isClosed(), 'Editor still open')
+  await click('アカウント')
+  await accountMenu.getByRole('menuitem', { name: '新規作成' }).click()
+  const settings = await panelWindow(app, 'settings')
+  const setup = await panelWindow(app, 'login')
+  await setup.getByRole('heading', { name: 'アカウントの設定' }).waitFor()
+  const accountWindow = await app.browserWindow(setup)
+  const settingsWindow = await app.browserWindow(settings)
+  const mainWindow = await app.browserWindow(page)
+  const owner = () => accountWindow.evaluate((win) => win.getParentWindow()?.id)
+  assert.equal(await owner(), await settingsWindow.evaluate((win) => win.id))
+  assert.ok(await accountWindow.evaluate((win) => win.isAlwaysOnTop() && !win.isModal()))
+  assert.equal(await setup.locator('.topics input').count(), 9)
+  assert.equal(await setup.locator('input[type=number], [role=switch]').count(), 0)
+  const initialTopic = setup.getByRole('checkbox', { name: 'AI', exact: true })
+  assert.ok(await initialTopic.isChecked())
+  await initialTopic.uncheck()
+  // Neither completion action should overwrite a change in Settings.
+  await panelClick(app, '表示', 'settings')
+  await settings.locator('#refresh-seconds').fill('81')
+  await panelClick(app, '閉じる', 'settings')
+  const mainId = await mainWindow.evaluate((win) => win.id)
+  await until(async () => (await owner()) === mainId, 'Setup did not survive closing settings')
+  assert.equal(await initialTopic.isChecked(), false)
+  await panelClick(app, '設定を完了してカラムを追加', 'login')
+  await until(() => setup.isClosed(), 'Account setup did not close')
+  const picker = await panelWindow(app, 'add')
+  const addedAccount = await savedState()
+  assert.deepEqual(addedAccount.prefs.defaultSnoozedTopics, ['ai'])
+  assert.deepEqual(addedAccount.profiles.at(-1).snoozedTopics, [])
+  assert.equal(addedAccount.prefs.defaults.refreshSeconds, 81)
+  assert.equal(addedAccount.decks[0].columns.length, 1)
+  assert.equal(addedAccount.decks[0].columns[0].refreshSeconds, 60)
+  assert.equal(
+    await picker.getByRole('combobox', { name: 'アカウント' }).inputValue(),
+    addedAccount.profiles[1].id,
+  )
+  await closePanel(app, 'ホーム', 'add')
   await until(() => guest('home', '!!document.body', 1), 'No second home timeline')
   assert.equal(await page.locator('.column').count(), 2)
+  const newHome = (await savedState()).decks[0].columns[1]
+  assert.equal(newHome.profile, addedAccount.profiles[1].id)
+  assert.equal(newHome.refreshSeconds, 81)
+  const checkColumnBadges = async () => {
+    for (const selector of ['.rail-target', '.col-head']) {
+      const badges = await page.locator(selector + ' .column-kind').evaluateAll((icons) =>
+        icons.map((icon) => {
+          const kind = icon.querySelector('svg').getBoundingClientRect()
+          const badge = icon.querySelector('.badge')
+          const box = badge.getBoundingClientRect()
+          return {
+            name: badge.title,
+            small: box.width === box.height && box.width > 0 && box.width < kind.width,
+            corner:
+              box.x > kind.x &&
+              box.x < kind.right &&
+              box.right > kind.right &&
+              box.y > kind.y &&
+              box.y < kind.bottom &&
+              box.bottom > kind.bottom,
+          }
+        }),
+      )
+      assert.ok(badges.length >= 2)
+      assert.deepEqual(
+        badges.slice(0, 2),
+        addedAccount.profiles.map(({ name }) => ({ name, small: true, corner: true })),
+      )
+    }
+  }
+  await page.locator('.rail-target').first().hover()
+  await checkColumnBadges()
+  console.log(
+    'Account setup stays above settings and saves independently. Only an explicit choice creates a column.',
+  )
   assert.deepEqual(
     [
       await guest('home', 'localStorage.getItem("fixture")'),
@@ -876,6 +987,18 @@ try {
   const composer = await panelWindow(app, 'compose')
   const composeAvatar = composer.locator('.profile-select img.badge')
   assert.equal(await composeAvatar.getAttribute('src'), avatarSrc)
+  await click('アカウント')
+  await chooseAccount('demo_2')
+  const [one, two] = addedAccount.profiles
+  await until(async () => (await savedState()).decks[0].primary === two.id, 'Deck account not saved')
+  const switched = await savedState()
+  assert.equal(switched.primary, one.id)
+  assert.deepEqual(
+    switched.decks[0].columns.map((c) => c.profile),
+    [one.id, two.id],
+  )
+  assert.equal(await composer.locator('select').inputValue(), one.id)
+  assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2)
   await composer.keyboard.press('Control+p')
   await until(
     () => guest('compose', 'document.querySelector("header a").pathname==="/demo_2"'),
@@ -894,6 +1017,7 @@ try {
   await quick.fill('test #deck')
   await quick.press('Enter')
   await until(() => guest('search', '!!document.body'), 'Search missing')
+  assert.equal(await guest('search', 'document.querySelector("header a").pathname'), '/demo_2')
   assert.equal(await page.locator('dialog').count(), 0)
   assert.equal(await page.locator('.column').count(), 2)
   assert.equal(await guest('search', 'new URL(location.href).searchParams.get("f")'), 'live')
@@ -948,24 +1072,36 @@ try {
   await wait(500)
   assert.equal(await title(), '手動名')
   console.log('List title discovery, title fallback and custom name priority passed')
+  // First end the previous header hover. Otherwise its delayed leave can
+  // race the new input, or a pre-existing pause can make this test pass.
+  await page.mouse.move(400, 300)
+  const lastColumn = page.locator('.column').last()
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.col-head')).opacity === '0')
+  await lastColumn.locator('.reload-progress[data-paused=false]').waitFor()
   // Enter a non-home timeline in the very IPC callback that declares the new page ready.
   // This makes the native mouse event race the swap without relying on network timing.
-  const oldList = await app.evaluate(({ webContents, ipcMain }, part) => {
+  const oldList = await app.evaluate(({ webContents, ipcMain, BrowserWindow }, part) => {
     const old = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/' + part)
+    const host = BrowserWindow.getAllWindows()
+      .find((w) => !w.getParentWindow())
+      .contentView.children.find((v) => v.children[0]?.webContents === old)
+    if (!host?.getVisible()) throw Error('List outside the viewport before reload')
     const onRender = (e, kind) => {
       if (kind !== 'rendered' || e.sender.id === old.id || e.sender.getURL() !== old.getURL()) return
       ipcMain.removeListener('guest', onRender)
       globalThis.nextList = e.sender.id
+      old.once('before-mouse-event', (_, { type, y }) => {
+        globalThis.listEntry = [type, y]
+      })
       old.sendInputEvent({ type: 'mouseMove', x: 120, y: 125 })
     }
     ipcMain.on('guest', onRender)
     return old.id
   }, list)
-  await page
-    .locator('.column')
-    .last()
-    .evaluate((el) => window.deck.command(el.id.slice(4), 'reload'))
+  await lastColumn.evaluate((el) => window.deck.command(el.id.slice(4), 'reload'))
   await until(() => app.evaluate(() => !!globalThis.nextList), 'List reload did not render')
+  await until(() => app.evaluate(() => !!globalThis.listEntry), 'List missed native input')
+  assert.deepEqual(await app.evaluate(() => globalThis.listEntry), ['mouseMove', 125])
   await wait(550)
   assert.ok(
     await app.evaluate(({ webContents }, id) => !!webContents.fromId(id), oldList),
@@ -1081,7 +1217,7 @@ try {
   const iconPositions = () =>
     page.locator('#navigation').evaluate((nav) =>
       Array.from(
-        nav.querySelectorAll('.drawer-brand img,button:not(.icon) > :is(.badge,svg):first-child'),
+        nav.querySelectorAll('.drawer-brand img,button:not(.icon) > :is(.badge,svg,.column-kind):first-child'),
         (icon) => {
           const box = icon.getBoundingClientRect()
           return [box.x, box.y, icon.closest('button')?.getBoundingClientRect().left]
@@ -1089,6 +1225,7 @@ try {
       ),
     )
   const atRestIcons = await iconPositions()
+  await checkColumnBadges()
   assert.ok(atRestIcons.length >= 6)
   await page.locator('.drawer-account').hover()
   await page.getByRole('button', { name: 'ワイド表示に切り替え' }).waitFor()
@@ -1105,6 +1242,35 @@ try {
   await until(async () => (await firstNativeView())?.left === railRight, 'Guest not restored beside icons')
   assert.deepEqual(await firstNativeView(), atRest)
   console.log('Hover edge and overlay stay above horizontally scrolled native views without resizing X')
+  await page.locator('.drawer-account').hover()
+  await page.locator('.deck-select').click()
+  await page.getByRole('button', { name: 'デッキの管理' }).click()
+  await (await panelWindow(app, 'decks')).getByPlaceholder('デッキ名').fill('Work')
+  await closePanel(app, '作成', 'decks')
+  await until(async () => (await savedState()).decks.length === 2, 'Deck creation failed')
+  assert.deepEqual(
+    (await savedState()).decks.map((d) => d.primary),
+    [two.id, one.id],
+  )
+  await page.locator('.drawer-account').hover()
+  await click('設定')
+  await panelClick(app, 'アカウント', 'settings')
+  const defaultsPanel = await panelWindow(app, 'settings')
+  await defaultsPanel.getByRole('button', { name: '既定', exact: true }).nth(1).click()
+  await closePanel(app, '閉じる', 'settings')
+  await until(async () => (await savedState()).primary === two.id, 'Default account not saved')
+  assert.deepEqual(
+    (await savedState()).decks.map((d) => d.primary),
+    [two.id, one.id],
+  )
+  await page.reload()
+  await page.waitForSelector('#navigation.narrow')
+  assert.equal(await page.locator('.drawer-account').getAttribute('title'), one.name)
+  await page.locator('.drawer-account').hover()
+  await page.locator('.deck-select').click()
+  await page.getByRole('button', { name: 'メインデッキ', exact: true }).click()
+  assert.equal(await page.locator('.drawer-account').getAttribute('title'), two.name)
+  console.log('Sidebar switches only this deck. Settings affect new decks and choices survive a reload.')
 } catch (e) {
   console.log(await app.evaluate(({ webContents }) => webContents.getAllWebContents().map((w) => w.getURL())))
   console.log((await app.windows()[0].locator('body').innerText()).slice(-550))

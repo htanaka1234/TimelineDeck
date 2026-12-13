@@ -1,7 +1,7 @@
 // The real Electron views run against two local timelines in an isolated account.
 import assert from 'node:assert/strict'
 import { _electron } from 'playwright-core'
-import { panelWindow, setIdleSeconds } from './windows.mjs'
+import { closePanel, paintHiddenWindow, panelWindow, setIdleSeconds, until } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -16,28 +16,20 @@ const app = await _electron.launch({
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + root],
   env,
 })
-async function until(check, message, ms = 12000) {
-  const end = Date.now() + ms
-  while (Date.now() < end) {
-    if (await check()) return
-    await wait(80)
-  }
-  throw Error(message)
-}
 try {
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), root)
   await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
+  await paintHiddenWindow(app, page)
   await page.waitForSelector('.app')
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
-  const state = register(initialState(), profile, defaults)
+  const state = register(initialState(), profile)
   const make = (url, refreshSeconds = 60) => makeColumn(profile, 'url', { ...defaults, refreshSeconds }, url)
   const list = make('https://x.com/i/lists/12345')
   const live = make(queryUrl('alpha 3', true))
   state.decks[0].columns = [list, live]
   await app.evaluate(({ BrowserWindow, session }, profile) => {
     const win = (globalThis.deckWin = BrowserWindow.getAllWindows()[0])
-    win.webContents.setBackgroundThrottling(false)
     win.setContentSize(960, 640)
     globalThis.loads = []
     globalThis.requests = []
@@ -59,7 +51,9 @@ try {
           },
         })
       if (u.pathname.endsWith('/HomeLatestTimeline') && u.searchParams.has('slow')) {
-        await new Promise((resolve) => setTimeout(resolve, 10000))
+        await new Promise((resolve) => {
+          globalThis.releaseHome = resolve
+        })
         return new Response('ok')
       }
       if (u.pathname.endsWith('/HomeLatestTimeline') || u.pathname === '/fixture/new') return new Response('ok')
@@ -157,18 +151,14 @@ try {
     }, col.url)
   await until(() => guest(live, 'typeof events!=="undefined"'), 'Missing fixture')
   await page.waitForSelector('.app.quiet')
+  const bar = (col) => page.locator('#col-' + col.id + ' .reload-progress')
   for (const col of [list, live]) {
     const head = page.locator('#col-' + col.id + ' .col-head')
-    const title = await head.locator('.col-title').boundingBox()
-    const clock = head.locator('.auto-status')
-    const box = await clock.boundingBox()
-    const gap = box.x - title.x - title.width
-    assert.ok(gap >= 0 && gap <= 10, 'Refresh indicator should sit next to the column title')
-    assert.ok(await clock.getAttribute('title'))
+    await until(async () => (await bar(col).getAttribute('data-paused')) === 'false', 'Countdown did not start')
+    assert.equal(await head.locator('.auto-status, .enable-refresh').count(), 0)
     assert.equal(await head.locator('.head-actions > :not(button)').count(), 0)
   }
 
-  const bar = (col) => page.locator('#col-' + col.id + ' .reload-progress')
   const mask = (col) => page.locator('#web-' + col.id + ' .refresh-still')
   const waitDown = (col, ms) => until(() => guest(col, 'scrollY>=900'), 'No wheel on ' + col.url, ms)
   const restored = (col) =>
@@ -352,10 +342,14 @@ try {
     ),
     ['inset(100%)', 0],
   )
-  await wait(8900)
+  // Hold the response through the assertion. The timing of the test process
+  // relative to the renderer must not decide which frame we sample.
+  await until(() => app.evaluate(() => !!globalThis.releaseHome), 'Home did not start its slow request')
+  await wait(10000)
   await checkRefreshing(home)
   assert.equal(await mask(home).count(), 1, 'Slow update lost the original frame before the response')
   assert.ok((await native(home)).x < 0)
+  await app.evaluate(() => globalThis.releaseHome())
   await revealAtTop(home)
   assert.equal(await guest(home, '!!window.consumed && !!window.response'), true)
   console.log('Slow Home fetch kept the original frame through the new-post prompt and layout')
@@ -501,6 +495,11 @@ try {
   await setIdleSeconds(app, 3600)
   await checkAll(true)
   assert.equal(await page.locator('.col-head .auto-status[data-state=idle]').count(), 4)
+  const pausedHead = page.locator('#col-' + list.id + ' .col-head')
+  const title = await pausedHead.locator('.col-title').boundingBox()
+  const pause = await pausedHead.locator('.auto-status .lucide-pause').boundingBox()
+  const gap = pause.x - title.x - title.width
+  assert.ok(gap >= 0 && gap <= 10, 'Pause indicator should sit next to the column title')
   assert.equal(await read(), 'paused')
   const beforeIdle = await guest(list, 'events.length')
   const remaining = await bar(list).getAttribute('value')
@@ -521,10 +520,7 @@ try {
     deckWin.emit('restore')
   })
   await checkAll(false)
-  await until(
-    async () => (await page.locator('.col-head .auto-status[data-state=running]').count()) === 4,
-    'Home did not show its active state after input',
-  )
+  assert.equal(await page.locator('.col-head .auto-status').count(), 0)
   assert.equal(await read(), 'New post')
   await page.keyboard.press('F9')
   await page.getByRole('button', { name: '設定', exact: true }).first().click()
@@ -542,9 +538,9 @@ try {
   await checkAll(false)
   await wait(1300)
   assert.equal(await read(), 'New post')
-  await settings.getByRole('button', { name: '閉じる', exact: true }).first().click()
+  await closePanel(app, '閉じる', 'settings')
   await page.reload()
-  await page.waitForSelector('.col-head .auto-status[data-state=running]', { state: 'attached', timeout: 12000 })
+  await checkAll(false)
   assert.equal((await page.evaluate(() => window.deck.boot())).state.prefs.idleMinutes, 0)
   console.log('Idle timeout, system-wide input, overlapping pauses and disabling the timer passed')
 

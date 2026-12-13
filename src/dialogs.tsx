@@ -22,6 +22,7 @@ import { DisplayFields, IconButton, kinds, Modal, Profiles, ProfileFields, useTe
 import {
   queryUrl,
   xUrl,
+  isHandle,
   kindOf,
   validDisplay,
   id,
@@ -31,7 +32,6 @@ import {
   type Column,
   type Kind,
   type State,
-  type Display,
   type Deck,
 } from './model'
 import { Avatar, type Post } from './demo'
@@ -89,20 +89,20 @@ export function AddColumn({
   state,
   close,
   add,
-  current,
+  selected,
+  setProfile,
 }: {
   state: State
   close: () => void
   add: (c: Column) => void
-  current: Profile
+  selected: Profile
+  setProfile: (profile: string) => void
 }) {
   const t = useText()
-  const [profile, setProfile] = useState(current.id)
   const [kind, setKind] = useState<Kind>()
   const [input, setInput] = useState('')
   const [latest, setLatest] = useState(true)
   const [error, setError] = useState('')
-  const selected = state.profiles.find((p) => p.id === profile) || current
   function choose(k: Kind) {
     setKind(k)
     setInput('')
@@ -310,31 +310,31 @@ export function EditColumn({
 }
 export function Setup({
   profile,
-  initial,
   done,
   close,
 }: {
   profile: Profile
-  initial: Display
-  done: (profile: Profile, d: Display) => void
+  done: (profile: Profile, openColumns: boolean) => void
   close: () => void
 }) {
   const [p, setP] = useState(profile)
-  const [d, setD] = useState(initial)
+  const valid = !!p.name.trim() && isHandle(p.handle)
   const t = useText()
   return (
     <Modal
       title={t('アカウントの設定', 'Account setup')}
       close={close}
       footer={
-        <button
-          disabled={!p.name.trim() || !validDisplay(d) || !/^\w{1,15}$/.test(p.handle)}
-          className="primary"
-          onClick={() => done(p, d)}
-        >
-          {t('ホームを追加して開始', 'Start with Home')}
-          <ChevronRight size={16} />
-        </button>
+        <>
+          <button className="secondary" disabled={!valid} onClick={() => done(p, true)}>
+            <Plus size={16} />
+            {t('設定を完了してカラムを追加', 'Finish and add a column')}
+          </button>
+          <button className="primary" disabled={!valid} onClick={() => done(p, false)}>
+            <Check size={16} />
+            {t('設定を完了', 'Finish setup')}
+          </button>
+        </>
       }
     >
       {profile.handle ? (
@@ -355,8 +355,6 @@ export function Setup({
         </label>
       )}
       <ProfileFields value={p} set={setP} />
-      <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
-      <DisplayFields value={d} set={setD} defaults />
     </Modal>
   )
 }
@@ -418,7 +416,7 @@ export function Decks({
           save(
             edit
               ? state.decks.map((d) => (d.id === edit ? { ...d, title: title.trim() } : d))
-              : [...state.decks, { id: key, title: title.trim(), columns: [] }],
+              : [...state.decks, { id: key, title: title.trim(), primary: state.primary, columns: [] }],
             key,
           )
         }}

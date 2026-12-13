@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { panelClick, panelWindow } from './windows.mjs'
+import { paintHiddenWindow, panelClick, panelWindow } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
@@ -31,9 +31,7 @@ async function run(setup, test) {
     assert.equal(await app.evaluate(({ app }) => app.getVersion()), (await load('package.json')).version)
     const page = await app.firstWindow({ timeout: 15000 })
     page.setDefaultTimeout(12000)
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0].webContents.setBackgroundThrottling(false),
-    )
+    await paintHiddenWindow(app, page)
     const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
     const snapshot = async (name) => {
       const image = await app.evaluate(async ({ BrowserWindow }) => {

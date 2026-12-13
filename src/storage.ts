@@ -52,6 +52,16 @@ export function readSettings(file: string, fallback: StoragePaths) {
       ...prefs,
     }
   }
+  if (Array.isArray(raw?.decks)) {
+    // Older files shared one primary and one last-used posting account.
+    for (const deck of raw.decks) {
+      if (!Object.hasOwn(deck, 'primary')) {
+        deck.primary = raw.primary
+        if (deck.id === raw.active && raw.last && raw.last !== raw.primary) deck.lastPoster = raw.last
+      }
+    }
+    delete raw.last
+  }
   if (!validState(raw)) throw Error('Invalid TimelineDeck settings')
   const { storage, ...state } = raw
   if (storage !== undefined && (typeof storage?.profile !== 'string' || typeof storage?.session !== 'string'))
