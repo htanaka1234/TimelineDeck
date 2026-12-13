@@ -139,6 +139,24 @@ try {
     )
   }
   await page.waitForSelector('.app')
+  // On a small runner display the default window fills the work area.
+  // Maximized windows intentionally keep their toolbar visible (desktop.mjs).
+  // Give the auto-hide tests a normal window and wait for the renderer resize.
+  const size = { width: 1360, height: 780 }
+  const initialWindow = await app.evaluate(({ BrowserWindow, screen }, size) => {
+    const win = BrowserWindow.getAllWindows().find((w) => !w.getParentWindow())
+    const area = screen.getPrimaryDisplay().workArea
+    const bounds = win.getBounds()
+    if (win.isMaximized()) win.unmaximize()
+    win.setBounds({ x: area.x + 16, y: area.y + 16, ...size })
+    return { bounds, area }
+  }, size)
+  console.log('Initial window and work area', initialWindow)
+  await page.waitForFunction(
+    ({ width, height }) =>
+      innerWidth === width && innerHeight === height && !!document.querySelector('.app:not(.maximized)'),
+    size,
+  )
   if (process.platform === 'win32') {
     assert.ok(
       await app.evaluate(({ BrowserWindow }) =>
@@ -173,6 +191,7 @@ try {
   assert.deepEqual(firstAccount.decks[0].columns, [])
   await page.locator('.empty').getByRole('button', { name: 'カラムを追加' }).click()
   await closePanel(app, 'ホーム', 'add')
+  await page.mouse.move(180, 200)
   console.log('Alternate authentication uses only enabled X options; login state survives the picker')
   await until(() => guest('home', '!!document.querySelector("header")'), 'No home timeline')
   assert.equal(await page.locator('.column').count(), 1)
