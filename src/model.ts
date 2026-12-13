@@ -355,7 +355,7 @@ export type Info = {
   winget: boolean
   repository?: string
 }
-export type Boot = { state: State; info: Info; idle: boolean; warning?: string }
+export type Boot = { state: State; info: Info; idle: boolean; maximized: boolean; warning?: string }
 export type Addon = {
   key: string
   name: string
@@ -393,7 +393,14 @@ export function reloadStatus(
   return hovering ? 'hover' : 'running'
 }
 
-export type PostMenuTarget = { text?: string; author?: string; post?: string; link?: string; image?: string }
+export type PostMenuTarget = {
+  text?: string
+  body?: string
+  author?: string
+  post?: string
+  link?: string
+  image?: string
+}
 export function postUrl(raw: string) {
   const url = webUrl(xUrl(raw))
   const path = url?.pathname.match(/^\/(?:[\w]{1,15}|i\/web)\/status\/\d+(?=\/|$)/)?.[0]

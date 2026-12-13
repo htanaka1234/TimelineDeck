@@ -124,7 +124,30 @@ try {
     BrowserWindow.getAllWindows()[0].emit('show')
   })
   await until(() => guest(notices, 'read===1'), 'Displayed notifications were not acknowledged')
-  await guest(notices, 'dispatchEvent(new WheelEvent("wheel",{deltaY:250}));scrollTo(0,250)')
+  // X can restore a saved offset long after the first notification was rendered.
+  await wait(5000)
+  await guest(notices, 'scrollTo(0,145)')
+  await until(() => guest(notices, 'scrollY===0'), 'Late notification offset was retained', 2000)
+  await guest(
+    notices,
+    `window.list=document.querySelector('main')
+    list.style.cssText='height:400px;overflow:auto'
+    list.firstElementChild.style.height='2400px'
+    list.scrollTop=55`,
+  )
+  await until(
+    () =>
+      guest(
+        notices,
+        'list.scrollTop===0 && document.querySelector("[data-testid=notification]").getBoundingClientRect().top>=0',
+      ),
+    'The first notification is clipped inside the list',
+    2000,
+  )
+  await guest(notices, 'dispatchEvent(new WheelEvent("wheel",{deltaY:250}));list.scrollTop=72')
+  await wait(250)
+  assert.equal(await guest(notices, 'list.scrollTop'), 72, 'The list ignored reader input')
+  await guest(notices, 'list.style.cssText="min-height:2400px";scrollTo(0,250)')
   await wait(450)
   assert.equal(await guest(notices, 'scrollY'), 250, 'Startup correction fought the reader')
   const offsets = () =>

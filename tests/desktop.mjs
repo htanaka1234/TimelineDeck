@@ -244,7 +244,7 @@ try {
   assert.ok(iconBounds.y > appBounds.y + appBounds.height)
   assert.equal(iconBounds.x + iconBounds.width / 2, appBounds.x + appBounds.width / 2)
   await railRows.first().hover()
-  const widthButton = navigation.getByRole('button', { name: 'ワイド表示に固定' })
+  const widthButton = navigation.getByRole('button', { name: 'ワイド表示に切り替え' })
   await widthButton.waitFor()
   const pin = await navigation.getByRole('button', { name: 'サイドバーを自動的に隠す' }).boundingBox()
   const width = await widthButton.boundingBox()
@@ -260,6 +260,16 @@ try {
   await navigation.waitFor({ state: 'detached' })
   assert.equal((await home.boundingBox()).x, left)
   await page.locator('.drawer-edge').hover()
+  for (const change of ['ワイド表示に切り替え', 'アイコン表示に切り替え']) {
+    await click(change)
+    assert.equal(
+      await navigation.getByRole('button', { name: 'サイドバーを固定' }).getAttribute('aria-pressed'),
+      'false',
+    )
+    await page.mouse.move(660, 350)
+    await navigation.waitFor({ state: 'detached' })
+    await page.locator('.drawer-edge').hover()
+  }
   await click('サイドバーを固定')
   await page.mouse.move(660, 350)
   await narrow.waitFor()
@@ -269,7 +279,7 @@ try {
   await page.keyboard.press('F9')
   await narrow.waitFor()
   await navigation.hover()
-  await click('ワイド表示に固定')
+  await click('ワイド表示に切り替え')
   await page.mouse.move(660, 350)
   assert.equal(await navigation.locator('.deck-select svg').count(), 2)
   assert.deepEqual(await home.boundingBox(), wideBounds)
@@ -393,7 +403,7 @@ try {
   await home.locator('.text').first().click({ button: 'right' })
   await page.waitForTimeout(180)
   assert.deepEqual((await app.evaluate(() => globalThis.postItems)).slice(0, 3), [
-    'コピー',
+    '本文をコピー',
     'Xで検索',
     'Webで検索',
   ])
@@ -679,6 +689,28 @@ try {
   assert.equal(await again.page.locator('.column').last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await again.page.locator('.column').nth(2).locator('.demo-page-header').isVisible(), true)
   console.log('Restored settings and deck')
+  if (process.platform === 'win32') {
+    const checkTitle = async (maximized) => {
+      const name = maximized ? 'Restore window' : 'Maximize'
+      await again.page.locator('.window-buttons').getByRole('button', { name, exact: true }).waitFor()
+      await again.page.evaluate(
+        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))),
+      )
+      const actual = await again.app.evaluate(async ({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        const corner = await win.webContents.capturePage({ x: 0, y: 0, width: 8, height: 8 })
+        return [win.isMaximized(), corner.toBitmap()[3]]
+      })
+      assert.deepEqual(actual, [maximized, maximized ? 255 : 0])
+    }
+    await again.click('Maximize')
+    await checkTitle(true)
+    await again.page.reload()
+    await checkTitle(true)
+    await again.click('Restore window')
+    await checkTitle(false)
+    console.log('Maximize, reload and restore keep the button and title bar opacity in sync')
+  }
 } finally {
   await again.app.close()
 }

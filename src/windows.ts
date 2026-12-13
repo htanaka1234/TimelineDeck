@@ -36,9 +36,17 @@ export function rememberWindow(win: BrowserWindow, file: string) {
   // A frameless window can leave the work-area size without emitting
   // unmaximize. Keep the last real state through minimization.
   function readMaximized() {
-    if (!win.isMinimized()) maximized = win.isMaximized()
+    if (win.isMinimized()) return
+    const current = win.isMaximized()
+    if (maximized === current) return
+    maximized = current
+    win.webContents.send('signal', { type: 'maximized', key: '', value: maximized ? '1' : '0' })
   }
-  win.on('maximize', readMaximized).on('unmaximize', readMaximized).on('resize', readMaximized)
+  win
+    .on('maximize', readMaximized)
+    .on('unmaximize', readMaximized)
+    .on('resize', readMaximized)
+    .on('restore', readMaximized)
   win.once('close', () => {
     try {
       // On Windows an initial rect matching the work area counts as

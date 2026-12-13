@@ -239,8 +239,8 @@ function App({ boot }: { boot: Boot }) {
   useEffect(() => {
     setPreview(false)
   }, [panels.length])
-  function setSidebar(pinSidebar: boolean, narrowSidebar = preferNarrow) {
-    setState((s) => ({ ...s, prefs: { ...s.prefs, pinSidebar, narrowSidebar } }))
+  function setSidebar(pinSidebar: boolean) {
+    setState((s) => ({ ...s, prefs: { ...s.prefs, pinSidebar } }))
   }
   function toggleSidebar() {
     setPreview(false)
@@ -248,7 +248,7 @@ function App({ boot }: { boot: Boot }) {
   }
   const [revealed, setRevealed] = useState(true)
   const [postMenuOpen, setPostMenuOpen] = useState(false)
-  const [maximized, setMaximized] = useState(false)
+  const [maximized, setMaximized] = useState(boot.maximized)
   const [idle, setIdle] = useState(boot.idle)
   const hideTimer = useRef(0)
   const overToolbar = useRef(false)
@@ -1425,6 +1425,7 @@ function App({ boot }: { boot: Boot }) {
       <div
         className={[
           'app',
+          maximized ? 'maximized' : '',
           sidebar || (drag && grab?.fromRail) ? 'drawer-open' : '',
           compact ? 'drawer-compact' : '',
           toolbar ? 'tools-open' : 'quiet',
@@ -1536,7 +1537,7 @@ function App({ boot }: { boot: Boot }) {
                   <IconButton
                     icon={maximized ? Copy : Square}
                     size={13}
-                    label={maximized ? t('元のサイズに戻す', 'Restore window') : t('最大化', 'Maximize')}
+                    label={maximized ? t('元に戻す', 'Restore window') : t('最大化', 'Maximize')}
                     onClick={() => window.deck.tools('maximize')}
                   />
                   <IconButton
@@ -1618,12 +1619,12 @@ function App({ boot }: { boot: Boot }) {
                       size={17}
                       label={
                         preferNarrow
-                          ? t('ワイド表示に固定', 'Keep sidebar wide')
+                          ? t('ワイド表示に切り替え', 'Show wide sidebar')
                           : t('アイコン表示に切り替え', 'Show icons only')
                       }
                       onClick={() => {
-                        setPreview(false)
-                        setSidebar(true, !preferNarrow)
+                        setPreview(!sidebar)
+                        setState((s) => ({ ...s, prefs: { ...s.prefs, narrowSidebar: !s.prefs.narrowSidebar } }))
                       }}
                     />
                   </>

@@ -240,6 +240,7 @@ async function launch() {
   handle('boot', (): Boot => ({
     state,
     idle: !setup && isSystemIdle(state.prefs.idleMinutes),
+    maximized: win.isMaximized(),
     warning,
     info: {
       win: isWin,
@@ -310,9 +311,6 @@ async function launch() {
   panels = windows
   const extensions = new Extensions(path.join(storage.profile, 'extensions'), () => windows.settings)
   const views = new Views(win, windows.children, extensions, open, saveMedia, test)
-  const updateMaximized = () =>
-    wc.send('signal', { type: 'maximized', key: '', value: win.isMaximized() ? '1' : '0' })
-  win.on('maximize', updateMaximized).on('unmaximize', updateMaximized)
   handle('save', (value: State) => {
     if (closing) return false
     const before = state
@@ -335,8 +333,8 @@ async function launch() {
   ipcMain.on('command', (e, key, action) => {
     if (local(e)) views.command(key, action)
   })
-  ipcMain.on('post-menu', (e, text, author) => {
-    if (local(e)) views.postMenu({ text, author })
+  ipcMain.on('post-menu', (e, selection, body, author) => {
+    if (local(e)) views.postMenu({ text: selection || body, body, author: selection ? '' : author })
   })
   handle('open', open)
   handle('extensions', async (cmd: AddonCommand) => {
@@ -423,7 +421,6 @@ async function launch() {
   wc.on('render-process-gone', () => views.clear())
   if (placement?.maximized) win.maximize()
   await win.loadFile(index)
-  updateMaximized()
 }
 if (!app.requestSingleInstanceLock()) {
   if (installer && !test)

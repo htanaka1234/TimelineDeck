@@ -6,6 +6,7 @@ import {
   powerMonitor,
   session,
   View,
+  webContents,
   WebContentsView,
   type MenuItemConstructorOptions,
   type WebContents,
@@ -200,10 +201,39 @@ export class Views {
   private find(wc: WebContents) {
     return [...this.panes.values()].find((p) => p.view.webContents === wc)
   }
+  private guardMenuDismissal(menu: Menu, owner: BrowserWindow) {
+    // The click can land on the shell, a different X column or a separate panel.
+    const targets = webContents.getAllWebContents()
+    let closed = false
+    let pressed = false
+    function clear() {
+      for (const wc of targets) if (!wc.isDestroyed()) wc.off('before-mouse-event', intercept)
+    }
+    function intercept(event: Electron.Event, mouse: Electron.MouseInputEvent) {
+      if (mouse.button !== 'left') return
+      if (mouse.type === 'mouseDown') {
+        if (pressed) return clear() // The previous release was outside the window.
+        event.preventDefault()
+        pressed = true
+        if (!closed) menu.closePopup(owner)
+      } else if (mouse.type === 'mouseUp') {
+        if (pressed) event.preventDefault()
+        clear()
+      }
+    }
+    for (const wc of targets) wc.on('before-mouse-event', intercept)
+    menu.once('menu-will-close', () => {
+      closed = true
+      // Windows can repost the dismissing press just after the native menu closes.
+      setImmediate(() => {
+        if (!pressed) clear()
+      })
+    })
+  }
   postMenu(target: PostMenuTarget, pane?: Pane) {
     if (this.paused && !(this.coveredOnly && pane && pane.owner !== this.win && pane.owner.isVisible())) return
     const en = this.layout?.en
-    const { text, author } = target
+    const { text, body, author } = target
     const search = (value: string) => {
       if (!this.win.isDestroyed())
         this.win.webContents.send('signal', {
@@ -214,9 +244,13 @@ export class Views {
         } satisfies Signal)
     }
     const items: MenuItemConstructorOptions[] = []
-    if (typeof text === 'string' && text.trim() && text.length <= 65536)
+    const hasText = typeof text === 'string' && text.length <= 65536 && !!text.trim()
+    if (hasText && text !== body)
+      items.push({ label: en ? 'Copy' : 'コピー', click: () => clipboard.writeText(text) })
+    if (typeof body === 'string' && body.length <= 65536 && body.trim())
+      items.push({ label: en ? 'Copy post text' : '本文をコピー', click: () => clipboard.writeText(body) })
+    if (hasText)
       items.push(
-        { label: en ? 'Copy' : 'コピー', click: () => clipboard.writeText(text) },
         { label: en ? 'Search X' : 'Xで検索', click: () => search(text) },
         {
           label: en ? 'Search the web' : 'Webで検索',
@@ -244,6 +278,7 @@ export class Views {
     if (!items.length) return
     const menu = Menu.buildFromTemplate(items)
     const owner = pane?.owner ?? this.win
+    menu.once('menu-will-show', () => this.guardMenuDismissal(menu, owner))
     if (owner === this.win) {
       // The native popup takes pointer events away from the title bar and the column.
       const setOpen = (open: boolean) => {

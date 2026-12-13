@@ -337,8 +337,11 @@ try {
       globalThis.testMenu.items[i].click()
       globalThis.testMenu.emit('menu-will-close')
     }, index)
-  const textItems = ['コピー', 'Xで検索', 'Webで検索']
+  const copyBody = '本文をコピー'
   const openPost = 'ポストをブラウザで開く'
+  const postItems = [copyBody, openPost]
+  const textItems = [copyBody, 'Xで検索', 'Webで検索', openPost]
+  const selectedItems = ['コピー', ...textItems]
   const openLink = 'リンクをブラウザで開く'
   const openImage = '画像をブラウザで開く'
   const permalink = await guest('home', 'document.querySelector("article time").closest("a").href')
@@ -350,15 +353,16 @@ try {
     assert.equal(await app.evaluate(() => globalThis.opened), expected)
   }
   await page.waitForSelector('.app.quiet')
-  assert.deepEqual(await menu(false), [...textItems, openPost])
+  await menu(false, 'input[placeholder=Search]', false)
+  assert.deepEqual(await menu(false), textItems)
   await page.waitForSelector('.app.tools-open .topbar')
   assert.deepEqual(await viewport(), normal)
   await menuClick(0)
   await page.waitForSelector('.app.quiet')
   assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
   await opened(3, permalink)
-  assert.deepEqual(await menu(false, 'article time'), [openPost])
-  await opened(0, permalink)
+  assert.deepEqual(await menu(false, 'article time'), postItems)
+  await opened(1, permalink)
   await guest(
     'home',
     `(() => {
@@ -367,26 +371,56 @@ try {
     box.innerHTML='<a href="/sample?q=one&amp;f=live"><span id="nested-link">link</span></a> '+
       '<img id="unlinked" width="42" height="26" src="https://pbs.twimg.com/media/photo?format=jpg&amp;name=large">'+
       '<a href="/sample/photo/1"><img id="linked" width="42" height="26" src="https://pbs.twimg.com/media/another"></a>'+
-      '<a href="javascript:void(0)" id="no-web">invalid</a>'
+      '<a href="javascript:void(0)" id="no-web">invalid</a>'+
+      '<div data-testid="quoteTweet"><a href="/quote/status/999"><time>Quote</time></a><div data-testid="tweetText">Other body</div></div>'+
+      '<div data-testid="videoPlayer" id="movie">Video</div><button id="dismiss">Dismiss</button>'
+    window.presses=0
+    box.querySelector('#dismiss').onpointerdown=()=>window.presses++
+    box.querySelector('#dismiss').onclick=()=>window.presses++
     document.querySelector("article").prepend(box)
   })()`,
   )
-  assert.deepEqual(await menu(false, '#nested-link'), [openLink])
-  await opened(0, 'https://x.com/sample?q=one&f=live')
-  assert.deepEqual(await menu(false, '#unlinked'), [openImage])
-  await opened(0, 'https://pbs.twimg.com/media/photo?format=jpg&name=large')
-  assert.deepEqual(await menu(false, '#linked'), [openLink, openImage])
-  await opened(0, 'https://x.com/sample/photo/1')
-  await opened(1, 'https://pbs.twimg.com/media/another')
-  await menu(false, '#no-web', false)
-  await menu(false, '[data-testid=like]', false)
+  assert.deepEqual(await menu(false, '#nested-link'), [...postItems, openLink])
+  await opened(2, 'https://x.com/sample?q=one&f=live')
+  assert.deepEqual(await menu(false, '#unlinked'), [...postItems, openImage])
+  await opened(2, 'https://pbs.twimg.com/media/photo?format=jpg&name=large')
+  assert.deepEqual(await menu(false, '#linked'), [...postItems, openLink, openImage])
+  await opened(2, 'https://x.com/sample/photo/1')
+  await opened(3, 'https://pbs.twimg.com/media/another')
+  await opened(1, permalink)
+  await menuClick(0)
+  assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
+  assert.deepEqual(await menu(false, '#no-web'), postItems)
+  assert.deepEqual(await menu(false, '#movie'), postItems)
+  assert.deepEqual(await menu(false, '[data-testid=like]'), postItems)
+  await app.evaluate(async ({ webContents }) => {
+    const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
+    const { x, y } = await wc.executeJavaScript(
+      'document.querySelector("#dismiss").getBoundingClientRect().toJSON()',
+    )
+    globalThis.outsideClick = () => {
+      for (const type of ['mouseDown', 'mouseUp'])
+        wc.sendInputEvent({ type, x: Math.round(x) + 5, y: Math.round(y) + 5, button: 'left', clickCount: 1 })
+    }
+    // The native menu closes just before Chromium reposts the original click.
+    globalThis.testMenu.emit('menu-will-close')
+    globalThis.outsideClick()
+  })
+  await page.waitForSelector('.app.quiet')
+  assert.equal(await guest('home', 'presses'), 0, 'The dismissing click reached the button')
+  await app.evaluate(() => globalThis.outsideClick())
+  await until(() => guest('home', 'presses===2'), 'The next click was suppressed')
   await guest('home', 'document.querySelector("#menu-fixture").remove()')
-  assert.deepEqual(await menu(true), textItems)
-  await menuClick(2)
+  assert.deepEqual(await menu(true), selectedItems)
+  await menuClick(0)
+  assert.equal(await app.evaluate(() => globalThis.copied), '東京 & 海')
+  await menuClick(1)
+  assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
+  await menuClick(3)
   const web = new URL(await app.evaluate(() => globalThis.opened))
   assert.equal(web.origin, 'https://www.google.com')
   assert.equal(web.searchParams.get('q'), '東京 & 海')
-  await menuClick(1)
+  await menuClick(2)
   const searchPanel = await panelWindow(app, 'search')
   await searchPanel.waitForSelector('.search-form input')
   assert.deepEqual(await viewport(), normal)
@@ -682,7 +716,7 @@ try {
   assert.equal(await guest('home', 'document.body.dataset.newPosts || ""'), '')
   assert.equal(await guest('home', 'scrollY'), 54)
   assert.equal(await guest('home', 'document.body.dataset.noticeClicked || ""'), '')
-  assert.deepEqual(await menu(true), textItems)
+  assert.deepEqual(await menu(true), selectedItems)
   await guest('home', 'document.documentElement.dispatchEvent(new MouseEvent("mouseleave"))')
   await wait(1400)
   assert.equal(await guest('home', 'document.body.dataset.noticeClicked || ""'), '')
@@ -999,16 +1033,29 @@ try {
   await until(async () => (await firstNativeView())?.left === edge, 'Guest not restored on pointer leave')
   await page.locator('.drawer-edge').hover()
   await page.getByRole('button', { name: 'アイコン表示に切り替え' }).click()
+  await page.getByRole('button', { name: 'サイドバーを固定' }).click()
+  await page.mouse.move(600, 200)
   const narrow = page.locator('#navigation.narrow')
   await narrow.waitFor()
   await checkBadge()
   const railRight = await narrow.evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
   await until(async () => (await firstNativeView())?.left === railRight, 'Guest covered the icons')
   const atRest = await firstNativeView()
-  const accountBox = await page.locator('.drawer-account').boundingBox()
+  const iconPositions = () =>
+    page.locator('#navigation').evaluate((nav) =>
+      Array.from(
+        nav.querySelectorAll('.drawer-brand img,button:not(.icon) > :is(.badge,svg):first-child'),
+        (icon) => {
+          const box = icon.getBoundingClientRect()
+          return [box.x, box.y, icon.closest('button')?.getBoundingClientRect().left]
+        },
+      ),
+    )
+  const atRestIcons = await iconPositions()
+  assert.ok(atRestIcons.length >= 6)
   await page.locator('.drawer-account').hover()
-  await page.getByRole('button', { name: 'ワイド表示に固定' }).waitFor()
-  assert.equal((await page.locator('.drawer-account').boundingBox()).y, accountBox.y)
+  await page.getByRole('button', { name: 'ワイド表示に切り替え' }).waitFor()
+  assert.deepEqual(await iconPositions(), atRestIcons)
   const expandedRight = await page
     .locator('#navigation')
     .evaluate((el) => Math.ceil(el.getBoundingClientRect().right))
@@ -1017,6 +1064,7 @@ try {
   assert.equal((await firstNativeView()).width, atRest.width)
   await page.mouse.move(600, 200)
   await narrow.waitFor()
+  assert.deepEqual(await iconPositions(), atRestIcons)
   await until(async () => (await firstNativeView())?.left === railRight, 'Guest not restored beside icons')
   assert.deepEqual(await firstNativeView(), atRest)
   console.log('Hover edge and overlay stay above horizontally scrolled native views without resizing X')

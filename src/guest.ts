@@ -120,6 +120,11 @@ function postFor(saved: NonNullable<typeof held>) {
   if (saved.link) return Array.from(document.querySelectorAll('article')).find((el) => link(el) === saved.link)
 }
 function keepPostInPlace() {
+  if (notificationStart) {
+    // A virtualized row can move the viewport during layout, before the scroll event.
+    if (scrollY > 0) alignNotifications()
+    return
+  }
   if (refreshOrigin || position || config?.expanded || !interacting()) return
   if (held?.top === undefined || held.url !== location.href) return rememberPost()
   const el = postFor(held)
@@ -255,22 +260,26 @@ function listName() {
 
 let activeList: string | undefined
 let scrollbar: ReturnType<typeof overlayScrollbar> | undefined
-const notificationsPage = () => /^\/notifications(?:\/mentions)?$/.test(location.pathname)
-let notificationStart: { path: string; ready: boolean; until: number } | undefined
+const notificationsPage = () => /^\/notifications(?:\/mentions)?\/?$/.test(location.pathname)
+let notificationStart: string | undefined
+function stopNotificationStart() {
+  if (!notificationStart) return
+  notificationStart = undefined
+  window.removeEventListener('scroll', alignNotifications, true)
+}
 
-// X can restore its own offset after the first rows arrive and again as they resize.
-// Limit corrections to the initial load, ending immediately on reader input.
+// X can restore an offset after a hidden column becomes visible, long after
+// the first row arrived. Keep the initial route at the top until reader input.
 function alignNotifications() {
-  const start = notificationStart
-  if (!start) return
-  const now = performance.now()
-  if (location.pathname !== start.path || now >= start.until || config?.expanded || position) {
-    notificationStart = undefined
-    return
-  }
-  if (!start.ready && firstNotification()) {
-    start.ready = true
-    start.until = now + 4500
+  if (!notificationStart) return
+  if (location.pathname !== notificationStart || config?.expanded || position) return stopNotificationStart()
+  // A scrollable list can be offset even when the document is at zero.
+  for (
+    let el = firstNotification()?.parentElement;
+    el && el !== document.scrollingElement;
+    el = el.parentElement
+  ) {
+    if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior: 'instant' })
   }
   if (scrollY > 0) {
     window.scrollTo({ top: 0, behavior: 'instant' })
@@ -814,39 +823,48 @@ function navigate(step: number) {
   target.setAttribute('data-deck-active', '')
   target.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
-function menuTarget(target: Element): PostMenuTarget | undefined {
-  if (
-    target.closest(
-      'input, textarea, [contenteditable=true], [role=textbox], video, [data-testid=videoPlayer], [data-testid=videoComponent], .deck-enlarge, .deck-prior',
-    )
+function postDetails(post: Element): PostMenuTarget {
+  // A quoted post can have its own timestamp and be the only text in the card.
+  const own = (el: Element) => el.closest('article, [data-testid=quoteTweet], div[role=link]') === post
+  const text = Array.from(post.querySelectorAll('[data-testid=tweetText]')).find(own)
+  const body = text?.cloneNode(true) as Element | undefined
+  for (const img of body?.querySelectorAll('img') || []) img.replaceWith(img.alt)
+  for (const br of body?.querySelectorAll('br') || []) br.replaceWith('\n')
+  const links = Array.from(post.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')).filter(
+    (a) => own(a) && !a.closest('[data-testid=tweetText]') && postUrl(a.href),
   )
-    return
-  const post = target.closest('article[data-testid=tweet]')
+  const permalink = links.find((a) => a.querySelector('time')) || links[0]
+  return { body: body?.textContent?.trim(), post: permalink && postUrl(permalink.href) }
+}
+function menuTarget(target: Element): PostMenuTarget | undefined {
+  if (target.closest('input, textarea, [contenteditable=true], [role=textbox]')) return
+  const selector = 'article[data-testid=tweet]'
+  let post = target.closest(selector)
+  if (!post && target.closest('[data-testid=cellInnerDiv]')) {
+    const posts = target.querySelectorAll(selector)
+    if (posts.length === 1) post = posts[0]
+  }
+  const result: PostMenuTarget = post ? postDetails(post) : {}
   const selected = window.getSelection()?.containsNode(target, true) ? selectedPostText(post ?? target) : ''
-  if (selected) return { text: selected }
-
   const anchor = target.closest<HTMLAnchorElement>('a[href]')
-  const stamp = post?.querySelector('time')?.closest('a')
-  const permalink = stamp && stamp.closest('article') === post ? postUrl(stamp.href) : ''
   const photo = target.closest('[data-testid=tweetPhoto], [role=img]')
   const image = target instanceof HTMLImageElement ? target : photo?.querySelector('img')
   // X overlays the actual photo with a positioned element. Inline emoji are text.
   const emoji =
     image?.closest('[data-testid=tweetText]') && image.alt && !image.closest('[data-testid=tweetPhoto]')
-  if (anchor || (image && !emoji)) {
-    const src = image && !emoji ? image.currentSrc || image.src : ''
-    const link = webUrl(anchor?.href || '')?.href
-    if (permalink && anchor === stamp && !src) return { post: permalink }
-    const imageUrl = webUrl(src)?.href
-    if (link || imageUrl) return { link, image: imageUrl }
-    return
+  if (selected) result.text = selected
+  else if (
+    target.closest('video, [data-testid=videoPlayer], [data-testid=videoComponent], .deck-enlarge, .deck-prior')
+  ) {
+    if (!post) return
+  } else if (anchor || (image && !emoji)) {
+    if (image && !emoji) result.image = webUrl(image.currentSrc || image.src)?.href
+    if (anchor && !(result.post && anchor.querySelector('time') && postUrl(anchor.href) === result.post))
+      result.link = webUrl(anchor.href)?.href
+  } else if (!target.closest('button,[role=button],[role=menuitem]')) {
+    result.text = result.body
   }
-  if (!post || target.closest('button,[role=button],[role=menuitem]')) return
-  const body = get('[data-testid=tweetText]', post)?.cloneNode(true) as HTMLElement | undefined
-  for (const img of body?.querySelectorAll('img') || []) img.replaceWith(img.alt)
-  for (const br of body?.querySelectorAll('br') || []) br.replaceWith('\n')
-  const text = body?.textContent?.trim()
-  if (text || permalink) return { text, post: permalink }
+  if (result.text || result.body || result.post || result.link || result.image) return result
 }
 function postMenu(e: MouseEvent) {
   if (!e.isTrusted || !(e.target instanceof Element) || !config || !['column', 'search'].includes(config.mode))
@@ -907,7 +925,7 @@ function action(key: string) {
   }
   if (key === 'escape' && closeMedia()) return true
   if (config?.mode !== 'column') return false
-  if (['top', 'bottom', 'next', 'previous'].includes(key)) notificationStart = undefined
+  if (['top', 'bottom', 'next', 'previous'].includes(key)) stopNotificationStart()
   if (key === 'top' || key === 'bottom') {
     if (key === 'bottom') readOlder()
     else stopFollowing()
@@ -957,7 +975,6 @@ function start() {
   window.addEventListener(
     'scroll',
     () => {
-      alignNotifications()
       undoRepeatedShift()
       if (scrollY !== anchoredTop) anchoredTop = 0
       rememberPost()
@@ -971,7 +988,7 @@ function start() {
     { passive: true },
   )
   function readerInput() {
-    notificationStart = undefined
+    stopNotificationStart()
     clearShift()
   }
   for (const type of ['pointerdown', 'touchmove', 'keydown', 'wheel'])
@@ -1000,8 +1017,9 @@ function start() {
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
   ipc.on('config', (_, c: Config) => {
     const wasExpanded = config?.expanded
-    if (!config && c.mode === 'column' && notificationsPage() && atBase(location.href, c.url)) {
-      notificationStart = { path: location.pathname, ready: false, until: performance.now() + 45000 }
+    if (!config && c.mode === 'column' && notificationsPage() && kindOf(location.href) === kindOf(c.url)) {
+      notificationStart = location.pathname
+      window.addEventListener('scroll', alignNotifications, { capture: true, passive: true })
     }
     if (c.expanded || c.paused || !c.visible) stopFollowing()
     // The shell can be reloaded while paused. Re-send Home's status on resume.

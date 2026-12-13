@@ -124,6 +124,9 @@ strong {
   grid-template-columns: var(--rail) minmax(0, 1fr) auto;
   grid-template-rows: var(--bar) minmax(0, 1fr);
 }
+.app.maximized {
+  background: var(--bg);
+}
 .app.drawer-open {
   --rail: var(--drawer);
 }
@@ -177,10 +180,11 @@ aside {
   left: 6px;
   right: auto;
   width: calc(var(--drawer) - 6px);
+  padding-left: 5px;
 }
 .drawer-compact aside.narrow {
   width: calc(var(--rail) - 6px);
-  padding-inline: 5px;
+  padding-right: 5px;
 }
 .app:not(.drawer-open) aside,
 .drawer-compact aside:not(.narrow) {
@@ -208,10 +212,7 @@ aside button {
   flex: 0 0 32px;
 }
 .drawer-brand img {
-  margin-inline: 4px auto;
-}
-aside.narrow .drawer-brand img {
-  margin-inline: auto;
+  margin-inline: 7px auto;
 }
 .drawer-brand .icon[aria-pressed='true'] {
   color: var(--accent);
@@ -228,11 +229,20 @@ aside.narrow .drawer-brand img {
   width: 100%;
   color: var(--text);
   font-weight: 650;
-  padding-inline: 7px;
+}
+/* Reserve the same 38px icon slot for all glyph sizes, including the account photo. */
+aside button:not(.icon):has(> :is(svg, .badge):first-child) {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  padding-left: 0;
+  gap: 0;
+  text-align: left;
+}
+aside button > :is(svg, .badge):first-child {
+  justify-self: center;
 }
 aside.narrow button {
-  padding-inline: 0;
-  justify-content: center;
+  padding-right: 0;
 }
 aside.narrow .rail-nav {
   scrollbar-width: none;

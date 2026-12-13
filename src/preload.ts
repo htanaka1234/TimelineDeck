@@ -10,7 +10,8 @@ const api = {
     ipcRenderer.invoke('apply-storage', paths, restore),
   sync: (layout: Layout) => ipcRenderer.send('sync', layout),
   command: (key: string, action: string) => ipcRenderer.send('command', key, action),
-  postMenu: (text: string, author: string) => ipcRenderer.send('post-menu', text, author),
+  postMenu: (selection: string, body: string, author: string) =>
+    ipcRenderer.send('post-menu', selection, body, author),
   onSignal: (listener: (ev: Signal) => void) => {
     const handler = (_: unknown, ev: Signal) => listener(ev)
     ipcRenderer.on('signal', handler)
