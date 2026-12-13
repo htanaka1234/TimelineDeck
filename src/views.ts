@@ -29,6 +29,7 @@ import {
   type Signal,
   type Topic,
 } from './model'
+import { filtersBy, showsRegions } from './filters'
 import { defaultOperation, RateLimits, RefreshClock, timelineOperation, type RefreshTimer } from './refresh'
 import { Extensions } from './extensions'
 import { Snoozes } from './snooze-scheduler'
@@ -606,7 +607,7 @@ export class Views {
       composerSeen: false,
       // Only an author's region needs another page. X can defer mounting
       // Home indefinitely if we park its viewport while looking for ads.
-      initial: !current && spec.mode === 'column' && !!spec.display.filter?.regions.length,
+      initial: !current && spec.mode === 'column' && filtersBy(spec.display.filter, 'regions'),
       operation: defaultOperation(spec.url, spec.display.homeTab),
       missedUpdates: 0,
       clock: new RefreshClock(),
@@ -1007,14 +1008,14 @@ export class Views {
     const visible = this.panes.get(key)
     return (
       mode === 'column' &&
-      (display.filter?.showRegion || !!display.filter?.regions.length) &&
+      (showsRegions(display.filter) || filtersBy(display.filter, 'regions')) &&
       !this.updatesPaused &&
       !!visible?.host.getVisible() &&
       !visible.viewer &&
       !p.viewer &&
       !expanded &&
       !p.failed &&
-      (visible === p || (this.pending.get(key) === p && !!display.filter?.regions.length))
+      (visible === p || (this.pending.get(key) === p && filtersBy(display.filter, 'regions')))
     )
   }
   private configure() {
@@ -1118,7 +1119,7 @@ export class Views {
         pane.lastTimer = undefined
       }
       pane.spec = spec
-      if (pane.initial && !spec.display.filter?.regions.length) this.revealInitial(pane)
+      if (pane.initial && !filtersBy(spec.display.filter, 'regions')) this.revealInitial(pane)
       if (spec.expanded) this.cancelReload(spec.key)
       this.position(pane)
       const next = this.pending.get(spec.key)

@@ -33,7 +33,14 @@ import {
   type Display,
   type BrowserChoice,
 } from './model'
-import { allPosts, filterNames, type FilterField, type TimelineFilter } from './filters'
+import {
+  allPosts,
+  filterNames,
+  updateFilter,
+  type FilterField,
+  type FilterScope,
+  type TimelineFilter,
+} from './filters'
 import type { RateReading } from './refresh'
 
 export const UiContext = createContext<{
@@ -180,7 +187,8 @@ export function RateBars({
                 aria-valuenow={remaining}
                 aria-valuetext={count}
                 style={{
-                  background: 'conic-gradient(var(--accent) ' + (remaining / limit) * 100 + '%, var(--line) 0)',
+                  background:
+                    'conic-gradient(var(--ring-color) ' + (remaining / limit) * 100 + '%, var(--line) 0)',
                 }}
               />
               <div
@@ -193,7 +201,7 @@ export function RateBars({
                 aria-valuetext={time}
                 style={{
                   background:
-                    'conic-gradient(var(--green) ' + (seconds / windowSeconds) * 100 + '%, var(--line) 0)',
+                    'conic-gradient(var(--reset-color) ' + (seconds / windowSeconds) * 100 + '%, var(--line) 0)',
                 }}
               >
                 <Icon size={14} aria-hidden />
@@ -204,16 +212,20 @@ export function RateBars({
           <div key={operation} className="rate-row" title={hint}>
             <Icon size={13} aria-hidden />
             <span>{label}</span>
-            <progress aria-label={label} aria-valuetext={count} value={remaining} max={limit} />
-            <span>{count}</span>
-            <progress
-              className="reset-bar"
-              aria-label={until}
-              aria-valuetext={time}
-              value={seconds}
-              max={windowSeconds}
-            />
-            <span>{time}</span>
+            <div className="rate-tracks">
+              <progress aria-label={label} aria-valuetext={count} value={remaining} max={limit} />
+              <progress
+                className="reset-bar"
+                aria-label={until}
+                aria-valuetext={time}
+                value={seconds}
+                max={windowSeconds}
+              />
+            </div>
+            <div className="rate-values">
+              <span>{count}</span>
+              <span className="reset-time">{time}</span>
+            </div>
           </div>
         )
       })}
@@ -509,16 +521,21 @@ export function DisplayFields({
 }
 function FilterChoices({
   field,
+  scope,
+  limit,
   selected,
   set,
 }: {
   field: FilterField
+  scope: FilterScope
+  limit?: string[]
   selected: string[]
   set: (next: string[]) => void
 }) {
   const { en } = useContext(UiContext)
   const t = useText()
   const [query, search] = useState('')
+  useEffect(() => search(''), [scope])
   const [open, expand] = useState(false)
   const regions = field === 'regions'
   const title = regions ? t('国・地域', 'Countries and regions') : t('ポストの言語', 'Post languages')
@@ -543,16 +560,19 @@ function FilterChoices({
   const alternatives = needle ? filterNames(field, !en) : undefined
   const matches = choices.filter(
     (code) =>
-      !needle ||
-      code.toLowerCase() === needle ||
-      names.get(code)?.toLowerCase().includes(needle) ||
-      alternatives?.get(code)?.toLowerCase().includes(needle),
+      (!limit?.length || limit.includes(code)) &&
+      (!needle ||
+        code.toLowerCase() === needle ||
+        names.get(code)?.toLowerCase().includes(needle) ||
+        alternatives?.get(code)?.toLowerCase().includes(needle)),
   )
   return (
     <details className="filter-choices" onToggle={(e) => expand(e.currentTarget.open)}>
       <summary>
         <strong>{title}</strong>
-        <span>{caption || t('すべて', 'All')}</span>
+        <span>
+          {caption || (limit?.length ? t('タイムライン全体と同じ', 'Same as timeline') : t('すべて', 'All'))}
+        </span>
       </summary>
       {open && (
         <>
@@ -612,8 +632,8 @@ export function ImageFields({
       <Switch
         label={t('画像を縮小', 'Shrink images')}
         detail={t(
-          '画像・動画・リンク先のサムネイルを半分の幅で表示します。',
-          'Show photo, video and link thumbnails at half width.',
+          '画像、動画、リンク先のサムネイルを縮小します。画像が1枚なら中央に、3～4枚なら横一列に表示します。',
+          'Shrink photo, video and link thumbnails. Center single photos and arrange three or four photos in one row.',
         )}
         checked={value.shrink}
         change={(shrink) => set({ ...value, shrink })}
@@ -660,6 +680,9 @@ export function FilterFields({
   account?: boolean
 }) {
   const t = useText()
+  const [scope, setScope] = useState<FilterScope>('timeline')
+  const general = scope === 'timeline'
+  const selected = general ? value : value[scope]
   return (
     <section className="timeline-filter">
       <h3>
@@ -667,23 +690,44 @@ export function FilterFields({
           ? t('国・地域と言語の既定値', 'Default regions and languages')
           : t('国・地域と言語', 'Regions and languages')}
       </h3>
+      <div className="filter-scopes" role="group" aria-label={t('絞り込みの対象', 'Filter by post type')}>
+        {(['timeline', 'quotes', 'replies'] as const).map((key, i) => (
+          <button key={key} type="button" aria-pressed={scope === key} onClick={() => setScope(key)}>
+            {[t('タイムライン全体', 'Timeline'), t('引用', 'Quotes'), t('リプライ', 'Replies')][i]}
+          </button>
+        ))}
+      </div>
       <Switch
         label={t('投稿者の国・地域を表示', 'Show author country or region')}
-        checked={value.showRegion}
-        change={(showRegion) => set({ ...value, showRegion })}
+        checked={selected?.showRegion ?? value.showRegion}
+        change={(showRegion) => set(updateFilter(value, scope, { showRegion }))}
       />
       <p className="hint">
-        {t(
-          '未指定ならすべて表示します。両方を指定すると、投稿者の国・地域とポストの言語がどちらも条件に合うポストだけを表示します。',
-          'Leave either list empty to allow all. Posts must match both lists when both are set.',
-        )}
+        {general
+          ? t(
+              '国・地域と言語はそれぞれ、未指定ならすべてが対象です。選択すると、引用とリプライもその範囲に絞られます。',
+              'Each list allows all values when empty. Selections also limit the choices for quotes and replies.',
+            )
+          : scope === 'quotes'
+            ? t(
+                '引用ポストを書いた人の国・地域と本文の言語で絞り込みます。未指定の項目はタイムライン全体の設定に従います。',
+                'Filter by the quoting author and their text. Empty lists use the timeline settings.',
+              )
+            : t(
+                '返信した人の国・地域と返信の言語で絞り込みます。未指定の項目はタイムライン全体の設定に従います。',
+                'Filter by the replying author and their text. Empty lists use the timeline settings.',
+              )}
       </p>
-      <FilterChoices field="regions" selected={value.regions} set={(regions) => set({ ...value, regions })} />
-      <FilterChoices
-        field="languages"
-        selected={value.languages}
-        set={(languages) => set({ ...value, languages })}
-      />
+      {(['regions', 'languages'] as const).map((field) => (
+        <FilterChoices
+          field={field}
+          key={field}
+          scope={scope}
+          selected={selected?.[field] ?? []}
+          limit={general ? undefined : value[field]}
+          set={(codes) => set(updateFilter(value, scope, { [field]: codes }))}
+        />
+      ))}
       <small className="hint">
         {t(
           '国・地域を表示または指定すると、X の「このアカウントについて」を追加で読み込みます。確認できない場合は「不明」として扱います。',

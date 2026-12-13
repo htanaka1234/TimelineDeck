@@ -263,6 +263,32 @@ try {
   })()`)
   assert.deepEqual(geometry[0], [130, 65, true, 8, 268, 130, 8, 134])
   assert.equal(geometry[1][0], 268)
+  // X reuses a proportional, absolutely positioned mosaic as the feed changes.
+  await read(`document.querySelector('#a').insertAdjacentHTML('beforeend',
+    '<div id="album" style="width:300px;display:flex;flex-direction:column">'+
+    '<div data-testid="tweetText">Full-width caption</div><div id="mosaic" style="position:relative"></div></div>')`)
+  for (const count of [1, 3, 4, 1]) {
+    await read(`document.querySelector('#mosaic').innerHTML =
+      '<div style="padding-bottom:50%"></div><div style="position:absolute;inset:0">'+
+      Array.from({length:${count}},(_,i)=>'<a href="/user/status/1/photo/'+(i+1)+'" style="position:absolute;inset:0">'+
+        '<div data-testid="tweetPhoto" style="position:absolute;inset:0"><img></div></a>').join('')+'</div>'`)
+    const album = () =>
+      read(`(()=>{
+      const album=document.querySelector('#album')
+      const caption=album.firstChild.getBoundingClientRect()
+      const boxes=[...album.querySelectorAll('[data-testid=tweetPhoto]')].map(el=>el.getBoundingClientRect())
+      return [caption.width,boxes[0].top>=caption.bottom,boxes[0].left-caption.left,
+        boxes.at(-1).right-caption.left,boxes.every((b,i)=>b.top===boxes[0].top && b.height>0 &&
+          b.width>70 && (!i || boxes[i-1].right<b.left))]
+    })()`)
+    const expected = count === 1 ? [300, true, 75, 225, true] : [300, true, 0, 300, true]
+    await until(
+      async () => (await album())[0].join() === expected.join(),
+      'Compact photo layout failed for ' + count,
+    )
+    assert.deepEqual((await album())[1].slice(2, 4), [0, 300])
+  }
+  await read('document.querySelector("#album").remove()')
   await read('document.querySelector("#preview").parentElement.replaceChildren("plain link")')
   await until(
     async () =>

@@ -1,4 +1,4 @@
-import { validFilter, type TimelineFilter } from './filters.ts'
+import { filtersBy, validFilter, type TimelineFilter } from './filters.ts'
 import { validWord, type WordRule } from './words.ts'
 import { defaultRateReservePercent, type RateReading } from './refresh.ts'
 
@@ -70,8 +70,8 @@ export function filtersPosts(display: Display, hideAds: boolean) {
     hideAds ||
     display.showReposts === false ||
     display.wordIds?.length ||
-    display.filter?.regions.length ||
-    display.filter?.languages.length
+    filtersBy(display.filter, 'regions') ||
+    filtersBy(display.filter, 'languages')
   )
 }
 export interface Column extends Display {

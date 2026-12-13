@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { type Column, demo, priorQuery, selectedPostText } from './model'
 import { IconButton, Modal, useText } from './controls'
-import { matchesFilter } from './filters'
+import { matchesFilter, postRules } from './filters'
 import { matchWords, type WordRule } from './words'
 
 import type { Post, Action } from './sample-posts'
@@ -256,14 +256,16 @@ export function DemoFeed({
   const sample = (post: Post) => /^\d+$/.test(post.id)
   const blocked = matchWords(words, column.wordIds)
   const allow = matchWords(allowed, column.wordIds)
+  const criteria = (post: Post) => column.filter && postRules(column.filter, false, !!post.isReply)
   const included = (post: Post) =>
     !blocked?.(post.body) &&
     (allow?.(post.body) ||
       ((column.showReposts !== false || !post.via) &&
-        (!column.filter ||
-          matchesFilter(column.filter, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown'))))
+        !criteria(post)?.rules.some(
+          (rule) => !matchesFilter(rule, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown'),
+        )))
   const region = (post: Post) =>
-    column.filter?.showRegion ? (sample(post) ? t('日本', 'Japan') : t('不明', 'Unknown')) : undefined
+    criteria(post)?.showRegion ? (sample(post) ? t('日本', 'Japan') : t('不明', 'Unknown')) : undefined
   if (column.kind === 'notifications') {
     const alerts = [
       ['like', 'すず', 'flower', '1', '週末の朝、少し早く起きて近くの公園を散歩。光がきれいだった。'],

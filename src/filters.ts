@@ -1,9 +1,16 @@
 // Empty lists are unrestricted. Keep the current list independent of future defaults.
-export interface TimelineFilter {
+interface Selection {
   regions: string[]
   languages: string[]
-  showRegion: boolean
+  showRegion?: boolean
 }
+export interface TimelineFilter extends Selection {
+  showRegion: boolean
+  quotes?: Selection
+  replies?: Selection
+}
+const specialScopes = ['quotes', 'replies'] as const
+export type FilterScope = 'timeline' | (typeof specialScopes)[number]
 export const allPosts: TimelineFilter = { regions: [], languages: [], showRegion: false }
 
 const countries =
@@ -39,12 +46,55 @@ const broad: Record<string, [string, string]> = {
 }
 const codes = { regions: [...countries, ...Object.keys(broad), 'unknown'], languages: [...languages, 'unknown'] }
 export type FilterField = keyof typeof codes
+// Each dimension has its own boundary. An empty parent permits every
+// value, and an empty child adds no restriction to the parent's selection.
+function permitted(parent: string[], code: string) {
+  return !parent.length || parent.includes(code)
+}
+export function updateFilter(value: TimelineFilter, scope: FilterScope, patch: Partial<Selection>) {
+  const next = { ...value }
+  if (scope === 'timeline') Object.assign(next, patch)
+  else next[scope] = { regions: [], languages: [], ...value[scope], ...patch }
+  for (const key of specialScopes) {
+    const child = next[key]
+    if (!child) continue
+    const regions = child.regions.filter((code) => permitted(next.regions, code))
+    const languages = child.languages.filter((code) => permitted(next.languages, code))
+    if (!regions.length && !languages.length && child.showRegion === undefined) delete next[key]
+    else next[key] = { ...child, regions, languages }
+  }
+  return next
+}
+export function postRules(filter: TimelineFilter, isQuote: boolean, isReply: boolean) {
+  const quote = isQuote ? filter.quotes : undefined
+  const reply = isReply ? filter.replies : undefined
+  const rules: Selection[] = [filter]
+  if (quote) rules.push(quote)
+  if (reply) rules.push(reply)
+  return { rules, showRegion: reply?.showRegion ?? quote?.showRegion ?? filter.showRegion }
+}
+export function filtersBy(value: TimelineFilter | undefined, field: FilterField) {
+  return !!(value?.[field].length || value?.quotes?.[field].length || value?.replies?.[field].length)
+}
+export function showsRegions(value?: TimelineFilter) {
+  return !!(value?.showRegion || value?.quotes?.showRegion || value?.replies?.showRegion)
+}
 export function validFilter(v: TimelineFilter) {
-  const valid = (field: FilterField) =>
-    Array.isArray(v[field]) &&
-    new Set(v[field]).size === v[field].length &&
-    v[field].every((code) => codes[field].includes(code))
-  return !!v && typeof v.showRegion === 'boolean' && valid('regions') && valid('languages')
+  const valid = (selection: Selection, field: FilterField) =>
+    Array.isArray(selection[field]) &&
+    new Set(selection[field]).size === selection[field].length &&
+    selection[field].every((code) => codes[field].includes(code) && (selection === v || permitted(v[field], code)))
+  if (!v || typeof v.showRegion !== 'boolean' || !valid(v, 'regions') || !valid(v, 'languages')) return false
+  return specialScopes.every((key) => {
+    const child = v[key]
+    return (
+      child === undefined ||
+      (!!child &&
+        (child.showRegion === undefined || typeof child.showRegion === 'boolean') &&
+        valid(child, 'regions') &&
+        valid(child, 'languages'))
+    )
+  })
 }
 
 const labels = new Map<string, Map<string, string>>()
@@ -94,9 +144,6 @@ export function postLanguage(tag?: string | null) {
   const canonical = code === 'fil' ? 'tl' : code === 'iw' ? 'he' : code === 'in' ? 'id' : code
   return languages.includes(canonical) ? canonical : 'unknown'
 }
-export function matchesFilter(filter: TimelineFilter, language: string, region: string) {
-  return (
-    (!filter.languages.length || filter.languages.includes(language)) &&
-    (!filter.regions.length || filter.regions.includes(region))
-  )
+export function matchesFilter(filter: Selection, language: string, region: string) {
+  return permitted(filter.languages, language) && permitted(filter.regions, region)
 }

@@ -28,7 +28,7 @@ npm start
 | `node tests/multiwindow.mjs --packaged` | 複数デッキの同時編集、下書き、トレイ常駐と復元対象、最小幅とサイズの復元、セッションと取得制限の共有を検証 |
 | `node tests/views.mjs --packaged` | Windows x64 版の実行ファイルでローカルの模擬 X ページを操作して検証 |
 | `node tests/topics.mjs --packaged` | 模擬アカウントでスヌーズの再設定と通知の未読数に応じた更新・既読処理を検証 |
-| `node tests/filters.mjs --packaged` | 国・地域の表示、言語による絞り込み、アカウントと全デッキへの反映を検証 |
+| `node tests/filters.mjs --packaged` | 全体・引用・リプライごとの国・地域と言語の絞り込み、アカウントと全デッキへの反映を検証 |
 | `node tests/home-words.mjs --packaged` | ホームのタブ選択、カラム設定からのワード登録と優先順位、境界ドラッグ、画像・動画・リンクの縮小と画像のぼかしを検証 |
 | `node tests/incremental.mjs --packaged` | 差分取得、表示位置の復元、レート制限と自動更新の一時停止・再開を検証 |
 | `node tests/portable.mjs` | ZIP の SHA-256 を照合し、展開した各ファイルをビルド元と比較 |

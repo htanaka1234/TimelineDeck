@@ -252,6 +252,73 @@ try {
     'Region and post language filters, shared lookups, defaults, open editor and all-deck overwrite passed',
   )
   await closePanel(app, '閉じる', 'settings')
+  // The embedded post has the opposite country/language to the writer.
+  const changePosts = (script) =>
+    app.evaluate(
+      ({ webContents }, [url, script]) =>
+        webContents
+          .getAllWebContents()
+          .find((w) => w.getURL() === url)
+          .executeJavaScript(script),
+      [left.url, script],
+    )
+  await changePosts(`
+    document.querySelector('#p1').insertAdjacentHTML('beforeend',
+      '<div data-testid="quoteTweet"><a href="/city/status/9"><time></time></a><div data-testid="tweetText" lang="en">US</div></div>')
+    document.querySelector('#p2').insertAdjacentHTML('beforeend',
+      '<div role="link"><div data-testid="User-Name"><a href="/fuji">Fuji</a></div><div data-testid="tweetText" lang="ja">JP</div></div>')
+    document.querySelector('#p3').insertAdjacentHTML('afterbegin','<span>返信先：<a href="/fuji">@fuji</a></span>')
+    document.querySelector('#p4 [data-testid=tweetText]').innerHTML='<span>Replying to someone</span>'
+    document.querySelector('#p4').insertAdjacentHTML('beforeend','<button data-testid="reply">Reply</button>')
+  `)
+  await row.hover()
+  await button(row, 'カラム設定').click()
+  const rules = await panelWindow(app, 'edit')
+  const countries = await choices(rules, 0)
+  await check(countries, '日本')
+  await check(countries, 'アメリカ合衆国')
+  await button(rules, '引用').click()
+  assert.equal(await countries.getByRole('checkbox').count(), 2)
+  await check(countries, '日本')
+  await rules.getByRole('switch', { name: '投稿者の国・地域を表示' }).check()
+  const languages = await choices(rules, 1)
+  await check(languages, '日本語')
+  await button(rules, 'リプライ').click()
+  await check(languages, '日本語')
+  await button(rules, 'タイムライン全体').click()
+  await button(countries, '指定を解除').click()
+  await check(languages, '日本語')
+  await button(rules, '引用').click()
+  assert.equal(await languages.getByRole('checkbox').count(), 1)
+  assert.ok((await countries.getByRole('checkbox').count()) > 2)
+  await button(rules, 'タイムライン全体').click()
+  await button(languages, '指定を解除').click()
+  await closePanel(app, '適用', 'edit')
+  await expectPosts(left, 'p1:日本,p4:')
+  assert.equal(await posts(right), all)
+  await changePosts(`
+    document.querySelector('#p2 a').href='/usa/status/2'
+    document.querySelector('#p3 span').remove()
+  `)
+  await expectPosts(left, 'p1:日本,p3:,p4:')
+  await until(async () => (await visits()).includes('/usa/about'), 'Missing quote-only region lookup')
+  await changePosts(`
+    document.querySelector('#p3').insertAdjacentHTML('afterbegin','<div data-testid="replyingTo">@fuji</div>')
+    document.querySelector('#p4 [data-testid=tweetText]').lang='en'
+  `)
+  await expectPosts(left, 'p1:日本,p4:')
+  // A conversation can omit the reply label. Recommendations after its
+  // heading and the selected post itself must keep their own settings.
+  await changePosts(`
+    history.pushState({}, '', '/fuji/status/1')
+    document.querySelector('#p3 [data-testid=replyingTo]').remove()
+    document.querySelector('#p4').parentElement.insertAdjacentHTML('beforebegin','<h2 role="heading">More</h2>')
+    document.querySelector('main').insertAdjacentHTML('beforeend',
+      '<article id="p5" data-testid="tweet"><div data-testid="tweetText" lang="en">More</div></article>')
+  `)
+  await expectPosts({ url: 'https://x.com/fuji/status/1' }, 'p1:日本,p4:,p5:')
+  console.log('Quote authors, reply context, independent scope choices and live column filtering passed')
+
   // Delay the first author even though a later match is already cached.
   const home = makeColumn(account, 'home', { ...defaults, refreshSeconds: 60, filter: defaultsAfter })
   deck.columns = [home]

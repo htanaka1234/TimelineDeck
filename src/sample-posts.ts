@@ -12,6 +12,7 @@ export type Post = {
   repost?: boolean
   bookmark?: boolean
   via?: string
+  isReply?: boolean
 }
 export type Action = 'like' | 'bookmark' | 'repost'
 export const samplePosts: Post[] = [
@@ -145,6 +146,7 @@ export const samplePosts: Post[] = [
   },
   {
     id: '13',
+    isReply: true,
     name: 'さくら',
     handle: 'sakura_io',
     avatar: 'woman',
@@ -154,6 +156,7 @@ export const samplePosts: Post[] = [
   },
   {
     id: '14',
+    isReply: true,
     name: 'ゆき',
     handle: 'yuki_pic',
     avatar: 'shiba',

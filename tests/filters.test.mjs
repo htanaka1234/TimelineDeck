@@ -1,7 +1,47 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { matchesFilter, postLanguage, regionCode, validFilter } from '../src/filters.ts'
-import { defaults, id, makeColumn } from '../src/model.ts'
+import {
+  allPosts,
+  matchesFilter,
+  postLanguage,
+  postRules,
+  regionCode,
+  updateFilter,
+  validFilter,
+} from '../src/filters.ts'
+import { defaults, filtersPosts, id, makeColumn } from '../src/model.ts'
+
+test('region and language limits apply independently to quotes and replies', () => {
+  for (const [field, other, selected, excluded, free] of [
+    ['regions', 'languages', 'JP', 'US', 'en'],
+    ['languages', 'regions', 'ja', 'en', 'US'],
+  ]) {
+    const scope = { [field]: [selected, excluded], [other]: [free] }
+    const custom = updateFilter(updateFilter(allPosts, 'quotes', scope), 'replies', scope)
+    assert.ok(filtersPosts({ filter: custom }, false))
+    const narrowed = updateFilter(custom, 'timeline', { [field]: [selected] })
+    assert.ok(validFilter(narrowed))
+    for (const key of ['quotes', 'replies']) {
+      assert.deepEqual(narrowed[key], { [field]: [selected], [other]: [free] })
+      assert.equal(validFilter({ ...narrowed, [key]: scope }), false)
+    }
+    const cleared = updateFilter(narrowed, 'timeline', { [field]: [] })
+    assert.deepEqual(updateFilter(cleared, 'quotes', scope).quotes, scope)
+  }
+})
+
+test('a reply that quotes a post must satisfy both selections', () => {
+  const filter = {
+    ...allPosts,
+    quotes: { regions: ['JP'], languages: [] },
+    replies: { regions: [], languages: ['en'] },
+  }
+  const visible = (lang, region) =>
+    postRules(filter, true, true).rules.every((rule) => matchesFilter(rule, lang, region))
+  assert.ok(visible('en', 'JP'))
+  assert.ok(!visible('ja', 'JP'))
+  assert.ok(!visible('en', 'US'))
+})
 
 test('public region labels and post languages are independent, unknown values require an explicit match', () => {
   const filter = { regions: ['JP', 'US'], languages: ['ja', 'en'], showRegion: true }

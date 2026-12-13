@@ -279,6 +279,29 @@ aside button > span:not(.badge, .column-kind) {
   padding: 4px 0;
   overflow-y: auto;
 }
+.filter-scopes {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  background: var(--bg);
+  border-radius: 10px;
+}
+.filter-scopes button {
+  min-height: 32px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.filter-scopes button:hover {
+  background: var(--over);
+  color: var(--text);
+}
+.filter-scopes button[aria-pressed='true'] {
+  background: var(--control);
+  color: var(--text);
+  font-weight: 650;
+}
 .filter-choices {
   border-block-end: 1px solid var(--lightline);
 }
@@ -586,7 +609,8 @@ aside button > span:not(.badge, .column-kind) {
   display: grid;
   --rate-heading: 19px;
   --rate-row: 34px;
-  grid-template-columns: 13px minmax(0, max-content) minmax(28px, 1fr) max-content;
+  --reset-color: #8a9097;
+  grid-template-columns: 13px minmax(0, max-content) minmax(28px, 1fr);
   column-gap: 5px;
   color: var(--muted);
   padding: 0 7px 5px;
@@ -611,35 +635,49 @@ aside button > span:not(.badge, .column-kind) {
   align-items: center;
   line-height: 14px;
   height: var(--rate-row);
-  padding-block: 3px;
-}
-.rate-row > :is(svg, span:first-of-type) {
-  grid-row: span 2;
 }
 .rate-row span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rate-row span:not(:first-of-type) {
+.rate-tracks,
+.rate-values {
+  grid-area: 1 / 3;
+}
+.rate-values {
+  display: grid;
   text-align: right;
+  line-height: 13px;
+  row-gap: 7px;
+  visibility: hidden;
+  pointer-events: none;
+}
+.rate-row:hover .rate-values {
+  visibility: visible;
+}
+.rate-tracks {
+  overflow: hidden;
+  border-radius: 2px;
 }
 .rate-row progress {
+  display: block;
   width: 100%;
   height: 4px;
   appearance: none;
 }
 .rate-row progress::-webkit-progress-bar {
   background: var(--line);
-  border-radius: 2px;
-  overflow: hidden;
 }
 .rate-row progress::-webkit-progress-value {
   background: var(--accent);
   opacity: 0.75;
 }
+.rate-row .reset-bar {
+  height: 3px;
+}
 .rate-row .reset-bar::-webkit-progress-value {
-  background: var(--green);
+  background: var(--reset-color);
 }
 .narrow .rate-bars {
   /* Preserve the account and settings hit targets when the rail expands. */
@@ -650,6 +688,7 @@ aside button > span:not(.badge, .column-kind) {
   scrollbar-width: none;
 }
 .rate-rings {
+  --ring-color: color-mix(in srgb, var(--accent) 30%, var(--muted));
   display: grid;
   place-items: center;
 }
@@ -666,13 +705,12 @@ aside button > span:not(.badge, .column-kind) {
 .reset-ring {
   width: 28px;
   height: 28px;
-  border: 1px solid var(--panel);
 }
 .reset-ring svg {
   box-sizing: content-box;
   background: var(--panel);
   border-radius: 50%;
-  padding: 4px;
+  padding: 5px;
 }
 .drawer-tools {
   border-top: 1px solid var(--line);
@@ -1297,30 +1335,11 @@ small,
 }
 .feed[data-shrink] .post-picture {
   width: 50%;
-}
-.feed[data-shrink] .post-content:has(.post-picture) {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 8px;
-  align-items: start;
-}
-.feed[data-shrink] .post-content > :is(small, .byline, .post-actions) {
-  grid-column: 1 / -1;
-}
-.feed[data-shrink] .post-content .text:has(+ .post-picture) {
-  min-width: 0;
-  width: 100%;
-}
-.feed[data-shrink] .post-content .text.wide:has(+ .post-picture) {
-  width: calc(100% + 24.5px);
-}
-.feed[data-shrink] .text + .post-picture {
-  width: 100%;
-  margin-top: 4px;
+  margin-inline: auto;
 }
 .feed[data-shrink] .text.wide + .post-picture {
-  width: calc(100% + 24.5px);
-  margin-left: -24.5px;
+  width: calc((100% + 49px) / 2);
+  margin-left: calc(25% - 36.75px);
 }
 .feed[data-blur] .post-picture img {
   filter: blur(12px);

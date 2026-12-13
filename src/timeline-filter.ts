@@ -1,10 +1,57 @@
-import { filterNames, matchesFilter, postLanguage } from './filters'
+import { filterNames, filtersBy, matchesFilter, postLanguage, postRules, showsRegions } from './filters'
 import { isHandle, xUrl, type Display } from './model'
 
 const tweet = 'article[data-testid=tweet]'
-const quote = 'article, [data-testid=quoteTweet], div[role=link]'
+const quote = 'article, [data-testid=quoteTweet], [data-testid=quoteTweetContainer], div[role=link]'
 function own<T extends Element>(post: Element, selector: string) {
   return Array.from(post.querySelectorAll<T>(selector)).find((el) => el.closest(quote) === post)
+}
+
+function isQuotePost(post: Element) {
+  return !!post.querySelector(
+    '[data-testid=quoteTweet], [data-testid=quoteTweetContainer], article[data-testid=tweet], div[role=link]:has([data-testid=User-Name])',
+  )
+}
+
+// The reply action exists on ordinary posts too. Only consider X's reply
+// context outside the author's text, name, links and quoted content.
+function isReply(post: Element) {
+  if (own(post, '[data-testid=replyingTo], [data-testid=replyContext], [data-testid=replyingToUser]')) return true
+  for (const el of post.querySelectorAll('span, div[dir], [aria-label]')) {
+    if (
+      el.closest(quote) !== post ||
+      el.closest(
+        '[data-testid=tweetText], [data-testid=User-Name], [data-testid="card.wrapper"], a, button, [role=button]',
+      )
+    )
+      continue
+    const context = /^(?:返信先(?:\s|[:：]|$)|Replying to(?:\s|$))/i
+    const text = el.firstChild?.nodeType === Node.TEXT_NODE ? el.firstChild.textContent : ''
+    if (context.test(el.getAttribute('aria-label')?.trim() ?? '') || context.test(text?.trim() ?? '')) return true
+  }
+  return false
+}
+
+// In a conversation X can omit "Replying to". Start at the requested
+// status, not its ancestors, and stop at the next recommendation heading.
+function threadReplies() {
+  const id = location.pathname.match(/\/status\/(\d+)\/?$/)?.[1]
+  if (!id) return
+  const replies = new Set<Element>()
+  let thread: Element | null = null
+  for (const el of document.querySelectorAll(`main ${tweet}, main [role=heading]`)) {
+    if (el.parentElement?.closest(tweet)) continue
+    if (el.matches('[role=heading]')) {
+      if (thread) break
+    } else if (thread) {
+      if (thread.contains(el)) replies.add(el)
+    } else {
+      const link = own(el, 'a[href*="/status/"] time')?.closest('a')
+      if (link?.pathname.split('/status/')[1]?.split('/')[0] === id)
+        thread = el.closest('section[role=region], [data-testid=primaryColumn], main')
+    }
+  }
+  return replies
 }
 
 // Never classify a post by the author name, body, quoted content or link card.
@@ -96,10 +143,11 @@ export function filterTimeline(
     blocked ||
     hideAds ||
     hideReposts ||
-    filter?.showRegion ||
-    filter?.languages.length ||
-    filter?.regions.length
+    showsRegions(filter) ||
+    filtersBy(filter, 'languages') ||
+    filtersBy(filter, 'regions')
   ) {
+    const replies = filter?.replies && threadReplies()
     for (const post of document.querySelectorAll(tweet)) {
       if (post.parentElement?.closest(tweet)) continue
       const cell = post.closest('[data-testid=cellInnerDiv]')
@@ -117,23 +165,29 @@ export function filterTimeline(
         continue
       }
       if (!filter) continue
+      const { rules, showRegion } = postRules(
+        filter,
+        !!filter.quotes && isQuotePost(post),
+        !!filter.replies && (replies?.has(post) || isReply(post)),
+      )
+      const restrictRegions = !include && rules.some((rule) => rule.regions.length)
       const text = own(post, '[data-testid=tweetText]')
       const language = postLanguage(
         text?.getAttribute('lang') || text?.querySelector('[lang]')?.getAttribute('lang'),
       )
-      if (!include && filter.languages.length && !filter.languages.includes(language)) {
+      if (!include && rules.some((rule) => rule.languages.length && !rule.languages.includes(language))) {
         rows.set(row, 'hide')
         continue
       }
       // Showing a region badge may require a lookup. Never delay an allowed post for it.
-      if (!filter.showRegion && (include || !filter.regions.length)) continue
+      if (!showRegion && !restrictRegions) continue
       const { handle, label } = author(post)
       if (handle) handles.add(handle)
       const code = handle ? regions.get(handle) : 'unknown'
-      if (!include && !code && filter.regions.length) rows.set(row, 'pending')
-      else if (!include && code && !matchesFilter(filter, language, code)) rows.set(row, 'hide')
-      else if (filter.showRegion && label)
-        labels.set(label, code ? (filterNames('regions', en).get(code) ?? '') : '…')
+      if (restrictRegions && !code) rows.set(row, 'pending')
+      else if (restrictRegions && code && rules.some((rule) => !matchesFilter(rule, language, code)))
+        rows.set(row, 'hide')
+      else if (showRegion && label) labels.set(label, code ? (filterNames('regions', en).get(code) ?? '') : '…')
     }
   }
   for (const [name, values] of [

@@ -1,7 +1,7 @@
 {
   "name": "timelinedeck",
   "productName": "TimelineDeck",
-  "version": "1.0.0-alpha.5.4.1",
+  "version": "1.0.0-alpha.5.4.2",
   "description": "TimelineDeckは、X公式Webサイトのタイムラインを複数のカラムに並べるデスクトップアプリです。シンプルな画面構成で情報密度を高め、用途別のデッキを複数のウィンドウで同時に閲覧・管理できます。デッキごとにメインアカウントを選び、同じデッキに複数のアカウントのタイムラインを並べられます。本アプリはX Corp.が提供・公認する製品ではありません。",
   "license": "MIT",
   "homepage": "https://github.com/htanaka1234/TimelineDeck",

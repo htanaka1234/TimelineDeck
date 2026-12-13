@@ -1127,6 +1127,7 @@ function App({ boot }: { boot: Boot }) {
                 avatar: 'user',
                 handle: demo.handle,
                 minutes: 0,
+                isReply: !!panel.reply,
                 stats: [0, 0, 0],
                 body,
                 image,
