@@ -127,6 +127,10 @@ strong {
 .app.maximized {
   background: var(--bg);
 }
+.app:is(.maximized, [data-drag-caption]) :is(.topbar, .reveal-tools) {
+  -webkit-app-region: no-drag;
+  user-select: none;
+}
 .app.drawer-open {
   --rail: var(--drawer);
 }
@@ -274,10 +278,6 @@ aside button > span:not(.badge) {
 }
 .snooze {
   padding: 10px 0;
-}
-.snooze summary {
-  cursor: pointer;
-  font-weight: 600;
 }
 .snooze .hint {
   font-size: 13px;
@@ -768,30 +768,18 @@ kbd {
   height: 30px;
   width: 30px;
 }
-.col-head:has(.auto-status, .refresh-status) {
+.col-head:has(.auto-status) {
   gap: 6px;
   padding-inline: 9px 6px;
-}
-.refresh-status {
-  display: inline-flex;
-  flex: none;
-  color: var(--muted);
 }
 .auto-status {
   display: inline-flex;
   align-items: center;
   flex: none;
-  gap: 4px;
-  white-space: nowrap;
+  gap: 2px;
+  color: var(--muted);
   font-size: 11px;
   font-weight: 600;
-  color: var(--sub);
-  padding: 3px 6px;
-  background: var(--control);
-  border-radius: 6px;
-}
-.auto-status[data-state='running'] {
-  color: var(--green);
 }
 .demo-column {
   position: relative;
@@ -1194,13 +1182,6 @@ input.short {
 }
 input[type='checkbox'] {
   accent-color: var(--accent);
-}
-.visibility-state {
-  margin-left: auto;
-  white-space: nowrap;
-}
-.visibility-state:has(+ input:checked) {
-  color: var(--accent);
 }
 input[role='switch'] {
   appearance: none;

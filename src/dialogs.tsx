@@ -356,7 +356,7 @@ export function Setup({
       )}
       <ProfileFields value={p} set={setP} />
       <h3>{t('新しいカラムの既定値', 'New column defaults')}</h3>
-      <DisplayFields value={d} set={setD} />
+      <DisplayFields value={d} set={setD} defaults />
     </Modal>
   )
 }

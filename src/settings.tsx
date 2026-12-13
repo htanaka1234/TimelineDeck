@@ -140,6 +140,32 @@ function Addons({ profiles }: { profiles: Profile[] }) {
     </>
   )
 }
+function SnoozeTopics({ value, set }: { value: Topic[]; set: (topics: Topic[]) => void }) {
+  const t = useText()
+  return (
+    <div className="snooze">
+      <p className="hint">
+        {t(
+          'ホームの「おすすめ」で、選んだトピックのスヌーズが切れるたびに再設定します。Xのアカウント全体に反映されます。チェックを外すと次回から再設定しません。',
+          'Renew snoozes on the Home For you tab when they expire. This affects your whole X account. Uncheck to stop future renewals.',
+        )}
+      </p>
+      <div className="topics">
+        {(Object.keys(snoozeTopics) as Topic[]).map((id) => (
+          <label key={id}>
+            <input
+              type="checkbox"
+              checked={value.includes(id)}
+              onChange={(e) => set(e.target.checked ? [...value, id] : value.filter((topic) => topic !== id))}
+            />
+            {t(snoozeTopics[id][0], snoozeTopics[id][1])}
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function Settings({
   state,
   setState,
@@ -164,11 +190,8 @@ export function Settings({
   const [edit, setEdit] = useState<Profile>()
   const [deleting, setDeleting] = useState(false)
   const [display, setDisplay] = useState(state.prefs.defaults)
-  const [interval, setInterval] = useState(String(state.prefs.interval))
   const [idleMinutes, setIdleMinutes] = useState(String(state.prefs.idleMinutes))
   const [update, setUpdate] = useState('')
-  const [snoozeAccount, setSnoozeAccount] = useState(state.primary)
-  const selected = state.profiles.find((profile) => profile.id === snoozeAccount) ?? state.profiles[0]
   const p = state.prefs
   const pref = (patch: Partial<Preferences>) => setState((s) => ({ ...s, prefs: { ...s.prefs, ...patch } }))
   const tabs = [
@@ -259,82 +282,6 @@ export function Settings({
                 onBlur={() => setIdleMinutes(String(p.idleMinutes))}
               />
             </label>
-            <h3>{t('ホーム', 'Home')}</h3>
-            <Switch
-              label={t('ホームの新着を自動で表示', 'Load new home posts automatically')}
-              checked={p.auto}
-              change={(auto) => pref({ auto })}
-              detail={t(
-                '先頭でのみ動作します。入力中や検索中は停止します。',
-                'Only at the top. Pauses while typing or searching.',
-              )}
-            />
-            <label className="line">
-              {t('更新間隔（秒）', 'Interval (seconds)')}
-              <input
-                type="number"
-                id="home-interval"
-                min={5}
-                max={3600}
-                disabled={!p.auto}
-                value={interval}
-                onChange={(e) => {
-                  setInterval(e.target.value)
-                  if (e.target.value && e.target.validity.valid) pref({ interval: +e.target.value })
-                }}
-                onBlur={() => setInterval(String(p.interval))}
-              />
-            </label>
-            <details className="snooze">
-              <summary>{t('スヌーズするトピック', 'Snoozed topics')}</summary>
-              {selected ? (
-                <>
-                  <p className="hint">
-                    {t(
-                      'ホームの「おすすめ」で、選択したトピックのスヌーズが切れるたびに再設定します。Xのアカウント全体に反映されます。チェックを外すと次回から再設定しません。',
-                      'When a snooze expires, renew it on the Home For you tab. This affects your entire X account. Uncheck to stop future renewals.',
-                    )}
-                  </p>
-                  <label className="line">
-                    {t('アカウント', 'Account')}
-                    <select value={selected.id} onChange={(e) => setSnoozeAccount(e.target.value)}>
-                      {state.profiles.map((profile) => (
-                        <option value={profile.id} key={profile.id}>
-                          {profile.name}
-                          {profile.handle && profile.name !== '@' + profile.handle && ' @' + profile.handle}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="topics">
-                    {(Object.keys(snoozeTopics) as Topic[]).map((id) => (
-                      <label key={id}>
-                        <input
-                          type="checkbox"
-                          checked={selected.snoozedTopics?.includes(id) ?? false}
-                          onChange={(e) => {
-                            const checked = e.target.checked
-                            setState((s) => ({
-                              ...s,
-                              profiles: s.profiles.map((profile) => {
-                                if (profile.id !== selected.id) return profile
-                                const topics = new Set(profile.snoozedTopics)
-                                if (checked) topics.add(id)
-                                else topics.delete(id)
-                                return { ...profile, snoozedTopics: [...topics] }
-                              }),
-                            }))
-                          }}
-                        />
-                        {t(snoozeTopics[id][0], snoozeTopics[id][1])}
-                      </label>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <p className="hint">{t('X にログインすると設定できます。', 'Sign in to X to choose topics.')}</p>
-              )}
-            </details>
             <h3>{t('投稿', 'Posting')}</h3>
             <Switch
               label={t('投稿画面を事前に読み込む', 'Preload composer')}
@@ -441,7 +388,6 @@ export function Settings({
               change={(widePostText) => pref({ widePostText })}
             />
             <Switch
-              visibility
               label={t('画像と動画の拡大', 'Enlarge photos and videos')}
               detail={t(
                 '拡大ボタンを表示し、X で画像や全画面動画を開くとカラムを広げます。',
@@ -452,14 +398,12 @@ export function Settings({
             />
             {p.mediaViewer && (
               <Switch
-                visibility
                 label={t('拡大時の保存ボタン（画像、動画、フレーム）', 'Save buttons in the media viewer')}
                 checked={p.download}
                 change={(download) => pref({ download })}
               />
             )}
             <Switch
-              visibility
               label={t('投稿時刻の横の検索ボタン（直前のポストとリポスト）', 'Earlier posts and reposts button')}
               checked={p.prior}
               change={(prior) => pref({ prior })}
@@ -476,11 +420,41 @@ export function Settings({
             {!validDisplay(display) && (
               <small className="error">
                 {t(
-                  '幅は自動または 300〜1600、間隔は 0〜1440 で指定してください。',
-                  'Width must be auto or 300–1600 and interval 0–1440.',
+                  '幅は自動または 300〜1600 px、間隔は 0 または 5〜86400 秒で指定してください。',
+                  'Use auto or 300–1600 px for width and 0 or 5–86400 seconds for the interval.',
                 )}
               </small>
             )}
+            <h3>{t('スヌーズするトピックの既定値', 'Default snoozed topics')}</h3>
+            <SnoozeTopics
+              value={p.defaultSnoozedTopics}
+              set={(defaultSnoozedTopics) => pref({ defaultSnoozedTopics })}
+            />
+            <div className="line">
+              <small>
+                {t(
+                  '新規アカウントに使います。全アカウントに適用すると個別設定を上書きします。',
+                  'Used for new accounts. Applying to all overwrites individual selections.',
+                )}
+              </small>
+              <button
+                type="button"
+                className="secondary"
+                disabled={!state.profiles.length}
+                onClick={() => {
+                  setState((s) => ({
+                    ...s,
+                    profiles: s.profiles.map((profile) => ({
+                      ...profile,
+                      snoozedTopics: [...s.prefs.defaultSnoozedTopics],
+                    })),
+                  }))
+                  notify(t('全アカウントに適用しました', 'Applied to all accounts'))
+                }}
+              >
+                {t('全アカウントに適用', 'Apply to all accounts')}
+              </button>
+            </div>
           </>
         )}
         {page === 2 &&
@@ -517,6 +491,11 @@ export function Settings({
               ) : (
                 <>
                   <ProfileFields value={edit} set={setEdit} />
+                  <h3>{t('スヌーズするトピック', 'Snoozed topics')}</h3>
+                  <SnoozeTopics
+                    value={edit.snoozedTopics ?? []}
+                    set={(snoozedTopics) => setEdit({ ...edit, snoozedTopics })}
+                  />
                   <div className="line">
                     <button className="link danger-text" onClick={() => setDeleting(true)}>
                       {t('アカウントを削除', 'Remove account')}

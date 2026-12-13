@@ -201,13 +201,26 @@ export class Views {
   private find(wc: WebContents) {
     return [...this.panes.values()].find((p) => p.view.webContents === wc)
   }
+  private clearMenuGuard?: () => void
   private guardMenuDismissal(menu: Menu, owner: BrowserWindow) {
-    // The click can land on the shell, a different X column or a separate panel.
+    this.clearMenuGuard?.()
+    // Windows can close the native popup first and dispatch the same press
+    // to a WebContentsView several event loop turns later.
     const targets = webContents.getAllWebContents()
     let closed = false
     let pressed = false
-    function clear() {
-      for (const wc of targets) if (!wc.isDestroyed()) wc.off('before-mouse-event', intercept)
+    let timeout: NodeJS.Timeout | undefined
+    const clear = () => {
+      clearTimeout(timeout)
+      for (const wc of targets) {
+        if (wc.isDestroyed()) continue
+        wc.off('before-mouse-event', intercept)
+        wc.off('before-input-event', keyboard)
+      }
+      if (this.clearMenuGuard === clear) this.clearMenuGuard = undefined
+    }
+    function keyboard(_: Electron.Event, input: Electron.Input) {
+      if (closed || input.key === 'Escape') clear()
     }
     function intercept(event: Electron.Event, mouse: Electron.MouseInputEvent) {
       if (mouse.button !== 'left') return
@@ -215,19 +228,23 @@ export class Views {
         if (pressed) return clear() // The previous release was outside the window.
         event.preventDefault()
         pressed = true
+        clearTimeout(timeout)
         if (!closed) menu.closePopup(owner)
       } else if (mouse.type === 'mouseUp') {
-        if (pressed) event.preventDefault()
+        // The popup may have consumed the down event itself.
+        event.preventDefault()
         clear()
       }
     }
-    for (const wc of targets) wc.on('before-mouse-event', intercept)
+    this.clearMenuGuard = clear
+    for (const wc of targets) {
+      wc.on('before-mouse-event', intercept)
+      wc.on('before-input-event', keyboard)
+    }
     menu.once('menu-will-close', () => {
       closed = true
-      // Windows can repost the dismissing press just after the native menu closes.
-      setImmediate(() => {
-        if (!pressed) clear()
-      })
+      // Bound the guard if dismissal was via Escape or outside the app.
+      if (!pressed && this.clearMenuGuard === clear) timeout = setTimeout(clear, 350)
     })
   }
   postMenu(target: PostMenuTarget, pane?: Pane) {
@@ -276,7 +293,15 @@ export class Views {
     openItem(en ? 'Open link in browser' : 'リンクをブラウザで開く', target.link)
     openItem(en ? 'Open image in browser' : '画像をブラウザで開く', target.image)
     if (!items.length) return
-    const menu = Menu.buildFromTemplate(items)
+    const menu = Menu.buildFromTemplate(
+      items.map((item) => ({
+        ...item,
+        click: (...args) => {
+          this.clearMenuGuard?.()
+          item.click?.(...args)
+        },
+      })),
+    )
     const owner = pane?.owner ?? this.win
     menu.once('menu-will-show', () => this.guardMenuDismissal(menu, owner))
     if (owner === this.win) {
@@ -600,28 +625,26 @@ export class Views {
   private refreshTick(p: Pane, state: string) {
     if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || p.refresh || this.updatesPaused) return
     const { url, display, profile } = p.spec
-    const { prefs } = this.layout
-    const home = prefs.auto && new URL(url).pathname === '/home' ? prefs.interval : 0
-    const interval = display.minutes * 60
+    const interval = display.refreshSeconds
     const now = Date.now()
     const wc = p.view.webContents
     const active =
-      state !== 'paused' &&
+      (state === 'ready' || state === 'notice') &&
       !this.busy() &&
       !this.pending.has(p.spec.key) &&
       !p.pointed &&
       !p.viewer &&
       !p.spec.expanded &&
       atBase(wc.getURL(), url)
-    p.clock.start(home, interval, active, now)
-    if (!home && !interval) return
+    p.clock.start(interval, active, now)
+    if (!interval) return
     const bucket = profile + '/' + p.operation
     let demand = 0
     for (const other of this.panes.values()) {
       if (other.spec.profile === profile && other.operation === p.operation) demand += other.clock.demand
     }
     const { factor, wait } = this.limits.pace(bucket, demand, now)
-    const { timer, run } = p.clock.update(factor, wait, state === 'notice', () =>
+    const { timer, run } = p.clock.update(factor, wait, state === 'notice' || state === 'pending', () =>
       this.limits.take(bucket, wc.id, now),
     )
     const encoded = JSON.stringify(timer)
@@ -630,7 +653,7 @@ export class Views {
       this.report(p, 'timer', encoded)
     }
     if (!run) return
-    if (followsTimeline(url, display.minutes, prefs.auto))
+    if (followsTimeline(url, interval))
       wc.send('command', p.missedUpdates === 1 ? 'retry-timeline' : 'refresh-timeline')
     else this.command(p.spec.key, 'reload')
   }
@@ -639,7 +662,7 @@ export class Views {
     const wc = p.view.webContents
     return (
       spec.mode === 'column' &&
-      followsTimeline(spec.url, spec.display.minutes, !!this.layout?.prefs.auto) &&
+      followsTimeline(spec.url, spec.display.refreshSeconds) &&
       !this.limits.exhausted(spec.profile + '/' + p.operation, Date.now()) &&
       this.panes.get(spec.key) === p &&
       !this.pending.has(spec.key) &&
@@ -772,7 +795,7 @@ export class Views {
       return
     clearTimeout(next.timeout)
     if (old.pointed || old.nativeHover) return
-    if (next.recovery && (this.busy() || !old.host.getVisible() || !old.spec.display.minutes))
+    if (next.recovery && (this.busy() || !old.host.getVisible() || !old.spec.display.refreshSeconds))
       return this.cancelReload(key)
     // The guest's mouseenter IPC can arrive just after its replacement
     // reports ready. Recheck after that handoff before swapping any column.
@@ -836,7 +859,7 @@ export class Views {
         p.viewer ||
         p.spec.expanded ||
         !p.host.getVisible() ||
-        (!p.spec.display.minutes && (!prefs.auto || new URL(p.spec.url).pathname !== '/home'))
+        !p.spec.display.refreshSeconds
       )
         p.clock.pause()
       const { box, ...spec } = p.spec
@@ -917,6 +940,10 @@ export class Views {
       const show = !pane.spec.box && !!spec.box
       if (pane.refresh && (pane.spec.box?.width !== spec.box?.width || pane.spec.box?.height !== spec.box?.height))
         this.stopRefresh(pane)
+      if (pane.spec.display.refreshSeconds !== spec.display.refreshSeconds) {
+        pane.clock = new RefreshClock()
+        pane.lastTimer = undefined
+      }
       pane.spec = spec
       if (spec.expanded) this.cancelReload(spec.key)
       this.position(pane)

@@ -14,14 +14,43 @@ export function importPreviousSettings(file: string, appData: string) {
   writeSettings(file, state, storage)
 }
 
+function legacySeconds(minutes: number) {
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) throw Error('Invalid refresh interval')
+  return minutes * 60
+}
+
 // The location of deck.json is independent of both Electron paths.
 export function readSettings(file: string, fallback: StoragePaths) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
   if (raw?.prefs && typeof raw.prefs === 'object') {
-    const { zoomImage, zoomVideo, overlay, ...prefs } = raw.prefs
+    const { zoomImage, zoomVideo, overlay, auto, interval, ...prefs } = raw.prefs
     if (!('mediaViewer' in prefs) && [zoomImage, zoomVideo, overlay].every((v) => typeof v === 'boolean'))
       prefs.mediaViewer = zoomImage || zoomVideo || overlay || prefs.download
-    raw.prefs = { alwaysOnTop: false, widePostText: true, idleMinutes: initialPrefs.idleMinutes, ...prefs }
+    if (prefs.defaults && !('refreshSeconds' in prefs.defaults)) {
+      if (typeof auto !== 'boolean' || !Number.isInteger(interval) || interval < 5 || interval > 3600)
+        throw Error('Invalid home refresh settings')
+      const { minutes, ...display } = prefs.defaults
+      prefs.defaults = {
+        ...display,
+        refreshSeconds: legacySeconds(minutes) || initialPrefs.defaults.refreshSeconds,
+      }
+      for (const deck of raw.decks) {
+        for (const column of deck.columns) {
+          const seconds = legacySeconds(column.minutes)
+          // Home used two independent timers. Keep the shorter active interval.
+          column.refreshSeconds =
+            auto && new URL(column.url).pathname === '/home' ? Math.min(interval, seconds || interval) : seconds
+          delete column.minutes
+        }
+      }
+    }
+    raw.prefs = {
+      alwaysOnTop: false,
+      widePostText: true,
+      idleMinutes: initialPrefs.idleMinutes,
+      defaultSnoozedTopics: [],
+      ...prefs,
+    }
   }
   if (!validState(raw)) throw Error('Invalid TimelineDeck settings')
   const { storage, ...state } = raw

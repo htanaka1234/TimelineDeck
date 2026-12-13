@@ -108,7 +108,17 @@ try {
     await column.locator('.head-actions button:last-child').click()
   }
   const toggle = (name, on) => panelSwitch(app, name, on)
-  const states = async () => (await panelWindow(app)).locator('dialog .visibility-state').allTextContents()
+  const states = async () => {
+    const dialog = (await panelWindow(app)).locator('dialog')
+    assert.equal(
+      await dialog
+        .locator('label')
+        .getByText(/^(表示|非表示|Shown|Hidden)$/)
+        .count(),
+      0,
+    )
+    return dialog.getByRole('switch').evaluateAll((inputs) => inputs.map((el) => el.checked))
+  }
   await page.mouse.move(400, 300)
   await page.waitForSelector('.app.quiet')
   await snap('quiet')
@@ -412,7 +422,7 @@ try {
     await toggle('X のサイドバー', on)
     await toggle('ホームの投稿ボックス', on)
     await toggle('X のページヘッダー', !on)
-    assert.deepEqual(await states(), on ? ['表示', '表示', '非表示'] : ['非表示', '非表示', '表示'])
+    assert.deepEqual(await states(), [on, on, !on])
     await panelClick(app, '適用')
     assert.equal(await home.locator('.demo-sidebar').isVisible(), on)
     assert.equal(await home.locator('.inline-compose').isVisible(), on)
@@ -452,7 +462,7 @@ try {
     await toggle('拡大時の保存ボタン', on)
     await toggle('投稿時刻の横の検索ボタン', on)
     if (!on) await toggle('画像と動画の拡大', false)
-    assert.deepEqual((await states()).slice(0, on ? 3 : 2), Array(on ? 3 : 2).fill(on ? '表示' : '非表示'))
+    assert.deepEqual((await states()).slice(on ? -6 : -5, -3), Array(on ? 3 : 2).fill(on))
     await panelClick(app, '閉じる')
     assert.equal(await home.locator('.demo-prior').first().isVisible(), on)
     assert.equal(await home.locator('.demo-enlarge').first().isVisible(), on)
@@ -463,7 +473,7 @@ try {
     )
     await panelClick(app, '閉じる')
   }
-  console.log('Demo visibility switches and state labels passed')
+  console.log('Demo visibility switches work without redundant state labels')
   await page.keyboard.press('F9')
   async function dragToBoundary(from, slot, cancel = false) {
     await showTitleBar(columns.nth(from))
@@ -601,11 +611,13 @@ try {
   await settings.locator('#post-size').fill('22')
   await panelClick(app, 'リセット')
   await settings.locator('#post-size').fill('18')
+  assert.equal(await settings.locator('#refresh-seconds').inputValue(), '60')
+  await settings.locator('#refresh-seconds').fill('47')
   await snap('settings')
   await toggle('X のサイドバー', true)
   await toggle('X のページヘッダー', false)
   await settings.locator('dialog select').last().selectOption('en')
-  assert.deepEqual((await states()).slice(-3), ['Shown', 'Hidden', 'Hidden'])
+  assert.deepEqual((await states()).slice(-3), [true, false, false])
   await panelClick(app, 'Close')
   assert.equal(
     await home
@@ -627,6 +639,7 @@ try {
   assert.equal(await columns.last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await home.locator('.demo-sidebar').isVisible(), false)
   await edit(columns.last())
+  assert.equal(await (await panelWindow(app, 'edit')).locator('#refresh-seconds').inputValue(), '47')
   await panelClick(app, 'Remove column')
   await panelClick(app, 'Remove')
   assert.equal((await titles()).at(-1), '静岡')
@@ -665,6 +678,8 @@ assert.equal(saved.prefs.language, 'en')
 assert.equal(saved.prefs.pinToolbar, true)
 assert.equal(saved.prefs.alwaysOnTop, true)
 assert.equal(saved.prefs.fontSize, 18)
+assert.equal(saved.prefs.defaults.refreshSeconds, 47)
+assert.equal(saved.decks[0].columns[0].refreshSeconds, 60)
 const again = await launch()
 try {
   assert.deepEqual(
@@ -709,15 +724,46 @@ try {
     await checkTitle(true)
     await again.click('Restore window')
     await checkTitle(false)
+    assert.deepEqual(
+      await again.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds()),
+      bounds,
+    )
+    await again.click('Maximize')
+    await checkTitle(true)
     console.log('Maximize, reload and restore keep the button and title bar opacity in sync')
   }
 } finally {
   await again.app.close()
 }
 
-// Windows may report a zero-sized normal rect when the first bounds
-// already fill the work area. A second launch must still retain the fit.
 const placementFile = path.join(dir, 'window.json')
+if (process.platform === 'win32') {
+  assert.deepEqual(JSON.parse(await readFile(placementFile, 'utf8')), { ...bounds, maximized: true })
+  const restored = await launch()
+  try {
+    const { page, app, click } = restored
+    const placement = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getBounds())
+    await page.waitForSelector('.app.maximized')
+    await click('Restore window')
+    await page.waitForSelector('.app:not(.maximized)')
+    assert.deepEqual(await placement(), bounds)
+    await click('Maximize')
+    await page.waitForSelector('.app.maximized')
+    await page.mouse.move(120, 22)
+    await page.mouse.down()
+    await page.mouse.move(190, 98)
+    await page.waitForSelector('.app:not(.maximized)')
+    await page.mouse.up()
+    const moved = await placement()
+    assert.deepEqual([moved.width, moved.height], [bounds.width, bounds.height])
+    assert.notDeepEqual([moved.x, moved.y], [bounds.x, bounds.y])
+    console.log('Maximized restart, button restore and caption drag preserved the normal window size')
+  } finally {
+    await restored.app.close()
+  }
+}
+
+// A legacy placement may contain only a work-area-sized rectangle.
 await writeFile(placementFile, JSON.stringify({ x: -80000, y: 72600, width: 20000, height: 30000 }))
 const resized = await launch()
 let fitted
@@ -733,7 +779,10 @@ try {
   await resized.app.close()
 }
 const { maximized: wasMaximized, ...storedFit } = JSON.parse(await readFile(placementFile, 'utf8'))
-assert.deepEqual(storedFit, fitted)
+if (process.platform === 'win32') {
+  assert.equal(wasMaximized, true)
+  assert.ok(storedFit.width < fitted.width && storedFit.height < fitted.height)
+} else assert.deepEqual(storedFit, fitted)
 const smaller = await launch()
 let adjusted
 try {

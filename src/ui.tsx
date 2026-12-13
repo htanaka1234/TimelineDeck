@@ -17,6 +17,7 @@ import {
   Minus,
   Minimize2,
   Pause,
+  Play,
   Pin,
   Plus,
   RefreshCw,
@@ -337,6 +338,33 @@ function App({ boot }: { boot: Boot }) {
   function pointAtToolbar(e: React.PointerEvent) {
     if (e.buttons || e.pointerType === 'touch' || drag || scrollX.current?.dragging) return
     hoverToolbar()
+  }
+  // A native drag on a transparent maximized window moves the whole
+  // work-area rectangle. Capture on the shell so revealing the toolbar
+  // and restoring the window cannot interrupt the drag.
+  function dragMaximized(e: React.PointerEvent<HTMLDivElement>) {
+    if (!maximized || !info.win || e.button !== 0 || !e.isPrimary) return
+    const target = e.target as Element
+    if (!target.closest('.topbar, .reveal-tools') || target.closest('button, .searchbox')) return
+    e.preventDefault()
+    const shell = e.currentTarget
+    const fraction = e.clientX / window.innerWidth
+    const offset = e.clientY
+    let moved = false
+    function move(event: PointerEvent) {
+      if (event.pointerId !== e.pointerId) return
+      if (!moved && Math.hypot(event.screenX - e.screenX, event.screenY - e.screenY) < 4) return
+      moved = true
+      window.deck.dragCaption(event.screenX, event.screenY, fraction, offset)
+    }
+    function end() {
+      shell.removeEventListener('pointermove', move)
+      delete shell.dataset.dragCaption
+    }
+    shell.dataset.dragCaption = ''
+    shell.setPointerCapture(e.pointerId)
+    shell.addEventListener('pointermove', move)
+    shell.addEventListener('lostpointercapture', end, { once: true })
   }
   const reveal = useCallback(() => {
     holdToolbar()
@@ -1186,17 +1214,27 @@ function App({ boot }: { boot: Boot }) {
       enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
     const away = !atBase(currentUrl, columnUrl(c, account(state, c.profile)))
-    const base = c.minutes ? c.minutes * 60 : c.kind === 'home' && prefs.auto ? prefs.interval : 0
+    const base = c.refreshSeconds
     const timer = p.timer?.base === base ? p.timer : undefined
-    // After the shell reloads, an existing X view can still be running
-    // without sending another status change. Its active clock is authoritative.
-    const homeStatus = p.auto && p.auto !== 'off' ? p.auto : !away && timer && !timer.paused ? 'running' : 'away'
-    const status = !prefs.auto ? 'off' : enlarged ? 'media' : idle ? 'idle' : timer?.wait ? 'limit' : homeStatus
-    const autoLabel = t('自動取得', 'Auto refresh') + (prefs.auto ? ' ON' : ' OFF')
+    // A live guest may outlast a shell reload and not repeat its last status.
+    const reported = p.auto && p.auto !== 'off' ? p.auto : timer && !timer.paused ? 'running' : 'busy'
+    const status = !base
+      ? 'off'
+      : enlarged
+        ? 'media'
+        : idle
+          ? 'idle'
+          : timer?.wait
+            ? 'limit'
+            : away
+              ? 'away'
+              : reported
+    const autoLabel = t('自動更新', 'Auto refresh') + (base ? ' ON' : ' OFF')
+    const enableSeconds = prefs.defaults.refreshSeconds || defaults.refreshSeconds
     const interval = timer?.interval ?? base
     const timed = !offline && !enlarged && interval > 0 && !p.error
     const remaining = timer?.remaining ?? interval
-    const paused = idle || (timer?.paused ?? (!c.minutes && status !== 'running'))
+    const paused = status !== 'running' || !!timer?.paused
     const seconds = timer?.wait || remaining
     const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
     const idleLabel = t(
@@ -1219,14 +1257,14 @@ function App({ boot }: { boot: Boot }) {
     const statusLabel: Record<string, string> = {
       idle: idleLabel,
       limit: reloadLabel,
-      running: interval > base ? reloadLabel : t('自動取得中', 'Checking for new posts'),
+      running: reloadLabel,
       media: t('メディアを閉じると再開', 'Resumes after closing media'),
       hover: t('ポインターを外すと新着を表示', 'Move the pointer away to show new posts'),
       edit: t('編集中のため停止', 'Paused while editing'),
       scroll: t('先頭に戻ると再開', 'Return to top to resume'),
       busy: t('操作中のため停止', 'Paused while busy'),
-      away: t('ホーム以外を表示中', 'Away from home'),
-      off: t('設定の「全般」で有効にできます', 'Enable in General settings'),
+      away: t('元のページに戻ると再開', 'Return to the original page to resume'),
+      off: t('カラム設定で自動更新間隔を指定できます', 'Set the interval in column settings'),
     }
     return (
       <section
@@ -1303,36 +1341,36 @@ function App({ boot }: { boot: Boot }) {
           >
             {title(c)}
           </button>
-          {c.kind === 'home' && !offline && (
+          {!offline && (
             <span
               className="auto-status"
               data-state={status}
-              role="status"
+              role="img"
               aria-label={autoLabel + ' · ' + statusLabel[status]}
-              title={statusLabel[status]}
+              title={autoLabel + ' · ' + statusLabel[status]}
             >
-              {status === 'hover' ? (
-                <Timer size={13} aria-hidden="true" />
+              {paused ? (
+                <Pause size={14} fill="currentColor" aria-hidden="true" />
               ) : (
-                status !== 'running' && <Pause size={12} fill="currentColor" aria-hidden="true" />
+                <Timer size={15} aria-hidden="true" />
               )}
-              {autoLabel}
-            </span>
-          )}
-          {!offline && c.minutes > 0 && (
-            <span className="refresh-status" role="img" aria-label={reloadLabel} title={reloadLabel}>
-              {idle ? <Pause size={15} /> : <Timer size={15} />}
+              {!base && 'OFF'}
             </span>
           )}
           {state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
           <div className="head-actions">
-            {!offline && !c.minutes && c.kind !== 'home' && incrementalTimeline(c.url) && (
+            {!offline && !base && (
               <IconButton
-                icon={Pause}
+                icon={Play}
                 size={15}
-                label={t('定期更新 OFF · 1 分ごとに更新する', 'Periodic refresh off · Enable every minute')}
+                label={t(
+                  `自動更新を開始（${enableSeconds} 秒ごと）`,
+                  `Enable auto refresh every ${enableSeconds} seconds`,
+                )}
                 onClick={() =>
-                  update((cols) => cols.map((item) => (item.id === c.id ? { ...item, minutes: 1 } : item)))
+                  update((cols) =>
+                    cols.map((item) => (item.id === c.id ? { ...item, refreshSeconds: enableSeconds } : item)),
+                  )
                 }
               />
             )}
@@ -1431,6 +1469,13 @@ function App({ boot }: { boot: Boot }) {
           toolbar ? 'tools-open' : 'quiet',
         ].join(' ')}
         data-scroll-x={scrolling || undefined}
+        onPointerDown={dragMaximized}
+        onDoubleClick={(e) => {
+          // Pointer capture on the shell can retarget a double click.
+          const target = document.elementFromPoint(e.clientX, e.clientY)
+          if (maximized && target?.closest('.topbar, .reveal-tools') && !target.closest('button, .searchbox'))
+            void window.deck.tools('maximize')
+        }}
         onPointerMoveCapture={(e) => {
           // The edge trigger disappears on reveal and may never receive a leave.
           if (overToolbar.current && !(e.target as Element).closest('.topbar, .reveal-tools')) hideLater()

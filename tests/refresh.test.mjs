@@ -53,7 +53,7 @@ test('pacing scales actual sends as well as countdowns and leaves the configured
       [a, 60],
       [b, 120],
     ]) {
-      clock.start(0, period, true, start + i * 1000)
+      clock.start(period, true, start + i * 1000)
       const { run, timer } = clock.update(1.5, 0, false, () => true)
       assert.equal(timer.interval, period * 1.5)
       if (run) sent.push([period, i])

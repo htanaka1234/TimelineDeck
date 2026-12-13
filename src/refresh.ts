@@ -116,49 +116,37 @@ export class RateLimits {
   }
 }
 
-// The renderer reports whether the user is reading. The main process owns both
-// clocks so simultaneous columns must draw from the same account budget.
+// Each column has a single clock. The main process shares the account budget.
 export type RefreshTimer = { base: number; interval: number; remaining: number; paused: boolean; wait: number }
 export class RefreshClock {
-  private home = 0
-  private periodic = 0
-  private homeElapsed = 0
-  private periodicElapsed = 0
+  private base = 0
+  private elapsed = 0
   private last = 0
   active = false
   get demand() {
-    return this.active ? (this.home ? 1 / this.home : 0) + (this.periodic ? 1 / this.periodic : 0) : 0
+    return this.active ? 1 / this.base : 0
   }
-  start(home: number, periodic: number, active: boolean, now: number) {
+  start(seconds: number, active: boolean, now: number) {
     const step = this.last ? Math.max(0, Math.min(5, (now - this.last) / 1000)) : 1
     this.last = now
-    if (this.home !== home) this.homeElapsed = 0
-    if (this.periodic !== periodic) this.periodicElapsed = 0
-    this.home = home
-    this.periodic = periodic
-    this.active = active
-    this.homeElapsed += step
-    if (active) this.periodicElapsed += step
+    if (this.base !== seconds) this.elapsed = 0
+    this.base = seconds
+    this.active = active && seconds > 0
+    if (this.active) this.elapsed += step
   }
   pause() {
     this.active = false
     this.last = 0
   }
   update(factor: number, wait: number, notice: boolean, permit: () => boolean) {
-    const homeDue = this.home > 0 && this.homeElapsed >= this.home * factor
-    const periodicDue = this.periodic > 0 && this.periodicElapsed >= this.periodic * factor
-    const due = homeDue || periodicDue
-    const run = this.active && !wait && (due || (notice && factor === 1)) && permit()
-    if (run) {
-      if (homeDue) this.homeElapsed = 0
-      if (periodicDue) this.periodicElapsed = 0
-    }
-    const base = this.periodic || this.home
-    const elapsed = this.periodic ? this.periodicElapsed : this.homeElapsed
+    const base = this.base
+    const due = this.elapsed >= base * factor || (notice && factor === 1)
+    const run = this.active && !wait && due && permit()
+    if (run) this.elapsed = 0
     const timer: RefreshTimer = {
       base,
       interval: Math.ceil(base * factor),
-      remaining: Math.max(0, Math.ceil(base * factor - elapsed)),
+      remaining: due && !run ? 0 : Math.max(0, Math.ceil(base * factor - this.elapsed)),
       paused: !this.active || !!wait || (due && !run),
       wait,
     }

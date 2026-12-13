@@ -67,6 +67,55 @@ test('legacy media options migrate without turning on always-on-top or losing sa
   }
 })
 
+test('legacy refresh clocks migrate once, retaining disabled columns and the faster Home timer', () => {
+  const dir = fs.mkdtempSync(path.resolve('.test-legacy-'))
+  const file = path.join(dir, 'deck.json')
+  const paths = { profile: dir, session: dir }
+  try {
+    const old = structuredClone(initialState())
+    const { prefs } = old
+    delete prefs.defaultSnoozedTopics
+    prefs.auto = true
+    prefs.interval = 85
+    const columns = old.decks[0].columns
+    for (const display of [prefs.defaults, ...columns]) {
+      delete display.refreshSeconds
+      display.minutes = 0
+    }
+    columns[2].minutes = 7
+    function load() {
+      fs.writeFileSync(file, JSON.stringify(old))
+      return readSettings(file, paths).state
+    }
+    const migrated = load()
+    assert.equal(migrated.prefs.defaults.refreshSeconds, 60)
+    assert.deepEqual(migrated.prefs.defaultSnoozedTopics, [])
+    assert.deepEqual(
+      migrated.decks[0].columns.map((c) => c.refreshSeconds),
+      [85, 0, 420, 0],
+    )
+    assert.ok(!('auto' in migrated.prefs) && !('interval' in migrated.prefs))
+    assert.ok(migrated.decks[0].columns.every((c) => !('minutes' in c)))
+    writeSettings(file, migrated, paths)
+    assert.deepEqual(readSettings(file, paths).state, migrated)
+    columns[0].minutes = 1
+    prefs.defaults.minutes = 3
+    assert.equal(load().decks[0].columns[0].refreshSeconds, 60)
+    assert.equal(load().prefs.defaults.refreshSeconds, 180)
+    prefs.auto = false
+    columns[0].minutes = 0
+    assert.equal(load().decks[0].columns[0].refreshSeconds, 0)
+    columns[0].minutes = '1'
+    assert.throws(load, /Invalid/)
+    for (const seconds of [1, 4, 86401, 5.5, null, '60']) {
+      migrated.decks[0].columns[0].refreshSeconds = seconds
+      assert.throws(() => writeSettings(file, migrated, paths), /Invalid/)
+    }
+  } finally {
+    fs.unlinkSync(file)
+    fs.rmdirSync(dir)
+  }
+})
 test('old preferences default to 60 minutes, zero stays disabled, invalid idle intervals are rejected', () => {
   const dir = fs.mkdtempSync(path.resolve('.test-idle-'))
   const file = path.join(dir, 'deck.json')

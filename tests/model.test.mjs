@@ -41,15 +41,15 @@ test('X links and Windows shortcuts are normalized without accepting deceptive o
     assert.equal(xUrl(bad), '')
   }
 })
-test('home can follow from startup without a periodic timer, lists and latest searches use their own timers', () => {
-  assert.ok(followsTimeline('https://x.com/home', 0, true))
-  assert.ok(!followsTimeline('https://x.com/home', 0, false))
-  for (const url of ['https://x.com/i/lists/123', queryUrl('東京タワー', true)]) {
+test('home, lists and latest searches inherit the same seconds or an explicit zero', () => {
+  for (const url of ['https://x.com/home', 'https://x.com/i/lists/123', queryUrl('東京タワー', true)]) {
     const user = { id: id(), handle: 'one' }
-    assert.equal(makeColumn(user, 'url', defaults, url).minutes, 1)
-    assert.equal(makeColumn(user, 'url', { ...defaults, minutes: 7 }, url).minutes, 7)
-    assert.ok(followsTimeline(url, 1, false))
-    assert.ok(!followsTimeline(url, 0, true))
+    assert.equal(makeColumn(user, 'url', defaults, url).refreshSeconds, 60)
+    for (const seconds of [0, 37, 86400]) {
+      const column = makeColumn(user, 'url', { ...defaults, refreshSeconds: seconds }, url)
+      assert.equal(column.refreshSeconds, seconds)
+      assert.equal(followsTimeline(url, column.refreshSeconds), seconds > 0)
+    }
   }
   assert.ok(incrementalTimeline('https://x.com/i/lists/123/?s=20'))
   assert.ok(incrementalTimeline(queryUrl('東京タワー', true)))
@@ -107,7 +107,22 @@ test('initial setup replaces sample columns, self columns follow handles, remova
   clean.decks[0].columns[0].url = 'https://notx.com'
   assert.ok(!validState(clean))
 })
-test('reload pauses while reading, composing, searching or off the home page', () => {
+test('new accounts get their own copy of the current snooze defaults', () => {
+  const profile = { id: id(), handle: 'one', name: 'First', color: '#eca012', badge: '1' }
+  const before = register(initialState(), profile, defaults)
+  before.prefs.defaultSnoozedTopics = ['sports', 'ai']
+  const after = register(before, { ...profile, id: id() }, defaults)
+  assert.deepEqual(
+    after.profiles.map((p) => p.snoozedTopics),
+    [[], ['sports', 'ai']],
+  )
+  after.profiles[1].snoozedTopics.pop()
+  assert.deepEqual(after.prefs.defaultSnoozedTopics, ['sports', 'ai'])
+  for (const value of [['ai', 'ai'], ['bad'], null]) {
+    assert.ok(!validState({ ...after, prefs: { ...after.prefs, defaultSnoozedTopics: value } }))
+  }
+})
+test('reload pauses while reading, composing, searching or away from the column page', () => {
   assert.equal(reloadStatus(true, true, 0, false, false), 'running')
   assert.equal(reloadStatus(false, true, 0, false, false), 'off')
   assert.equal(reloadStatus(true, true, 9, false, false), 'scroll')

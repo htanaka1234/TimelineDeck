@@ -402,8 +402,9 @@ try {
       for (const type of ['mouseDown', 'mouseUp'])
         wc.sendInputEvent({ type, x: Math.round(x) + 5, y: Math.round(y) + 5, button: 'left', clickCount: 1 })
     }
-    // The native menu closes just before Chromium reposts the original click.
+    // Model a delayed Windows repost after the popup's event loop has unwound.
     globalThis.testMenu.emit('menu-will-close')
+    await new Promise((resolve) => setTimeout(resolve, 100))
     globalThis.outsideClick()
   })
   await page.waitForSelector('.app.quiet')
@@ -512,6 +513,12 @@ try {
   await initial.waitFor()
   await checkBadge()
   console.log('Sidebar shows a round account image or a round initial when unavailable')
+  // Use a short configured interval so this pause spans a full refresh cycle.
+  const field = async () => (await panelWindow(app, 'edit')).locator('#refresh-seconds')
+  await click('カラム設定')
+  assert.equal(await (await field()).inputValue(), '60')
+  await (await field()).fill('8')
+  await click('適用')
   // The pointer must stay off the captured Home frame when refresh resumes.
   await page.locator('.drawer-brand').hover()
   const fetchTimeline = () =>
@@ -641,18 +648,23 @@ try {
   await click('表示')
   await toggle('画像と動画の拡大', true)
   await toggle('投稿時刻の横の検索ボタン', true)
-  await click('全般')
-  await (await panelWindow(app, 'settings')).locator('#home-interval').fill('5')
-  await toggle('ホームの新着を自動で表示', false)
+  await (await panelWindow(app, 'settings')).locator('#refresh-seconds').fill('73')
   await click('閉じる')
+  await click('カラム設定')
+  assert.equal(await (await field()).inputValue(), '8')
+  await (await field()).fill('0')
+  await click('適用')
   const auto = page.locator('.auto-status').first()
-  assert.equal(await auto.textContent(), '自動取得 OFF')
+  assert.equal(await auto.textContent(), 'OFF')
   assert.equal(await auto.locator('svg').count(), 1)
-  await click('設定')
-  await click('全般')
-  await toggle('ホームの新着を自動で表示', true)
-  await click('閉じる')
-  assert.equal(await auto.textContent(), '自動取得 ON')
+  assert.equal(await progress.count(), 0)
+  await showTitleBar(page.locator('.column').first())
+  await page.getByRole('button', { name: '自動更新を開始（73 秒ごと）' }).click()
+  await click('カラム設定')
+  assert.equal(await (await field()).inputValue(), '73')
+  await (await field()).fill('5')
+  await click('適用')
+  assert.match(await auto.getAttribute('aria-label'), /^自動更新 ON/)
   await visible('home', '.deck-prior', true)
   await visible('home', '.deck-enlarge', true)
   await page.locator('.surface').evaluate((el) => {
@@ -662,6 +674,8 @@ try {
   })
   await until(() => guest('notifications', 'localStorage.getItem("fixture")==="1"'), 'Missing sibling column')
   await until(() => guest('home', 'innerWidth < 900'), 'Waiting for two columns')
+  assert.deepEqual(await page.locator('.reload-progress').evaluateAll((els) => els.map((el) => el.max)), [5, 73])
+  assert.equal(await page.locator('.auto-status').count(), 2)
   await testMedia(app, guest, until)
   await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
@@ -693,11 +707,11 @@ try {
   })()`,
   )
   await page.waitForSelector('.auto-status[data-state=scroll] svg')
-  assert.equal(await auto.getAttribute('title'), '先頭に戻ると再開')
+  assert.equal(await auto.getAttribute('title'), '自動更新 ON · 先頭に戻ると再開')
   assert.equal(await guest('home', '!!document.querySelector("#new-posts")'), true)
   await guest('home', 'document.getElementById("new-posts").style.display="none"; window.scrollTo(0,0)')
   await page.waitForSelector('.auto-status[data-state=running]')
-  assert.equal(await auto.locator('svg').count(), 0)
+  assert.equal(await auto.locator('svg.lucide-timer').count(), 1)
   await guest(
     'home',
     `document.documentElement.dispatchEvent(new MouseEvent("mouseenter"))
@@ -706,7 +720,7 @@ try {
     window.scrollTo(0,54)`,
   )
   await page.waitForSelector('.auto-status[data-state=hover] svg')
-  assert.equal(await auto.getAttribute('title'), 'ポインターを外すと新着を表示')
+  assert.equal(await auto.getAttribute('title'), '自動更新 ON · ポインターを外すと新着を表示')
   assert.equal(await progress.evaluate((el) => el.max), 5)
   assert.equal(await progress.evaluate((el) => el.getBoundingClientRect().height), 3)
   assert.equal(await fetchTimeline(), 'ok')
@@ -731,7 +745,7 @@ try {
   await page.waitForSelector('.auto-status[data-state=running]')
   console.log('Home waits for hover and menu dismissal, then follows new posts even with highlighted text')
   await click('カラム設定')
-  await (await panelWindow(app, 'edit')).locator('dialog input[type=number]').last().fill('1')
+  await (await field()).fill('60')
   await click('適用')
   await page.mouse.move(500, 400)
   await until(

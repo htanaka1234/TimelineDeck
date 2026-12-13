@@ -9,6 +9,8 @@ const api = {
   applyStorage: (paths: StoragePaths, restore?: string): Promise<boolean> =>
     ipcRenderer.invoke('apply-storage', paths, restore),
   sync: (layout: Layout) => ipcRenderer.send('sync', layout),
+  dragCaption: (x: number, y: number, fraction: number, offset: number) =>
+    ipcRenderer.send('caption-drag', x, y, fraction, offset),
   command: (key: string, action: string) => ipcRenderer.send('command', key, action),
   postMenu: (selection: string, body: string, author: string) =>
     ipcRenderer.send('post-menu', selection, body, author),

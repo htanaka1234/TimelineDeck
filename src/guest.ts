@@ -531,7 +531,7 @@ function isNotice(button: HTMLElement) {
 function maskNotices(mutations?: MutationRecord[]) {
   const enabled =
     config?.mode === 'column' &&
-    followsTimeline(config.url, config.display.minutes, config.prefs.auto) &&
+    followsTimeline(config.url, config.display.refreshSeconds) &&
     atBase(location.href, config.url) &&
     (!readingOlder || !!refreshOrigin)
   if (!enabled) {
@@ -653,7 +653,7 @@ function timelineAvailable() {
     !config.staging &&
     !position &&
     !config.expanded &&
-    followsTimeline(config.url, config.display.minutes, config.prefs.auto) &&
+    followsTimeline(config.url, config.display.refreshSeconds) &&
     atBase(location.href, config.url) &&
     !drafting() &&
     last.get('pointed') !== '1' &&
@@ -755,31 +755,32 @@ function tick() {
     !document.body
   )
     return
-  const { prefs, busy, display, url } = config
+  const { busy, display, url } = config
   const input = drafting()
   changed('editing', input ? '1' : '0')
   const base = atBase(location.href, url)
   if (!busy && config.visible && !input && base && notificationsPage()) acknowledgeNotifications()
-  const home = new URL(url).pathname === '/home'
   const pointed = last.get('pointed') === '1'
-  const follows = base && followsTimeline(url, display.minutes, prefs.auto)
+  const follows = base && followsTimeline(url, display.refreshSeconds)
   const notice = follows && !readingOlder ? newPostsButton() : null
   const scroll = follows ? timelineScroll(notice) : scrollY
   const blocked = busy || !config.visible || !!scrollbar?.dragging
-  const status = reloadStatus(prefs.auto, home && base, scroll, input, blocked, pointed)
-  if (home) changed('auto', status)
+  const status = reloadStatus(display.refreshSeconds > 0, base, scroll, input, blocked, pointed)
+  changed('auto', status)
   if (!follows) {
     firstAtTop = undefined
     stopFollowing()
   }
-  const scheduled = (home && prefs.auto) || display.minutes > 0
-  const ready = base && !pointed && !input && !blocked && (!follows || scroll <= 5)
+  const ready = status === 'running'
   if (!notice) lastNotice = undefined
   if (follows && ready) {
     if (scrollY > 5 && performance.now() >= settleUntil) followBatch()
     showTop()
   }
-  if (scheduled) send('refresh-tick', !ready ? 'paused' : notice && notice !== lastNotice ? 'notice' : 'ready')
+  if (display.refreshSeconds) {
+    const pending = notice && notice !== lastNotice
+    send('refresh-tick', ready ? (pending ? 'notice' : 'ready') : pending ? 'pending' : 'paused')
+  }
 }
 function homeLink() {
   return location.pathname === '/home'

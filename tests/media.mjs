@@ -54,8 +54,8 @@ export async function testMedia(app, guest, until) {
        !!document.querySelector('${selector}')`),
       'Gallery did not display ' + number + '/' + total + ' ' + selector,
     )
-  async function videoFrame(number) {
-    await current(number, 4, 'article video[controls]:popover-open')
+  async function videoFrame(number, total = 4) {
+    await current(number, total, 'article video[controls]:popover-open')
     await until(
       () =>
         inspect(`(() => {
@@ -147,17 +147,30 @@ export async function testMedia(app, guest, until) {
     }).observe(player, {childList:true})
     document.getElementById('second').append(player)
     v.play()
+    const tile = document.createElement('div')
     const lazy = document.createElement('div')
+    tile.append(lazy)
     lazy.style.cssText = 'position:relative;width:110px;height:85px'
     lazy.dataset.testid='videoComponent'
-    lazy.innerHTML='<div data-testid="tweetPhoto"><img alt="poster"></div><video></video><button data-testid="playButton">Play</button>'
-    lazy.querySelector('button').onclick = () => setTimeout(() => {
-      const live = document.createElement('video')
-      live.muted=true
-      live.srcObject=v.srcObject
-      lazy.querySelector('video').replaceWith(live)
-    },30)
-    document.getElementById('third').after(lazy)
+    lazy.innerHTML='<div data-testid="tweetPhoto"><img alt="poster"></div><video></video>'
+    // The inactive second player initially has no URL or Play control.
+    lazy.addEventListener('pointerover', () => setTimeout(() => {
+      const play = document.createElement('button')
+      play.dataset.testid='playButton'
+      play.onclick = () => setTimeout(() => {
+        const mounted = document.createElement('div')
+        mounted.dataset.testid='videoComponent'
+        mounted.style.cssText=lazy.style.cssText
+        const live = document.createElement('video')
+        live.muted=true
+        live.id='second-stream'
+        mounted.append(live)
+        lazy.replaceWith(mounted)
+        setTimeout(()=>{live.srcObject=v.srcObject.clone()},150)
+      },30)
+      tile.append(play)
+    },100),{once:true})
+    document.getElementById('third').after(tile)
   })()`)
   await until(
     () =>
@@ -187,11 +200,52 @@ export async function testMedia(app, guest, until) {
   await current(3, 4, '#deck-media > img[alt=third]')
   await input(null, 'Right')
   await videoFrame(4)
+  assert.ok(
+    await inspect('document.querySelector("video:popover-open").id==="second-stream" && fixtureVideo.paused'),
+  )
+  await input(null, 'Left')
+  await current(3, 4, '#deck-media > img[alt=third]')
+  await input(null, 'Right')
+  await videoFrame(4)
+  assert.ok(await inspect('document.querySelector("#second-stream").matches(":popover-open")'))
   await inspect('window.scrollTo(0,0)')
   await close()
   assert.equal(await inspect('document.querySelectorAll("article video").length'), 2)
+  // Two adjacent video attachments. Replacing the second wrapper after
+  // opening the first must not leave a stale reference in the gallery.
   await inspect(
-    'clearInterval(drawFrame); fixtureVideo.srcObject.getTracks().forEach(track=>track.stop()); document.querySelector("article").style.marginTop="";window.scrollTo(0,0)',
+    'document.querySelector("#third").remove();window.scrollTo(0,500);window.originalTop=document.querySelector("article").getBoundingClientRect().top',
+  )
+  await input('#second .deck-enlarge')
+  await videoFrame(2, 3)
+  await inspect(`(async()=>{
+    const previous=document.getElementById('second-stream')
+    const wrapper=previous.parentElement
+    const next=wrapper.cloneNode(false)
+    const clip = await new Promise(resolve=>{
+      const recorder=new MediaRecorder(previous.srcObject,{mimeType:'video/webm'})
+      recorder.ondataavailable=(event)=>resolve(event.data)
+      recorder.start()
+      setTimeout(()=>recorder.stop(),1000)
+    })
+    const video=document.createElement('video')
+    video.id='new-stream'
+    video.muted=true
+    video.loop=true
+    video.src=window.secondUrl=URL.createObjectURL(clip)
+    next.append(video)
+    wrapper.replaceWith(next)
+  })()`)
+  await input('#deck-media button[aria-label="次のメディア"]')
+  await videoFrame(3, 3)
+  assert.ok(
+    await inspect('document.querySelector("video:popover-open").currentSrc===secondUrl && fixtureVideo.paused'),
+  )
+  await input(null, 'Left')
+  await videoFrame(2, 3)
+  await close()
+  await inspect(
+    'URL.revokeObjectURL(secondUrl); clearInterval(drawFrame); fixtureVideo.srcObject.getTracks().forEach(track=>track.stop()); document.querySelector("article").style.marginTop="";window.scrollTo(0,0)',
   )
   // Move the native pointer off the Close button. A synthetic DOM event
   // alone lets Chromium replay a hover when the column widens again.

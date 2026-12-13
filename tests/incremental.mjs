@@ -31,7 +31,7 @@ try {
   await page.waitForSelector('.app')
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
   const state = register(initialState(), profile, defaults)
-  const make = (url, minutes = 1) => makeColumn(profile, 'url', { ...defaults, minutes }, url)
+  const make = (url, refreshSeconds = 60) => makeColumn(profile, 'url', { ...defaults, refreshSeconds }, url)
   const list = make('https://x.com/i/lists/12345')
   const live = make(queryUrl('alpha 3', true))
   state.decks[0].columns = [list, live]
@@ -155,7 +155,7 @@ try {
   for (const col of [list, live]) {
     const head = page.locator('#col-' + col.id + ' .col-head')
     const title = await head.locator('.col-title').boundingBox()
-    const clock = head.locator('.refresh-status')
+    const clock = head.locator('.auto-status')
     const box = await clock.boundingBox()
     const gap = box.x - title.x - title.width
     assert.ok(gap >= 0 && gap <= 10, 'Refresh indicator should sit next to the column title')
@@ -312,13 +312,13 @@ try {
   )
   console.log('Quiet and empty responses distinguished, stalled search recovered on a later interval')
   // Exercise real Home startup without a navigation link and delayed X scroll anchoring.
-  const home = make('https://x.com/home', 0)
-  const slow = make(queryUrl('another search', true), 2)
+  const home = make('https://x.com/home', 8)
+  const slow = make(queryUrl('another search', true), 120)
   // Start this phase with fresh timers. Reusing the first pair of column
   // IDs could start a second minute-long cycle mid-way through the hover check.
   list.id = id()
   live.id = id()
-  const homeSeconds = state.prefs.interval
+  const homeSeconds = home.refreshSeconds
   state.decks[0].columns = [list, live, slow, home]
   await app.evaluate(() => {
     deckWin.setContentSize(1320, 640)
@@ -488,7 +488,7 @@ try {
   await checkAll(false)
   await setIdleSeconds(app, 3600)
   await checkAll(true)
-  assert.equal(await page.locator('.auto-status').getAttribute('data-state'), 'idle')
+  assert.equal(await page.locator('.auto-status[data-state=idle]').count(), 4)
   assert.equal(await read(), 'paused')
   const beforeIdle = await guest(list, 'events.length')
   const remaining = await bar(list).getAttribute('value')
@@ -510,7 +510,7 @@ try {
   })
   await checkAll(false)
   await until(
-    async () => (await page.locator('.auto-status').getAttribute('data-state')) === 'running',
+    async () => (await page.locator('.auto-status[data-state=running]').count()) === 4,
     'Home did not show its active state after input',
   )
   assert.equal(await read(), 'New post')

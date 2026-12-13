@@ -30,35 +30,104 @@ export function windowPlacement(file: string) {
   return { bounds, maximized }
 }
 
+// On Windows a transparent, frameless window can fill the work area
+// without being natively zoomed. Allow for DPI rounding and auto-hide gaps.
+function fillsArea(bounds: Electron.Rectangle) {
+  const area = screen.getDisplayMatching(bounds).workArea
+  return (
+    Math.abs(bounds.x - area.x) <= 2 &&
+    Math.abs(bounds.y - area.y) <= 2 &&
+    Math.abs(bounds.width - area.width) <= 2 &&
+    Math.abs(bounds.height - area.height) <= 2
+  )
+}
+
+function normalBounds(bounds: Electron.Rectangle) {
+  if (process.platform !== 'win32' || !fillsArea(bounds)) return bounds
+  // Old placement files may contain only the maximized rectangle.
+  const area = screen.getDisplayMatching(bounds).workArea
+  const width = Math.min(area.width, Math.max(780, Math.round(area.width * 0.85)))
+  const height = Math.min(area.height, Math.max(560, Math.round(area.height * 0.85)))
+  return {
+    x: area.x + Math.floor((area.width - width) / 2),
+    y: area.y + Math.floor((area.height - height) / 2),
+    width,
+    height,
+  }
+}
+
 export function rememberWindow(win: BrowserWindow, file: string) {
-  const initial = win.getBounds()
-  let maximized = win.isMaximized()
-  // A frameless window can leave the work-area size without emitting
-  // unmaximize. Keep the last real state through minimization.
-  function readMaximized() {
-    if (win.isMinimized()) return
-    const current = win.isMaximized()
-    if (maximized === current) return
-    maximized = current
+  const windows = process.platform === 'win32'
+  const isZoomed = windows
+    ? loadKoffi(app.isPackaged).load('user32.dll').func('int IsZoomed(void *hwnd)')
+    : undefined
+  const handle = windows ? win.getNativeWindowHandle().readBigUInt64LE() : undefined
+  let normal = normalBounds(win.getBounds())
+  let maximized = current()
+  let settle: NodeJS.Timeout | undefined
+  function current() {
+    return win.isMaximized() || !!isZoomed?.(handle) || (windows && fillsArea(win.getBounds()))
+  }
+  function sync() {
+    if (win.isDestroyed() || win.isMinimized()) return
+    const next = current()
+    if (!next) normal = win.getBounds()
+    if (maximized === next) return
+    maximized = next
     win.webContents.send('signal', { type: 'maximized', key: '', value: maximized ? '1' : '0' })
   }
+  function changed() {
+    sync()
+    // Some native resize events precede the final bounds and state.
+    clearTimeout(settle)
+    settle = setTimeout(sync, 100)
+  }
   win
-    .on('maximize', readMaximized)
-    .on('unmaximize', readMaximized)
-    .on('resize', readMaximized)
-    .on('restore', readMaximized)
+    .on('maximize', changed)
+    .on('unmaximize', changed)
+    .on('resize', changed)
+    .on('move', changed)
+    .on('restore', changed)
+  win.once('closed', () => clearTimeout(settle))
   win.once('close', () => {
     try {
-      // On Windows an initial rect matching the work area counts as
-      // maximized even before a non-empty normal rect has been recorded.
-      readMaximized()
-      const normal = win.getNormalBounds()
-      const bounds = normal.width > 0 && normal.height > 0 ? normal : initial
-      fs.writeFileSync(file, JSON.stringify({ ...bounds, maximized }))
+      sync()
+      fs.writeFileSync(file, JSON.stringify({ ...normal, maximized }))
     } catch {
       console.warn('Could not save the window position')
     }
   })
+  function restore(bounds: Electron.Rectangle) {
+    win.unmaximize()
+    if (windows) win.setBounds(bounds)
+    changed()
+  }
+  return {
+    isMaximized: () => (win.isMinimized() ? maximized : current()),
+    toggle() {
+      sync()
+      if (maximized) restore(normal)
+      else {
+        win.maximize()
+        changed()
+      }
+    },
+    drag(x: number, y: number, fraction: number, offset: number) {
+      if (
+        !windows ||
+        ![x, y, fraction, offset].every(Number.isFinite) ||
+        fraction < 0 ||
+        fraction > 1 ||
+        offset < 0 ||
+        offset > 60
+      )
+        return
+      const left = Math.round(x - normal.width * fraction)
+      const top = Math.round(y - offset)
+      if (maximized) restore({ ...normal, x: left, y: top })
+      else win.setPosition(left, top)
+    },
+  }
 }
 
 // Only the local deck renderer can create a panel. X views have their own

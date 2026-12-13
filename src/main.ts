@@ -237,10 +237,14 @@ async function launch() {
     wc.send('signal', { type: 'theme', key: '', value: dark() ? 'dark' : 'light' })
   })
   theme()
+  const windowState = setup ? undefined : rememberWindow(win, placementFile)
+  ipcMain.on('caption-drag', (e, x, y, fraction, offset) => {
+    if (local(e)) windowState?.drag(x, y, fraction, offset)
+  })
   handle('boot', (): Boot => ({
     state,
     idle: !setup && isSystemIdle(state.prefs.idleMinutes),
-    maximized: win.isMaximized(),
+    maximized: windowState?.isMaximized() ?? false,
     warning,
     info: {
       win: isWin,
@@ -307,7 +311,6 @@ async function launch() {
     return
   }
   const windows = new PanelWindows(win, test, (child) => views.detach(child))
-  rememberWindow(win, placementFile)
   panels = windows
   const extensions = new Extensions(path.join(storage.profile, 'extensions'), () => windows.settings)
   const views = new Views(win, windows.children, extensions, open, saveMedia, test)
@@ -343,7 +346,7 @@ async function launch() {
   })
   handle('tools', async (action: string) => {
     if (action === 'minimize') return win.minimize()
-    if (action === 'maximize') return win.isMaximized() ? win.unmaximize() : win.maximize()
+    if (action === 'maximize') return windowState?.toggle()
     if (action === 'close-window') return win.close()
     if (action === 'notices') {
       const dest = path.join(storage.profile, 'notices.txt')

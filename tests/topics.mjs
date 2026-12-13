@@ -30,13 +30,13 @@ try {
   const page = await app.firstWindow()
   await page.waitForSelector('.app')
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
-  const state = register(initialState(), profile, defaults)
-  const make = (url, minutes = 0) => makeColumn(profile, 'url', { ...defaults, minutes }, url)
+  const other = { ...profile, id: id(), name: 'Secondary', handle: 'other', snoozedTopics: ['gaming'] }
+  const state = register(register(initialState(), profile, defaults), other, defaults)
+  const make = (url) => makeColumn(profile, 'url', { ...defaults, refreshSeconds: 0 }, url)
 
   const home = make('https://x.com/home')
   const notices = make('https://x.com/notifications')
   state.decks[0].columns = [home, notices]
-  state.prefs.auto = false
   await app.evaluate(({ BrowserWindow, session }, profile) => {
     const win = BrowserWindow.getAllWindows()[0]
     win.webContents.setBackgroundThrottling(false)
@@ -172,10 +172,19 @@ try {
   await page.keyboard.press('F9')
   await page.getByRole('button', { name: '設定', exact: true }).first().click()
   const settings = await panelWindow(app, 'settings')
-  await settings.locator('.snooze summary').click()
+  await panelClick(app, '表示', 'settings')
+  const selections = async () =>
+    page.evaluate(async () => (await window.deck.boot()).state.profiles.map((p) => p.snoozedTopics))
+  const applyAll = settings.getByRole('button', { name: '全アカウントに適用' })
   assert.equal(await settings.locator('.topics input').count(), 9)
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).check()
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).check()
+  assert.deepEqual(await selections(), [[], ['gaming']])
+  await applyAll.click()
+  await until(
+    async () => (await selections()).every((s) => s.join() === 'sports,ai'),
+    'Defaults did not overwrite all accounts',
+  )
   const history = () => guest(home, 'localStorage.history||""')
   await until(async () => (await history()) === 'AI', 'Only the expired selected switch should be enabled', 20000)
   const finished = () =>
@@ -192,8 +201,22 @@ try {
   })
   await until(async () => (await history()) === 'AIAI', 'Snooze was not renewed after expiry', 20000)
   await until(finished, 'Renewal view not released')
+  await panelClick(app, 'アカウント', 'settings')
+  await settings.getByRole('button', { name: '編集', exact: true }).first().click()
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
+  await panelClick(app, '保存', 'settings')
+  await until(async () => (await selections())[0].length === 0, 'Per-account selections did not save')
+  assert.deepEqual(await selections(), [[], ['sports', 'ai']])
+  await panelClick(app, '表示', 'settings')
+  assert.equal(await settings.locator('.topics input:checked').count(), 2)
+  await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
+  await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
+  await applyAll.click()
+  await until(
+    async () => (await selections()).every((s) => s.length === 0),
+    'An empty default did not clear all selections',
+  )
   await panelClick(app, '閉じる', 'settings')
   assert.equal(await guest(notices, 'scrollY'), 250, 'A settings change restarted the initial scroll correction')
   assert.equal(await history(), 'AIAI')

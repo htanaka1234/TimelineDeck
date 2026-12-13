@@ -44,7 +44,7 @@ export interface Display {
   sidebar: boolean
   composer: boolean
   header: boolean
-  minutes: number
+  refreshSeconds: number
 }
 export interface Column extends Display {
   id: string
@@ -69,8 +69,7 @@ export interface Preferences {
   fontSize?: number
   language: Language
   defaults: Display
-  auto: boolean
-  interval: number
+  defaultSnoozedTopics: Topic[]
   idleMinutes: number
   outsideCompose: boolean
   outsideTime: boolean
@@ -91,15 +90,14 @@ export interface State {
   prefs: Preferences
 }
 export const demo: Profile = { id: 'demo', name: 'Haruto', handle: 'haru_note', badge: 'H', color: '#248bf8' }
-export const defaults: Display = { width: 0, sidebar: false, composer: false, header: true, minutes: 0 }
+export const defaults: Display = { width: 0, sidebar: false, composer: false, header: true, refreshSeconds: 60 }
 export const initialPrefs: Preferences = {
   theme: 'dark',
   alwaysOnTop: false,
   widePostText: true,
   language: 'ja',
   defaults,
-  auto: true,
-  interval: 8,
+  defaultSnoozedTopics: [],
   idleMinutes: 60,
   outsideCompose: false,
   outsideTime: false,
@@ -178,8 +176,8 @@ export function incrementalTimeline(url: string) {
     (u.pathname === '/search' && u.searchParams.get('f') === 'live' && !!u.searchParams.get('q')?.trim())
   )
 }
-export function followsTimeline(url: string, minutes: number, homeAuto: boolean) {
-  return incrementalTimeline(url) && (minutes > 0 || (homeAuto && new URL(url).pathname === '/home'))
+export function followsTimeline(url: string, refreshSeconds: number) {
+  return refreshSeconds > 0 && incrementalTimeline(url)
 }
 export function makeColumn(profile: Profile, kind: Kind, display: Display, value = ''): Column {
   const self = !value && personal.includes(kind)
@@ -187,9 +185,6 @@ export function makeColumn(profile: Profile, kind: Kind, display: Display, value
   if (!xUrl(url)) throw new Error('X URL')
   return {
     ...display,
-    // Only initialize newly added live columns. Stored columns and copies
-    // keep their explicit interval, including zero for disabled refresh.
-    minutes: display.minutes || (incrementalTimeline(url) && new URL(url).pathname !== '/home' ? 1 : 0),
     id: id(),
     profile: profile.id,
     kind: value ? kindOf(url) : kind,
@@ -237,7 +232,10 @@ export function register(state: State, p: Profile, display: Display): State {
   })
   return {
     ...state,
-    profiles: [...state.profiles, p],
+    profiles: [
+      ...state.profiles,
+      { ...p, snoozedTopics: [...(p.snoozedTopics ?? state.prefs.defaultSnoozedTopics)] },
+    ],
     decks,
     primary: state.primary || p.id,
     last: state.last || p.id,
@@ -249,10 +247,16 @@ export function validDisplay(d: Display) {
     d &&
     Number.isInteger(d.width) &&
     (d.width === 0 || (d.width >= 300 && d.width <= 1600)) &&
-    Number.isInteger(d.minutes) &&
-    d.minutes >= 0 &&
-    d.minutes <= 1440 &&
+    Number.isInteger(d.refreshSeconds) &&
+    (d.refreshSeconds === 0 || (d.refreshSeconds >= 5 && d.refreshSeconds <= 86400)) &&
     [d.header, d.sidebar, d.composer].every((v) => typeof v === 'boolean')
+  )
+}
+function validTopics(topics: Topic[]) {
+  return (
+    Array.isArray(topics) &&
+    new Set(topics).size === topics.length &&
+    topics.every((id) => typeof id === 'string' && Object.hasOwn(snoozeTopics, id))
   )
 }
 export function validState(s: State) {
@@ -271,10 +275,7 @@ export function validState(s: State) {
           /^#[a-f0-9]{6}$/i.test(p.color) &&
           typeof p.handle === 'string' &&
           (!p.handle || isHandle(p.handle)) &&
-          (p.snoozedTopics === undefined ||
-            (Array.isArray(p.snoozedTopics) &&
-              new Set(p.snoozedTopics).size === p.snoozedTopics.length &&
-              p.snoozedTopics.every((id) => typeof id === 'string' && Object.hasOwn(snoozeTopics, id)))),
+          (p.snoozedTopics === undefined || validTopics(p.snoozedTopics)),
       ) &&
       (!s.profiles.length || (has(s.last) && has(s.primary))) &&
       s.decks.some((d) => d.id === s.active) &&
@@ -307,9 +308,7 @@ export function validState(s: State) {
       ['light', 'dark', 'system'].includes(pref.theme) &&
       Number.isSafeInteger(pref.idleMinutes) &&
       pref.idleMinutes >= 0 &&
-      Number.isInteger(pref.interval) &&
-      pref.interval >= 5 &&
-      pref.interval <= 3600
+      validTopics(pref.defaultSnoozedTopics)
     )
   } catch {
     return false
@@ -379,14 +378,14 @@ export type AddonCommand = {
 
 export function reloadStatus(
   enabled: boolean,
-  home: boolean,
+  atBasePage: boolean,
   scroll: number,
   editing: boolean,
   busy: boolean,
   hovering = false,
 ): Status {
   if (!enabled) return 'off'
-  if (!home) return 'away'
+  if (!atBasePage) return 'away'
   if (editing) return 'edit'
   if (busy) return 'busy'
   if (scroll > 5) return 'scroll'

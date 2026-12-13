@@ -91,31 +91,52 @@ const playButton =
 function isVideo(box: HTMLElement) {
   return box.matches(player) || !!box.querySelector(player + ',video,img[src*="video_thumb/"]')
 }
-// X may render an empty video first, or replace it when Play is pressed.
 function playable(box: HTMLElement) {
   return Array.from(box.querySelectorAll('video')).find(
-    (v) => v.srcObject || v.currentSrc || v.getAttribute('src') || v.querySelector('source[src]'),
+    (v) =>
+      !v.error &&
+      (v.srcObject ||
+        v.getAttribute('src') ||
+        v.querySelector('source[src]') ||
+        (v.currentSrc && v.readyState > 0)),
   )
 }
 
-function startPlayer(box: HTMLElement, signal: AbortSignal) {
+// A later attachment can be just a poster. X may mount its Play control
+// asynchronously and replace the whole component, including the clicked button.
+function startPlayer(find: () => HTMLElement | undefined, signal: AbortSignal) {
   return new Promise<HTMLVideoElement | undefined>((resolve) => {
-    const check = () => {
-      if (playable(box)) done()
-    }
-    const done = () => {
-      observer.disconnect()
+    let activated: HTMLElement | undefined
+    let clicked = false
+    const finish = (video?: HTMLVideoElement) => {
+      clearInterval(poll)
       clearTimeout(timeout)
-      box.removeEventListener('loadstart', check, true)
-      signal.removeEventListener('abort', done)
-      resolve(playable(box))
+      signal.removeEventListener('abort', cancel)
+      resolve(video)
     }
-    const observer = new MutationObserver(check)
-    const timeout = setTimeout(done, 5000)
-    observer.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] })
-    box.addEventListener('loadstart', check, true)
-    signal.addEventListener('abort', done, { once: true })
-    box.querySelector<HTMLElement>(playButton)?.click()
+    const cancel = () => finish()
+    const check = () => {
+      const box = find()
+      if (!box) return
+      const video = playable(box)
+      if (video) return finish(video)
+      if (activated !== box) {
+        activated = box
+        box.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))
+        box.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      }
+      if (clicked) return
+      const play = playControl(box)
+      if (play && !play.matches(':disabled, [aria-disabled=true]')) {
+        clicked = true
+        play.click()
+      }
+    }
+    // srcObject changes do not notify MutationObserver.
+    const poll = setInterval(check, 100)
+    const timeout = setTimeout(cancel, 10000)
+    signal.addEventListener('abort', cancel, { once: true })
+    check()
   })
 }
 
@@ -155,7 +176,7 @@ function enlargePlayer(
   video.addEventListener('error', failed, { signal })
   if (video.error) failed()
   else if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) ready()
-  else if (video.paused) {
+  if (!video.error && video.paused) {
     void video.play().catch(() => {
       if (signal.aborted) return
       if (video.error) failed()
@@ -178,7 +199,7 @@ function enlargePlayer(
 function saveControls(bar: HTMLElement, media: HTMLVideoElement | HTMLImageElement, en: boolean) {
   const video = media instanceof HTMLVideoElement ? media : null
   const addSave = (frame: boolean) => {
-    const record = !!video && !frame && video.currentSrc.startsWith('blob:')
+    const record = !!video && !frame && (!!video.srcObject || (video.currentSrc || video.src).startsWith('blob:'))
     const save = control(
       frame
         ? en
@@ -228,10 +249,23 @@ function saveControls(bar: HTMLElement, media: HTMLVideoElement | HTMLImageEleme
 // A quote or nested post has its own set of attachments. A poster belongs to its video.
 const postScope =
   'article,[data-testid=quoteTweet],[data-testid=quoteTweetContainer],div[role=link]:has([data-testid=User-Name])'
+// An overlay Play button can be a sibling of the poster. Never activate
+// controls from a different attachment or an embedded quote.
+function playControl(box: HTMLElement) {
+  const direct = box.matches(playButton) ? box : box.querySelector<HTMLElement>(playButton)
+  if (direct) return direct
+  for (let parent = box.parentElement; parent && !parent.matches(postScope); parent = parent.parentElement) {
+    if (Array.from(parent.querySelectorAll(attachment)).some((other) => !box.contains(other))) break
+    const button = parent.querySelector<HTMLElement>(playButton)
+    if (button && button.closest(postScope) === box.closest(postScope)) return button
+  }
+}
 function supported(box: HTMLElement) {
   return (
     !box.parentElement?.closest(attachment) &&
-    (isVideo(box) ? !!box.querySelector('video,' + playButton) : !!box.querySelector('img'))
+    (isVideo(box)
+      ? !!box.querySelector('video,img[src*="video_thumb/"]') || !!playControl(box)
+      : !!box.querySelector('img'))
   )
 }
 function attachments(scope: Element) {
@@ -245,6 +279,25 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
   const scope = box.closest(postScope)
   if (!scope || dismiss) return
   const items = attachments(scope)
+  const permalink = Array.from(scope.querySelectorAll('time'))
+    .find((time) => time.closest(postScope) === scope)
+    ?.closest('a')?.href
+  const videos = items.map(isVideo)
+  function findItem(at: number) {
+    const original = items[at]
+    if (original.isConnected) return original
+    // Reflow on expansion can remount all the media or even the post.
+    const post = scope?.isConnected
+      ? scope
+      : permalink
+        ? Array.from(document.querySelectorAll('time'))
+            .find((time) => time.closest('a')?.href === permalink)
+            ?.closest(postScope)
+        : null
+    if (!post) return
+    const live = attachments(post)
+    if (live.length === items.length && isVideo(live[at]) === videos[at]) return live[at]
+  }
   let index = items.indexOf(box)
   if (index < 0) return
   expand(true, box)
@@ -291,7 +344,7 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
     status.textContent = ''
     restore = undefined
     index = at
-    const item = items[index]
+    const item = findItem(at)
     prev.disabled = index === 0
     next.disabled = index === items.length - 1
     prev.style.visibility = prev.disabled ? 'hidden' : 'visible'
@@ -301,18 +354,25 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
     if (items.length > 1) bar.append(counter)
     bar.append(close)
     let media: HTMLVideoElement | HTMLImageElement
-    if (isVideo(item)) {
+    if (videos[at]) {
       status.textContent = en ? 'Loading video…' : '動画を読み込んでいます…'
-      const video = playable(item) || (await startPlayer(item, signal))
+      const video = (item && playable(item)) || (await startPlayer(() => findItem(at), signal))
       if (signal.aborted) return
       if (!video?.isConnected) {
         status.textContent = en ? 'Video unavailable' : '動画を読み込めませんでした'
         return
       }
       restore = enlargePlayer(video, layer, status, signal, en)
+      // Keep the selected player enlarged if a layout change replaces it
+      // after playback has already started.
+      const watcher = new MutationObserver(() => {
+        if (!signal.aborted && !video.isConnected) void show(at)
+      })
+      watcher.observe(video.closest(postScope)?.parentElement ?? document.body, { subtree: true, childList: true })
+      signal.addEventListener('abort', () => watcher.disconnect(), { once: true })
       media = video
     } else {
-      const img = item.querySelector('img')
+      const img = item?.querySelector('img')
       if (!img) {
         status.textContent = en ? 'Image unavailable' : '画像を読み込めませんでした'
         return

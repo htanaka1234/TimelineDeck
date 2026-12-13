@@ -128,26 +128,18 @@ export function Switch({
   checked,
   change,
   detail,
-  visibility = false,
 }: {
   label: string
   checked: boolean
   change: (v: boolean) => void
   detail?: string
-  visibility?: boolean
 }) {
-  const t = useText()
   return (
     <label className="line">
       <span>
         {label}
         {detail && <small>{detail}</small>}
       </span>
-      {visibility && (
-        <small className="visibility-state" aria-hidden="true">
-          {checked ? t('表示', 'Shown') : t('非表示', 'Hidden')}
-        </small>
-      )}
       <input type="checkbox" role="switch" checked={checked} onChange={(e) => change(e.target.checked)} />
     </label>
   )
@@ -181,41 +173,39 @@ export function DisplayFields({
         </div>
       </label>
       <Switch
-        visibility
         label={t('X のサイドバー', 'X sidebar')}
         checked={v.sidebar}
         change={(sidebar) => set({ ...v, sidebar })}
       />
       <Switch
-        visibility
         label={t('ホームの投稿ボックス', 'Inline home composer')}
         checked={v.composer}
         change={(composer) => set({ ...v, composer })}
       />
       <Switch
-        visibility
         label={t('X のページヘッダー', 'X page header')}
         checked={v.header}
         change={(header) => set({ ...v, header })}
       />
       <label className="line">
         <span>
-          {t('定期更新（分）', 'Refresh interval (minutes)')}
+          {t('自動更新間隔（秒）', 'Auto refresh interval (seconds)')}
           <small>
             {defaults
-              ? t(
-                  '0 の場合、新規の最新検索と個別リストは 1 分、その他は無効',
-                  'With 0, new Latest searches and individual lists use 1 minute. Other columns start with periodic refresh off.',
-                )
-              : t('0 で無効。閲覧中・入力中は一時停止', '0 disables it. Paused when reading or typing.')}
+              ? t('新しいカラムに適用。5〜86400 秒、0 で無効', 'For new columns. 5–86400 seconds, 0 to disable.')
+              : t(
+                  '5〜86400 秒、0 で無効。閲覧中・入力中は一時停止',
+                  '5–86400 seconds, 0 to disable. Pauses while reading or typing.',
+                )}
           </small>
         </span>
         <input
           type="number"
+          id="refresh-seconds"
           min={0}
-          max={1440}
-          value={v.minutes}
-          onChange={(e) => set({ ...v, minutes: +e.target.value })}
+          max={86400}
+          value={v.refreshSeconds}
+          onChange={(e) => set({ ...v, refreshSeconds: +e.target.value })}
         />
       </label>
     </>
