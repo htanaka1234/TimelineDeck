@@ -48,8 +48,14 @@ export class WindowPositions {
     }
   }
   switchTo(id: string, current: Position, minimum: number) {
-    const saved = this.positions.get(id) ?? current
-    return windowPlacement(minimum, { ...saved, x: current.x, y: current.y })
+    // Switching in place is not startup recovery. Refitting a live window
+    // to the work area can move it and accidentally turn it into a maximized one.
+    const saved = this.positions.get(id)
+    const target = validPosition(saved) ? saved : current
+    const area = screen.getDisplayMatching(current).workArea
+    const width = Math.min(Math.max(minimum, target.width), Math.max(current.width, area.width))
+    const height = Math.min(Math.max(560, target.height), Math.max(current.height, area.height))
+    return { bounds: { x: current.x, y: current.y, width, height }, maximized: target.maximized === true }
   }
   placement(id: string, minimum: number, origin?: BrowserWindow) {
     const saved = this.positions.get(id)
@@ -68,6 +74,15 @@ export class WindowPositions {
   }
 }
 
+function validPosition(saved?: Position): saved is Position {
+  return (
+    !!saved &&
+    [saved.x, saved.y, saved.width, saved.height].every(Number.isSafeInteger) &&
+    saved.width > 0 &&
+    saved.height > 0
+  )
+}
+
 function windowPlacement(minimum: number, saved?: Position) {
   const primary = screen.getPrimaryDisplay().workArea
   const width = Math.min(Math.max(minimum, 1510), primary.width)
@@ -79,15 +94,13 @@ function windowPlacement(minimum: number, saved?: Position) {
     height,
   }
   let maximized = false
-  if (saved) {
+  if (validPosition(saved)) {
     const { x, y, width, height } = saved
-    if ([x, y, width, height].every(Number.isSafeInteger) && width > 0 && height > 0) {
-      bounds = fitWindow(
-        { x, y, width: Math.max(minimum, width), height: Math.max(560, height) },
-        screen.getAllDisplays().map((d) => d.workArea),
-      )
-      maximized = saved.maximized === true
-    }
+    bounds = fitWindow(
+      { x, y, width: Math.max(minimum, width), height: Math.max(560, height) },
+      screen.getAllDisplays().map((d) => d.workArea),
+    )
+    maximized = saved.maximized === true
   }
   return { bounds, maximized }
 }
