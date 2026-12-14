@@ -1000,7 +1000,9 @@ kbd {
   --active-edge: 1px;
 }
 .surface[data-fractional-scale] .column.active:not(.expanded, .drag-source):has(> .web) {
-  --active-edge: 2px;
+  /* The extra half pixel rounds the clip inward even at the window edge. */
+  --active-edge: 2.5px;
+  --edge-tint: 46%;
 }
 .column.active:not(.expanded, .drag-source)::before {
   content: '';
@@ -1008,7 +1010,7 @@ kbd {
   inset: 0;
   z-index: 5;
   pointer-events: none;
-  box-shadow: inset 0 0 0 var(--active-edge) color-mix(in srgb, #8097a6 58%, var(--panel));
+  box-shadow: inset 0 0 0 var(--active-edge) color-mix(in srgb, #8097a6 var(--edge-tint, 58%), var(--panel));
 }
 .resize-grip {
   position: absolute;

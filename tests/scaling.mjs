@@ -83,7 +83,7 @@ try {
           headers: { 'content-type': 'text/html' },
         }),
     )
-    globalThis.testDeck.setBounds({ x: 10, y: 10, width: 951, height: 580 })
+    globalThis.testDeck.setBounds({ x: 10, y: 10, width: 956, height: 580 })
   }, account.id)
   assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
   await page.reload()
@@ -96,22 +96,23 @@ try {
         .sort((a, b) => a.getBounds().x - b.getBounds().x)
         .map((h) => {
           const view = h.children[0].getBounds()
-          return [view.width, -view.x, view.width + view.x - h.getBounds().width]
+          const host = h.getBounds()
+          const available = Math.min(view.width + view.x, globalThis.testDeck.getContentSize()[0] - host.x)
+          return [view.width, -view.x, available - host.width]
         }),
     )
   await until(async () => (await widths()).length === 3, 'Missing native columns')
   const initial = (await widths()).map(([width]) => width)
-  for (const index of [1, 0, 1]) {
+  for (const index of [1, 0, 2, 1]) {
     await page.keyboard.press('Control+' + (index + 1))
     await until(async () => {
       const views = await widths()
-      // The window can clip the outside of the last page by a pixel.
-      // Check both internal boundaries and the full width of each page.
+      // Test both internal boundaries and the window's right edge.
       return (
         views.length === 3 &&
         views.every(
           ([width, left, right], i) =>
-            width === initial[i] && (i === index ? left >= 2 && right >= 2 : !left && (i === 2 || !right)),
+            width === initial[i] && (i === index ? left >= 2 && right >= 2 : !left && !right),
         )
       )
     }, 'Native pages covered the active outline or changed width')
