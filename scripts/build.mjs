@@ -2,7 +2,9 @@ import { build } from 'esbuild'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { PNG } from 'pngjs'
 import pngToIco from 'png-to-ico'
+import { buildWindowHelper } from './windows.mjs'
 
+if (process.platform === 'win32') buildWindowHelper(process.arch)
 await mkdir('dist', { recursive: true })
 const notices = ['TimelineDeck\n' + (await readFile('LICENSE', 'utf8')), await readFile('NOTICE.txt', 'utf8')]
 notices.push('Koffi\n' + (await readFile('node_modules/koffi/LICENSE.txt', 'utf8')))

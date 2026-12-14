@@ -37,12 +37,13 @@ import { Extensions } from './extensions'
 import { Snoozes } from './snooze-scheduler'
 import { Regions } from './regions'
 import { watchVisibility } from './visibility'
-import { watchCaption } from './windows'
+import { activateOnFirstClick, watchCaption } from './windows'
 
 type ViewLayout = Layout & { prefs: Preferences; watched: Set<string>; busy: boolean }
 type RefreshMethod = 'capture' | 'home' | 'notice' | 'tab'
 type Pane = {
   owner?: Views
+  list?: { id: string; name: string }
   spec: Mount
   host: View
   view: WebContentsView
@@ -435,9 +436,12 @@ export class Views {
     else if (type === 'identity' && isHandle(value)) this.report(pane, type, value)
     else if (type === 'avatar' && /^\w{1,15} (?:data:image\/png;base64,[A-Za-z0-9+/]+={0,2})?$/.test(value))
       this.sessions.avatar(pane.spec.profile, value)
-    else if (type === 'listName' && listId(e.sender.getURL()) && value.length <= 160)
-      this.report(pane, type, value)
-    else if (type === 'external' && xUrl(value)) void this.open(xUrl(value), pane.spec.profile)
+    else if (type === 'listName' && value && value.length <= 160) {
+      const id = listId(e.sender.getURL())
+      if (!id) return
+      pane.list = { id, name: value }
+      this.report(pane, type, JSON.stringify(pane.list))
+    } else if (type === 'external' && xUrl(value)) void this.open(xUrl(value), pane.spec.profile)
     else if (type === 'quote-video' && pane.viewer) pane.quoteVideo = value === '1'
     else if (type === 'expand' && pane.spec.mode === 'column') {
       pane.viewer = value === '1'
@@ -838,6 +842,7 @@ export class Views {
       if (main) location()
     })
     wc.on('dom-ready', () => {
+      if (pane.owner) activateOnFirstClick(pane.owner.win)
       if (!isXPage(wc.getURL())) return
       pane.ready = true
       pane.failed = false
@@ -1254,8 +1259,10 @@ export class Views {
     pane.lastTimer = undefined
     this.panes.set(spec.key, pane)
     this.win.contentView.addChildView(pane.host)
+    activateOnFirstClick(this.win)
     if (pane.ready) this.watchInitial(pane)
     this.report(pane, 'location', wc.getURL())
+    if (pane.list) this.report(pane, 'listName', JSON.stringify(pane.list))
     this.report(pane, 'loading', wc.isLoading() ? '1' : '0')
     const timer = pane.clock.resume(Date.now())
     if (timer) this.reportTimer(pane, timer)

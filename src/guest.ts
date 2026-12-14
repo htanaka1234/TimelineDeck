@@ -237,33 +237,53 @@ function markHomeHeader() {
 }
 
 function listName() {
-  const root = get('[data-testid=primaryColumn]') || get('main')
-  const headings =
-    root?.querySelectorAll(
-      ':is([data-testid=listName i], h2, [role=heading][aria-level="2"]):not(article *, [role=dialog] *, [data-testid=sidebarColumn] *)',
-    ) || []
-  const region = root?.querySelector(
-    '[aria-label^="Timeline:" i], [aria-label^="タイムライン:"], [aria-label^="タイムライン："]',
-  )
-  const label = region?.getAttribute('aria-label')?.match(/^(?:Timeline|タイムライン)\s*[:：]\s*(.+)/i)?.[1]
-  const title = document.title.replace(/^\(\d+\)\s*/, '').replace(/\s+[/|]\s+(?:X|Twitter)$/i, '')
-  const candidates = [...headings].map((h) => {
-    if (!h.querySelector('img[alt]')) return h.textContent
-    const copy = h.cloneNode(true) as Element
-    for (const img of copy.querySelectorAll<HTMLImageElement>('img[alt]')) img.replaceWith(img.alt)
-    return copy.textContent
-  })
-  for (const text of [...candidates, label, title]) {
+  const root = get('[data-testid=primaryColumn]') || get('main') || document.body
+  const ignore = 'article, [data-testid=tweet], [role=dialog], [data-testid=sidebarColumn], [role=complementary]'
+  function clean(text: string | null | undefined) {
     const name = text?.replace(/\s+/g, ' ').trim()
     if (
-      name &&
-      !/^(?:X|Twitter|Lists?|リスト|ホーム|Home|Timeline|タイムライン|Loading…|読み込み中…|通知|Notifications)$/i.test(
+      !name ||
+      /^(?:X|Twitter|Lists?|リスト|ホーム|Home|Timeline|タイムライン|Loading|読み込み中|通知|Notifications|ポスト|Posts|おすすめユーザー|Who to follow)(?:…|\.{3})?$/i.test(
         name,
       )
     )
-      return name.slice(0, 160)
+      return ''
+    return name.slice(0, 160)
   }
-  return ''
+  function heading(node: ParentNode, selector: string) {
+    for (const el of node.querySelectorAll(selector)) {
+      if (el.closest(ignore)) continue
+      let name = el.textContent
+      if (el.querySelector('img[alt]')) {
+        const copy = el.cloneNode(true) as Element
+        for (const img of copy.querySelectorAll<HTMLImageElement>('img[alt]')) img.replaceWith(img.alt)
+        name = copy.textContent
+      }
+      const found = clean(name) || clean(el.getAttribute('aria-label'))
+      if (found) return found
+    }
+    return ''
+  }
+  // The compact navigation bar can be outside primaryColumn, and its heading
+  // can have no aria-level. The page header may be hidden by our own CSS.
+  const specific = heading(
+    document,
+    '[data-testid=listName i], [data-testid=listTitle i], [data-testid=TopNavBar] :is(h1,h2,[role=heading])',
+  )
+  if (specific) return specific
+  for (const region of root.querySelectorAll('[aria-label^="Timeline" i], [aria-label^="タイムライン"]')) {
+    if (region.closest(ignore)) continue
+    const label = clean(
+      region.getAttribute('aria-label')?.match(/^(?:Timeline|タイムライン)\s*[:：]\s*(.+)/i)?.[1],
+    )
+    if (label) return label
+  }
+  const title = clean(document.title.replace(/^\(\d+\+?\)\s*/, '').replace(/\s*[/|]\s*(?:X|Twitter)$/i, ''))
+  return (
+    heading(root, 'header :is(h1,h2,[role=heading]), h1, [role=heading][aria-level="1"]') ||
+    title ||
+    heading(root, 'h2, [role=heading]')
+  )
 }
 
 let activeList: string | undefined
@@ -639,7 +659,7 @@ function scan() {
     activeList = currentList
     last.delete('listName')
   }
-  if (currentList) {
+  if (currentList && !config.paused) {
     const name = listName()
     if (name) changed('listName', name)
   }

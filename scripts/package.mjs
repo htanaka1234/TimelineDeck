@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { buildWindowHelper } from './windows.mjs'
 const { name, version, description, license, productName, devDependencies, repository, updateFeed, wingetId } =
   JSON.parse(await readFile('package.json'))
 // Windows executable resources only accept four integers. Keep the full SemVer in the app and installer.
@@ -62,7 +63,7 @@ const dirs = await packager({
   icon: 'dist/app.ico',
   platform: 'win32',
   arch,
-  extraResource: [native],
+  extraResource: [native, buildWindowHelper(arch)],
   asar: true,
   prune: false,
   electronVersion: devDependencies.electron,

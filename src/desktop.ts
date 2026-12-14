@@ -6,7 +6,7 @@ import { samplePosts } from './sample-posts'
 import { deckChild, keyOf, scoped, type Panel } from './panels'
 import { applyChange, deckOptions, minimumWidth, type Change } from './workspace'
 import { DeckTray, glide } from './tray'
-import { panelBounds, rememberWindow, WindowPositions } from './windows'
+import { activateOnFirstClick, panelBounds, rememberWindow, WindowPositions } from './windows'
 import { Views, ViewSessions } from './views'
 import { Extensions } from './extensions'
 
@@ -39,7 +39,9 @@ export function localWindow(options: BrowserWindowConstructorOptions, setup = fa
       navigateOnDragDrop: false,
     },
   })
+  activateOnFirstClick(win)
   const wc = win.webContents
+  wc.on('dom-ready', () => activateOnFirstClick(win))
   wc.setWindowOpenHandler(() => ({ action: 'deny' }))
   wc.on('will-navigate', (e) => e.preventDefault())
   wc.session.setPermissionRequestHandler((_wc, _p, callback) => callback(false))

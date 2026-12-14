@@ -1,7 +1,30 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import koffi from 'koffi'
-import { displayOff, fitWindow, subtractRect } from '../src/visibility.ts'
+import { displayOff, fitWindow, moveBetweenDisplays, restoreWindow, subtractRect } from '../src/visibility.ts'
+
+test('a deck follows its monitor when displays swap sides or Windows changes scale', () => {
+  const before = { id: 20, workArea: { x: -1600, y: 0, width: 1600, height: 1000 } }
+  const normal = { x: -1200, y: 100, width: 800, height: 600 }
+  const replacement = { id: 30, workArea: before.workArea }
+  const main = { id: 10, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }
+  const right = { id: 20, workArea: { x: 1920, y: -200, width: 1200, height: 800 } }
+  assert.deepEqual(restoreWindow(normal, before, [replacement, main, right]), {
+    ...normal,
+    x: 2120,
+    y: -150,
+  })
+  const small = { id: 20, workArea: { x: 1920, y: 80, width: 720, height: 580 } }
+  assert.deepEqual(restoreWindow(normal, before, [main, small]), small.workArea)
+  assert.deepEqual(restoreWindow(normal, before, [main]), { ...normal, x: 0 })
+  assert.deepEqual(restoreWindow(normal, undefined, [before, main]), normal)
+  // A maximized deck moved to the other display must restore there as well.
+  assert.deepEqual(moveBetweenDisplays(normal, before.workArea, main.workArea), {
+    ...normal,
+    x: 560,
+    y: 120,
+  })
+})
 
 test('keep visible spans, move into a work area before resizing, and handle an unplugged monitor', () => {
   const main = { x: 0, y: 30, width: 1440, height: 870 }

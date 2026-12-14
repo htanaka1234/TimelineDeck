@@ -4,7 +4,9 @@
 
 ## Run from source
 
-Development uses Windows x64, Node.js 24 and npm 12. The first install needs access to the npm registry and Electron downloads.
+Development uses Windows x64, Node.js 24 and npm 12. Windows source builds also require Visual Studio Build Tools with **Desktop development with C++** (MSVC and the Windows SDK). For ARM64 builds, add the ARM64 MSVC tools. Prebuilt releases include the compiled helper.
+
+The first install needs access to the npm registry and Electron downloads.
 
 ```powershell
 npm ci
@@ -33,6 +35,8 @@ npm start
 | `node tests/portable.mjs` | Check the ZIP’s SHA-256 and compare every extracted file against the build. |
 
 The first installer build uses PowerShell 7 to download [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1), verify its SHA-256 and [publisher signature](https://jrsoftware.org/inno-setup/downloads/verify), then extract it to `node_modules\.cache`. Silent installation skips interactive settings restoration and automatic launch.
+
+`scripts/windows.mjs` compiles `src/window.c` into `window.dll` for Windows click activation. Packaged builds ship the DLL in `resources`. `tests/desktop.mjs` sends `WM_MOUSEACTIVATE` to transparent test windows to check the behavior for different window orders and mouse buttons.
 
 Tests store profiles and screenshots in `.test-*`. See [NOTICE.txt](../NOTICE.txt) for image credits.
 

@@ -210,7 +210,9 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
 }
 const saved = await snapshot()
 assert.deepEqual(new Set(saved.open), new Set([first.id, second.id]))
-assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
+const displayB = saved.positions[second.id].display
+assert.ok(Number.isInteger(displayB.id))
+assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, display: displayB })
 {
   const { app } = await launch()
   try {
@@ -226,7 +228,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
     assert.deepEqual((await boot(daily)).open, [first.id])
     const remaining = await snapshot()
     assert.deepEqual(remaining.open, [first.id])
-    assert.deepEqual(remaining.positions[second.id], { ...boundsB, maximized: false })
+    assert.deepEqual(remaining.positions[second.id], { ...boundsB, maximized: false, display: displayB })
     console.log(
       'Closing one deck, preserving its definition and restoring both normal and maximized bounds passed',
     )
@@ -579,7 +581,7 @@ async function testClosedColumns(app, page, restore) {
   deck.title = '保留テスト'
   const column = (name, refreshSeconds) =>
     makeColumn(profile, 'url', { ...defaults, refreshSeconds }, queryUrl(name, true))
-  const long = column('keep', 120),
+  const long = makeColumn(profile, 'lists', { ...defaults, refreshSeconds: 120 }, 'https://x.com/i/lists/392818'),
     short = column('expire', 5),
     manual = column('manual', 0)
   const inbox = makeColumn(profile, 'notifications', { ...defaults, refreshSeconds: 120 })
@@ -588,9 +590,10 @@ async function testClosedColumns(app, page, restore) {
     const ses = session.fromPartition('persist:deck-' + id)
     ses.protocol.handle('https', (req) => {
       const url = new URL(req.url)
-      if (url.pathname.endsWith('/SearchTimeline')) return new Response('ok')
+      if (url.pathname.endsWith('/ListLatestTweetsTimeline')) return new Response('ok')
       return new Response(
-        '<!doctype html><main style="height:3200px"><article data-testid="tweet">Test</article></main>',
+        '<!doctype html><meta charset="utf-8"><div data-testid="TopNavBar"><div role="heading">通勤情報</div></div>' +
+          '<main style="height:3200px"><article data-testid="tweet"><h2>Unrelated post</h2></article></main>',
         { headers: { 'Content-Type': 'text/html' } },
       )
     })
@@ -614,8 +617,12 @@ async function testClosedColumns(app, page, restore) {
       ({ webContents }, [id, script]) => webContents.fromId(id)?.executeJavaScript(script),
       [id, script],
     )
-  const poll = 'fetch("/i/api/graphql/fixture/SearchTimeline").then(r=>r.text()).catch(()=>"paused")'
+  const poll = 'fetch("/i/api/graphql/fixture/ListLatestTweetsTimeline").then(r=>r.text()).catch(()=>"paused")'
   const [keep, expire, off, notify] = await mounted()
+  const listTitle = (p) => p.locator('.col-title').first().textContent()
+  await until(async () => (await listTitle(page)) === '通勤情報', 'Compact list heading missing')
+  // Scrolling a list can unmount its title before the user closes the window.
+  await guest(keep, 'document.querySelector("[data-testid=TopNavBar]").remove()')
   const muted = () => app.evaluate(({ webContents }, id) => webContents.fromId(id)?.isAudioMuted(), keep)
   const originalMute = await muted()
   await guest(keep, 'window.marker=123;scrollTo(0,420)')
@@ -634,6 +641,7 @@ async function testClosedColumns(app, page, restore) {
   const back = await deckPage(app, deck)
   const ids = await mounted()
   assert.equal(ids[0], keep)
+  await until(async () => (await listTitle(back)) === '通勤情報', 'Restored list lost its name')
   assert.notEqual(ids[1], expire)
   assert.notEqual(ids[2], off)
   assert.notEqual(ids[3], notify)
@@ -657,28 +665,28 @@ async function testClosedColumns(app, page, restore) {
   await again.waitForSelector('.app.maximized')
   // Close during capture, before the new frame can be sent to the shell.
   // In 5.4.4 this tried to read layout.left after clear() dropped the layout.
-  const win = await app.browserWindow(again)
-  const closing = again.waitForEvent('close')
-  const captured = await app.evaluate(
+  const windowId = await (await app.browserWindow(again)).evaluate((w) => w.id)
+  await app.evaluate(
     ({ BrowserWindow, webContents, ipcMain }, [windowId, id]) => {
-      const wc = webContents.fromId(id)
       const win = BrowserWindow.fromId(windowId)
-      const capture = wc.capturePage.bind(wc)
-      let started = false
-      wc.capturePage = () => {
-        started = true
-        return capture()
-      }
-      const event = { sender: wc, senderFrame: wc.mainFrame }
-      ipcMain.emit('guest', event, 'pointed', '0')
-      ipcMain.emit('guest', event, 'incremental', 'capture')
-      win.close()
-      return started
+      // Start capture on the same turn as the close-all click. An earlier
+      // mouse move to the close button can otherwise cancel a pending refresh.
+      win.prependOnceListener('close', () => {
+        const wc = webContents.fromId(id)
+        const capture = wc.capturePage.bind(wc)
+        wc.capturePage = () => {
+          globalThis.capturedOnClose = true
+          return capture()
+        }
+        const event = { sender: wc, senderFrame: wc.mainFrame }
+        ipcMain.emit('guest', event, 'pointed', '0')
+        ipcMain.emit('guest', event, 'incremental', 'capture')
+      })
     },
-    [await win.evaluate((w) => w.id), keep],
+    [windowId, keep],
   )
-  assert.equal(captured, true)
-  await closing
+  await all(again)
+  assert.equal(await app.evaluate(() => globalThis.capturedOnClose), true)
   await until(async () => !(await identify())[0], 'Updating column survived at zero')
   console.log('Maximized deck closed cleanly during an active capture after two restores')
 }

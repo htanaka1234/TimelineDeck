@@ -1202,6 +1202,16 @@ try {
   await visible(list, 'header h2', false)
   await guest(list, 'document.querySelector("h2").remove(); document.title="(2) 鉄道ニュース / X"')
   await until(async () => (await title()) === '鉄道ニュース', 'List title fallback missing')
+  await guest(
+    list,
+    `document.title="(10+) Lists / X"; document.querySelector("[data-testid=primaryColumn]").insertAdjacentHTML("afterbegin",'<section role="region" aria-label="タイムライン ： 運行情報"></section>')`,
+  )
+  await until(async () => (await title()) === '運行情報', 'Localized timeline label missing')
+  await guest(
+    list,
+    `document.querySelector('[data-testid=TopNavBar]').innerHTML='<h1>鉄道<img alt="🚃">情報</h1>'`,
+  )
+  await until(async () => (await title()) === '鉄道🚃情報', 'Hidden list heading or emoji missing')
   await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
   await (await panelWindow(app, 'edit')).locator('dialog input').first().fill('手動名')

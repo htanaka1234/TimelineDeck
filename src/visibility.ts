@@ -66,6 +66,41 @@ type Rect = { left: number; top: number; right: number; bottom: number }
 
 const rectOf = ({ x, y, width, height }: Box) => ({ left: x, top: y, right: x + width, bottom: y + height })
 
+export type DisplayArea = { id: number; workArea: Box }
+
+// Electron's screen and window coordinates already use device-independent pixels.
+// Preserve the offset on a moved monitor and the relative position if its usable
+// space has changed (for example, changing DPI or moving the taskbar).
+export function moveBetweenDisplays(box: Box, from: Box, to: Box): Box {
+  function offset(value: number, oldSpace: number, newSpace: number) {
+    if (value < 0 || value > oldSpace) return value // deliberately spanning two screens
+    return oldSpace > 0 ? Math.round((value / oldSpace) * Math.max(0, newSpace)) : 0
+  }
+  return {
+    ...box,
+    x: to.x + offset(box.x - from.x, from.width - box.width, to.width - box.width),
+    y: to.y + offset(box.y - from.y, from.height - box.height, to.height - box.height),
+  }
+}
+
+export function restoreWindow(box: Box, saved: DisplayArea | undefined, displays: DisplayArea[]) {
+  const areas = displays.map((d) => d.workArea)
+  const from = saved?.workArea
+  const to = displays.find((d) => d.id === saved?.id)?.workArea
+  if (
+    !from ||
+    !to ||
+    ![from.x, from.y, from.width, from.height].every(Number.isSafeInteger) ||
+    from.width <= 0 ||
+    from.height <= 0
+  )
+    return fitWindow(box, areas)
+  const moved = moveBetweenDisplays(box, from, to)
+  // A larger monitor elsewhere must not steal a deck from its original display.
+  const spanning = subtractRect(rectOf(box), rectOf(from)).length > 0
+  return fitWindow(moved, spanning ? areas : [to])
+}
+
 // Preserve intentional spans across monitors. Otherwise prefer moving the
 // window intact, then minimize the lost area and the distance moved.
 export function fitWindow(saved: Box, areas: Box[]): Box {

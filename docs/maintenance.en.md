@@ -31,7 +31,7 @@ When upgrading from α3.1 or earlier, quit the old app and install the new one i
 | --- | --- |
 | Decks, columns, account names and IDs, searches, appearance, snoozed topics and storage paths | `deck.json` |
 | Paths to browser executables selected with **Browse…** | `browsers.json` next to `deck.json` |
-| Open decks, window positions, sizes and maximized states | `window.json` in the profile folder |
+| Open decks, displays, work areas, window positions, sizes and maximized states | `window.json` in the profile folder |
 | App profile and extensions | Folder specified by `storage.profile` |
 | Cookies, site data and cache for each account | Folder specified by `storage.session` |
 

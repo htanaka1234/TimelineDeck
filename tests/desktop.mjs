@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
-import { closePanel, paintHiddenWindow, panelClick, panelSwitch, panelWindow, steadySwitch, until } from './windows.mjs'
+import {
+  closePanel,
+  paintHiddenWindow,
+  panelClick,
+  panelSwitch,
+  panelWindow,
+  steadySwitch,
+  until,
+} from './windows.mjs'
 import { showTitleBar } from './titlebar.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-desktop-'))
@@ -515,7 +523,10 @@ try {
     if (!on) await toggle('画像と動画の拡大', false)
     const media = ['画像と動画の拡大', '投稿時刻の横の検索ボタン']
     if (on) media.push('拡大時の保存ボタン')
-    assert.deepEqual(await states(media), media.map(() => on))
+    assert.deepEqual(
+      await states(media),
+      media.map(() => on),
+    )
     await closePanel(app, '閉じる')
     assert.equal(await home.locator('.demo-prior').first().isVisible(), on)
     assert.equal(await home.locator('.demo-enlarge').first().isVisible(), on)
@@ -744,7 +755,9 @@ const placementFile = path.join(dir, 'window.json')
 async function savedPosition() {
   const { open, positions } = JSON.parse(await readFile(placementFile, 'utf8'))
   assert.deepEqual(open, [saved.active])
-  return positions[saved.active]
+  const { display, ...bounds } = positions[saved.active]
+  assert.ok(Number.isInteger(display.id) && display.workArea.width > 0 && display.workArea.height > 0)
+  return bounds
 }
 const { maximized, ...bounds } = await savedPosition()
 assert.equal(maximized, false)
@@ -833,6 +846,29 @@ if (process.platform === 'win32') {
     await click('Restore window')
     await page.waitForSelector('.app:not(.maximized)')
     assert.deepEqual(await placement(), bounds)
+    await page.keyboard.press('F10')
+    // The search field must keep its double clicks.
+    await page.locator('.searchbox input').dblclick()
+    assert.equal(await page.locator('.app.maximized').count(), 0)
+    await page.mouse.dblclick(125, 22)
+    await page.waitForSelector('.app.maximized')
+    await page.mouse.dblclick(125, 22)
+    await page.waitForSelector('.app:not(.maximized)')
+    assert.deepEqual(await placement(), bounds)
+    await page.mouse.move(350, 250)
+    await page.waitForSelector('.app.quiet')
+    // Real Windows non-client input bypasses the renderer's dblclick handler.
+    const { default: koffi } = await import('koffi')
+    const nativeClick = koffi
+      .load('user32.dll')
+      .func('intptr_t SendMessageW(void *hwnd, uint32_t msg, uintptr_t wParam, intptr_t lParam)')
+    const handle = await app.evaluate(() => String(globalThis.testDeck.getNativeWindowHandle().readBigUInt64LE()))
+    nativeClick(BigInt(handle), 0xa3, 2, 0)
+    await page.waitForSelector('.app.maximized')
+    await click('Restore window')
+    await page.waitForSelector('.app:not(.maximized)')
+    assert.deepEqual(await placement(), bounds)
+    console.log('Double-click toggled both visible and hidden captions, leaving search alone')
     // The restored window uses the saved auto-hide preference.
     await page.keyboard.press('F10')
     await click('Maximize')
@@ -846,6 +882,7 @@ if (process.platform === 'win32') {
     assert.deepEqual([moved.width, moved.height], [bounds.width, bounds.height])
     assert.notDeepEqual([moved.x, moved.y], [bounds.x, bounds.y])
     console.log('Maximized restart, button restore and caption drag preserved the normal window size')
+    await checkActivation(app)
   } finally {
     await restored.app.close()
   }
@@ -885,3 +922,66 @@ try {
 }
 assert.deepEqual(await savedPosition(), adjusted)
 console.log('Offscreen window was fitted to the work area, then resized and saved with its actual state')
+
+async function checkActivation(app) {
+  const { default: koffi } = await import('koffi')
+  const user = koffi.load('user32.dll')
+  const msg = user.func('intptr_t SendMessageW(void *hwnd, uint32_t msg, uintptr_t wParam, intptr_t lParam)')
+  const child = user.func('void *FindWindowExW(void *parent, void *after, const char16_t *cls, void *text)')
+  const pos = user.func('int SetWindowPos(void *hwnd, intptr_t after, int x, int y, int w, int h, uint32_t flags)')
+  const [target, other] = await app
+    .evaluate(({ BrowserWindow }) => {
+      const w = globalThis.testDeck
+      const other = (globalThis.peer = new BrowserWindow({
+        show: false,
+        opacity: 0,
+        frame: false,
+        width: 300,
+        height: 200,
+        skipTaskbar: true,
+      }))
+      w.setOpacity(0)
+      w.setSkipTaskbar(true)
+      return [w, other].map((x) => String(x.getNativeWindowHandle().readBigUInt64LE()))
+    })
+    .then((values) => values.map(BigInt))
+  // Query WM_MOUSEACTIVATE directly on our own HWNDs. No system mouse or
+  // keyboard input is generated. 1 = MA_ACTIVATE, 2 = MA_ACTIVATEANDEAT.
+  const check = (button = 0x201, hit = 1) => Number(msg(target, 0x21, target, (button << 16) | hit))
+  const top = (h, pin = false) => {
+    const flags = 0x1 | 0x2 | 0x10 | 0x40 // Show without activating, moving or resizing
+    if (!pin) pos(h, -2, 0, 0, 0, 0, flags)
+    assert.equal(pos(h, pin ? -1 : 0, 0, 0, 0, 0, flags), 1)
+  }
+  try {
+    top(target)
+    assert.equal(check(), 1)
+    const renderer = child(target, null, 'Chrome_RenderWidgetHostHWND', null)
+    assert.ok(renderer, 'Missing Chromium window')
+    const checkRenderer = () => Number(msg(renderer, 0x21, target, (0x201 << 16) | 1))
+    assert.equal(checkRenderer(), 1)
+    top(other)
+    assert.equal(check(), 2, 'Click through to a background window')
+    assert.equal(checkRenderer(), 2, 'Click through to a background Chromium page')
+    assert.equal(check(0xa1, 2), 2, 'Background caption handled the first click')
+    assert.equal(check(0x204), 1, 'Right click should still pass')
+    top(target)
+    top(other, true)
+    assert.equal(check(), 1, 'Pinned window blocked the first ordinary window')
+    assert.equal(checkRenderer(), 1)
+    top(target, true)
+    assert.equal(check(), 1)
+    top(other, true)
+    assert.equal(check(), 2, 'Pinned window behind a pinned peer handled the first click')
+    console.log('Only background windows consumed the first left click in both z-order groups')
+  } finally {
+    await app.evaluate(() => {
+      globalThis.peer.destroy()
+      const w = globalThis.testDeck
+      w.hide()
+      w.setAlwaysOnTop(true)
+      w.setOpacity(1)
+      w.setSkipTaskbar(false)
+    })
+  }
+}

@@ -7,6 +7,7 @@
 ## ソースから起動する
 
 Windows x64、Node.js 24、npm 12 で開発しています。
+Windows でソースからビルドするには、Visual Studio Build Tools の「C++ によるデスクトップ開発」（MSVC と Windows SDK）が必要です。ARM64 版を作る場合は ARM64 用の MSVC ツールも追加してください。配布版を使うだけならビルドツールは不要です。
 初回は npm レジストリと Electron の配布元に接続できる環境が必要です。
 
 ```powershell
@@ -36,6 +37,8 @@ npm start
 | `node tests/portable.mjs` | ZIP の SHA-256 を照合し、展開した各ファイルをビルド元と比較 |
 
 インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1) を取得し、SHA-256 と[発行元の署名](https://jrsoftware.org/inno-setup/downloads/verify)を確認してから `node_modules\.cache` に展開します。サイレントインストールでは対話式の設定復元と自動起動を省略します。
+
+`scripts/windows.mjs` は `src/window.c` をコンパイルし、初回クリックの扱いを Windows に伝える `window.dll` を生成します。配布版では `resources` に同梱します。`tests/desktop.mjs` はテスト専用の透明なウィンドウに `WM_MOUSEACTIVATE` を送り、前後関係とマウスボタンによる動作の違いを検証します。
 
 テストの画面キャプチャとプロファイルは `.test-*` に保存します。
 画像の出典は [NOTICE.txt](../NOTICE.txt) を参照してください。

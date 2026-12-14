@@ -440,7 +440,7 @@ function App({ boot }: { boot: Boot }) {
   const t = (ja: string, english: string) => (en ? english : ja)
   const title = (c: Column) => {
     const p = pages[c.id]
-    const id = c.kind === 'lists' && (listId(p?.location || '') || listId(c.url))
+    const id = listId(p?.location || '') || (c.kind === 'lists' && listId(c.url))
     if (id && !c.title) return p?.list?.id === id ? p.list.name : t('リスト ', 'List ') + id
     return titleOf(c, en)
   }
@@ -866,7 +866,7 @@ function App({ boot }: { boot: Boot }) {
       return
     }
     if (type === 'captionDoubleClick') {
-      if (toolbar) void window.deck.tools('maximize')
+      void window.deck.tools('maximize')
     } else if (type === 'caption') {
       if (value === 'leave') {
         if (overToolbar.current) hideLater()
@@ -916,10 +916,8 @@ function App({ boot }: { boot: Boot }) {
     else if (type === 'post-search') search(value, false, queryUrl(value, true), who)
     else if (type === 'prior') search('', true, value, who)
     else if (type === 'listName') {
-      setPages((prev) => {
-        const id = listId(prev[key]?.location || '')
-        return id ? { ...prev, [key]: { ...prev[key], list: { id, name: value } } } : prev
-      })
+      // The first heading can arrive before the shell receives its location.
+      setPage(key, { list: JSON.parse(value) })
     } else if (type === 'still') {
       setPage(key, { still: value })
     } else if (type === 'timer') {
@@ -1628,7 +1626,12 @@ function App({ boot }: { boot: Boot }) {
         onDoubleClick={(e) => {
           // Pointer capture on the shell can retarget a double click.
           const target = document.elementFromPoint(e.clientX, e.clientY)
-          if (maximized && target?.closest('.topbar, .reveal-tools') && !target.closest('button, .searchbox'))
+          if (
+            info.win &&
+            e.button === 0 &&
+            target?.closest('.topbar, .reveal-tools') &&
+            !target.closest('button, .searchbox')
+          )
             void window.deck.tools('maximize')
         }}
         onPointerMoveCapture={(e) => {

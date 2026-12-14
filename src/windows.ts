@@ -1,9 +1,29 @@
 import { app, BrowserWindow, screen } from 'electron'
 import fs from 'node:fs'
-import { fitWindow, loadKoffi } from './visibility'
+import path from 'node:path'
+import { fitWindow, loadKoffi, moveBetweenDisplays, restoreWindow, type DisplayArea } from './visibility'
 import type { State } from './model'
 
-type Position = Electron.Rectangle & { maximized: boolean }
+type Position = Electron.Rectangle & { maximized: boolean; display?: DisplayArea }
+
+function displayOf(bounds: Electron.Rectangle): DisplayArea {
+  const { id, workArea } = screen.getDisplayMatching(bounds)
+  return { id, workArea }
+}
+
+// Keep the native subclass loaded until all of our HWNDs have been destroyed.
+let watchActivation: ((hwnd: bigint) => number) | undefined
+export function activateOnFirstClick(win: BrowserWindow) {
+  if (process.platform !== 'win32' || win.isDestroyed()) return
+  const dir = app.isPackaged
+    ? process.resourcesPath
+    : path.join(__dirname, '../node_modules/.cache/timelinedeck', process.arch)
+  watchActivation ??= loadKoffi(app.isPackaged)
+    .load(path.join(dir, 'window.dll'))
+    .func('int WatchActivation(void *hwnd)')
+  if (!watchActivation(win.getNativeWindowHandle().readBigUInt64LE()))
+    console.warn('Could not set Windows click activation behavior')
+}
 
 // Keep the open set separate from the deck definitions. Closing a window
 // removes it from the next launch without deleting its deck or last bounds.
@@ -96,9 +116,10 @@ function windowPlacement(minimum: number, saved?: Position) {
   let maximized = false
   if (validPosition(saved)) {
     const { x, y, width, height } = saved
-    bounds = fitWindow(
+    bounds = restoreWindow(
       { x, y, width: Math.max(minimum, width), height: Math.max(560, height) },
-      screen.getAllDisplays().map((d) => d.workArea),
+      saved.display,
+      screen.getAllDisplays(),
     )
     maximized = saved.maximized === true
   }
@@ -138,6 +159,7 @@ export function rememberWindow(win: BrowserWindow) {
     : undefined
   const handle = windows ? win.getNativeWindowHandle().readBigUInt64LE() : undefined
   let normal = normalBounds(win.getBounds(), win.getMinimumSize()[0])
+  let display = displayOf(normal)
   let maximized = current()
   let settle: NodeJS.Timeout | undefined
   function current() {
@@ -146,7 +168,21 @@ export function rememberWindow(win: BrowserWindow) {
   function sync() {
     if (win.isDestroyed() || win.isMinimized()) return
     const next = current()
-    if (!next) normal = win.getBounds()
+    const bounds = win.getBounds()
+    const target = displayOf(bounds)
+    if (!next) normal = bounds
+    else if (
+      target.id !== display.id ||
+      target.workArea.x !== display.workArea.x ||
+      target.workArea.y !== display.workArea.y ||
+      target.workArea.width !== display.workArea.width ||
+      target.workArea.height !== display.workArea.height
+    ) {
+      // Win+Shift+Arrow moves a maximized window without an unmaximize event.
+      const moved = moveBetweenDisplays(normal, display.workArea, target.workArea)
+      normal = normalBounds(fitWindow(moved, [target.workArea]), win.getMinimumSize()[0])
+    }
+    display = target
     if (maximized === next) return
     maximized = next
     win.webContents.send('signal', { type: 'maximized', key: '', value: maximized ? '1' : '0' })
@@ -166,7 +202,7 @@ export function rememberWindow(win: BrowserWindow) {
   win.once('closed', () => clearTimeout(settle))
   function position() {
     sync()
-    return { ...normal, maximized }
+    return { ...normal, maximized, display }
   }
   function restore(bounds: Electron.Rectangle) {
     win.unmaximize()
@@ -193,6 +229,7 @@ export function rememberWindow(win: BrowserWindow) {
       win.setMinimumSize(Math.min(minimum, bounds.width), Math.min(560, bounds.height))
       win.setBounds(bounds)
       normal = normalBounds(bounds, minimum)
+      display = displayOf(normal)
       if (zoom) win.maximize()
       changed()
     },

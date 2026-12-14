@@ -67,6 +67,12 @@ The app shares one Settings window. Adding or editing a column affects the deck 
 
 You can narrow the window to the width of its first column plus the visible portion of the sidebar. When switching decks, the window grows if its saved width cannot fit that column. As space narrows, the title bar switches to icons and then moves search to a second row.
 
+**Window controls.** Double-click a blank area of the deck’s title bar to maximize or restore the window, even with the toolbar hidden. The search field and buttons retain their usual actions.
+
+The first left click on a background window brings it forward. Click again to interact with a post or control. With **Always on top** off, a deck at the front of the ordinary windows accepts the first click even if a pinned window is above it.
+
+**Multiple displays.** Each deck remembers its last display and work area. When displays move or scaling changes, the deck adjusts to the same display if it is still available. If you disconnect it, the deck fits the remaining desktop.
+
 TimelineDeck saves normal window bounds separately from the maximized state. Even after restarting maximized, **Restore window** returns to the previous position and size. Dragging the maximized title bar restores the window under the pointer. At startup, a window outside the visible desktop moves back into view and shrinks if necessary.
 
 On Windows the maximized title bar is opaque, with the search box and buttons always visible. **Restore window** replaces **Maximize** and the pin is disabled. Restoring the window brings back the transparent background and previous pin setting.
