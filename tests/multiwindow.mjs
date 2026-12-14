@@ -369,6 +369,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
           width: track.width,
           height: track.height,
           fraction: parseFloat(marker.style.getPropertyValue('--time-left')),
+          reserved: parseFloat(getComputedStyle(marker).getPropertyValue('--reserved')) / 100,
           seconds: Number(marker.getAttribute('aria-valuenow')),
           duration: Number(marker.getAttribute('aria-valuemax')),
         }
@@ -376,7 +377,13 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const barMarker = await markerPosition()
     assert.ok(Math.abs(barMarker.x - barMarker.fraction * barMarker.width) < 0.1)
     assert.ok(Math.abs(barMarker.y - barMarker.height / 2) < 0.1)
-    assert.ok(Math.abs(barMarker.seconds - barMarker.duration * barMarker.fraction) < 1)
+    const checkTimeScale = (sample, reserved) => {
+      assert.equal(sample.reserved, reserved)
+      const timeFraction = (sample.fraction - reserved) / (1 - reserved)
+      assert.ok(timeFraction >= 0 && timeFraction <= 1)
+      assert.ok(Math.abs(sample.seconds - sample.duration * timeFraction) < 1)
+    }
+    checkTimeScale(barMarker, 0.5)
     assert.ok(startSeconds > 0)
     const timeText = daily.locator('.rate-row .reset-time')
     const countText = daily.locator('.rate-values span').first()
@@ -386,7 +393,8 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await meter(daily).hover()
     await timeText.waitFor()
     assert.ok(await countText.isVisible())
-    assert.equal(await countText.innerText(), '26 / 50')
+    assert.equal(await countText.innerText(), '1 / 25')
+    assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 1 \/ 25.*取り置き 25.*X 26 \/ 50/)
     assert.match(await timeText.innerText(), /^\d+:\d\d$/)
     assert.deepEqual(await meter(daily).boundingBox(), usageBounds)
     await daily.mouse.move(580, 340)
@@ -411,6 +419,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     assert.equal(await ring.getAttribute('aria-valuenow'), '26')
     assert.equal(await ring.getAttribute('aria-valuemax'), '50')
     const pointer = await markerPosition()
+    checkTimeScale(pointer, 0.5)
     const angle = 2 * Math.PI * pointer.fraction
     const radius = Math.hypot(pointer.x - pointer.width / 2, pointer.y - pointer.height / 2)
     assert.ok(radius <= pointer.width / 2 && radius >= pointer.width / 2 - 4)
@@ -419,7 +428,9 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     assert.ok(pointer.fraction < barMarker.fraction && pointer.duration === barMarker.duration)
     assert.ok(
       await ring.evaluate(
-        (el) => getComputedStyle(el).backgroundImage.includes('52%') && el.offsetWidth === el.offsetHeight,
+        (el) =>
+          ['50%', '52%'].every((p) => getComputedStyle(el).backgroundImage.includes(p)) &&
+          el.offsetWidth === el.offsetHeight,
       ),
     )
     const accountIcon = daily.locator('.drawer-account .badge')
@@ -441,16 +452,21 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
       async () => (await max(daily)) === 60 && (await max(other)) === 60,
       'Reducing the reserve did not restore both intervals',
     )
+    checkTimeScale(await markerPosition(), 0)
+    assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 26 \/ 50/)
     await reserve.fill('100')
     await until(
       async () => (await bar(daily).getAttribute('title')).includes('100%') && !(await ready(other)),
       'Reserving the whole budget did not pause both decks',
     )
+    await countdown.waitFor({ state: 'detached' })
+    assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 0 \/ 0/)
     await reserve.fill('50')
     await until(
       async () => (await max(daily)) > 180 && (await max(other)) > 180 && (await ready(other)),
       'Changing the reserve discarded the shared budget',
     )
+    checkTimeScale(await markerPosition(), 0.5)
     await closePanel(general)
     const win = await app.browserWindow(daily)
     await win.evaluate((w) => {
@@ -468,6 +484,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await until(async () => (await max(other)) > 180 && (await ready(daily)), 'No shared pacing on restoration')
     assert.equal(await read(right, '?remaining=0'), 'ok')
     await until(async () => (await meter(daily).getAttribute('value')) === '0', 'Exhausted bucket disappeared')
+    assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 0 \/ 25/)
     await until(
       async () => (await bar(daily).getAttribute('title')).includes('制限解除'),
       'Limit did not propagate',

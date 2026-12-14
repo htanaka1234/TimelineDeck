@@ -1,7 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <commctrl.h>
-#include <dwmapi.h>
 #include <imm.h>
 
 // Let Electron move the window on its own UI stack. Only override the
@@ -48,43 +47,12 @@ __declspec(dllexport) void DetachTrayIME(void) {
     EnumThreadWindows(GetCurrentThreadId(), findTray, 0);
 }
 
-// WM_MOUSEACTIVATE runs before Windows changes the z-order. Electron's
-// hookWindowMessage can observe it, but cannot return MA_ACTIVATEANDEAT.
+// A pinned deck can be first in its layer while another application owns
+// keyboard input. Chromium's local active window can also outlive foreground
+// focus. Use the same OS decision for WM_MOUSEACTIVATE and the selection UI.
 __declspec(dllexport) BOOL BehindWindow(HWND target) {
-    if (!IsWindowVisible(target) || IsIconic(target)) return FALSE;
-    const HWND foreground = GetForegroundWindow();
-    if (foreground == target) return FALSE;
-    const BOOL pinned = (GetWindowLongW(target, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-    HWND above = target;
-    // Ignore shell surfaces, transient overlays and other virtual desktops.
-    for (int i = 0; i < 4096; ++i) {
-        above = GetWindow(above, GW_HWNDPREV);
-        if (!above || above == target) break;
-        if (!IsWindowVisible(above) || IsIconic(above)) continue;
-        LONG style = GetWindowLongW(above, GWL_EXSTYLE);
-        const BOOL abovePinned = (style & WS_EX_TOPMOST) != 0;
-        if (abovePinned != pinned) continue;
-        if (style & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) continue;
-        // Task Manager can stay above an activated topmost deck. Preserve
-        // ordering between our own windows, but only guard against another
-        // pinned application while it actually has foreground focus.
-        if (pinned && above != foreground) {
-            DWORD process = 0;
-            GetWindowThreadProcessId(above, &process);
-            if (process != GetCurrentProcessId()) continue;
-        }
-        RECT rect;
-        if (!GetWindowRect(above, &rect) || IsRectEmpty(&rect)) continue;
-        DWORD cloaked = 0;
-        if (SUCCEEDED(DwmGetWindowAttribute(above, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) continue;
-        WCHAR name[80];
-        if (GetClassNameW(above, name, ARRAYSIZE(name)) &&
-            (!lstrcmpW(name, L"Shell_TrayWnd") || !lstrcmpW(name, L"Shell_SecondaryTrayWnd") ||
-             ((style & WS_EX_TOOLWINDOW) && !lstrcmpW(name, L"XamlExplorerHostIslandWindow")) ||
-             !lstrcmpW(name, L"Progman") || !lstrcmpW(name, L"WorkerW") || !lstrcmpW(name, L"#32768"))) continue;
-        return TRUE;
-    }
-    return FALSE;
+    return IsWindowVisible(target) && !IsIconic(target) &&
+           (GetForegroundWindow() != target || GetActiveWindow() != target);
 }
 
 static BOOL CALLBACK watchChild(HWND child, LPARAM unused);
@@ -116,6 +84,13 @@ static LRESULT CALLBACK activation(HWND hwnd, UINT message, WPARAM w, LPARAM l,
         if ((button == WM_LBUTTONDOWN || button == WM_LBUTTONDBLCLK) &&
             LOWORD(l) == HTCLIENT && BehindWindow(root) && pageClick(root))
             return MA_ACTIVATEANDEAT;
+    }
+    // Request activation during genuine vertical wheel input. The later
+    // renderer notification can arrive after the OS has moved on to another
+    // input event. Never consume the scroll or change the topmost style.
+    if (message == WM_MOUSEWHEEL && HIWORD(w) && !(LOWORD(w) & (MK_CONTROL | MK_SHIFT))) {
+        HWND root = GetAncestor(hwnd, GA_ROOT);
+        if (BehindWindow(root) && pageClick(root)) SetForegroundWindow(root);
     }
     if (message == WM_PARENTNOTIFY && LOWORD(w) == WM_CREATE) watchChild((HWND)l, 0);
     if (message == WM_NCDESTROY) RemoveWindowSubclass(hwnd, activation, id);

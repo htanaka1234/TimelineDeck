@@ -748,7 +748,8 @@ try {
   const enable = '自動更新を開始（73 秒ごと）'
   const rail = page.locator('.rail-column').first()
   await page.locator('.drawer-brand').hover()
-  await rail.locator('kbd').waitFor()
+  await rail.locator('.rail-target').waitFor()
+  assert.equal(await rail.locator('.rail-number').count(), 0)
   assert.equal(await rail.locator('.enable-refresh').isVisible(), false)
   await rail.hover()
   await rail.getByRole('button', { name: enable }).waitFor()

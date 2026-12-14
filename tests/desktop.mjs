@@ -189,6 +189,8 @@ try {
     const move = (y) =>
       el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: left + 65, clientY: top + y }))
     move(22)
+    await new Promise((resolve) => setTimeout(resolve, 375))
+    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 }))
     await new Promise((resolve) => setTimeout(resolve, 225))
     const visible = getComputedStyle(el.querySelector('.col-head')).opacity === '1'
     move(90)
@@ -267,6 +269,13 @@ try {
     0,
   )
   assert.equal(await railRows.first().getAttribute('aria-label'), 'ホーム')
+  await page.keyboard.down('Control')
+  await narrow.locator('.rail-number').first().waitFor()
+  assert.deepEqual(await narrow.locator('.rail-number').allTextContents(), ['1', '2', '3', '4'])
+  assert.ok(await narrow.locator('.rail-number').first().isVisible())
+  assert.deepEqual(await home.boundingBox(), narrowBounds)
+  await page.keyboard.up('Control')
+  await narrow.locator('.rail-number').first().waitFor({ state: 'detached' })
   const quit = navigation.getByRole('button', { name: 'TimelineDeck を終了', exact: true })
   assert.equal(await quit.count(), 0)
   await snap('narrow')
@@ -289,7 +298,7 @@ try {
   const shortcuts = await navigation.getByRole('button', { name: 'ショートカット' }).boundingBox()
   const exit = await quit.boundingBox()
   assert.ok(exit.x >= shortcuts.x + shortcuts.width && exit.y === shortcuts.y)
-  assert.equal(await navigation.locator('kbd').count(), 4)
+  assert.equal(await navigation.locator('.rail-number').count(), 0)
   assert.deepEqual(await home.boundingBox(), narrowBounds)
   await snap('narrow-hover')
   await click('サイドバーを自動的に隠す')

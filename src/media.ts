@@ -143,8 +143,18 @@ export const compactMedia = `
     max-width:none!important; aspect-ratio:1!important; margin:0!important; padding:0!important;
     box-sizing:border-box!important; overflow:hidden!important; border-radius:6px
   }
-  @container deck-album not (scroll-state(scrollable: left) or scroll-state(scrollable: right)) {
-    [data-deck-shrink=slide] { display:none!important }
+  [data-deck-shrink=slide] { display:none!important }
+  /* Each control overlaps the row by its own width and one flex gap. */
+  .deck-slide {
+    position:sticky; flex:none; align-self:center; z-index:5!important; pointer-events:auto
+  }
+  .deck-slide[data-deck-shrink=back] { order:-1; left:2px; margin-right:-28px }
+  .deck-slide[data-deck-shrink=forward] { order:1; right:2px; margin-left:-28px }
+  @container deck-album not scroll-state(scrollable: left) {
+    .deck-slide[data-deck-shrink=back] { display:none!important }
+  }
+  @container deck-album not scroll-state(scrollable: right) {
+    .deck-slide[data-deck-shrink=forward] { display:none!important }
   }
   :is([data-deck-shrink=tile],[data-deck-shrink=single]) .deck-enlarge {
     width:24px!important; height:24px!important; top:2px!important; right:2px!important
@@ -161,7 +171,25 @@ const slideLabel =
   /^(?:(?:go to )?(?:next|prev(?:ious)?)(?: (?:slide|photo|image|item))?|scroll (?:left|right)|(?:次|前)(?:へ|の(?:スライド|画像|写真|項目)(?:へ)?)?|(?:左|右)(?:へ|に)(?:スクロール|スライド)?)$/i
 const slideId = /^(?:ScrollSnap|Carousel)[-_]?(?:button[-_]?)?(?:next|prev(?:ious)?|left|right)(?:[-_]?button)?$/i
 const otherRows = `[data-testid=User-Name],[role=group]:not(:is(${attachment},${card}) *):not(:has(${attachment}))`
-export function shrinkMedia(enabled: boolean) {
+// Compact mode flattens X's inner scrolling element with display:contents.
+// Its controls still target that element even though the outer row now scrolls.
+function slideControl(row: HTMLElement, back: boolean, en: boolean) {
+  const label = back ? (en ? 'Previous photo' : '前の画像') : en ? 'Next photo' : '次の画像'
+  const button = iconControl(label, back ? 'M15.5 5L8.5 12L15.5 19' : 'M8.5 5L15.5 12L8.5 19', 24, 16)
+  button.className = 'deck-slide'
+  button.onclick = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const [first, second] = row.querySelectorAll('[data-deck-shrink=tile]')
+    if (!second) return
+    const step = Math.abs(second.getBoundingClientRect().left - first.getBoundingClientRect().left)
+    row.scrollBy({ left: back ? -step : step, behavior: 'instant' })
+  }
+  row.append(button)
+  return button
+}
+
+export function shrinkMedia(enabled: boolean, en: boolean) {
   const old = new Set(document.querySelectorAll('[data-deck-shrink]'))
   function mark(el: HTMLElement, value: string) {
     if (el.dataset.deckShrink !== value) el.dataset.deckShrink = value
@@ -198,11 +226,10 @@ export function shrinkMedia(enabled: boolean) {
         // Keep the links and their handlers. Only flatten the intermediate
         // positioning boxes that would otherwise recreate X's mosaic.
         mark(frame, boxes.length < 4 ? 'strip' + boxes.length : 'strip')
-        // X can leave its own arrows over the photo strip after compacting.
-        // Let Chromium recheck both scroll directions after resizing or zoom.
         for (const control of frame.querySelectorAll<HTMLElement>(
           'button,[role=button],[aria-label],[data-testid^=ScrollSnap i],[data-testid^=Carousel i]',
         )) {
+          if (control.classList.contains('deck-slide')) continue
           const label = control.getAttribute('aria-label') || control.getAttribute('title')
           if (!slideId.test(control.dataset.testid ?? '') && !slideLabel.test(label?.trim() ?? '')) continue
           const button = control.closest<HTMLElement>('button,[role=button]') ?? control
@@ -212,6 +239,10 @@ export function shrinkMedia(enabled: boolean) {
         for (const tile of boxes) {
           mark(tile, 'tile')
           for (let el = tile.parentElement; el && el !== frame; el = el.parentElement) mark(el, 'path')
+        }
+        for (const direction of ['back', 'forward']) {
+          const button = frame.querySelector<HTMLElement>(`:scope > .deck-slide[data-deck-shrink=${direction}]`)
+          mark(button ?? slideControl(frame, direction === 'back', en), direction)
         }
         continue
       }
@@ -235,7 +266,10 @@ export function shrinkMedia(enabled: boolean) {
       mark(single, 'single')
     }
   }
-  for (const el of old) el.removeAttribute('data-deck-shrink')
+  for (const el of old) {
+    if (el.classList.contains('deck-slide')) el.remove()
+    else el.removeAttribute('data-deck-shrink')
+  }
 }
 const playButton =
   '[data-testid=playButton],[aria-label="Play"],[aria-label="Play video"],[aria-label="動画を再生"],[aria-label="再生"],[aria-label="再生する"]'

@@ -444,7 +444,7 @@ function App({ boot }: { boot: Boot }) {
     const timer = window.setTimeout(() => {
       waiting.current = null
       setTitlesVisible(true)
-    }, 300)
+    }, 500)
     waiting.current = { key, x, timer }
   }
   function pointAtToolbar(e: React.PointerEvent) {
@@ -842,7 +842,7 @@ function App({ boot }: { boot: Boot }) {
   function edge(key: string, location: string) {
     // Repositioning X while scrolling can send delayed mouse moves. Only the
     // captured pointer can finish the scrollbar drag.
-    if (expanded || drag || scrollX.current?.dragging) return
+    if (expanded || drag || postMenuOpen || scrollX.current?.dragging) return
     const [where, position] = location.split(':')
     if (where === 'leave') return cancelReveal(key)
     if (overToolbar.current) hideLater()
@@ -1012,8 +1012,10 @@ function App({ boot }: { boot: Boot }) {
       if (value === 'leave') {
         if (overToolbar.current) hideLater()
       } else if (toolbar || (!drag && !scrollX.current?.dragging)) hoverToolbar()
-    } else if (type === 'post-menu') setPostMenuOpen(value === '1')
-    else if (type === 'theme') setDark(value === 'dark')
+    } else if (type === 'post-menu') {
+      cancelReveal()
+      setPostMenuOpen(value === '1')
+    } else if (type === 'theme') setDark(value === 'dark')
     else if (type === 'browsers') setBrowsers(JSON.parse(value))
     else if (type === 'limits') setLimits(JSON.parse(value))
     else if (type === 'idle') setIdle(value === '1')
@@ -1667,7 +1669,10 @@ function App({ boot }: { boot: Boot }) {
           enlarged ? 'expanded' : '',
         ].join(' ')}
         style={{ flex: height?.unit === 'px' ? '0 0 ' + height.value + 'px' : (height?.value ?? 100) + ' 0 0px' }}
-        onMouseDown={() => setFocus(c.id)}
+        onMouseDown={() => {
+          cancelReveal()
+          setFocus(c.id)
+        }}
         onWheelCapture={(e) => {
           if (
             !e.isTrusted ||
@@ -2198,12 +2203,12 @@ function App({ boot }: { boot: Boot }) {
                         >
                           {kindIcon}
                           {!narrow && <span>{title(c)}</span>}
+                          {numbers && !expanded && <kbd className="rail-number">{i + 1}</kbd>}
                         </button>
                         {!narrow && (
                           <>
                             {back}
                             {autoStatus}
-                            <kbd>{i + 1}</kbd>
                             {buttons}
                           </>
                         )}
@@ -2241,7 +2246,14 @@ function App({ boot }: { boot: Boot }) {
                   manage={() => setPanel({ mode: 'settings', page: 2 })}
                 />
               )}
-              {!offline && <RateBars readings={limits} profile={profile} narrow={narrow} />}
+              {!offline && (
+                <RateBars
+                  readings={limits}
+                  profile={profile}
+                  narrow={narrow}
+                  reservePercent={prefs.rateReservePercent}
+                />
+              )}
               <div className="drawer-tools">
                 <button
                   title={settingsTitle}

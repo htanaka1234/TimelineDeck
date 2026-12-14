@@ -314,6 +314,29 @@ try {
   await read(`document.querySelector('#a').insertAdjacentHTML('beforeend',
     '<div id="album" style="width:300px;display:flex;flex-direction:column">'+
     '<div data-testid="tweetText">Full-width caption</div><div id="mosaic" style="position:relative"></div></div>')`)
+  const expectSlides = (back, forward) =>
+    until(
+      async () => {
+        const [visible] = await read(
+          `[...document.querySelectorAll('#mosaic > .deck-slide')].map(el=>!!el.offsetWidth)`,
+        )
+        return visible.join() === [back, forward].join()
+      },
+      'Incorrect compact slide controls, expected ' + [back, forward],
+    )
+  const slide = async (direction) => {
+    const [moved] = await read(`(()=>{
+      const row=document.querySelector('#mosaic')
+      const button=row.querySelector('.deck-slide[data-deck-shrink=${direction}]')
+      if(!button)return null
+      row.scrollIntoView({block:'center',behavior:'instant'})
+      const box=button.getBoundingClientRect(), prior=row.scrollLeft
+      if(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)!==button)return 'covered'
+      button.click()
+      return row.scrollLeft-prior
+    })()`)
+    assert.ok(direction === 'back' ? moved < 0 : moved > 0, direction + ' slide failed: ' + moved)
+  }
   for (const count of [1, 2, 3, 4, 8, 1]) {
     await read(`document.querySelector('#mosaic').innerHTML = ${count}===8
       ? '<div style="display:flex;overflow-x:auto">'+
@@ -337,6 +360,11 @@ try {
     )
     if (count === 8) {
       assert.equal((await album())[1][3], 2)
+      await expectSlides(false, true)
+      await slide('forward')
+      await expectSlides(true, true)
+      await slide('forward')
+      await slide('back')
       const scroll = await read(`(()=>{
         const root=document.querySelector('#mosaic')
         const text=root.previousElementSibling
@@ -359,25 +387,26 @@ try {
     '<button aria-label="前のスライド" style="position:absolute;left:0">←</button>'+
     '<div role="button" aria-label="Next" style="position:absolute;right:0">→</div>'+
     '<button aria-label="More" style="position:absolute;right:0;bottom:0">…</button>'`)
-  const arrows = () =>
-    read(`[...document.querySelectorAll('#mosaic > [aria-label]')].map(el=>el.checkVisibility())`)
-  const expectSlides = async (visible) =>
-    until(
-      async () => (await arrows())[0].join() === [visible, visible, true].join(),
-      'Incorrect compact slide controls, expected visible=' + visible,
-    )
-  await expectSlides(false)
-  assert.deepEqual((await arrows())[1], [true, true, true])
+  await expectSlides(false, false)
+  const buttons = await read(
+    `[...document.querySelectorAll('#mosaic > [aria-label]:not(.deck-slide)')].map(el=>el.checkVisibility())`,
+  )
+  assert.deepEqual(buttons, [
+    [false, false, true],
+    [true, true, true],
+  ])
   await until(
     async () => (await enlarge('#mosaic'))[0]?.join() === '2,2,24',
     'Compact tile control missed its corner',
   )
   await read('document.querySelector("#album").style.width="240px"')
-  await expectSlides(true)
-  await read('document.querySelector("#mosaic").scrollLeft=1000')
-  await expectSlides(true)
+  await expectSlides(false, true)
+  await slide('forward')
+  await expectSlides(true, false)
+  await slide('back')
+  await expectSlides(false, true)
   await read('document.querySelector("#album").style.width="300px"')
-  await expectSlides(false)
+  await expectSlides(false, false)
   console.log(
     'Compact slide controls followed overflow on resize, preserving other actions and full-size controls',
   )

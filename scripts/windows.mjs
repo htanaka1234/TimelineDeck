@@ -29,7 +29,7 @@ export function buildWindowHelper(arch) {
   const env = path.join(vs, 'Common7/Tools/VsDevCmd.bat')
   // Only the build needs Visual Studio. Statically link the runtime for the portable ZIP.
   const build =
-    'cl /nologo /O2 /MT /W4 /LD /utf-8 "%TD_INPUT%" user32.lib comctl32.lib dwmapi.lib imm32.lib /link /Brepro /out:window.dll'
+    'cl /nologo /O2 /MT /W4 /LD /utf-8 "%TD_INPUT%" user32.lib comctl32.lib imm32.lib /link /Brepro /out:window.dll'
   execFileSync('cmd.exe', ['/d', '/s', '/c', '"call "%TD_ENV%" -no_logo -arch=' + arch + ' && ' + build + '"'], {
     cwd: out,
     stdio: 'inherit',

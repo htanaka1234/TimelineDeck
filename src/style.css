@@ -15,6 +15,8 @@
   --muted: #95a3b5;
   --sub: #b4c0ce;
   --accent: #40a9ff;
+  --tile-selection: #8097a6;
+  --number-color: #38bcff;
   --tint: #2598f525;
   --pink: #fa508a;
   --green: #16c88c;
@@ -470,8 +472,14 @@ aside button > span:not(.badge, .column-kind) {
   touch-action: none;
   user-select: none;
 }
-.rail-column:has([aria-current]) {
-  background: var(--tint);
+.rail-column:has([aria-current]):not([data-moving]) {
+  background: color-mix(in srgb, var(--tile-selection) 22%, var(--panel));
+}
+.rail-column:has([aria-current]):not([data-moving]):is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--tile-selection) 32%, var(--panel));
+}
+.rail-column .rail-target[aria-current] {
+  color: color-mix(in srgb, var(--tile-selection) 32%, var(--text));
 }
 .rail-column .rail-target {
   flex: 1;
@@ -497,8 +505,17 @@ aside button > span:not(.badge, .column-kind) {
   font-size: 9px;
   overflow: hidden;
 }
-.rail-column kbd {
+.rail-number {
   margin-right: 6px;
+}
+aside.narrow .rail-target:has(.rail-number) .column-kind {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+aside.narrow .rail-number {
+  grid-area: 1 / 1;
+  justify-self: center;
+  margin: 0;
 }
 .rail-column:not(:hover, :has(:focus-visible)) > :is(.head-actions, .icon, .auto-status) {
   display: none;
@@ -510,9 +527,6 @@ aside button > span:not(.badge, .column-kind) {
 }
 .rail-column:is(:hover, :focus-within) {
   background: var(--over);
-}
-.rail-column:is(:hover, :has(:focus-visible)) kbd {
-  display: none;
 }
 .rail-column .reload-progress {
   inset: auto 4px 0;
@@ -684,11 +698,29 @@ aside button > span:not(.badge, .column-kind) {
 .rate-row:hover .rate-values {
   visibility: visible;
 }
+.rate-tracks,
+.rate-rings {
+  --rate-ink: color-mix(in srgb, var(--accent) 80%, var(--panel));
+  --rate-band: color-mix(in srgb, var(--accent) 22%, var(--panel));
+  --reserve-ink: color-mix(in srgb, #888 55%, var(--panel));
+  --rate-stops:
+    var(--reserve-ink) min(var(--remaining), var(--reserved)), var(--line) 0 var(--reserved),
+    var(--rate-ink) 0 max(var(--reserved), var(--remaining)), var(--rate-band) 0;
+}
 .rate-tracks {
   position: relative;
 }
+.rate-tracks::before {
+  content: '';
+  position: absolute;
+  inset: -1px 0 -1px var(--reserved);
+  background: var(--rate-band);
+  border-radius: 0 2px 2px 0;
+  pointer-events: none;
+}
 .rate-row progress {
   display: block;
+  position: relative;
   width: 100%;
   height: 5px;
   appearance: none;
@@ -696,11 +728,10 @@ aside button > span:not(.badge, .column-kind) {
   border-radius: 3px;
 }
 .rate-row progress::-webkit-progress-bar {
-  background: var(--line);
+  background: linear-gradient(to right, var(--rate-stops));
 }
 .rate-row progress::-webkit-progress-value {
-  background: var(--accent);
-  opacity: 0.75;
+  background: transparent;
 }
 .reset-marker {
   position: absolute;
@@ -725,7 +756,7 @@ aside button > span:not(.badge, .column-kind) {
   scrollbar-width: none;
 }
 .rate-rings {
-  --ring-color: color-mix(in srgb, var(--accent) 30%, var(--muted));
+  --rate-ink: color-mix(in srgb, var(--accent) 30%, var(--muted));
   position: relative;
   width: 34px;
   height: 34px;
@@ -741,6 +772,15 @@ aside button > span:not(.badge, .column-kind) {
 .rate-ring {
   width: 30px;
   height: 30px;
+  background: conic-gradient(var(--rate-stops));
+}
+.rate-rings::before {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  background: conic-gradient(transparent var(--reserved), var(--rate-band) 0);
+  mask: radial-gradient(transparent 64%, black 66%);
 }
 .rate-rings svg {
   box-sizing: content-box;
@@ -1003,7 +1043,6 @@ kbd {
   color: var(--text);
 }
 .surface {
-  --number-color: #38bcff;
   grid-area: 2 / 2;
   display: flex;
   align-items: stretch;
@@ -1065,7 +1104,7 @@ kbd {
   z-index: 5;
   pointer-events: none;
   box-shadow: inset 0 0 0 var(--active-edge)
-    var(--edge-color, color-mix(in srgb, #8097a6 var(--edge-tint, 58%), var(--panel)));
+    var(--edge-color, color-mix(in srgb, var(--tile-selection) var(--edge-tint, 58%), var(--panel)));
 }
 .surface:not([data-guarded]) .column.active:not(.expanded, .drag-source):has(> .tile-number) {
   --active-edge: 3px;
@@ -1076,6 +1115,10 @@ kbd {
   top: 7px;
   right: 9px;
   z-index: 7;
+}
+.tile-number,
+.rail-number {
+  border: 0;
   pointer-events: none;
   user-select: none;
   min-width: 26px;

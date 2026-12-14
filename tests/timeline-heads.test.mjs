@@ -16,12 +16,13 @@ test('a virtualized start follows a measured neighbour and snaps to its own row 
     ],
     true,
     900,
+    200,
   )
   assert.deepEqual(
     after.map((h) => h.y),
     [0, 320, 610, 810],
   )
-  const remeasured = updateHeads(after, [{ id: 'A', y: 837 }], false, 0)
+  const remeasured = updateHeads(after, [{ id: 'A', y: 837 }], false, 0, 200)
   assert.deepEqual(nearbyHeads(remeasured, 812, 1500), { up: 610, down: 837 })
   assert.deepEqual(nearbyHeads(remeasured, 840, 1500), { up: 837, down: undefined })
   assert.deepEqual(nearbyHeads(remeasured, 510, 510), { up: 320, down: undefined })
@@ -36,12 +37,52 @@ test('a full viewport of new posts shifts unmounted starts once, without consumi
     { id: 'D', y: 0 },
     { id: 'C', y: 470 },
   ]
-  const changed = updateHeads(previous, batch, true, 930)
+  const changed = updateHeads(previous, batch, true, 930, 280)
   assert.deepEqual(changed, [
     { id: 'D', y: 0 },
     { id: 'B', y: 930 },
     { id: 'A', y: 1210 },
   ])
-  assert.deepEqual(updateHeads(changed, batch, true, 930), changed)
-  assert.deepEqual(updateHeads(changed, [], true, 0), changed)
+  assert.deepEqual(updateHeads(changed, batch, true, 930, 280), changed)
+  assert.deepEqual(updateHeads(changed, [], true, 0, 280), changed)
+})
+
+test('keep the first saved start, accumulate short batches, and evict only after a full tile', () => {
+  let heads = []
+  const insert = (id, gap, expected) => {
+    const rows = [{ id, y: 0 }, ...heads.map((h) => ({ ...h, y: h.y + gap }))]
+    heads = updateHeads(heads, rows, true, gap, 400)
+    assert.deepEqual(
+      heads.map((h) => h.id),
+      expected.split(''),
+    )
+  }
+  insert('A', 0, 'A')
+  insert('B', 150, 'BA')
+  insert('C', 249, 'CA')
+  insert('D', 1, 'DA')
+  insert('E', 400, 'EDA')
+  insert('F', 140, 'FEDA')
+  insert('G', 260, 'GEDA')
+  insert('H', 10, 'HGED')
+  assert.deepEqual(
+    heads.map((h) => h.y),
+    [0, 10, 410, 810],
+  )
+})
+
+test('the measured distance at handoff includes reflow, without saving a scroll through older rows', () => {
+  const heads = [
+    { id: 'B', y: 0 },
+    { id: 'A', y: 300 },
+  ]
+  const rows = [
+    { id: 'C', y: 0 },
+    { id: 'B', y: 180 },
+    { id: 'A', y: 580 },
+  ]
+  const scrolled = updateHeads(heads, rows, false, 280, 400)
+  assert.deepEqual(scrolled, rows.slice(1))
+  assert.deepEqual(updateHeads(scrolled, rows, true, 280, 400), rows)
+  assert.deepEqual(updateHeads(scrolled, rows, true, 280, 401), [rows[0], rows[2]])
 })

@@ -108,6 +108,9 @@ try {
   console.log('Sidebar group ends and internal boundaries passed')
   const outline = () => page.locator('.column.active').evaluate((el) => getComputedStyle(el, '::before').boxShadow)
   const normal = await outline()
+  const railNumbers = rows.locator('.rail-number')
+  assert.equal(await railNumbers.count(), 0)
+  const targetBounds = await rows.first().locator('.rail-target').boundingBox()
   await page.keyboard.down('Control')
   await page.waitForSelector('.tile-number')
   const bright = await page
@@ -117,6 +120,14 @@ try {
   assert.ok((await outline()).includes(bright))
   assert.ok(!normal.includes(bright))
   assert.deepEqual(await page.locator('.tile-number').allTextContents(), ['1', '2', '3', '4'])
+  assert.deepEqual(await railNumbers.allTextContents(), ['1', '2', '3', '4'])
+  assert.ok(
+    await railNumbers.evaluateAll(
+      (els, color) => els.every((el) => el.offsetWidth && getComputedStyle(el).backgroundColor === color),
+      bright,
+    ),
+  )
+  assert.deepEqual(await rows.first().locator('.rail-target').boundingBox(), targetBounds)
   for (const [key, index] of [
     ['Home', 0],
     ['ArrowRight', 1],
@@ -133,6 +144,7 @@ try {
   }
   await page.keyboard.up('Control')
   await page.locator('.tile-number').first().waitFor({ state: 'detached' })
+  assert.equal(await railNumbers.count(), 0)
   assert.equal(await outline(), normal)
   console.log('Both sidebar drop directions, column spacing, Ctrl overlay and reading order passed')
   const divider = page.locator('.tile-divider').first()

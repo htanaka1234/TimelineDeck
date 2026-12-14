@@ -1,9 +1,9 @@
-// A column keeps the current first row and the previous three distinct ones.
+// A tile keeps its live first row and up to three saved starts.
 // Only row identifiers and document coordinates cross a native page swap.
 export type Head = { id: string; y: number }
 type Jump = 'newerHead' | 'olderHead' | 'top'
 
-export function updateHeads(previous: Head[], rows: Head[], atTop: boolean, growth: number) {
+export function updateHeads(previous: Head[], rows: Head[], atTop: boolean, growth: number, tileHeight: number) {
   if (!rows.length) return previous
   const first = rows[0]
   const changed = atTop && first.id !== previous[0]?.id
@@ -18,7 +18,13 @@ export function updateHeads(previous: Head[], rows: Head[], atTop: boolean, grow
     }
     return { id: mark.id, y: mark.y + shift }
   })
-  return changed ? [first, ...next.filter((mark) => mark.id !== first.id).slice(0, 3)] : next
+  if (!changed) return next
+  // Compare the outgoing start with the last *saved* start, after both
+  // have moved. Small batches accumulate against the same older anchor.
+  const [outgoing, ...older] = next
+  const saved = older.filter((mark) => mark.id !== first.id)
+  if (outgoing && (!saved.length || saved[0].y - outgoing.y >= tileHeight)) saved.unshift(outgoing)
+  return [first, ...saved.slice(0, 3)]
 }
 
 export function nearbyHeads(heads: Head[], y: number, max: number) {
@@ -63,6 +69,7 @@ type Options = {
   enabled: () => boolean
   en: () => boolean
   zoom?: () => number
+  anchoredTop?: () => number
   save?: (heads: Head[]) => void
   buttons?: (up: boolean, down: boolean) => void
   beforeJump?: (at: number) => void
@@ -187,8 +194,16 @@ export function timelineHeads(options: Options) {
       rows.push({ id: rowKey(el), y: Math.round(rect.top + offset) })
     }
     if (rows.length) {
-      const next = updateHeads(heads, rows, y <= 1, height ? scroller.scrollHeight - height : 0)
-      if (y <= 1) height = scroller.scrollHeight
+      // Measure the tile in the same CSS pixels as the rows, including X zoom.
+      const viewport = Math.min(scroller.clientHeight, window.innerHeight)
+      // A wheel pull or a click on "Show posts" can leave the viewport on
+      // the old author while the top of the document has already changed.
+      const atTop =
+        y <= 1 ||
+        Math.abs(rows[0].y) <= 1 ||
+        (scroller === document.scrollingElement && y === options.anchoredTop?.())
+      const next = updateHeads(heads, rows, atTop, height ? scroller.scrollHeight - height : 0, viewport)
+      if (atTop) height = scroller.scrollHeight
       if (
         next.length !== heads.length ||
         next.some((item, i) => heads[i].id !== item.id || heads[i].y !== item.y)

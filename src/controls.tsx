@@ -42,7 +42,7 @@ import {
   type FilterScope,
   type TimelineFilter,
 } from './filters'
-import type { RateReading } from './refresh'
+import { rateBudget, type RateReading } from './refresh'
 
 export const UiContext = createContext<{
   en: boolean
@@ -128,10 +128,12 @@ export function RateBars({
   readings,
   profile,
   narrow,
+  reservePercent,
 }: {
   readings: RateReading[]
   profile: Profile
   narrow: boolean
+  reservePercent: number
 }) {
   const t = useText()
   const [, tick] = useState(0)
@@ -150,7 +152,7 @@ export function RateBars({
   const title = t('レート制限の残り', 'Rate limits remaining')
   return (
     <section className="rate-bars" aria-label={title + ' @' + profile.handle}>
-      {!narrow && <small>{t('レート制限の残り · 目盛りは時間', 'Rate limits · tick = time left')}</small>}
+      {!narrow && <small>{t('レート制限 · 自動更新の残り', 'Rate limits · auto refresh')}</small>}
       {active.map(({ operation, limit, remaining, reset, observed }) => {
         const [kindIcon, ja, en] = kinds[rateKinds[operation]]
         const Icon = operation === 'HomeLatestTimeline' ? UserRoundCheck : kindIcon
@@ -162,7 +164,17 @@ export function RateBars({
               : operation === 'UserTweetsAndReplies'
                 ? t('返信', 'Replies')
                 : t(ja, en)
-        const count = remaining + ' / ' + limit
+        const { reserved, capacity, available } = rateBudget(limit, remaining, reservePercent)
+        const count = available + ' / ' + capacity
+        const details =
+          t('自動更新 ', 'Auto refresh ') +
+          count +
+          t(' · 取り置き ', ' · Reserved ') +
+          reserved +
+          ' · X ' +
+          remaining +
+          ' / ' +
+          limit
         const duration = Math.max(1, reset - observed)
         const left = Math.min(duration, reset - now)
         const seconds = Math.ceil(left / 1000)
@@ -171,14 +183,19 @@ export function RateBars({
         const hint =
           label +
           ' · ' +
-          count +
-          t(' 回残り · リセットまで ', ' remaining · resets in ') +
+          details +
+          t(' · リセットまで ', ' · Resets in ') +
           time +
           ' (' +
           new Date(reset).toLocaleTimeString() +
           ')'
-        // The tick and the remaining quota share the same zero and full scale.
-        const marker = (
+        // Gray is the manual reserve. Both the fill and time tick start at
+        // its far edge, so a half period corresponds to half the usable quota.
+        const scale = {
+          '--reserved': (reserved / limit) * 100 + '%',
+          '--remaining': (remaining / limit) * 100 + '%',
+        } as React.CSSProperties
+        const marker = capacity > 0 && (
           <span
             className="reset-marker"
             role="progressbar"
@@ -187,12 +204,12 @@ export function RateBars({
             aria-valuemax={Math.ceil(duration / 1000)}
             aria-valuenow={seconds}
             aria-valuetext={time}
-            style={{ '--time-left': left / duration } as React.CSSProperties}
+            style={{ '--time-left': (reserved + (capacity * left) / duration) / limit } as React.CSSProperties}
           />
         )
         if (narrow)
           return (
-            <div className="rate-rings" key={operation} title={hint}>
+            <div className="rate-rings" key={operation} title={hint} style={scale}>
               <div
                 className="rate-ring"
                 role="meter"
@@ -200,11 +217,7 @@ export function RateBars({
                 aria-valuemin={0}
                 aria-valuemax={limit}
                 aria-valuenow={remaining}
-                aria-valuetext={count}
-                style={{
-                  background:
-                    'conic-gradient(var(--ring-color) ' + (remaining / limit) * 100 + '%, var(--line) 0)',
-                }}
+                aria-valuetext={details}
               />
               <Icon size={14} aria-hidden />
               {marker}
@@ -214,8 +227,8 @@ export function RateBars({
           <div key={operation} className="rate-row" title={hint}>
             <Icon size={13} aria-hidden />
             <span>{label}</span>
-            <div className="rate-tracks">
-              <progress aria-label={label} aria-valuetext={count} value={remaining} max={limit} />
+            <div className="rate-tracks" style={scale}>
+              <progress aria-label={label} aria-valuetext={details} value={remaining} max={limit} />
               {marker}
             </div>
             <div className="rate-values">

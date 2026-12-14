@@ -352,7 +352,7 @@ function layoutText() {
     allowed,
   )
   if (config.lookupRegions) changed('region-requests', JSON.stringify(authors))
-  shrinkMedia(config.mode === 'column' && !!config.display.images?.shrink)
+  shrinkMedia(config.mode === 'column' && !!config.display.images?.shrink, config.en)
   layoutPostText(!!config.prefs.widePostText)
   // Local filters run before paint in the live viewport. Align the first
   // matching row once, without waiting for a stationary X page offscreen.
@@ -493,6 +493,7 @@ function applyDisplay() {
         !get('[role=dialog]'),
       en: () => !!config?.en,
       zoom: () => (config?.prefs.pageZoom ?? 100) / 100,
+      anchoredTop: () => anchoredTop,
       save: (items) => send('heads', JSON.stringify(items)),
       buttons: (up, down) => changed('head-buttons', (up ? 'u' : '') + (down ? 'd' : '')),
       beforeJump: prepareJump,

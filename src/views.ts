@@ -345,7 +345,7 @@ export class Views {
       this.guarded = undefined
       activateOnFirstClick(win)
     })
-    // Let Windows finish changing the z-order before checking it.
+    // Recheck after Windows delivers the foreground and activation messages.
     const check = () => setImmediate(() => this.updateActivation())
     win
       .on('focus', check)
@@ -356,7 +356,7 @@ export class Views {
     // OS idle time includes input outside this app. The synthetic wheel
     // events we send to individual columns must not count as user activity.
     const idleTimer = setInterval(() => {
-      // A peer can change its z-order without activating either window.
+      // Local focus events alone can miss an OS foreground change.
       this.updateActivation()
       this.checkIdle()
       // Suspended/covered guests do not send renderer ticks. Advance only
@@ -391,10 +391,10 @@ export class Views {
   }
   private activateOnWheel(pane?: Pane) {
     const win = this.win
-    if (win.isDestroyed() || !win.isVisible() || win.isMinimized() || win.isFocused()) return
+    if (win.isDestroyed() || !win.isVisible() || win.isMinimized() || !guardsPageClicks(win)) return
+    // Also handle trackpads and wheel input delivered straight to Chromium.
+    // Moving a pinned window to the top alone cannot give it keyboard focus.
     win.focus()
-    // Windows can refuse foreground focus while still allowing a change of z-order.
-    if (guardsPageClicks(win)) win.moveTop()
     if (pane && !pane.view.webContents.isDestroyed()) pane.view.webContents.focus()
     this.updateActivation()
   }
@@ -898,6 +898,7 @@ export class Views {
           pane.owner?.report(pane, 'edge', 'leave')
           return
         }
+        if (type === 'mouseDown') pane.owner.report(pane, 'edge', 'leave')
         if (type !== 'mouseMove' || modifiers?.some((m) => m.toLowerCase().endsWith('buttondown'))) return
         if (pane.refresh) pane.owner?.stopRefresh(pane)
         // Clipping a native view under a title or scrollbar can itself send a

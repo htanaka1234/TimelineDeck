@@ -33,7 +33,7 @@ export function detachTrayIME() {
   native.detachTrayIME()
 }
 
-// Use the exact WM_MOUSEACTIVATE rule, including the separate topmost layer.
+// Only the foreground deck can pass the first click to an X page.
 export function guardsPageClicks(win: BrowserWindow) {
   if (process.platform !== 'win32') return win.isVisible() && !win.isFocused()
   native ??= loadWindowHelpers()

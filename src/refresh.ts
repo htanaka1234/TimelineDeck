@@ -50,6 +50,13 @@ function readLimit(headers: Headers, status: number, now: number): Limit | undef
 }
 
 export const defaultRateReservePercent = 50
+
+// Share the whole-request rounding rule between pacing and both sidebar meters.
+export function rateBudget(limit: number, remaining: number, percent: number) {
+  const reserved = Math.ceil((limit * percent) / 100)
+  return { reserved, capacity: limit - reserved, available: Math.max(0, remaining - reserved) }
+}
+
 export class RateLimits {
   private buckets = new Map<string, Budget>()
   readings(now: number) {
@@ -72,7 +79,7 @@ export class RateLimits {
     }
   }
   private available(b: Limit) {
-    return Math.max(0, b.remaining - Math.ceil((b.limit * this.reservePercent) / 100))
+    return rateBudget(b.limit, b.remaining, this.reservePercent).available
   }
   // Convert a short-lived input reservation into a request that stays counted
   // until X responds, even if the response takes longer than the refresh interval.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { RateLimits, RefreshClock, timelineOperation, defaultOperation } from '../src/refresh.ts'
+import { RateLimits, RefreshClock, timelineOperation, defaultOperation, rateBudget } from '../src/refresh.ts'
 const start = 1_797_079_200_000
 function headers(remaining, seconds = 120, limit = 50) {
   return {
@@ -73,6 +73,12 @@ test('the reset countdown keeps its first observation until the rate period chan
   assert.equal(limits.readings(start + 20000)[0].observed, start)
   limits.observe(search, 1, headers(49, 240), 200, start + 122000)
   assert.equal(limits.readings(start + 122000)[0].observed, start + 122000)
+})
+test('sidebar uses the same rounded reserve as the refresh budget, even below the reserve', () => {
+  assert.deepEqual(rateBudget(5, 4, 50), { reserved: 3, capacity: 2, available: 1 })
+  assert.deepEqual(rateBudget(5, 2, 50), { reserved: 3, capacity: 2, available: 0 })
+  assert.deepEqual(rateBudget(5, 4, 100), { reserved: 5, capacity: 0, available: 0 })
+  assert.deepEqual(rateBudget(5, 4, 0), { reserved: 0, capacity: 5, available: 4 })
 })
 test('reserve changes use the full limit, round up and keep outstanding requests counted', () => {
   const limits = new RateLimits()

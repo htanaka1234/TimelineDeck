@@ -27,6 +27,7 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
   const destroy = user.func('int DestroyWindow(void *h)')
   const previous = user.func('void *GetWindow(void *hwnd, uint32_t command)')
   const style = user.func('uint32_t GetWindowLongW(void *hwnd, int index)')
+  const foreground = user.func('uintptr_t GetForegroundWindow()')
   const [target, other] = await app
     .evaluate(({ BrowserWindow }) => {
       const w = globalThis.testDeck
@@ -40,6 +41,7 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       }))
       w.setOpacity(0)
       w.setSkipTaskbar(true)
+      w.show()
       return [w, other].map((x) => String(x.getNativeWindowHandle().readBigUInt64LE()))
     })
     .then((values) => values.map(BigInt))
@@ -87,32 +89,49 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     assert.ok(external && transparent(external, 0, 0, 2))
     top(target, true)
     aim(mid, box.y + 120)
-    assert.equal(check(), 1)
     const renderer = child(target, null, 'Chrome_RenderWidgetHostHWND', null)
     assert.ok(renderer, 'Missing Chromium window')
     const checkRenderer = () => Number(msg(renderer, 0x21, target, (0x201 << 16) | 1))
-    assert.equal(checkRenderer(), 1)
-    assert.ok(pos(external, 0, 0, 0, 0, 0, 0x57)) // Show without activation or a z-order change
-    assert.ok(pos(target, external, 0, 0, 0, 0, 0x13))
+    top(external, true)
     assert.ok(style(external, -20) & style(target, -20) & 8, 'Both windows must be topmost')
-    assert.equal(previous(target, 3), external, 'External peer must be above the deck')
-    for (let i = 0; i < 2; i++) {
+    // IME and shell windows can sit between the two test windows.
+    let above = previous(target, 3)
+    for (let i = 0; above && above !== external && i < 256; i++) above = previous(above, 3)
+    assert.equal(above, external, 'External peer must be above the deck')
+    // A background test process cannot assume that Windows allows foreground focus.
+    if (BigInt(foreground()) === target) {
       assert.equal(check(), 1, 'A passive topmost application blocked the active deck')
       assert.equal(checkRenderer(), 1, 'A passive topmost application blocked an X page')
+      await outline(true)
     }
-    await outline(true)
-    top(other, true)
+    // WM_MOUSEACTIVATE also schedules focus of the selected WebContents.
+    // Re-establish the background condition before each independent hit test.
+    const blurDeck = async () => {
+      await app.evaluate(async () => {
+        await new Promise((resolve) => setImmediate(resolve))
+        globalThis.peer.show()
+        globalThis.peer.focus()
+      })
+      await outline(false)
+    }
+    await blurDeck()
+    top(target, true)
+    assert.notEqual(BigInt(foreground()), target)
+    assert.ok(style(target, -20) & 8 && !(style(other, -20) & 8))
     await outline(false)
     // The outline can take a polling interval to update. Aim again in case
     // the user moved the pointer while we waited, without moving their cursor.
     aim(mid, box.y + 120)
     assert.equal(check(), 2, 'Click through to a background window')
+    await blurDeck()
+    aim(mid, box.y + 120)
     assert.equal(checkRenderer(), 2, 'Click through to a background Chromium page')
     assert.equal(check(0xa1, 2), 1, 'Background caption lost the first click')
     await page.waitForSelector('#col-' + timeline.id + '.active', { timeout: 4000 })
-    await outline(false)
+    await blurDeck()
+    // Bringing the deck to the top without focus must leave it guarded.
     top(target, true)
-    await outline(true)
+    await outline(false)
     assert.equal(await page.locator('.column.active').getAttribute('id'), 'col-' + timeline.id)
     top(other, true)
     aim(mid, 20)
@@ -125,27 +144,30 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     assert.equal(check(0x204), 1, 'Right click should still pass')
     await guest("window.scrollTo({top:160,behavior:'instant'})")
     await until(() => guest("!!document.querySelector('.deck-head-up')?.offsetWidth"), 'Missing up button')
+    await blurDeck()
     top(other, true)
     aim(mid, box.y + 20)
     assert.equal(check(), 1, 'Visible up button blocked')
     aim(mid + 20, box.y + 20)
     assert.equal(check(), 2, 'Hover padding passed an unintended click into the page')
-    aim(mid, box.y + 120)
-    // An unrelated foreground app can prevent a non-activating HWND_TOP
-    // from taking first place. Pinning the peer must not change the result.
     top(target)
-    const normal = check()
-    top(other, true)
-    assert.equal(check(), normal, 'Pinned peer changed ordinary-window activation')
+    await blurDeck()
+    aim(mid, box.y + 120)
+    assert.equal(check(), 2, 'Pinned peer changed ordinary-window activation')
     top(other)
+    await blurDeck()
+    aim(mid, box.y + 120)
     assert.equal(check(), 2, 'Ordinary background deck passed the first click')
-    await outline(false)
+    await blurDeck()
     await guest("window.dispatchEvent(new WheelEvent('wheel',{deltaY:80}))")
     aim(mid, box.y + 120)
     assert.equal(check(), 2, 'Scripted wheel activated a background deck')
     await page.keyboard.press('Control+2')
     await page.waitForSelector('#col-' + sibling.id + '.active')
-    await outline(false)
+    await blurDeck()
+    top(target, true)
+    assert.ok(style(target, -20) & 8)
+    const peerFocused = BigInt(foreground()) === other
     const before = await guest('scrollY')
     await app.evaluate(({ webContents }, url) => {
       const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
@@ -160,15 +182,25 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       })
     }, timeline.url)
     await until(async () => (await guest('scrollY')) > before, 'Wheel no longer scrolled the page')
-    await outline(true)
     await page.waitForSelector('#col-' + timeline.id + '.active', { timeout: 4000 })
-    assert.equal(check(), 1, 'A wheel over a background tile did not restore page clicks')
-    assert.equal(checkRenderer(), 1, 'Chromium still blocked the click after scrolling')
-    console.log('Wheel scrolling restored the tile outline and native page clicks')
-    console.log('Only decks accepting page clicks highlighted the selected tile')
-    console.log(
-      'Passive topmost apps allowed clicks. Background decks selected the column and protected the page.',
-    )
+    if (peerFocused) await until(() => BigInt(foreground()) === target, 'Pinned deck did not regain OS focus')
+    const active = BigInt(foreground()) === target
+    await outline(active)
+    aim(mid, box.y + 120)
+    assert.ok(style(target, -20) & 8, 'Wheel dropped the always-on-top setting')
+    assert.equal(check(), active ? 1 : 2, 'The click guard did not follow actual foreground focus')
+    assert.equal(checkRenderer(), active ? 1 : 2, 'Chromium guard disagreed with its owner')
+    console.log('Pinned deck wheel scrolled and selected the tile. Windows foreground transferred:', active)
+    if (active) {
+      // Exercise the earlier WM_MOUSEWHEEL path as well as Chromium input.
+      await app.evaluate(() => globalThis.peer.focus())
+      await outline(false)
+      aim(mid, box.y + 120)
+      msg(target, 0x20a, 120 << 16, 0)
+      await until(() => BigInt(foreground()) === target, 'Native wheel did not activate the pinned deck')
+      await outline(true)
+      assert.equal(checkRenderer(), 1)
+    }
   } finally {
     if (external) destroy(external)
     await app.evaluate((_, bounds) => {

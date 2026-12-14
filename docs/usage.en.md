@@ -69,13 +69,13 @@ You can narrow the window to the width of its first column plus the visible port
 
 **Window controls.** Double-click a blank area of the deck’s title bar to maximize or restore the window, even with the toolbar hidden. The search field and buttons retain their usual actions.
 
-While a deck blocks the first click on an X page, it keeps the selected tile but hides its outline and sidebar highlight. Both return when the deck accepts page clicks again.
+When a deck loses focus, it keeps the selected tile but hides the outline and the sidebar highlight. This also applies when **Always on top** keeps the deck visible.
 
-Scroll vertically over a tile with the mouse wheel to bring its deck forward and select the tile. You can then open a post or link with one click. Automatic refreshes leave the deck in the background.
+Scroll vertically over a tile with the mouse wheel to focus the deck and select the tile. Once the outline returns, you can open a post or link with one click. Automatic refreshes leave the deck in the background.
 
-Left-click an X page in a background deck to bring the window forward and select that tile. Click again to open a post or link. The title bar, sidebar, tile controls and both timeline jump buttons work on the first click.
+The first left click on an X page in an unfocused deck selects the tile. Click again to open a post or link. The title bar, sidebar, tile controls and both timeline jump buttons work on the first click.
 
-With **Always on top** off, a deck at the front of the ordinary windows accepts the first click on X even if a pinned window is above it. With it on, clicks in the active deck reach X even if another pinned app such as Task Manager stays above it.
+When the deck has focus, clicks reach X even if another pinned app such as Task Manager stays above it. If Windows prevents the wheel from transferring focus, use the first left click to focus the deck.
 
 **Multiple displays.** Each deck remembers its last display and work area. When displays move or scaling changes, the deck adjusts to the same display if it is still available. If you disconnect it, the deck fits the remaining desktop.
 
@@ -87,7 +87,7 @@ Turn on **Settings → General → Always on top** to keep every deck above othe
 
 - **Toolbar.** Pin it to keep it visible at normal window size. Unpinned, it hides about three seconds after launch. Move to the top edge or press **F10** to reveal it immediately. It hides about 0.16 seconds after you leave, stays a little longer after typing and remains visible during input method composition. Drag the top edge to move the window even when controls are hidden. Tile positions and heights stay fixed.
 - **Context menu.** The toolbar also appears while a post menu is open. A left click outside the menu in TimelineDeck dismisses it. Click again to interact with the post or button underneath.
-- **Tile titles.** Pause near the top of a tile for about 0.3 seconds to show all title bars. Move sideways between them to keep them open. They hide together when you move back to posts. Passing over the edge briefly leaves them hidden. When the toolbar is hidden, aim a little below the window’s top edge.
+- **Tile titles.** Pause near the top of a tile for about 0.5 seconds to show all title bars. Right-click during that delay to open the first post’s menu without the titles getting in the way. Move sideways between titles to keep them open. They hide together when you move back to posts. When the toolbar is hidden, aim a little below the window’s top edge.
 - **Scrollbars.** Scroll or move near a tile’s right edge or the window’s bottom edge to reveal the bars. For horizontal movement, drag the thumb, use the wheel over the horizontal bar or swipe sideways on a touchpad.
 
 ### Change the sidebar width
@@ -98,7 +98,7 @@ Use the double arrow at the top to switch between wide and icon-only modes. Widt
 - **Wide.** Pin the sidebar at the top to keep it open. Unpin to hide it automatically. Hover over the thick left edge to reopen it. Clicking empty space inside leaves it open. Move back within about 0.32 seconds to keep using it.
 - **F9** temporarily expands or collapses icon-only mode. In wide mode it switches between pinned and hidden.
 
-**Reload all** sits below the deck name. Tile numbers on the right give way to controls on hover or keyboard focus. You can reload a tile, open its settings, resume disabled refresh, or use **Go back** and **Open externally** when viewing another page.
+**Reload all** sits below the deck name. A muted blue-gray background marks the selected tile in the sidebar. Hover over a tile in the sidebar or focus it with the keyboard to show its controls. You can reload a tile, open its settings, resume disabled refresh, or use **Go back** and **Open externally** when viewing another page.
 
 ### Switch accounts in a deck
 
@@ -146,7 +146,7 @@ Each timeline occupies a tile. New tiles open in their own column on the right. 
 
 - **In the deck**, hover near the top of a tile to reveal its title bar. Drag the bar to the upper or lower half of the destination tile and release at the horizontal blue line to stack the tiles. Drop near a column boundary or an outside edge at the vertical blue line to insert a new column there.
 - **In the sidebar**, drag over the left half of an entry to see a vertical line along the left edge of the whole group. Drop there to insert at the top of the column. The right edge marks the bottom. A horizontal line between two entries in a group inserts the tile there. A horizontal line in the wider gap between groups creates a new column.
-- **Numbering** runs from top to bottom in each column, starting on the left. Hold **Ctrl** to highlight the selected tile’s outline in bright blue. The number in the upper-right corner of each tile uses the same color.
+- **Numbering** runs from top to bottom in each column, starting on the left. Hold **Ctrl** to highlight the selected tile’s outline in bright blue. Matching numbers appear in the upper-right corner of each tile and in the sidebar while you hold the key. In the narrow sidebar, numbers temporarily replace the tile icons.
 
 ### Adjust tile heights
 
@@ -203,7 +203,7 @@ Turn off **Show reposts** to hide ordinary reposts in that tile. Quote posts rem
 
 - **Shrink images** places compact images, videos and link previews below the post text. A single image is centered at about half the text width.
 - Multiple images share one horizontal row. With four or more, you see three and part of the next one. Use **Shift + wheel** over the images, swipe horizontally on a touchpad or drag the scrollbar below the row.
-- The slide arrows disappear when all the thumbnails fit. If the media viewer is enabled, the enlarge button appears in the upper-right corner of each thumbnail.
+- Use the arrows to scroll one thumbnail at a time. An arrow appears only if you can scroll in that direction. Both disappear when all the thumbnails fit. If the media viewer is enabled, the enlarge button appears in the upper-right corner of each thumbnail.
 - **Blur images** blurs thumbnails. Open an image to see it clearly. You can combine blur with shrinking.
 
 ### How defaults work
@@ -291,7 +291,7 @@ The compact card loads the author’s X profile using the tile’s signed-in acc
 
 A thin blue-gray outline identifies the tile that receives keyboard shortcuts. Click a tile, scroll it with the wheel or press **Ctrl + 1–9** to select it.
 
-Each tile remembers up to three previous starts as new posts arrive. Refreshing with the same first post leaves the history unchanged.
+When a new post takes the top spot, the tile saves the previous start. After the first save, the next start must be at least one tile height away from the last saved start. The fourth save drops the oldest entry. This applies to automatic refreshes, scrolling with the wheel and clicking **Show posts**.
 
 - Press **Ctrl + Shift + ↓** or click **⌄** at the bottom center to return to the nearest start below your current position.
 - Press **Ctrl + Shift + ↑** or click **⌃** at the top center to move to the nearest start above your current position.
@@ -343,14 +343,14 @@ A 3 px bar at the top of each tile and an underline in the sidebar show time rem
 
 Look below the sidebar account to see the primary account’s remaining requests and time until reset.
 
-The fill shows the fraction of requests remaining. A tick on the same scale marks the fraction of time left until reset. Read the wide bar from left to right, or the icon-only ring clockwise from the top.
+Read the wide bar from left to right, or the icon-only ring clockwise from the top. Gray marks the reserve for manual use. The pale band shows the range available to automatic refreshes. Within that range, the solid fill shows the requests left and the tick shows the time until reset.
 
 - If the fill extends past the tick, you have requests to spare at the current pace.
-- If the fill falls short of the tick, you may run out before the reset.
+- If the fill falls short of the tick, automatic refreshes may exhaust their share before the reset.
 
-For example, with half the time left, 60% of requests remaining puts you ahead and 40% puts you behind. The time scale starts at 100% when TimelineDeck first sees the reset time. If you start partway through a period, the tick is an estimate based on that shorter interval. Hover over a row in the wide sidebar for the exact counts, minutes and seconds.
+For example, reserving 50% of a limit of 50 leaves 25 requests for automatic refreshes. If X reports 26 left, hover over the row in the wide sidebar to see **1 / 25** and the minutes and seconds left. The tick starts at the far end of the band when TimelineDeck first sees the reset time and moves back toward the start of the band as the reset approaches.
 
-The remaining count comes from X and includes any reserve for manual use. Limits without data and limits past their reset time stay hidden until another response. A known remaining count of zero is shown.
+At 0% reserve, the full range is available. At 100%, the tick disappears because no requests are available for automatic refreshes. Limits without data and limits past their reset time stay hidden until another response. A known remaining count of zero is shown.
 
 When X supplies a limit, remaining count and reset time, TimelineDeck adjusts tiles using the same account and request type together. For example, low search capacity leaves lists with a separate limit unaffected.
 
@@ -366,7 +366,7 @@ When the automatic allowance runs out, refresh pauses until reset and then resum
 
 | Keys | Action |
 | --- | --- |
-| Ctrl | Hold to highlight the selected tile and show the number on each tile |
+| Ctrl | Hold to highlight the selected tile and show numbers on the tiles and in the sidebar |
 | Ctrl + 1–9, Ctrl + ← / → | Select a numbered tile or the previous / next tile in number order |
 | Ctrl + Home / End | Select the first / last tile |
 | Ctrl + Shift + ← / → | Move the selected tile |

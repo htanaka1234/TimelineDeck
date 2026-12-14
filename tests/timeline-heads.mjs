@@ -23,11 +23,12 @@ export async function testTimelineHeads(app, page) {
     globalThis.stopWatchingHeads = () => ipcMain.removeListener('guest', watch)
     ses.protocol.handle('https', (req) => {
       const list = new URL(req.url).pathname === '/i/lists/56789'
-      const first = list && visits++ ? 6 : 1
+      const first = list && visits++ ? 9 : 1
       return new Response(
         `<!doctype html><style>html{scroll-behavior:smooth;overflow-anchor:none}body{margin:0}article{height:160px}</style>
         <main data-testid="primaryColumn"></main><script>
-        window.render=(n)=>{document.querySelector('main').innerHTML=Array.from({length:15},(_,i)=>'<article data-testid="tweet"><a style="display:block;height:32px" href="/a/status/'+(100+n-i)+'"><time>post</time></a><div data-testid="tweetText">Sample post</div></article>').join('')}
+        window.render=(n)=>{document.querySelector('main').innerHTML=Array.from({length:15},(_,i)=>
+          '<article data-testid="tweet" style="height:'+((n-i)%2===1 && n-i<9?'100vh':'160px')+'"><a style="display:block;height:32px" href="/a/status/'+(100+n-i)+'"><time>post</time></a><div data-testid="tweetText">Sample post</div></article>').join('')}
         window.stops=[]
         document.addEventListener('scroll',()=>stops.push(scrollY))
         render(${first})
@@ -64,22 +65,55 @@ export async function testTimelineHeads(app, page) {
     const buttons = () => guest('["up","down"].map(d=>!!document.querySelector(".deck-head-"+d)?.offsetWidth)')
     await head(1)
     assert.deepEqual(await buttons(), [false, false])
-    for (let n = 2; n <= 5; n++) {
+    const height = await guest('innerHeight')
+    assert.ok(height > 160)
+    const input = async (event) =>
+      app.evaluate(
+        ({ webContents }, [url, event]) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          wc.sendInputEvent({ x: 100, y: 90, ...event })
+        },
+        [timeline.url, event],
+      )
+    await guest(
+      'addEventListener("wheel",()=>render(2),{once:true});new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))',
+    )
+    await input({ type: 'mouseWheel', deltaX: 0, deltaY: 120, canScroll: true })
+    await head(2)
+    assert.deepEqual(
+      (await current()).map((h) => h.id),
+      ['102', '101'],
+    )
+    await guest(
+      `document.querySelector("main").insertAdjacentHTML('afterbegin','<button style="position:fixed;inset:65px auto auto 5px;width:220px;height:45px;z-index:5" onclick="render(3)">1件のポストを表示</button>')`,
+    )
+    for (const type of ['mouseDown', 'mouseUp']) await input({ type, button: 'left', clickCount: 1 })
+    await head(3)
+    assert.deepEqual(
+      (await current()).map((h) => h.id),
+      ['103', '101'],
+      'Short manual batch displaced a saved start',
+    )
+    await input({ type: 'mouseLeave' })
+    await guest("document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))")
+    await page.keyboard.press('Home')
+    await until(() => guest('scrollY===0'), 'Could not return to the live start')
+    for (let n = 4; n <= 8; n++) {
       await guest('render(' + n + ')')
       await head(n)
     }
     assert.deepEqual(
       (await current()).map((h) => h.id),
-      ['105', '104', '103', '102'],
+      ['108', '107', '105', '103'],
     )
     assert.deepEqual(await buttons(), [false, true])
     await page.keyboard.press('Control+1')
     await jump(down, 160)
     assert.deepEqual(await buttons(), [true, true])
-    await jump(down, 320)
-    await jump(down, 480)
+    await jump(down, height + 320)
+    await jump(down, height * 2 + 480)
     assert.deepEqual(await buttons(), [true, false])
-    await jump(up, 320)
+    await jump(up, height + 320)
     await guest("window.scrollTo({top:230,behavior:'instant'})")
     // The previous scroll event is delivered on the next frame. Drain it
     // before observing the shortcut's own scroll sequence.
@@ -93,13 +127,13 @@ export async function testTimelineHeads(app, page) {
     await jump('Home', 0)
     // A staged F5 replaces the entire Chromium view and retains the last three.
     await page.keyboard.press('F5')
-    await head(6)
+    await head(9)
     assert.deepEqual(
       (await current()).map((h) => h.id),
-      ['106', '105', '104', '103'],
+      ['109', '107', '105', '103'],
     )
     for (const [direction, expected] of [
-      ['down', 160],
+      ['down', 320],
       ['up', 0],
     ]) {
       const pos = await guest(
@@ -111,7 +145,7 @@ export async function testTimelineHeads(app, page) {
       if (direction === 'up') {
         assert.ok(
           await guest(
-            `document.querySelector('.deck-head-up').getBoundingClientRect().bottom <= document.querySelectorAll('[data-testid=tweetText]')[1].getBoundingClientRect().top`,
+            `document.querySelector('.deck-head-up').getBoundingClientRect().bottom <= document.querySelectorAll('[data-testid=tweetText]')[2].getBoundingClientRect().top`,
           ),
         )
         await app.evaluate(
