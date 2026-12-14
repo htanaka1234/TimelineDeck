@@ -9,7 +9,7 @@ export type Panel =
   | { mode: 'setup'; profile: Profile }
   | { mode: 'compose'; profile: string; deck: string; primary: string; reply?: Post }
   | { mode: 'search'; profile: string; url: string; query?: string; latest?: boolean; prior?: boolean }
-  | { mode: 'edit'; column: string; current?: string }
+  | { mode: 'edit'; column: string; current?: string; pixels?: number; share?: number }
   | ({ mode: 'settings' } & SettingsPage)
   | { mode: 'picture'; src: string }
   | { mode: 'detail'; post: string }

@@ -211,7 +211,7 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
         const workSearch = (await search.locator('.search-form input').inputValue()) === '検索1'
         assert.equal(await parentId(search), await windowId(workSearch ? work : page))
         await search.locator('.search-form button').click()
-        await Promise.all([search.waitForEvent('close'), button(search, 'カラムに追加').click()])
+        await Promise.all([search.waitForEvent('close'), button(search, 'タイルに追加').click()])
       }),
     )
     const updated = (await boot(page)).state

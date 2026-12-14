@@ -115,14 +115,14 @@ try {
     })
   })
   const click = async (name) => {
-    if (name === 'カラム設定' || name === '再読み込み') {
+    if (name === 'タイル設定' || name === '再読み込み') {
       const column = page.locator('.column').first()
       await showTitleBar(column)
       const button = column.locator('.col-head').getByRole('button', { name, exact: true })
       await button.hover()
       return button.click()
     }
-    if (['X にログイン', '設定', 'アカウント', 'カラムに追加'].includes(name))
+    if (['X にログイン', '設定', 'アカウント', 'タイルに追加'].includes(name))
       return page.getByRole('button', { name, exact: true }).first().click()
     if (['閉じる', '適用', '削除'].includes(name)) return closePanel(app, name)
     return panelClick(app, name)
@@ -188,7 +188,7 @@ try {
   const firstAccount = await savedState()
   assert.equal(firstAccount.profiles[0].handle, 'demo_1')
   assert.deepEqual(firstAccount.decks[0].columns, [])
-  await page.locator('.empty').getByRole('button', { name: 'カラムを追加' }).click()
+  await page.locator('.empty').getByRole('button', { name: 'タイルを追加' }).click()
   await closePanel(app, 'ホーム', 'add')
   await page.mouse.move(180, 200)
   console.log('Alternate authentication uses only enabled X options; login state survives the picker')
@@ -492,7 +492,7 @@ try {
   await visible('home', 'header[role=banner]', false)
   await visible('home', '[data-testid=tweetTextarea_0]', false)
   for (const on of [true, false]) {
-    await click('カラム設定')
+    await click('タイル設定')
     await toggle('X のサイドバー', on)
     await toggle('ホームの投稿ボックス', on)
     await toggle('X のページヘッダー', !on)
@@ -516,14 +516,14 @@ try {
   }
   await guest('home', 'history.pushState({}, "", "/notifications/mentions")')
   await visible('notifications/mentions', '[data-testid=TopNavBar]', true)
-  await click('カラム設定')
+  await click('タイル設定')
   await toggle('X のページヘッダー', false)
   await click('適用')
   await visible('notifications/mentions', '[data-testid=TopNavBar]', false)
   await guest('notifications/mentions', 'history.pushState({}, "", "/i/lists/12345")')
   await visible('i/lists/12345', '[data-testid=TopNavBar]', false)
   await visible('i/lists/12345', 'article header', true)
-  await click('カラム設定')
+  await click('タイル設定')
   await toggle('X のページヘッダー', true)
   await click('適用')
   await visible('i/lists/12345', '[data-testid=TopNavBar]', true)
@@ -565,7 +565,7 @@ try {
   const avatarSrc = await portrait.getAttribute('src')
   // Use a short configured interval so this pause spans a full refresh cycle.
   const field = async () => (await panelWindow(app, 'edit')).locator('#refresh-seconds')
-  await click('カラム設定')
+  await click('タイル設定')
   assert.equal(await (await field()).inputValue(), '60')
   assert.equal(
     await (await panelWindow(app, 'edit')).locator('.profile-select img.badge').getAttribute('src'),
@@ -740,7 +740,7 @@ try {
   await toggle('投稿時刻の横の検索ボタン', true)
   await (await panelWindow(app, 'settings')).locator('#refresh-seconds').fill('73')
   await click('閉じる')
-  await click('カラム設定')
+  await click('タイル設定')
   assert.equal(await (await field()).inputValue(), '8')
   await (await field()).fill('0')
   await click('適用')
@@ -756,7 +756,7 @@ try {
   assert.equal(await progress.count(), 0)
   await showTitleBar(page.locator('.column').first())
   await page.locator('.col-head').getByRole('button', { name: enable }).click()
-  await click('カラム設定')
+  await click('タイル設定')
   assert.equal(await (await field()).inputValue(), '73')
   await (await field()).fill('5')
   await click('適用')
@@ -780,7 +780,7 @@ try {
   assert.equal(await page.locator('.column').last().locator('.enable-refresh').count(), 0)
   await page.locator('.col-head .head-actions button:last-child').last().click()
   assert.ok(await (await field()).isDisabled())
-  await click('カラムを削除')
+  await click('タイルを削除')
   await click('削除')
   await click('設定')
   await click('表示')
@@ -846,7 +846,7 @@ try {
   )
   await page.waitForSelector('.column > .reload-progress[data-paused=false]')
   console.log('Home waits for hover and menu dismissal, then follows new posts even with highlighted text')
-  await click('カラム設定')
+  await click('タイル設定')
   await (await field()).fill('60')
   await click('適用')
   await page.mouse.move(500, 400)
@@ -994,7 +994,7 @@ try {
   await panelClick(app, '閉じる', 'settings')
   await until(async () => (await owner()) === undefined, 'Setup did not survive closing settings')
   assert.equal(await initialTopic.isChecked(), false)
-  await panelClick(app, '設定を完了してカラムを追加', 'login')
+  await panelClick(app, '設定を完了してタイルを追加', 'login')
   await until(() => setup.isClosed(), 'Account setup did not close')
   const picker = await panelWindow(app, 'add')
   const addedAccount = await savedState()
@@ -1174,7 +1174,7 @@ try {
       }, right),
     'Native timeline overlapped the search pane',
   )
-  await click('カラムに追加')
+  await click('タイルに追加')
   await until(
     async () => (await page.locator('.col-title').last().textContent()) === 'test #deck',
     'The added search did not appear in the deck',

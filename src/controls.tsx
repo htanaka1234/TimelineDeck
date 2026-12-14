@@ -455,7 +455,7 @@ export function DisplayFields({
   return (
     <>
       <label className="line">
-        {t('カラム幅（px）', 'Width (px)')}
+        {t('カラム幅（px）', 'Column width (px)')}
         <div className="row">
           <button type="button" className={!v.width ? 'chip on' : 'chip'} onClick={() => set({ ...v, width: 0 })}>
             {t('自動', 'Auto')}
@@ -478,7 +478,7 @@ export function DisplayFields({
       {(!kind || kind === 'home') && (
         <Switch
           label={t('ホームの投稿ボックス', 'Inline home composer')}
-          detail={kind ? undefined : t('ホームのカラムだけに表示します', 'Shown only in Home columns')}
+          detail={kind ? undefined : t('ホームのタイルだけに表示します', 'Shown only in Home tiles')}
           checked={v.composer}
           change={(composer) => set({ ...v, composer })}
         />
@@ -508,7 +508,7 @@ export function DisplayFields({
                   'Notifications refresh automatically when the unread count increases.',
                 )
               : defaults
-                ? t('新しいカラムに適用。5〜86400 秒、0 で無効', 'For new columns. 5–86400 seconds, 0 to disable.')
+                ? t('新しいタイルに適用。5〜86400 秒、0 で無効', 'For new tiles. 5–86400 seconds, 0 to disable.')
                 : t(
                     '5〜86400 秒、0 で無効。閲覧中・入力中は一時停止',
                     '5–86400 seconds, 0 to disable. Pauses while reading or typing.',
@@ -629,8 +629,8 @@ function InheritLine({ level, reset, apply }: { level: SettingLevel; reset?: () 
       {level === 'default' ? (
         <small>
           {t(
-            'アカウントやカラムで個別に設定していなければ、変更がすぐに反映されます。',
-            'Accounts and columns without their own settings follow changes immediately.',
+            'アカウントやタイルで個別に設定していなければ、変更がすぐに反映されます。',
+            'Accounts and tiles without their own settings follow changes immediately.',
           )}
         </small>
       ) : (
@@ -651,19 +651,19 @@ function InheritLine({ level, reset, apply }: { level: SettingLevel; reset?: () 
           title={
             level === 'account'
               ? t(
-                  'このアカウントのカラムの個別設定を解除し、この設定を使います。',
-                  'Clear column settings for this account and use these settings.',
+                  'このアカウントのタイルの個別設定を解除し、この設定を使います。',
+                  'Clear tile settings for this account and use these settings.',
                 )
               : t(
-                  'すべてのアカウントとカラムの個別設定を解除し、この設定を使います。',
-                  'Clear settings for every account and column and use these settings.',
+                  'すべてのアカウントとタイルの個別設定を解除し、この設定を使います。',
+                  'Clear settings for every account and tile and use these settings.',
                 )
           }
           onClick={apply}
         >
           {level === 'account'
-            ? t('このアカウントの全カラムに適用', 'Apply to all columns for this account')
-            : t('全てのカラムに適用', 'Apply to all columns')}
+            ? t('このアカウントの全タイルに適用', 'Apply to all tiles for this account')
+            : t('全てのタイルに適用', 'Apply to all tiles')}
         </button>
       )}
     </div>
@@ -956,8 +956,10 @@ export function Help({ close }: { close: () => void }) {
     ],
     ['Ctrl + Enter', t('投稿する', 'Send post')],
     ['Ctrl + K / F3', t('検索欄に移動', 'Focus search box')],
-    ['Ctrl + 1–9 / ← →', t('カラムを選択', 'Focus column')],
-    ['Ctrl + Shift + ← →', t('カラムを移動', 'Move column')],
+    ['Ctrl', t('押している間、タイル番号を表示', 'Hold to show tile numbers')],
+    ['Ctrl + 1–9 / ← →', t('番号順にタイルを選択', 'Select a tile in number order')],
+    ['Ctrl + Home / End', t('最初 / 最後のタイル', 'First / last tile')],
+    ['Ctrl + Shift + ← →', t('タイルを移動', 'Move tile')],
     ['Shift + Wheel', t('横スクロール', 'Scroll horizontally')],
     ['Ctrl + ↑ ↓', t('ポストを選択', 'Select post')],
     ['Ctrl + Shift + ↑ ↓', t('次の先頭 / 前の先頭', 'Newer / older timeline start')],
@@ -981,8 +983,8 @@ export function Help({ close }: { close: () => void }) {
       ))}
       <p className="hint">
         {t(
-          'カラム上端付近でポインターを少し止めるとタイトルバーが現れます。青い線の位置へドラッグして並べ替え、ダブルクリックで再読み込みできます。X の URL や .url ファイルをドロップするとカラムを追加できます。',
-          'Hover near the top of a column to show its title bar. Drag it to the blue insertion line or double-click to reload. Drop X links or .url shortcuts to add columns.',
+          'タイル上端付近でポインターを少し止めるとタイトルバーが現れます。タイトルバーを移動先の上半分か下半分にドロップして縦に並べます。左右端にドロップすると独立したカラムになります。サイドバーでは同じカラムの境界で放すとタイルの間、グループの左半分で放すと先頭、右半分で放すと末尾に入ります。',
+          'Hover near the top of a tile to show its title bar. Drag the bar onto the upper or lower half of a tile to stack them. Drop on a side edge for a separate column. In the sidebar, drop between tiles or on the left or right half of a group to insert at its top or bottom.',
         )}
       </p>
     </Modal>

@@ -55,6 +55,7 @@ type Pane = {
   editing: boolean
   failed: boolean
   previous?: string
+  tileNumber?: number
   composerSeen: boolean
   pointed?: boolean
   nativeHover?: boolean
@@ -334,6 +335,10 @@ export class Views {
       this.clear()
     })
     if (!isDeck) return
+    win.on('blur', () => {
+      if (!win.isDestroyed() && !win.webContents.isDestroyed())
+        win.webContents.send('signal', { type: 'tile-numbers', key: '', value: '0' } satisfies Signal)
+    })
     activateOnFirstClick(win, (x, y) => this.pageClick(x, y))
     win.webContents.on('dom-ready', () => activateOnFirstClick(win))
     // OS idle time includes input outside this app. The synthetic wheel
@@ -827,6 +832,10 @@ export class Views {
         fail('External redirect')
       }
     })
+    wc.on('before-input-event', (_, input) => {
+      if (input.key === 'Control' && !input.isAutoRepeat)
+        pane.owner?.report(pane, 'tile-numbers', input.type === 'keyUp' ? '0' : '1')
+    })
     wc.on('focus', () => pane.owner?.report(pane, 'focus'))
     // X is a separate native view. Its DOM can miss pointer events while it is
     // rendering, navigating or swapping after a reload. Observe the mouse first.
@@ -854,7 +863,11 @@ export class Views {
         const nearJump =
           y < 30 && pane.headButtons?.includes('u') && nearHeadButton(x, box.width, wc.getZoomFactor())
         const edge =
-          y < 30 && !nearJump ? 'title:' + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
+          y < 30 && !nearJump
+            ? 'title:' + Math.round(x / 4) * 4
+            : y >= box.height - 18 && box.y + y >= pane.owner.win.getContentSize()[1] - 18
+              ? 'bottom'
+              : 'body'
         const now = Date.now()
         if (edge === previous && now - lastSent < 150) return
         previous = edge
@@ -1222,7 +1235,12 @@ export class Views {
         !p.spec.display.refreshSeconds
       )
         p.clock.pause()
-      const { box, ...spec } = p.spec
+      const { box, tileNumber, ...spec } = p.spec
+      // Ctrl must not reapply page styles or reset timeline observers.
+      if (tileNumber !== p.tileNumber || (!p.previous && tileNumber)) {
+        p.tileNumber = tileNumber
+        p.view.webContents.send('tile-number', tileNumber)
+      }
       const lookupRegions = this.canLookupRegions(p)
       if (this.updatesPaused || !p.host.getVisible() || p.viewer || spec.expanded)
         this.sessions.previews.cancel(p.view.webContents)

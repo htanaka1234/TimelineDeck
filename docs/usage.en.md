@@ -2,23 +2,23 @@
 
 [日本語](usage.md) · **English** · [Installation](../README.en.md) · [Updates and restore](maintenance.en.md)
 
-[Decks](#use-multiple-decks) · [Accounts](#switch-accounts-in-a-deck) · [Columns](#work-with-columns) · [Filters](#hide-posts-with-blocked-words) · [Refresh](#new-posts-and-reloading) · [Rate limits](#x-rate-limits-and-refresh-intervals) · [Shortcuts](#keyboard-shortcuts)
+[Decks](#use-multiple-decks) · [Accounts](#switch-accounts-in-a-deck) · [Tiles](#work-with-tiles) · [Filters](#hide-posts-with-blocked-words) · [Refresh](#new-posts-and-reloading) · [Rate limits](#x-rate-limits-and-refresh-intervals) · [Shortcuts](#keyboard-shortcuts)
 
 ## First sign-in
 
 To switch the interface to English, open **設定** (Settings) → **表示** (Appearance) → **言語** (Language) and select **English**.
 
-1. The first launch opens **Demo**. Try searching or rearranging columns with fictional posts. Demo posts and reactions stay local and disappear when you quit.
+1. The first launch opens **Demo**. Try searching or rearranging tiles with fictional posts. Demo posts and reactions stay local and disappear when you quit.
 2. Select **Sign in to X** at the top right. Move the pointer to the top edge or press **F10** to reveal the toolbar. Sign in on X. If a third-party sign-in provider fails, try your X username or email address.
 3. Check the display name, badge, color, browser, snoozed topics, image settings, regions and languages. Choose what to do next.
 
    | Button | Result |
    | --- | --- |
    | **Finish setup** | Save the account and close setup. |
-   | **Finish and add a column** | Save the account and open **Add column** with it selected. |
+   | **Finish and add a tile** | Save the account and open **Add tile** with it selected. |
    | **Finish and create a deck** | Save the account and open **Manage decks** with it selected under **Create a deck**. Enter a name and select **Create** for an empty deck. |
 
-Closing the next dialog keeps the registered account. When you add your first account, the demo columns close. You choose which columns to add, including Home. Use **Add column** in the empty deck or sidebar. For another account, select the account name at the bottom of the sidebar, then **Manage accounts → Add X account**.
+Closing the next dialog keeps the registered account. When you add your first account, the demo tiles close. You choose which tiles to add, including Home. Use **Add tile** in the empty deck or sidebar. For another account, select the account name at the bottom of the sidebar, then **Manage accounts → Add X account**.
 
 ### Sign in without a security key or passkey
 
@@ -32,7 +32,7 @@ Select the deck name at the top of the sidebar, then **Manage decks**. You can a
 
 Under **Create a deck**, check the primary account, enter a name and select **Create** to switch to the new deck. The default account is normally preselected. Picking another one here leaves the default and existing decks unchanged.
 
-Each entry shows the primary account’s picture and name and the column count. Use the pencil next to the deck name to rename it. The up and down arrows also change the order in the sidebar and tray menus. The highlight follows the frontmost deck even while Settings stays open.
+Each entry shows the primary account’s picture and name and the tile count. Use the pencil next to the deck name to rename it. The up and down arrows also change the order in the sidebar and tray menus. The highlight follows the frontmost deck even while Settings stays open.
 
 | Task | Action |
 | --- | --- |
@@ -48,28 +48,28 @@ Each entry shows the primary account’s picture and name and the column count. 
 
 For example, put away Hobbies with **−**, then press **×** in Work. If Work and Personal were open together, double-clicking the tray icon restores those two. If you put away the last remaining deck with **−**, only that deck returns.
 
-Closing a deck with **−** or **×** stops automatic fetching. Column settings stay saved.
+Closing a deck with **−** or **×** stops automatic fetching. Tile settings stay saved.
 
 | When you close the deck | When you reopen it |
 | --- | --- |
 | Auto refresh is on and time remains | Reopen before the countdown ends to return to the same page and scroll position. The countdown includes the time spent closed. |
-| Auto refresh is off, the column is Notifications, or the countdown has reached zero | The page is discarded on close and loads fresh when you reopen the deck. |
+| Auto refresh is off, the tile is Notifications, or the countdown has reached zero | The page is discarded on close and loads fresh when you reopen the deck. |
 
-If you close a deck when a column has 30 seconds remaining and reopen it 10 seconds later, about 20 seconds remain. After all 30 seconds pass, or when you quit the app, TimelineDeck releases the page.
+If you close a deck when a tile has 30 seconds remaining and reopen it 10 seconds later, about 20 seconds remain. After all 30 seconds pass, or when you quit the app, TimelineDeck releases the page.
 
 **Always on top**, sidebar width and sidebar pinning apply to all decks. When upgrading from per-deck settings, the last active deck supplies these preferences.
 
 Compose and search windows appear above the deck that opened them. Each deck can have its own draft and search results. Switching or closing a deck closes search. An unfinished post returns above its deck when you reopen it. Quitting discards drafts.
 
-The app shares one Settings window. Adding or editing a column affects the deck that opened the dialog.
+The app shares one Settings window. Adding or editing a tile affects the deck that opened the dialog.
 
-## Make room for columns
+## Make room for tiles
 
 You can narrow the window to the width of its first column plus the visible portion of the sidebar. When switching decks, the window grows if its saved width cannot fit that column. As space narrows, the title bar switches to icons and then moves search to a second row.
 
 **Window controls.** Double-click a blank area of the deck’s title bar to maximize or restore the window, even with the toolbar hidden. The search field and buttons retain their usual actions.
 
-Left-click an X page in a background deck to bring the window forward and select that column. Click again to open a post or link. The title bar, sidebar, column controls and both timeline jump buttons work on the first click.
+Left-click an X page in a background deck to bring the window forward and select that tile. Click again to open a post or link. The title bar, sidebar, tile controls and both timeline jump buttons work on the first click.
 
 With **Always on top** off, a deck at the front of the ordinary windows accepts the first click on X even if a pinned window is above it. With it on, clicks in the active deck reach X even if another pinned app such as Task Manager stays above it.
 
@@ -81,34 +81,34 @@ On Windows the maximized title bar is opaque, with the search box and buttons al
 
 Turn on **Settings → General → Always on top** to keep every deck above other apps. Settings, Compose and advanced search open in separate windows above timelines. Move them aside to keep reading and scrolling. Adding an account from Settings opens sign-in and account setup above Settings. You can close Settings and finish adding the account.
 
-- **Toolbar.** Pin it to keep it visible at normal window size. Unpinned, it hides about three seconds after launch. Move to the top edge or press **F10** to reveal it immediately. It hides about 0.16 seconds after you leave, stays a little longer after typing and remains visible during input method composition. Drag the top edge to move the window even when controls are hidden. Column positions and heights stay fixed.
+- **Toolbar.** Pin it to keep it visible at normal window size. Unpinned, it hides about three seconds after launch. Move to the top edge or press **F10** to reveal it immediately. It hides about 0.16 seconds after you leave, stays a little longer after typing and remains visible during input method composition. Drag the top edge to move the window even when controls are hidden. Tile positions and heights stay fixed.
 - **Context menu.** The toolbar also appears while a post menu is open. A left click outside the menu in TimelineDeck dismisses it. Click again to interact with the post or button underneath.
-- **Column titles.** Pause near the top of a column for about 0.3 seconds to show all title bars. Move sideways between them to keep them open. They hide together when you move back to posts. Passing over the edge briefly leaves them hidden. When the toolbar is hidden, aim a little below the window’s top edge.
-- **Scrollbars.** Scroll or move near a column’s right edge or the window’s bottom edge to reveal the bars. For horizontal movement, drag the thumb, use the wheel over the horizontal bar or swipe sideways on a touchpad.
+- **Tile titles.** Pause near the top of a tile for about 0.3 seconds to show all title bars. Move sideways between them to keep them open. They hide together when you move back to posts. Passing over the edge briefly leaves them hidden. When the toolbar is hidden, aim a little below the window’s top edge.
+- **Scrollbars.** Scroll or move near a tile’s right edge or the window’s bottom edge to reveal the bars. For horizontal movement, drag the thumb, use the wheel over the horizontal bar or swipe sideways on a touchpad.
 
 ### Change the sidebar width
 
 Use the double arrow at the top to switch between wide and icon-only modes. Width and pinning are independent. Both apply across decks and persist between launches. You can also change **Pin sidebar** and **Icon-only sidebar** under **Settings → Appearance**.
 
-- **Icons only.** Icons stay visible along the left edge regardless of the pin. Hover to expand over the columns without moving them. Move away to collapse.
+- **Icons only.** Icons stay visible along the left edge regardless of the pin. Hover to expand over the tiles without moving them. Move away to collapse.
 - **Wide.** Pin the sidebar at the top to keep it open. Unpin to hide it automatically. Hover over the thick left edge to reopen it. Clicking empty space inside leaves it open. Move back within about 0.32 seconds to keep using it.
 - **F9** temporarily expands or collapses icon-only mode. In wide mode it switches between pinned and hidden.
 
-**Reload all** sits below the deck name. Column numbers on the right give way to controls on hover or keyboard focus. You can reload a column, open its settings, resume disabled refresh, or use **Go back** and **Open externally** when viewing another page.
+**Reload all** sits below the deck name. Tile numbers on the right give way to controls on hover or keyboard focus. You can reload a tile, open its settings, resume disabled refresh, or use **Go back** and **Open externally** when viewing another page.
 
 ### Switch accounts in a deck
 
 Select the account name or picture at the bottom of the sidebar.
 
-- Select an account to make it the primary account for this deck. It applies to the next new post, title bar search and column. Existing columns and drafts keep their accounts.
+- Select an account to make it the primary account for this deck. It applies to the next new post, title bar search and tile. Existing tiles and drafts keep their accounts.
 - Use the gear beside an account to edit its name, badge, color, browser, snoozed topics, image and region/language defaults, and saved searches without changing the primary account. You can also remove the account here. Changes apply wherever this account is used.
 - **Manage accounts** opens **Settings → Accounts**. Choose **Add X account** to register another one.
 
 **Default account** in **Settings → Accounts** applies to new decks. Existing decks keep their primary accounts. When importing older settings, each deck inherits the previous primary account.
 
-Check the account at the bottom of the editor and select **Save** at the bottom right. It stays in place as you scroll. Changes to saved searches and **Apply to all columns for this account** take effect immediately.
+Check the account at the bottom of the editor and select **Save** at the bottom right. It stays in place as you scroll. Changes to saved searches and **Apply to all tiles for this account** take effect immediately.
 
-With multiple accounts, a small account picture appears at the bottom right of each column type icon in the sidebar and column title bar. If X cannot supply a picture, you see the badge or display initial.
+With multiple accounts, a small account picture appears at the bottom right of each tile type icon in the sidebar and tile title bar. If X cannot supply a picture, you see the badge or display initial.
 
 ### Choose a browser per account
 
@@ -123,60 +123,79 @@ To override the choice, open **Settings → Accounts → Edit**, select a browse
 | Browser or file name | The browser selected from the list or with **Browse…** |
 | Edge · profile name | The specified Edge profile |
 
-Links, posts, images and web searches use the account for the column or search results. Opening Compose externally uses the posting account’s browser preference. The browser uses its own signed-in session.
+Links, posts, images and web searches use the account for the tile or search results. Opening Compose externally uses the posting account’s browser preference. The browser uses its own signed-in session.
 
 ### Manage saved searches
 
 1. Select **Advanced and saved searches** to the left of **Search** in the title bar.
 2. If you have multiple accounts, choose one at the bottom left. Switching accounts reruns the current search under that account. The deck’s primary account stays the same.
-3. Enter keywords, choose **Latest** or **Top** and search. **Save search** stores the query without adding a column. **Add as column** also saves it.
+3. Enter keywords, choose **Latest** or **Top** and search. **Save search** stores the query without adding a tile. **Add as tile** also saves it.
 4. Clear the search box to list that account’s saved searches. Type to narrow the list.
 
-You can also add, edit and remove queries in the account editor under **Settings → Accounts**. Changes take effect immediately and leave existing search columns intact. TimelineDeck stores up to 100 searches per account on this device.
+You can also add, edit and remove queries in the account editor under **Settings → Accounts**. Changes take effect immediately and leave existing search tiles intact. TimelineDeck stores up to 100 searches per account on this device.
 
-## Work with columns
+## Work with tiles
+
+Each timeline occupies a tile. New tiles open in their own column on the right. To add one below an existing tile, select **Add tile → More options → Placement**.
+
+### Arrange tiles in rows and columns
+
+- **In the deck**, hover near the top of a tile to reveal its title bar. Drag the bar to the upper or lower half of the destination tile and release at the horizontal blue line to stack the tiles. Drop near a column boundary or an outside edge at the vertical blue line to insert a new column there.
+- **In the sidebar**, drop between two tiles in the same column to insert there. Away from a divider, the left half of any entry inserts at the top of the group and the right half at the bottom. Drop in the wider gap between groups to create a new column.
+- **Numbering** runs from top to bottom in each column, starting on the left. Hold **Ctrl** to see numbers in the upper-right corner of each tile.
+
+### Adjust tile heights
+
+Tiles in a column share its width. Under **Tile settings**, the default **%** unit divides the space left after locked heights and adjusts to the window. You can also drag the divider between two tiles.
+
+- Double-click a divider to give the two adjoining unlocked tiles equal heights.
+- The button to the right of **Reload all tiles** in the sidebar distributes space equally among unlocked tiles in each column of the deck.
+- Choose **px** or click the pin in a tile’s title bar to lock its height. Only a direct divider drag or an explicit setting can change a locked height. Click the pin again to unlock it.
+- Each tile needs at least 96 px. If a stack is taller than the window, use the scrollbar on its right edge or navigate by keyboard.
+
+### Tile controls
 
 | Task | How |
 | --- | --- |
 | Switch decks | Select the deck name at the top of the sidebar. Use **Manage decks** in that menu to create, reorder, rename or remove decks. |
-| Add a column | In the sidebar, choose **Add column** and select Home, Notifications, Mentions, Lists, Bookmarks or Messages. The column uses the deck’s primary account. |
-| Specify a type or account | **Add column → More options** lets you choose another account, a list ID, a search, a profile, likes, media, communities, trending topics, scheduled posts or an X URL. |
+| Add a tile | In the sidebar, choose **Add tile** and select Home, Notifications, Mentions, Lists, Bookmarks or Messages. The tile uses the deck’s primary account. |
+| Specify a type or account | **Add tile → More options** lets you choose another account, a list ID, a search, a profile, likes, media, communities, trending topics, scheduled posts or an X URL. |
 | Add a URL | Drop a browser address or a Windows `.url` shortcut. Legacy twitter.com links also work. |
 | Search | Enter keywords or an X URL in the toolbar and select **Search** or press **Enter**. Results appear on the right. Another search replaces them. Close with **×** or **Esc**. |
 | Advanced and saved searches | Use the sliders to the left of **Search** to switch accounts, choose an order or save queries. |
-| Edit a column | The sliders at the right of the column title open settings for its name, account, base URL, width, X sidebar, composer, page header, reposts, refresh interval, images, word rules, regions and languages. |
-| Resize | Drag just to the right of a boundary. The column on the left takes a fixed width of 300–1600 px. Release to save or press **Esc** to cancel. Other fixed widths stay unchanged. Automatic columns share the remaining space. To reset, choose **Column settings → Width (px) → Auto** and apply. |
-| Duplicate | **Duplicate column** in column settings creates a copy on the right using the values in the editor. The two columns can then be edited independently. |
-| Reorder or scroll | Drag a name vertically in the sidebar or a title horizontally in the deck. The moving column has an outline. Release at the blue insertion line or press **Esc** to cancel. Use the wheel over the title bar to scroll sideways. |
-| View a list | Opening a list displays its name in the column and sidebar. A custom column name takes precedence. |
+| Edit a tile | The sliders at the right of the tile title open settings for its name, account, base URL, column width, height, X sidebar, composer, page header, reposts, refresh interval, images, word rules, regions and languages. |
+| Resize | Drag just to the right of a boundary. The column on the left takes a fixed width of 300–1600 px. Release to save or press **Esc** to cancel. Other fixed widths stay unchanged. Automatic columns share the remaining space. To reset, choose **Tile settings → Column width (px) → Auto** and apply. |
+| Duplicate | **Duplicate tile** in tile settings creates a copy in a new column on the far right using the values in the editor. The two tiles can then be edited independently. |
+| Reorder or scroll | Drag a tile’s title bar or its sidebar entry. Release at the blue insertion line or press **Esc** to cancel. Use the wheel over the title bar to scroll sideways. |
+| View a list | Opening a list displays its name in the tile and sidebar. A custom tile name takes precedence. |
 | Post | Select **Compose** to the right of search. Check the account, then use the X post button or **Ctrl + Enter**. Attach images or schedule a post in the X composer. |
-| Copy or search text | Right-click a post and choose **Copy post text** for all visible body text. Highlight part of the text and choose **Copy** for the selection. **Search X** and **Search the web** use selected text first. X search uses the column account. Web search opens Google in your browser. |
+| Copy or search text | Right-click a post and choose **Copy post text** for all visible body text. Highlight part of the text and choose **Copy** for the selection. **Search X** and **Search the web** use selected text first. X search uses the tile account. Web search opens Google in your browser. |
 | Open a post | Right-click anywhere in a post, including an image, link or Like button, then choose **Open post in browser**. |
 | Open links and images | Right-click a link or image to see **Open link in browser** or **Open image in browser**. A linked image offers both choices. |
 | Use an external browser | In **Settings → General**, you can open the composer or timestamp links externally. [Choose a browser per account](#choose-a-browser-per-account). |
 
-Notifications and Mentions open at the first notification. TimelineDeck stops correcting the initial scroll position when you start scrolling, clicking or otherwise interacting with the column.
+Notifications and Mentions open at the first notification. TimelineDeck stops correcting the initial scroll position when you start scrolling, clicking or otherwise interacting with the tile.
 
 **Settings → Appearance** has two size controls.
 
 - **Page zoom** scales the entire X page, including names, text, images and buttons in every deck and in search results. Choose 50–200% in steps of 5%. **Reset zoom** restores 100%.
-- **Text size** sets column titles and post text to 12–24 px. Page zoom also affects post text. Use **Reset** for the default.
+- **Text size** sets tile titles and post text to 12–24 px. Page zoom also affects post text. Use **Reset** for the default.
 
 **Widen post text** is on by default. Post text, quotes, link cards, images, videos, action rows and notification text extend under the avatar. Automatic columns can be 48 px narrower. The last post in a thread uses the full width. Posts with a thread line continuing below them keep their indent. Turning this off restores the original indent and minimum width. Fixed widths stay unchanged.
 
 **Hide ads in timelines and replies** is off by default. When enabled, it hides posts identified by X’s ad labels. Some ads may remain depending on X’s layout and language.
 
-**New column initial settings** under **Settings → Appearance** sets the width, X sidebar, inline Home composer, page header and refresh interval for future columns across all accounts. Edit existing columns individually. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled columns. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s column title bar is independent.
+**New tile initial settings** under **Settings → Appearance** sets the width, X sidebar, inline Home composer, page header and refresh interval for future tiles across all accounts. Edit existing tiles individually. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
 ### Choose a Home tab and control reposts
 
-Under **Column settings → Home timeline**, select **For you** (default) or **Following**, then **Apply**. Duplicate Home for the same account to view both tabs side by side. TimelineDeck selects the chosen tab whenever the column opens, including when the X page header is hidden.
+Under **Tile settings → Home timeline**, select **For you** (default) or **Following**, then **Apply**. Duplicate Home for the same account to view both tabs side by side. TimelineDeck selects the chosen tab whenever the tile opens, including when the X page header is hidden.
 
-Turn off **Show reposts** to hide ordinary reposts in that column. Quote posts remain visible. Tab selection and repost detection support X in Japanese and English.
+Turn off **Show reposts** to hide ordinary reposts in that tile. Quote posts remain visible. Tab selection and repost detection support X in Japanese and English.
 
 ### Shrink or blur attachments
 
-**Column settings → Attached images** has two independent switches. A column follows its account until you override it. Both defaults under Appearance are off.
+**Tile settings → Attached images** has two independent switches. A tile follows its account until you override it. Both defaults under Appearance are off.
 
 - **Shrink images** places compact images, videos and link previews below the post text. A single image is centered at about half the text width.
 - Multiple images share one horizontal row. With four or more, you see three and part of the next one. Use **Shift + wheel** over the images, swipe horizontally on a touchpad or drag the scrollbar below the row.
@@ -185,38 +204,38 @@ Turn off **Show reposts** to hide ordinary reposts in that column. Quote posts r
 
 ### How defaults work
 
-Attached images, regions and languages inherit settings from **Appearance → Account → Column**. Changing a default immediately updates any level that still follows it.
+Attached images, regions and languages inherit settings from **Appearance → Account → Tile**. Changing a default immediately updates any level that still follows it.
 
 | Where | Inherited value | Bulk action |
 | --- | --- | --- |
-| Settings → Appearance | Global default | **Apply to all columns** clears account and column overrides for this group, including in closed decks. |
-| Settings → Accounts → Edit | **Using Appearance defaults** | **Apply to all columns for this account** saves the account value and clears column overrides for this account across decks. |
-| Column settings | **Using account settings** | — |
+| Settings → Appearance | Global default | **Apply to all tiles** clears account and tile overrides for this group, including in closed decks. |
+| Settings → Accounts → Edit | **Using Appearance defaults** | **Apply to all tiles for this account** saves the account value and clears tile overrides for this account across decks. |
+| Tile settings | **Using account settings** | — |
 
-Changing a switch or checkbox creates an override at that level. **Use Appearance defaults** or **Use account settings** removes it. Confirm account overrides with **Save** and column overrides with **Apply**. Bulk actions save immediately.
+Changing a switch or checkbox creates an override at that level. **Use Appearance defaults** or **Use account settings** removes it. Confirm account overrides with **Save** and tile overrides with **Apply**. Bulk actions save immediately.
 
 Applying image settings leaves regions and languages alone, and vice versa. Neither action affects column widths or refresh intervals.
 
-Older columns retain their original copied values as overrides. To make them follow defaults, use the appropriate bulk action above.
+Older tiles retain their original copied values as overrides. To make them follow defaults, use the appropriate bulk action above.
 
 ### Hide posts with blocked words
 
-From **Column settings**, **Add blocked word** and **Add allowed word** take you to the corresponding field in Settings. After saving a rule, return to the open column editor, check the rule and select **Apply**.
+From **Tile settings**, **Add blocked word** and **Add allowed word** take you to the corresponding field in Settings. After saving a rule, return to the open tile editor, check the rule and select **Apply**.
 
 1. Go to **Settings → Appearance → Add blocked word**.
 2. Enter `giveaway|first [0-9]+ people` under **Regular expression**, without surrounding `/` characters. Enable **Ignore case** to include capitalization variants.
 3. Enter “A gift for the first 100 people” in **Sample text**. Check that “first 100 people” is highlighted, then select **Save**. Sample text is discarded.
-4. In **Column settings**, check the words you want and select **Apply**. A match in the post text or quoted text hides the entire post.
+4. In **Tile settings**, check the words you want and select **Apply**. A match in the post text or quoted text hides the entire post.
 
-**Apply to all columns** enables one rule in every existing column, including closed decks. Choose it separately in columns you add later. Duplicates inherit the original selections.
+**Apply to all tiles** enables one rule in every existing tile, including closed decks. Choose it separately in tiles you add later. Duplicates inherit the original selections.
 
-Editing a rule updates every column using it. **Disable in all columns** keeps the rule available. **Delete blocked word** removes the rule and its selections.
+Editing a rule updates every tile using it. **Disable in all tiles** keeps the rule available. **Delete blocked word** removes the rule and its selections.
 
 Patterns use [RE2JS syntax](https://github.com/le0pard/re2js). Lookahead, lookbehind and backreferences are unsupported.
 
 ### Prioritize posts with allowed words
 
-Use **Settings → Appearance → Add allowed word** to register a regular expression and enable it per column or with **Apply to all columns**.
+Use **Settings → Appearance → Add allowed word** to register a regular expression and enable it per tile or with **Apply to all tiles**.
 
 | Match in the post or quoted text | Result |
 | --- | --- |
@@ -224,7 +243,7 @@ Use **Settings → Appearance → Add allowed word** to register a regular expre
 | Only an allowed word | Show the post regardless of ad, repost, region and language filters. |
 | Neither | Apply the usual filters. |
 
-For example, allow “service resumed” in a column that hides reposts to keep matching transit updates visible. Rules apply to posts X has delivered.
+For example, allow “service resumed” in a tile that hides reposts to keep matching transit updates visible. Rules apply to posts X has delivered.
 
 ### Filter by country, region and language
 
@@ -236,13 +255,13 @@ For example, select Japan and the United States for Timeline and leave languages
 
 Quotes use the quoting author’s region and the language of their own text. A failed match hides the whole post. Replies use the replying author and reply text. A reply containing a quote must satisfy both sets of conditions. Select **Unknown** to keep posts with missing data, such as an image-only post with no detected language.
 
-These controls are in **Settings → Appearance**, the account editor in **Settings → Accounts**, and **Column settings**. They [inherit defaults like attached images](#how-defaults-work). Bulk changes cover the region label and both region and language filters together.
+These controls are in **Settings → Appearance**, the account editor in **Settings → Accounts**, and **Tile settings**. They [inherit defaults like attached images](#how-defaults-work). Bulk changes cover the region label and both region and language filters together.
 
 **Show author country or region** adds the location near the timestamp where available. It works even without filters.
 
-Ad and language filters run while the column is visible. At startup, a column with region filters waits up to 15 seconds for the first eligible post. If checks take longer, a status message appears while they continue. During refresh the previous view stays visible while TimelineDeck checks the first post.
+Ad and language filters run while the tile is visible. At startup, a tile with region filters waits up to 15 seconds for the first eligible post. If checks take longer, a status message appears while they continue. During refresh the previous view stays visible while TimelineDeck checks the first post.
 
-- Region display and filtering load X’s **About this account** pages one at a time using the visible column’s account. Results are cached temporarily in memory per sign-in. Initial lookups and rate-limited requests can take longer.
+- Region display and filtering load X’s **About this account** pages one at a time using the visible tile’s account. Results are cached temporarily in memory per sign-in. Initial lookups and rate-limited requests can take longer.
 - The label is the country or region estimated and published by X. If X supplies only a region, the filter matches that region. It cannot identify a specific country within it or the author’s current location. See [X Help on country settings](https://help.x.com/en/managing-your-account/how-to-change-country-settings).
 - Language comes from the label X assigns to each post. It can vary between posts by the same person. Language-only filtering needs no location lookups.
 
@@ -256,65 +275,65 @@ Choose **Settings → Accounts → Default snoozed topics**. Changes immediately
 
 Snoozes affect X’s **For you** feed and carry over to other devices using the account.
 
-While the relevant Home column is visible, TimelineDeck checks X settings in a temporary page using the same session. It renews only selected snoozes that have expired. It checks when settings change, about every 15 minutes and near expiry for snoozes it set. If a snooze expires while paused, the next check runs when the column becomes visible again. Unchecking a topic stops renewal. Its current snooze lasts until X expires it.
+While the relevant Home tile is visible, TimelineDeck checks X settings in a temporary page using the same session. It renews only selected snoozes that have expired. It checks when settings change, about every 15 minutes and near expiry for snoozes it set. If a snooze expires while paused, the next check runs when the tile becomes visible again. Unchecking a topic stops renewal. Its current snooze lasts until X expires it.
 
 ### Preview an author’s profile
 
-Hover over the author’s picture or name on a post. In narrow columns, if X does not show its own profile card, TimelineDeck shows a compact card after about 650 ms. Move the pointer away or press **Esc** to close it.
+Hover over the author’s picture or name on a post. In narrow tiles, if X does not show its own profile card, TimelineDeck shows a compact card after about 650 ms. Move the pointer away or press **Esc** to close it.
 
-The compact card loads the author’s X profile using the column’s signed-in account. It shows the bio and following and follower counts when available. TimelineDeck reuses these results in memory for five minutes, separately for each login. You may see only the name and handle if X limits requests or the profile is unavailable.
+The compact card loads the author’s X profile using the tile’s signed-in account. It shows the bio and following and follower counts when available. TimelineDeck reuses these results in memory for five minutes, separately for each login. You may see only the name and handle if X limits requests or the profile is unavailable.
 
 ### Return to a previous timeline start
 
-A thin blue-gray outline identifies the column that receives keyboard shortcuts. Click a column, scroll it with the wheel or press **Ctrl + 1–9** to select it.
+A thin blue-gray outline identifies the tile that receives keyboard shortcuts. Click a tile, scroll it with the wheel or press **Ctrl + 1–9** to select it.
 
-Each column remembers up to three previous starts as new posts arrive. Refreshing with the same first post leaves the history unchanged.
+Each tile remembers up to three previous starts as new posts arrive. Refreshing with the same first post leaves the history unchanged.
 
 - Press **Ctrl + Shift + ↓** or click **⌄** at the bottom center to return to the nearest start below your current position.
 - Press **Ctrl + Shift + ↑** or click **⌃** at the top center to move to the nearest start above your current position.
 - Press **Home** to go straight to the latest start.
 
-Hovering on or just beside the upper jump button keeps the column title bar hidden. To reveal the title bar, hover near the top edge farther to the left or right.
+Hovering on or just beside the upper jump button keeps the tile title bar hidden. To reveal the title bar, hover near the top edge farther to the left or right.
 
-Buttons appear only in directions with a destination. Each jump is instant. History stays in memory across reloads of the same column and clears when the app releases its page or quits.
+Buttons appear only in directions with a destination. Each jump is instant. History stays in memory across reloads of the same tile and clears when the app releases its page or quits.
 
 ### New posts and reloading
 
-**Notifications** refresh when the unread badge for the same account increases. The first count sets the baseline. Repeated or lower counts do not trigger an update. The interval control is disabled and the column has no countdown bar or start button. If reading or inactivity pauses refresh, the update waits until it can resume.
+**Notifications** refresh when the unread badge for the same account increases. The first count sets the baseline. Repeated or lower counts do not trigger an update. The interval control is disabled and the tile has no countdown bar or start button. If reading or inactivity pauses refresh, the update waits until it can resume.
 
-When the first notification becomes visible, TimelineDeck marks notifications as read on X. Hidden columns and replacement pages still loading in the background skip this step.
+When the first notification becomes visible, TimelineDeck marks notifications as read on X. Hidden tiles and replacement pages still loading in the background skip this step.
 
-**Other columns** refresh every 60 seconds by default.
+**Other tiles** refresh every 60 seconds by default.
 
-- For future columns, change **Settings → Appearance → New column initial settings → Auto refresh interval (seconds)**.
-- For an existing column, choose 5–86400 seconds under **Column settings**. Set zero to disable automatic refresh.
-- The countdown shows the time to the next refresh. Hover over the pause icon beside the title to see why a column is paused. When automatic refresh is off, press the play button in the column title bar or sidebar to enable it at the default interval, or 60 seconds if the default is zero.
+- For future tiles, change **Settings → Appearance → New tile initial settings → Auto refresh interval (seconds)**.
+- For an existing tile, choose 5–86400 seconds under **Tile settings**. Set zero to disable automatic refresh.
+- The countdown shows the time to the next refresh. Hover over the pause icon beside the title to see why a tile is paused. When automatic refresh is off, press the play button in the tile title bar or sidebar to enable it at the default interval, or 60 seconds if the default is zero.
 
 **Temporary pauses** let the countdown continue to five seconds remaining. If fewer than five seconds were left, the clock holds there. Automatic fetching stops while paused. Posts already received may appear immediately on resume. [Closing a deck](#use-multiple-decks) allows the countdown to reach zero and releases the page.
 
 **Inactivity.** Set **Pause automatic refresh after inactivity (minutes)** in **Settings → General**. The default is 60 minutes. Zero disables this pause.
 
-When the PC has received no mouse or keyboard input for that long, all columns pause. Moving the mouse or pressing a key, even in another app, clears this pause within about a second. Other reasons to pause, such as a locked screen or reading older posts, remain in effect until resolved.
+When the PC has received no mouse or keyboard input for that long, all tiles pause. Moving the mouse or pressing a key, even in another app, clears this pause within about a second. Other reasons to pause, such as a locked screen or reading older posts, remain in effect until resolved.
 
-**Hidden windows.** While a window is out of view, its columns stop automatic updates and TimelineDeck blocks new timeline requests to the relevant X URLs. This covers minimize, hiding a window, locking the screen, turning off the display and sleep. On Windows, an opaque window completely covering a deck also pauses it. A partly visible deck can still refresh. Updates resume when all pause conditions clear. Requests already underway and posts being sent can finish.
+**Hidden windows.** While a window is out of view, its tiles stop automatic updates and TimelineDeck blocks new timeline requests to the relevant X URLs. This covers minimize, hiding a window, locking the screen, turning off the display and sleep. On Windows, an opaque window completely covering a deck also pauses it. A partly visible deck can still refresh. Updates resume when all pause conditions clear. Requests already underway and posts being sent can finish.
 
-All windows share each account’s sign-in session. When adjusting intervals for a rate limit, TimelineDeck groups columns sharing that limit across windows. Minimized decks leave the calculation.
+All windows share each account’s sign-in session. When adjusting intervals for a rate limit, TimelineDeck groups tiles sharing that limit across windows. Minimized decks leave the calculation.
 
-**Home** starts fetching from the initial position when the column opens. If the X Home link is missing or selecting it fails to start a request, TimelineDeck tries a wheel gesture.
+**Home** starts fetching from the initial position when the tile opens. If the X Home link is missing or selecting it fails to start a request, TimelineDeck tries a wheel gesture.
 
-At the top of Home, a list or a **Latest** search, new posts appear at the top of the column. While following new posts, TimelineDeck hides the intermediate “Show posts” prompt and keeps the previous view on screen until the new posts and their positions settle.
+At the top of Home, a list or a **Latest** search, new posts appear at the top of the tile. While following new posts, TimelineDeck hides the intermediate “Show posts” prompt and keeps the previous view on screen until the new posts and their positions settle.
 
 If a Latest search fails to start a request, the next scheduled refresh also tries selecting the Latest tab. For Latest searches and individual lists, two consecutive attempts without a request trigger a background page reload at the next interval. A successful request with zero new posts keeps incremental refresh active.
 
-- Hover over a column to defer showing new posts. Move away to follow the top again. Highlighted text can stay selected. A context menu holds only that column until dismissed. If you scroll down to read older posts, return to the top to resume following.
-- Typing in a column or opening advanced search pauses automatic refresh in that deck. Columns off screen or away from their original page also pause.
+- Hover over a tile to defer showing new posts. Move away to follow the top again. Highlighted text can stay selected. A context menu holds only that tile until dismissed. If you scroll down to read older posts, return to the top to resume following.
+- Typing in a tile or opening advanced search pauses automatic refresh in that deck. Tiles off screen or away from their original page also pause.
 - Writing in a separate Compose window lets visible timelines keep updating.
 
-Other columns use a full reload for automatic refresh. Double-click a column title or press **F5** for a manual reload in any column.
+Other tiles use a full reload for automatic refresh. Double-click a tile title or press **F5** for a manual reload in any tile.
 
-For a full reload, the existing page stays visible while another page opens in the background using the same account. TimelineDeck waits for the download and for posts or an empty list to render. It defers the switch while the pointer is over the column. If a pending request inserts posts above the one you are reading, scroll compensation keeps that post at the same height. You can still scroll manually. If loading fails or the page is not ready within 45 seconds, the original stays in place.
+For a full reload, the existing page stays visible while another page opens in the background using the same account. TimelineDeck waits for the download and for posts or an empty list to render. It defers the switch while the pointer is over the tile. If a pending request inserts posts above the one you are reading, scroll compensation keeps that post at the same height. You can still scroll manually. If loading fails or the page is not ready within 45 seconds, the original stays in place.
 
-A 3 px bar at the top of each column and an underline in the sidebar show time remaining. The bar moves to the bottom edge of the column title when visible. A faint line stays at zero during refresh. The next countdown starts after the new view appears.
+A 3 px bar at the top of each tile and an underline in the sidebar show time remaining. The bar moves to the bottom edge of the tile title when visible. A faint line stays at zero during refresh. The next countdown starts after the new view appears.
 
 ### X rate limits and refresh intervals
 
@@ -329,22 +348,24 @@ The time bar starts full when TimelineDeck first sees that reset time. It shrink
 
 The remaining count comes from X and includes any reserve for manual use. Limits without data and limits past their reset time stay hidden until another response. A known remaining count of zero is shown.
 
-When X supplies a limit, remaining count and reset time, TimelineDeck adjusts columns using the same account and request type together. For example, low search capacity leaves lists with a separate limit unaffected.
+When X supplies a limit, remaining count and reset time, TimelineDeck adjusts tiles using the same account and request type together. For example, low search capacity leaves lists with a separate limit unaffected.
 
 In **Settings → General → Rate limit reserve (%)**, choose a whole percentage from 0 to 100 for manual operations. Changes apply across decks immediately. The default is **50%**. Zero sets no reserve. At 100%, automatic refresh stops and manual reloads remain available.
 
 The reserve is the X limit times the percentage, rounded up. For a limit of 50, 45 remaining and a 50% reserve, TimelineDeck sets aside 25 and can use up to 20 for automatic updates.
 
-The app estimates one request per automatic refresh. Only when there are too few requests left before reset does it multiply the intervals of active columns by the same factor. For example, intervals of 60 and 120 seconds become 90 and 180 seconds at a factor of 1.5. When capacity returns, the original intervals resume.
+The app estimates one request per automatic refresh. Only when there are too few requests left before reset does it multiply the intervals of active tiles by the same factor. For example, intervals of 60 and 120 seconds become 90 and 180 seconds at a factor of 1.5. When capacity returns, the original intervals resume.
 
-When the automatic allowance runs out, refresh pauses until reset and then resumes column by column. Hover over the status icon in the column title or sidebar for the wait time. X’s own requests and manual reloads also use capacity, so you can still reach a limit.
+When the automatic allowance runs out, refresh pauses until reset and then resumes tile by tile. Hover over the status icon in the tile title or sidebar for the wait time. X’s own requests and manual reloads also use capacity, so you can still reach a limit.
 
 ### Keyboard shortcuts
 
 | Keys | Action |
 | --- | --- |
-| Ctrl + 1–9, Ctrl + ← / → | Select a column |
-| Ctrl + Shift + ← / → | Move the selected column |
+| Ctrl | Hold to show each tile’s number in its upper-right corner |
+| Ctrl + 1–9, Ctrl + ← / → | Select a numbered tile or the previous / next tile in number order |
+| Ctrl + Home / End | Select the first / last tile |
+| Ctrl + Shift + ← / → | Move the selected tile |
 | Shift + wheel | Scroll horizontally through compact images under the pointer, or across the deck elsewhere |
 | Home / End, F5, Backspace | Go to top / bottom, reload, go back |
 | F9, F10 | Toggle the sidebar, reveal the toolbar |
@@ -369,7 +390,7 @@ Enable **Enlarge photos and videos** and select the expand button at the top rig
 
 When a quoted post supplies only a video thumbnail, the viewer opens the source post on X in the background to load the video. Playback requires access to that post.
 
-While the viewer is open, column titles stay hidden even at the top edge. The source column pauses automatic updates. Other columns follow their usual conditions. Closing the viewer returns the post to the same height, or restores the previous scroll offset if the post can no longer be found.
+While the viewer is open, tile titles stay hidden even at the top edge. The source tile pauses automatic updates. Other tiles follow their usual conditions. Closing the viewer returns the post to the same height, or restores the previous scroll offset if the post can no longer be found.
 
 Directly accessible images and MP4s can be saved as files. Where the browser supports it, streaming videos and GIFs up to 10 minutes long can be recorded to MP4 during playback. The file size limit is 128 MiB. Formats, provider restrictions and changes to X may affect saving or in-page controls.
 

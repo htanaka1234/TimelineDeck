@@ -21,6 +21,8 @@ import {
   Pause,
   Play,
   Pin,
+  PinOff,
+  Rows3,
   Plus,
   RefreshCw,
   Search,
@@ -80,6 +82,7 @@ import { keyOf, type Panel } from './panels'
 import { applyChange, deckOptions, type Change } from './workspace'
 
 import type { RefreshTimer } from './refresh'
+import { stacks, fixed, dragPair, type Drop } from './tiles'
 import { resizeFrom } from './column-resize'
 
 type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location', string>> & {
@@ -128,12 +131,13 @@ function useWebViews(
     titlesVisible: boolean
     drag: string
     scrolling: boolean
-    insertion: number | null
+    insertion: Drop | null
+    numbers: boolean
   },
   rail: React.RefObject<HTMLElement | null>,
   surface: React.RefObject<HTMLDivElement | null>,
 ) {
-  const { preview, titlesVisible, drag, scrolling, insertion } = overlays
+  const { preview, titlesVisible, drag, scrolling, insertion, numbers } = overlays
   useLayoutEffect(() => {
     if (panel && !['login', 'setup', 'search', 'compose', 'detail'].includes(panel.mode)) return
     function bounds(el: Element) {
@@ -149,6 +153,12 @@ function useWebViews(
       const box = bounds(el)
       const cutout = el.querySelector('.web-clip')
       const clip = cutout ? bounds(cutout) : undefined
+      if (clip && !expanded) {
+        const viewport = bounds(node)
+        const bottom = Math.min(clip.y + clip.height, viewport.y + viewport.height)
+        clip.y = Math.max(clip.y, viewport.y)
+        clip.height = Math.max(0, bottom - clip.y)
+      }
       if (clip && results && !expanded)
         clip.width = Math.min(clip.width, Math.round(node.getBoundingClientRect().right) - clip.x)
       return box.width && box.height ? { ...box, clip } : null
@@ -156,12 +166,14 @@ function useWebViews(
     function sync() {
       node.toggleAttribute('data-fractional-scale', !Number.isInteger(window.devicePixelRatio))
       const mounts: Mount[] = []
+      const tiles = state.decks.find((d) => d.id === state.active)!.columns
       if (!panel && state.profiles.length)
-        for (const c of state.decks.find((d) => d.id === state.active)!.columns) {
+        for (const c of tiles) {
           const active = !expanded || expanded === c.id
           mounts.push({
             key: c.id,
-            resizeLeft: mounts.length > 0,
+            resizeLeft: (c.stack ?? c.id) !== (tiles[0].stack ?? tiles[0].id),
+            tileNumber: numbers && !expanded && !titlesVisible && !drag ? mounts.length + 1 : undefined,
             profile: c.profile,
             snoozedTopics: c.kind === 'home' ? snoozedTopicsOf(state, account(state, c.profile)) : undefined,
             url: columnUrl(c, account(state, c.profile)),
@@ -226,18 +238,21 @@ function useWebViews(
     const observer = new ResizeObserver(sync)
     observer.observe(node)
     document.querySelectorAll('.web,.web-clip').forEach((el) => observer.observe(el))
-    node.addEventListener('scroll', sync)
+    const scrolled = (e: Event) => {
+      if (e.target === node || (e.target as Element).classList?.contains('tile-stack')) sync()
+    }
+    node.addEventListener('scroll', scrolled, true)
     window.addEventListener('resize', sync)
     // Clip native views as soon as controls appear, even if no resize is delivered.
     const frame = requestAnimationFrame(sync)
     sync()
     return () => {
       cancelAnimationFrame(frame)
-      node.removeEventListener('scroll', sync)
+      node.removeEventListener('scroll', scrolled, true)
       window.removeEventListener('resize', sync)
       observer.disconnect()
     }
-  }, [state, panel, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion])
+  }, [state, panel, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion, numbers])
 }
 function App({ boot }: { boot: Boot }) {
   const [limits, setLimits] = useState(boot.limits)
@@ -299,7 +314,16 @@ function App({ boot }: { boot: Boot }) {
   async function change(action: Change) {
     const edit = { deck: state.active, action }
     const immediate =
-      ['preferences', 'window', 'move-column', 'primary', 'default-profile'].includes(action.type) ||
+      [
+        'preferences',
+        'window',
+        'move-column',
+        'place-tile',
+        'resize-tiles',
+        'equalize',
+        'primary',
+        'default-profile',
+      ].includes(action.type) ||
       (action.type === 'edit-column' && action.patch.width !== undefined)
     if (immediate) setEdits((queue) => [...queue, edit])
     const ok = await window.deck.change(state.active, action).catch(() => false)
@@ -337,7 +361,9 @@ function App({ boot }: { boot: Boot }) {
   const [drag, setDrag] = useState('')
   const resizeStart = useRef<{ right: string; id: string; width: number } | null>(null)
   const [sizing, setSizing] = useState<{ id: string; width: number }>()
-  const [insertion, setInsertion] = useState<number | null>(null)
+  const [insertion, setInsertion] = useState<Drop | null>(null)
+  const [numbers, setNumbers] = useState(false)
+  const [resized, setResized] = useState<Column[]>()
   const [grab, setGrab] = useState<{
     key: string
     x: number
@@ -367,6 +393,8 @@ function App({ boot }: { boot: Boot }) {
   }, [])
   const toastTimer = useRef(0)
   const { columns } = deck
+  const groups = stacks(columns)
+  const groupOf = (id: string) => groups.find((g) => g.some((t) => t.id === id))!
   useLayoutEffect(() => scrollX.current?.refresh(), [columns])
   const index = Math.max(
     columns.findIndex((c) => c.id === focus),
@@ -488,7 +516,7 @@ function App({ boot }: { boot: Boot }) {
     en,
     expanded,
     results,
-    { preview, titlesVisible, drag, scrolling, insertion },
+    { preview, titlesVisible, drag, scrolling, insertion, numbers },
     rail,
     surface,
   )
@@ -516,6 +544,7 @@ function App({ boot }: { boot: Boot }) {
   }, [expanded, state.active])
   useEffect(() => {
     setExpanded('')
+    setNumbers(false)
     setFocus('')
     setResults(null)
     setNavigation('columns')
@@ -558,7 +587,11 @@ function App({ boot }: { boot: Boot }) {
   function go(key: string, keyboard = false) {
     if (!key) return
     setFocus(key)
-    getElement(key)?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' })
+    getElement(key)?.scrollIntoView({
+      inline: 'nearest',
+      block: 'nearest',
+      behavior: keyboard ? 'instant' : 'smooth',
+    })
     if (keyboard) {
       if (offline) feed(key)?.focus({ preventScroll: true })
       else command(key, 'focus')
@@ -619,8 +652,8 @@ function App({ boot }: { boot: Boot }) {
   function selectAccount(id: string) {
     void change({ type: 'primary', id })
   }
-  function add(column: Column, remember = true) {
-    return change({ type: 'add-column', column, remember })
+  function add(column: Column, remember = true, below?: string) {
+    return change({ type: 'add-column', column, remember, below })
   }
   function addLink(url: string, who = profile, remember = true) {
     if (!xUrl(url)) {
@@ -641,12 +674,43 @@ function App({ boot }: { boot: Boot }) {
     if (to < 0 || to >= columns.length || from < 0 || to === from) return
     void change({ type: 'move-column', id: key, to })
   }
+  function dimensions(c: Column) {
+    const height = (tile: Column) => getElement(tile.id)?.getBoundingClientRect().height ?? 0
+    const pixels = Math.round(height(c))
+    const total = groupOf(c.id).reduce((sum, t) => sum + (fixed(t) && t !== c ? 0 : height(t)), 0)
+    return { pixels, share: total ? Math.round((1000 * height(c)) / total) / 10 : 100 }
+  }
+  function toggleHeight(c: Column) {
+    const { pixels, share } = dimensions(c)
+    if (pixels)
+      void change({
+        type: 'edit-column',
+        id: c.id,
+        patch: { height: fixed(c) ? { unit: '%', value: share } : { unit: 'px', value: pixels } },
+      })
+  }
+  function resizeHeight(e: React.PointerEvent, group: Column[], row: number) {
+    const pixels = group.map((t) => getElement(t.id)!.getBoundingClientRect().height)
+    cancelReveal()
+    resizeFrom(
+      e.nativeEvent,
+      (value) => {
+        const [phase, amount] = value.split(':')
+        const delta = Number(amount)
+        const next = Math.abs(delta) >= 2 ? dragPair(group, pixels, row, delta) : undefined
+        setResized(phase === 'move' ? next : undefined)
+        if (phase === 'end' && next)
+          void change({ type: 'resize-tiles', sizes: next.map((t) => ({ id: t.id, height: t.height! })) })
+      },
+      'y',
+    )
+  }
   function stopResize() {
     resizeStart.current = null
     setSizing(undefined)
   }
   function resizeColumn(right: string, value: string) {
-    const left = columns[columns.findIndex((c) => c.id === right) - 1]
+    const left = groups[groups.indexOf(groupOf(right)) - 1]?.[0]
     if (!left || expanded || drag) return stopResize()
     if (value === 'start') {
       const target = document.getElementById('col-' + left.id)
@@ -668,33 +732,54 @@ function App({ boot }: { boot: Boot }) {
     if (moved && width !== left.width) void change({ type: 'edit-column', id: left.id, patch: { width } })
     stopResize()
   }
-  function boundary(x: number, y: number) {
-    const node = surface.current!
-    const area = node.getBoundingClientRect()
-    if (x < area.left || x > area.right || y < area.top || y > area.bottom) return null
-    for (const [i, el] of node.querySelectorAll('.column').entries()) {
-      const r = el.getBoundingClientRect()
-      if (x < r.left + r.width / 2) return i
-    }
-    return columns.length
-  }
-  function dragHandlers(key: string, i: number, fromRail = false): React.HTMLAttributes<HTMLElement> {
-    function slotAt(x: number, y: number) {
-      if (fromRail) {
-        const nav = rail.current?.querySelector('.rail-nav')
-        const box = nav?.getBoundingClientRect()
-        if (nav && box && x >= box.left && x <= box.right) {
+  function dragHandlers(key: string, fromRail = false): React.HTMLAttributes<HTMLElement> {
+    function slotAt(x: number, y: number): Drop | null {
+      const nav = fromRail && rail.current?.querySelector('.rail-nav')
+      if (nav) {
+        const box = nav.getBoundingClientRect()
+        if (x >= box.left && x <= box.right) {
           if (y < box.top || y > box.bottom) return null
           if (y < box.top + 20) nav.scrollTop -= 16
           if (y > box.bottom - 20) nav.scrollTop += 16
-          for (const [index, row] of nav.querySelectorAll('[data-column]').entries()) {
+          for (const row of nav.querySelectorAll<HTMLElement>('[data-column]')) {
             const r = row.getBoundingClientRect()
-            if (y < r.top + r.height / 2) return index
+            const target = row.dataset.column!
+            if (y < r.top && row.dataset.groupStart) return { target, side: 'before' }
+            if (y > r.bottom) continue
+            const group = groupOf(target)
+            const first = group[0].id
+            const last = group.at(-1)!.id
+            // Give each internal seam a comfortable hit area on both sides.
+            // Elsewhere, the two halves address the ends of the whole stack.
+            if (target !== first && y <= r.top + 6) return { target, side: 'above' }
+            if (target !== last && y >= r.bottom - 6) return { target, side: 'below' }
+            return x < r.left + r.width / 2 ? { target: first, side: 'above' } : { target: last, side: 'below' }
           }
-          return columns.length
+          return { target: columns.at(-1)!.id, side: 'after' }
         }
       }
-      return boundary(x, y)
+      const node = surface.current!
+      const area = node.getBoundingClientRect()
+      if (x < area.left || x > area.right || y < area.top || y > area.bottom) return null
+      if (x < area.left + 20) node.scrollLeft -= 16
+      if (x > area.right - 20) node.scrollLeft += 16
+      // Hit-test the whole column first. A stack of locked tiles can end
+      // well above the bottom of the window, leaving a blank drop area.
+      for (const stack of node.querySelectorAll<HTMLElement>('.tile-stack')) {
+        const r = stack.getBoundingClientRect()
+        if (x < r.left || x >= r.right) continue
+        const target = stack.dataset.first!
+        if (x < r.left + 18) return { target, side: 'before' }
+        if (x >= r.right - 18) return { target, side: 'after' }
+        for (const tile of stack.querySelectorAll<HTMLElement>('.column')) {
+          const box = tile.getBoundingClientRect()
+          if (y < box.bottom)
+            return { target: tile.id.slice(4), side: y < box.top + box.height / 2 ? 'above' : 'below' }
+        }
+        return { target: stack.lastElementChild!.id.slice(4), side: 'below' }
+      }
+      const last = columns.at(-1)!
+      return x >= getElement(last.id)!.getBoundingClientRect().right ? { target: last.id, side: 'after' } : null
     }
     return {
       onPointerDown(e) {
@@ -721,8 +806,7 @@ function App({ boot }: { boot: Boot }) {
         if (grab?.key !== key || grab.pointer !== e.pointerId) return
         if (dragged.current) {
           const slot = slotAt(e.clientX, e.clientY)
-          // The slot is measured before removing the source column.
-          if (slot !== null) shift(key, slot > i ? slot - 1 : slot)
+          if (slot) void change({ type: 'place-tile', id: key, drop: slot })
           setTitlesVisible(false)
           if (fromRail && !pointerOver(e, '.drawer-zone')) setPreview(false)
         }
@@ -735,7 +819,7 @@ function App({ boot }: { boot: Boot }) {
   useLayoutEffect(() => {
     if (!grab?.fromRail || !drag) return
     const source = document.getElementById('col-' + drag)
-    const target = surface.current?.querySelector('.insert-before,.insert-after')
+    const target = insertion && getElement(insertion.target)
     source?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' })
     target?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' })
   }, [grab, drag, insertion])
@@ -852,8 +936,23 @@ function App({ boot }: { boot: Boot }) {
       0,
       columns.findIndex((c) => c.id === key),
     )
-    if (action === 'left' || action === 'right' || /^[1-9]$/.test(action)) {
-      const to = action === 'left' ? idx - 1 : action === 'right' ? idx + 1 : Number(action) - 1
+    if (
+      action === 'left' ||
+      action === 'right' ||
+      action === 'firstTile' ||
+      action === 'lastTile' ||
+      /^[1-9]$/.test(action)
+    ) {
+      const to =
+        action === 'left'
+          ? idx - 1
+          : action === 'right'
+            ? idx + 1
+            : action === 'firstTile'
+              ? 0
+              : action === 'lastTile'
+                ? columns.length - 1
+                : Number(action) - 1
       if (columns[to]) {
         setExpanded('')
         go(columns[to].id, true)
@@ -881,6 +980,7 @@ function App({ boot }: { boot: Boot }) {
   function signal({ key, type, value = '', profile: who }: Signal) {
     const target = panel && keyOf(panel) === key ? panel : undefined
     if (target?.mode === 'search' && who && target.profile !== who) return
+    if (type === 'tile-numbers') return setNumbers(value === '1')
     if (type === 'reveal-column') {
       if (expanded) command(expanded, 'escape')
       setExpanded('')
@@ -931,7 +1031,13 @@ function App({ boot }: { boot: Boot }) {
         void change({ type: 'profile', id: who!, patch: { handle: value } })
       }
     } else if (type === 'key')
-      keyboard(value, ['top', 'newerHead', 'olderHead'].includes(value) ? undefined : key, target)
+      keyboard(
+        value,
+        ['top', 'newerHead', 'olderHead', 'left', 'right', 'moveLeft', 'moveRight'].includes(value)
+          ? undefined
+          : key,
+        target,
+      )
     else if (type === 'focus' && columns.some((c) => c.id === key)) setFocus(key)
     else if (type === 'wheel' && !expanded) surface.current?.scrollBy({ left: +value })
     else if (type === 'edge') edge(key, value)
@@ -977,9 +1083,16 @@ function App({ boot }: { boot: Boot }) {
     keyboard(key, undefined, panel)
   }
   useEffect(() => {
-    const listener = (e: KeyboardEvent) => onKey(e, panel)
+    const listener = (e: KeyboardEvent) => {
+      if (!panel && e.key === 'Control') setNumbers(e.type === 'keydown')
+      if (e.type === 'keydown') onKey(e, panel)
+    }
     window.addEventListener('keydown', listener)
-    return () => window.removeEventListener('keydown', listener)
+    window.addEventListener('keyup', listener)
+    return () => {
+      window.removeEventListener('keydown', listener)
+      window.removeEventListener('keyup', listener)
+    }
   })
   function guest(key: string, column = false) {
     const p = page(key)
@@ -1031,8 +1144,9 @@ function App({ boot }: { boot: Boot }) {
             close={close}
             selected={account(state, panel.profile)}
             setProfile={(profile) => setPanel({ ...panel, profile })}
-            add={async (c) => {
-              if (await add(c)) close()
+            targets={columns.map((c) => ({ id: c.id, title: title(c) }))}
+            add={async (c, below) => {
+              if (await add(c, true, below)) close()
             }}
           />
         )
@@ -1048,13 +1162,16 @@ function App({ boot }: { boot: Boot }) {
             profiles={state.profiles}
             current={panel.current}
             close={close}
+            pixels={panel.pixels}
+            share={panel.share}
+            others={groupOf(c.id).filter((t) => t !== c && !fixed(t)).length}
             position={columns.indexOf(c)}
             count={columns.length}
             save={async (patch) => {
               if (await change({ type: 'edit-column', id: c.id, patch })) close()
             }}
             duplicate={async (v) => {
-              if (await change({ type: 'add-column', column: { ...v, id: id() }, after: c.id })) close()
+              if (await change({ type: 'add-column', column: { ...v, id: id() } })) close()
             }}
             remove={async () => {
               if (await change({ type: 'remove-column', id: c.id })) close()
@@ -1231,7 +1348,7 @@ function App({ boot }: { boot: Boot }) {
                     }}
                   >
                     <Plus size={16} />
-                    {t('カラムに追加', 'Add as column')}
+                    {t('タイルに追加', 'Add as tile')}
                   </button>
                 )}
               </>
@@ -1293,7 +1410,7 @@ function App({ boot }: { boot: Boot }) {
                 {!searches.length && (
                   <p className="hint">
                     {t(
-                      '検索を保存するか、検索結果をカラムに追加すると、ここに表示されます。',
+                      '検索を保存するか、検索結果をタイルに追加すると、ここに表示されます。',
                       'Save a search or add it to a deck to see it here.',
                     )}
                   </p>
@@ -1440,6 +1557,15 @@ function App({ boot }: { boot: Boot }) {
     )
     const buttons = (
       <div className="head-actions">
+        {!enlarged && (
+          <IconButton
+            icon={fixed(c) ? PinOff : Pin}
+            size={15}
+            className={fixed(c) ? 'height-lock locked' : 'height-lock'}
+            label={fixed(c) ? t('高さの固定を解除', 'Unlock height') : t('高さを固定', 'Lock height')}
+            onClick={() => toggleHeight(c)}
+          />
+        )}
         {!offline && !notifications && !base && (
           <IconButton
             className="enable-refresh"
@@ -1480,8 +1606,8 @@ function App({ boot }: { boot: Boot }) {
         <IconButton
           icon={SlidersHorizontal}
           size={17}
-          label={t('カラム設定', 'Column settings')}
-          onClick={() => setPanel({ mode: 'edit', column: c.id, current: p.location })}
+          label={t('タイル設定', 'Tile settings')}
+          onClick={() => setPanel({ mode: 'edit', column: c.id, current: p.location, ...dimensions(c) })}
         />
       </div>
     )
@@ -1491,10 +1617,32 @@ function App({ boot }: { boot: Boot }) {
     return { progress, autoStatus, kindIcon, buttons, back, away, timed, enlarged }
   }
   const controls = columns.map(columnControls)
-  function columnView(c: Column, i: number) {
+  function stackView(group: Column[], stackIndex: number) {
+    const first = group[0]
+    const width = sizing?.id === first.id ? sizing.width : first.width
+    const start = columns.indexOf(first)
+    return (
+      <div
+        key={first.id}
+        className="tile-stack"
+        data-first={first.id}
+        style={width ? { flex: '0 0 ' + width + 'px' } : undefined}
+      >
+        {group.map((c, row) => columnView(c, start + row, group, row, stackIndex))}
+      </div>
+    )
+  }
+  function columnView(c: Column, i: number, group: Column[], row: number, stackIndex: number) {
     const shown = columnDisplay(state, c)
     const active = current?.id === c.id
-    const width = sizing?.id === c.id ? sizing.width : c.width
+    const height = (resized?.find((t) => t.id === c.id) ?? c).height
+    const marker =
+      insertion &&
+      (insertion.side === 'before' || insertion.side === 'after'
+        ? group.some((t) => t.id === insertion.target)
+        : insertion.target === c.id)
+        ? 'insert-' + insertion.side
+        : ''
     const { progress, autoStatus, kindIcon, buttons, back, away, timed, enlarged } = controls[i]
     return (
       <section
@@ -1505,14 +1653,14 @@ function App({ boot }: { boot: Boot }) {
           active ? 'active' : '',
           timed ? 'timed' : '',
           drag === c.id ? 'drag-source' : '',
-          insertion === i ? 'insert-before' : '',
-          insertion === columns.length && i === columns.length - 1 ? 'insert-after' : '',
+          marker,
           enlarged ? 'expanded' : '',
         ].join(' ')}
-        style={width ? { flex: '0 0 ' + width + 'px' } : undefined}
+        style={{ flex: height?.unit === 'px' ? '0 0 ' + height.value + 'px' : (height?.value ?? 100) + ' 0 0px' }}
         onMouseDown={() => setFocus(c.id)}
         onPointerMove={(e) => {
-          if (e.buttons || drag || e.pointerType === 'touch') return cancelReveal(c.id)
+          if (e.buttons || drag || e.pointerType === 'touch' || (e.target as Element).closest('.tile-divider'))
+            return cancelReveal(c.id)
           const box = e.currentTarget.getBoundingClientRect()
           const y = e.clientY - box.top
           const nearJump =
@@ -1527,7 +1675,25 @@ function App({ boot }: { boot: Boot }) {
         }}
         onPointerLeave={() => cancelReveal(c.id)}
       >
-        {i > 0 && !expanded && !drag && (
+        {numbers && !expanded && <span className="tile-number">{i + 1}</span>}
+        {row > 0 && !expanded && !drag && (
+          <div
+            className="tile-divider"
+            role="separator"
+            aria-orientation="horizontal"
+            title={
+              fixed(c) || fixed(group[row - 1])
+                ? t('ドラッグで高さを変更', 'Drag to resize')
+                : t(
+                    'ドラッグで高さを変更、ダブルクリックで上下を均等に',
+                    'Drag to resize or double-click to equalize',
+                  )
+            }
+            onPointerDown={(e) => resizeHeight(e, group, row)}
+            onDoubleClick={() => void change({ type: 'equalize', lower: c.id })}
+          />
+        )}
+        {stackIndex > 0 && !expanded && !drag && (
           <div
             className="resize-grip"
             aria-hidden="true"
@@ -1553,7 +1719,7 @@ function App({ boot }: { boot: Boot }) {
           onPointerLeave={() => {
             if (!offline) command(c.id, 'header-leave')
           }}
-          {...dragHandlers(c.id, i)}
+          {...dragHandlers(c.id)}
           onClick={() => go(c.id)}
           onDoubleClick={(e) => {
             if (!(e.target as Element).closest('button')) reload(c.id)
@@ -1629,10 +1795,10 @@ function App({ boot }: { boot: Boot }) {
       </section>
     )
   }
-  const addTitle = t('カラムを追加', 'Add column')
+  const addTitle = t('タイルを追加', 'Add tile')
   const deckTitle = deck.title || t('メインデッキ', 'Main deck')
   const settingsTitle = t('設定', 'Settings')
-  const reloadTitle = t('全カラムを更新', 'Reload all')
+  const reloadTitle = t('全タイルを更新', 'Reload all tiles')
   const addPanel = () => setPanel({ mode: 'add', profile: profile.id })
   const message = toast && (
     <div className="toast" role="status">
@@ -1891,15 +2057,25 @@ function App({ boot }: { boot: Boot }) {
                 )}
               </div>
               {navigation === 'columns' && (
-                <button
-                  className="reload-all"
-                  title={reloadTitle}
-                  aria-label={reloadTitle}
-                  onClick={() => columns.forEach((c) => reload(c.id))}
-                >
-                  <RefreshCw size={17} />
-                  {!narrow && <span>{reloadTitle}</span>}
-                </button>
+                <div className="tile-tools">
+                  <button
+                    className="reload-all"
+                    title={reloadTitle}
+                    aria-label={reloadTitle}
+                    onClick={() => columns.forEach((c) => reload(c.id))}
+                  >
+                    <RefreshCw size={17} />
+                    {!narrow && <span>{reloadTitle}</span>}
+                  </button>
+                  {!narrow && (
+                    <IconButton
+                      icon={Rows3}
+                      label={t('固定していないタイルの高さを均等にする', 'Equalize unlocked tile heights')}
+                      disabled={!groups.some((g) => g.filter((t) => !fixed(t)).length > 1)}
+                      onClick={() => change({ type: 'equalize' })}
+                    />
+                  )}
+                </div>
               )}
               {navigation === 'decks' ? (
                 <nav className="rail-nav" aria-label={t('デッキ', 'Decks')}>
@@ -1964,7 +2140,7 @@ function App({ boot }: { boot: Boot }) {
                   </button>
                 </nav>
               ) : (
-                <nav className="rail-nav" aria-label={t('カラム', 'Columns')}>
+                <nav className="rail-nav" aria-label={t('タイル', 'Tiles')}>
                   {columns.map((c, i) => {
                     const { progress, autoStatus, kindIcon, buttons, back, away } = controls[i]
                     const selected = current?.id === c.id
@@ -1975,15 +2151,17 @@ function App({ boot }: { boot: Boot }) {
                         className="rail-column"
                         aria-label={title(c)}
                         data-column={c.id}
+                        data-group-start={!c.stack || c.stack === c.id || undefined}
+                        data-stacked={!!c.stack || undefined}
                         data-moving={drag === c.id || undefined}
                         data-insert={
-                          insertion === i
-                            ? 'before'
-                            : insertion === columns.length && i === columns.length - 1
+                          insertion?.target === c.id
+                            ? insertion.side === 'below' || insertion.side === 'after'
                               ? 'after'
-                              : undefined
+                              : 'before'
+                            : undefined
                         }
-                        {...dragHandlers(c.id, i, true)}
+                        {...dragHandlers(c.id, true)}
                         onDoubleClick={(e) => {
                           if (!(e.target as Element).closest('.icon')) reload(c.id)
                         }}
@@ -2088,11 +2266,11 @@ function App({ boot }: { boot: Boot }) {
               surface.current?.scrollBy({ left: e.deltaY })
           }}
         >
-          {columns.map(columnView)}
+          {groups.map(stackView)}
           {!columns.length && (
             <div className="empty">
               <img src="mark-64.png" width={44} alt="" />
-              <h2>{t('最初のカラムを追加', 'Add your first column')}</h2>
+              <h2>{t('最初のタイルを追加', 'Add your first tile')}</h2>
               <p>{t('X の URL をここにドロップしても追加できます。', 'You can also drop an X link here.')}</p>
               <button className="primary" onClick={addPanel}>
                 <Plus size={17} />
@@ -2115,7 +2293,7 @@ function App({ boot }: { boot: Boot }) {
                 }}
               >
                 <Plus size={15} />
-                {t('カラムに追加', 'Add as column')}
+                {t('タイルに追加', 'Add as tile')}
               </button>
               <IconButton
                 icon={X}

@@ -1,3 +1,14 @@
+import {
+  editTile,
+  equalize,
+  matchPair,
+  placeTile,
+  removeTiles,
+  stacks,
+  validHeight,
+  type Drop,
+  type TileHeight,
+} from './tiles.ts'
 import type { WordList, WordRule } from './words.ts'
 import {
   demo,
@@ -50,8 +61,11 @@ export type Change =
   | { type: 'rename-deck'; id: string; title: string }
   | { type: 'remove-deck'; id: string }
   | { type: 'move-deck'; id: string; to: number }
-  | { type: 'add-column'; column: Column; remember?: boolean; after?: string }
+  | { type: 'add-column'; column: Column; remember?: boolean; below?: string }
   | { type: 'edit-column'; id: string; patch: Partial<Omit<Column, 'id'>> }
+  | { type: 'place-tile'; id: string; drop: Drop }
+  | { type: 'equalize'; lower?: string }
+  | { type: 'resize-tiles'; sizes: { id: string; height: TileHeight }[] }
   | { type: 'move-column'; id: string; to: number }
   | { type: 'remove-column'; id: string }
 
@@ -197,23 +211,45 @@ export function applyChange(state: State, target: string, change: Change): State
       return { ...state, decks, active: state.active === change.id ? decks[0].id : state.active }
     }
     case 'add-column': {
-      const index = change.after ? columns.findIndex((c) => c.id === change.after) + 1 : columns.length
-      if (change.after && !index) throw Error('Missing original column')
-      const next = edit({ columns: columns.toSpliced(index, 0, change.column) })
-      return change.remember ? editSearch(next, change.column.profile, change.column.url) : next
+      const tile = { ...change.column, stack: undefined, height: undefined }
+      const appended = [...columns, tile]
+      const next = edit({
+        columns: change.below ? placeTile(appended, tile.id, { target: change.below, side: 'below' }) : appended,
+      })
+      return change.remember ? editSearch(next, tile.profile, tile.url) : next
     }
     case 'edit-column':
-      return edit({ columns: columns.map((c) => (c.id === change.id ? { ...c, ...change.patch } : c)) })
-    case 'move-column':
-      return edit({
-        columns: move(
-          columns,
-          columns.findIndex((c) => c.id === change.id),
-          change.to,
-        ),
-      })
+      return edit({ columns: editTile(columns, change.id, change.patch) })
+    case 'place-tile':
+      return edit({ columns: placeTile(columns, change.id, change.drop) })
+    case 'equalize':
+      return edit({ columns: change.lower ? matchPair(columns, change.lower) : equalize(columns) })
+    case 'resize-tiles': {
+      const { sizes } = change
+      const group = stacks(columns).find((g) => g[0].id === sizes[0]?.id)
+      if (
+        !group ||
+        group.length !== sizes.length ||
+        !group.every(
+          (t, i) =>
+            t.id === sizes[i].id &&
+            validHeight(sizes[i].height) &&
+            (t.height?.unit ?? '%') === sizes[i].height?.unit,
+        )
+      )
+        return state
+      const heights = new Map(sizes.map((s) => [s.id, s.height]))
+      return edit({ columns: columns.map((t) => (heights.has(t.id) ? { ...t, height: heights.get(t.id) } : t)) })
+    }
+    case 'move-column': {
+      const from = columns.findIndex((t) => t.id === change.id)
+      const dest = columns[change.to]
+      if (from < 0 || !dest || from === change.to) return state
+      const side = dest.stack ? (from < change.to ? 'below' : 'above') : from < change.to ? 'after' : 'before'
+      return edit({ columns: placeTile(columns, change.id, { target: dest.id, side }) })
+    }
     case 'remove-column':
-      return edit({ columns: columns.filter((c) => c.id !== change.id) })
+      return edit({ columns: removeTiles(columns, (c) => c.id === change.id) })
     default:
       throw Error('Unknown change')
   }

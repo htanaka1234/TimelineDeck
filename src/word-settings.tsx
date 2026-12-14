@@ -74,8 +74,8 @@ export function WordSettings({
               'Matching posts and quotes bypass all filters except blocked words.',
             )
           : t(
-              'カラム設定で選ぶと、本文や引用に一致するポストを非表示にします。',
-              'Enable a pattern in column settings to hide matching posts and quotes.',
+              'タイル設定で選ぶと、本文や引用に一致するポストを非表示にします。',
+              'Enable a pattern in tile settings to hide matching posts and quotes.',
             )}
       </small>
       {draft && (
@@ -162,8 +162,8 @@ export function WordSettings({
               <WordLabel word={word} />
               <small>
                 {t(
-                  count + ' / ' + columns.length + ' カラムで有効',
-                  'Enabled in ' + count + ' of ' + columns.length + ' columns',
+                  count + ' / ' + columns.length + ' タイルで有効',
+                  'Enabled in ' + count + ' of ' + columns.length + ' tiles',
                 )}
               </small>
             </span>
@@ -190,14 +190,14 @@ export function WordSettings({
                     if (await change({ type: 'apply-word', id: word.id, enabled: !all }))
                       notify(
                         all
-                          ? t('全カラムで解除しました', 'Disabled in all columns')
-                          : t('全カラムに適用しました', 'Applied to all columns'),
+                          ? t('全タイルで解除しました', 'Disabled in all tiles')
+                          : t('全タイルに適用しました', 'Applied to all tiles'),
                       )
                   }}
                 >
                   {all
-                    ? t('全てのカラムから解除', 'Disable in all columns')
-                    : t('全てのカラムに適用', 'Apply to all columns')}
+                    ? t('全てのタイルから解除', 'Disable in all tiles')
+                    : t('全てのタイルに適用', 'Apply to all tiles')}
                 </button>
                 <IconButton
                   icon={Pencil}

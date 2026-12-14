@@ -1,3 +1,4 @@
+import { removeTiles, validStacks, type TileHeight } from './tiles.ts'
 import { filtersBy, validFilter, type TimelineFilter } from './filters.ts'
 import { validWord, type WordRule } from './words.ts'
 import { defaultRateReservePercent, type RateReading } from './refresh.ts'
@@ -77,7 +78,11 @@ export function filtersPosts(display: Display, hideAds: boolean) {
     filtersBy(display.filter, 'languages')
   )
 }
-export interface Column extends Display {
+// Column is retained as an alias for the existing storage and X view APIs.
+export type Column = Tile
+export interface Tile extends Display {
+  stack?: string
+  height?: TileHeight
   id: string
   profile: string
   kind: Kind
@@ -294,7 +299,7 @@ export function removeProfile(state: State, key: string): State {
     ...d,
     primary: d.primary === key ? primary : d.primary,
     lastPoster: d.primary === key || d.lastPoster === key ? undefined : d.lastPoster,
-    columns: d.columns.filter((c) => c.profile !== key),
+    columns: removeTiles(d.columns, (c) => c.profile === key),
   }))
   return { ...state, profiles, primary, decks }
 }
@@ -375,6 +380,7 @@ export function validState(s: State) {
           typeof d.title === 'string' &&
           (s.profiles.length ? has(d.primary) : d.primary === '') &&
           (d.lastPoster === undefined || has(d.lastPoster)) &&
+          validStacks(d.columns) &&
           d.columns.every(
             (c) =>
               once(c.id) &&
@@ -417,6 +423,7 @@ export type Mode = 'column' | 'login' | 'compose' | 'search'
 export type Box = { x: number; y: number; width: number; height: number }
 export type Mount = {
   resizeLeft?: boolean
+  tileNumber?: number
   snoozedTopics?: Topic[]
   key: string
   profile: string
@@ -563,6 +570,8 @@ export function keyAction(
     if (key === 'p') return e.shiftKey ? 'previousProfile' : 'nextProfile'
     if (key === 'enter') return 'submit'
     if (editing) return ''
+    if (key === 'home') return 'firstTile'
+    if (key === 'end') return 'lastTile'
     if (/^[1-9]$/.test(key)) return key
     if (key === 'arrowright') return e.shiftKey ? 'moveRight' : 'right'
     if (key === 'arrowleft') return e.shiftKey ? 'moveLeft' : 'left'

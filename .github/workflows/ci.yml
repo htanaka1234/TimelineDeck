@@ -45,7 +45,10 @@ jobs:
       - name: Test the packaged desktop UI
         run: node tests/desktop.mjs --packaged
 
-      - name: Test deck dragging and active column edges at 125% scale
+      - name: Test stacked tiles, keyboard navigation and locked heights
+        run: node tests/tiles.mjs --packaged
+
+      - name: Test deck dragging and active tile edges at 125% scale
         run: node tests/scaling.mjs --packaged
 
       - name: Test deck windows, shared sessions and restart
@@ -54,7 +57,7 @@ jobs:
       - name: Test the packaged X views with local fixtures
         run: node tests/views.mjs --packaged
 
-      - name: Test topic snoozing and notification columns
+      - name: Test topic snoozing and notification tiles
         run: node tests/topics.mjs --packaged
       - name: Test account region and post language filters
         run: node tests/filters.mjs --packaged

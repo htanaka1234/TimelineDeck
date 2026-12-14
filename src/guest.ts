@@ -1303,6 +1303,19 @@ function start() {
   })
 }
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
+  let numberBadge: HTMLSpanElement | undefined
+  ipc.on('tile-number', (_, number?: number) => {
+    numberBadge?.remove()
+    if (!number) return
+    numberBadge = document.createElement('span')
+    numberBadge.className = 'deck-tile-number'
+    numberBadge.textContent = String(number)
+    numberBadge.style.cssText = `position:fixed;top:7px;right:9px;z-index:2147483647;pointer-events:none;
+      user-select:none;box-sizing:border-box;min-width:26px;padding:0 6px;border-radius:7px;
+      text-align:center;font:700 14px/26px system-ui;color:white;background:#203447ed;
+      box-shadow:0 0 0 1px #ffffff66,0 2px 6px #0003;zoom:${100 / (config?.prefs.pageZoom ?? 100)}`
+    document.documentElement.append(numberBadge)
+  })
   ipc.on('heads', (_, items: Head[]) => {
     if (heads) heads.restore(items)
     else savedHeads = items
@@ -1365,7 +1378,14 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
         e.stopImmediatePropagation()
         return
       }
-      if (key !== 'olderHead' && ['ArrowDown', 'PageDown', 'End', ' '].includes(e.key) && !editingText) readOlder()
+      if (
+        !e.ctrlKey &&
+        !e.metaKey &&
+        key !== 'olderHead' &&
+        ['ArrowDown', 'PageDown', 'End', ' '].includes(e.key) &&
+        !editingText
+      )
+        readOlder()
       if (!key || (key === 'submit' && config?.mode !== 'compose')) return
       if (key === 'escape' && document.fullscreenElement) return
       if (key === 'escape' && config?.mode === 'column' && get('[role=dialog]') && !get('#deck-media')) return

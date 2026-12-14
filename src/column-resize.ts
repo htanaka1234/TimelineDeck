@@ -1,6 +1,6 @@
 // Both a native X view and the shell can own the same boundary. Measure
 // against the screen because the view moves with the pointer during a drag.
-export function resizeFrom(event: PointerEvent, report: (value: string) => void) {
+export function resizeFrom(event: PointerEvent, report: (value: string) => void, axis: 'x' | 'y' = 'x') {
   if (!event.isTrusted || event.button !== 0 || !event.isPrimary) return
   const target = event.target as HTMLElement
   const { pointerId, screenX } = event
@@ -9,7 +9,7 @@ export function resizeFrom(event: PointerEvent, report: (value: string) => void)
   event.stopPropagation()
   const controller = new AbortController()
   const { signal } = controller
-  const delta = (e: PointerEvent) => Math.round(e.screenX - screenX)
+  const delta = (e: PointerEvent) => Math.round(axis === 'y' ? e.screenY - event.screenY : e.screenX - screenX)
   function finish(value: string) {
     controller.abort()
     if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)

@@ -329,7 +329,7 @@ try {
   const firstRow = await railRows.first().boundingBox()
   assert.ok(reloadAll.y >= iconBounds.y + iconBounds.height && firstRow.y >= reloadAll.y + reloadAll.height)
   await railRows.nth(1).hover()
-  await railRows.nth(1).getByRole('button', { name: 'カラム設定', exact: true }).click()
+  await railRows.nth(1).getByRole('button', { name: 'タイル設定', exact: true }).click()
   const settingsPanel = await panelWindow(app, 'edit')
   assert.equal(await settingsPanel.locator('input[value*="x.com/notifications"]').count(), 1)
   await closePanel(app, '閉じる', 'edit')
@@ -342,7 +342,7 @@ try {
     const target = await railRows.nth(to).boundingBox()
     await railRows.nth(from).hover()
     await page.mouse.down()
-    await page.mouse.move(target.x + 22, target.y + (to > from ? target.height - 4 : 4), { steps: 6 })
+    await page.mouse.move(target.x + 22, target.y + (to > from ? target.height + 4 : -4), { steps: 6 })
     await page.waitForSelector('.column.drag-source')
     assert.equal(
       await columns.nth(from).evaluate((el) => getComputedStyle(el, '::before').boxShadow !== 'none'),
@@ -656,7 +656,7 @@ try {
   assert.equal(await search.locator('.search-form input').inputValue(), '富士山')
   await search.locator('.search-form select').selectOption('top')
   await search.locator('.search-form button').click()
-  await closePanel(app, 'カラムに追加')
+  await closePanel(app, 'タイルに追加')
   assert.equal((await titles()).at(-1), '富士山')
   await edit(columns.last())
   await snap('column')
@@ -668,17 +668,17 @@ try {
   assert.equal(await columns.nth(2).locator('.demo-page-header').isVisible(), true)
   const original = await titles()
   await edit(columns.nth(2))
-  await closePanel(app, 'カラムを複製')
-  assert.deepEqual(await titles(), original.toSpliced(3, 0, original[2]))
-  assert.notEqual(await columns.nth(2).getAttribute('id'), await columns.nth(3).getAttribute('id'))
-  await edit(columns.nth(3))
+  await closePanel(app, 'タイルを複製')
+  assert.deepEqual(await titles(), [...original, original[2]])
+  assert.notEqual(await columns.nth(2).getAttribute('id'), await columns.last().getAttribute('id'))
+  await edit(columns.last())
   await (await panelWindow(app, 'edit')).locator('dialog input').first().fill('複製した検索')
   await (await panelWindow(app, 'edit')).locator('input[min="300"]').fill('360')
   await toggle('X のページヘッダー', false)
   await closePanel(app, '適用')
   assert.equal((await titles())[2], original[2])
   assert.equal(await columns.nth(2).locator('.demo-page-header').isVisible(), true)
-  assert.equal(await columns.nth(3).locator('.demo-page-header').isVisible(), false)
+  assert.equal(await columns.last().locator('.demo-page-header').isVisible(), false)
   await page.keyboard.press('F9')
   await click('設定')
   const settings = await panelWindow(app, 'settings')
@@ -686,7 +686,7 @@ try {
   const autoWidth = async () => (await home.boundingBox()).width
   const wide = await autoWidth()
   assert.equal(wide, 310 - 48)
-  assert.equal((await columns.nth(3).boundingBox()).width, 360)
+  assert.equal((await columns.last().boundingBox()).width, 360)
   // The deck and settings window render independently. Require a real click in
   // each direction and check both windows before attempting the next change.
   const wideSwitch = settings.getByRole('switch', { name: 'ポスト本文を広く表示' })
@@ -704,7 +704,7 @@ try {
       .first()
       .waitFor()
     assert.equal(await autoWidth(), on ? wide : wide + 48)
-    assert.equal((await columns.nth(3).boundingBox()).width, 360)
+    assert.equal((await columns.last().boundingBox()).width, 360)
   }
   await settings.locator('dialog select').first().selectOption('light')
   await settings.locator('#post-size').fill('22')
@@ -739,9 +739,9 @@ try {
   assert.equal(await home.locator('.demo-sidebar').isVisible(), false)
   await edit(columns.last())
   assert.equal(await (await panelWindow(app, 'edit')).locator('#refresh-seconds').inputValue(), '47')
-  await panelClick(app, 'Remove column')
+  await panelClick(app, 'Remove tile')
   await closePanel(app, 'Remove')
-  assert.equal((await titles()).at(-1), '静岡')
+  assert.equal((await titles()).at(-1), '複製した検索')
   await click('Show icons only')
   await narrow.waitFor()
   await app.evaluate(({ BrowserWindow, screen }) => {
@@ -797,8 +797,8 @@ try {
     await again.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isAlwaysOnTop()),
     true,
   )
-  assert.equal((await again.titles()).at(-1), '静岡')
-  assert.equal((await again.titles())[3], '複製した検索')
+  assert.equal((await again.titles()).at(-2), '静岡')
+  assert.equal((await again.titles()).at(-1), '複製した検索')
   assert.equal(
     await again.page
       .locator('.col-title')

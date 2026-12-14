@@ -17,9 +17,11 @@ To use the ZIP, extract the entire archive and open `TimelineDeck.exe`. It uses 
 
 ## Upgrading from previous versions
 
+In α6, each existing column opens as one tile in its own column. Its order, width, account and filters carry over.
+
 - On upgrade from α5.1 or earlier, each existing account gets a one-time copy of the saved searches. You can then edit each copy separately. Accounts added later start without these copies.
-- Notifications refresh when the unread count rises, even if the previous interval was zero. Mentions and other column types retain their own settings.
-- Intervals in minutes are converted to seconds. Disabled columns stay disabled. If Home had both automatic display of new posts and periodic refresh enabled, the shorter interval is used.
+- Notifications refresh when the unread count rises, even if the previous interval was zero. Mentions and other tile types retain their own settings.
+- Intervals in minutes are converted to seconds. Disabled tiles stay disabled. If Home had both automatic display of new posts and periodic refresh enabled, the shorter interval is used.
 
 ## Storage and restore
 
@@ -29,7 +31,7 @@ When upgrading from α3.1 or earlier, quit the old app and install the new one i
 
 | Data | Location |
 | --- | --- |
-| Decks, columns, account names and IDs, searches, appearance, snoozed topics and storage paths | `deck.json` |
+| Decks, tiles, account names and IDs, searches, appearance, snoozed topics and storage paths | `deck.json` |
 | Paths to browser executables selected with **Browse…** | `browsers.json` next to `deck.json` |
 | Open decks, displays, work areas, window positions, sizes and maximized states | `window.json` in the profile folder |
 | App profile and extensions | Folder specified by `storage.profile` |
@@ -41,4 +43,4 @@ Both folders default to `%APPDATA%\TimelineDeck`. At startup TimelineDeck applie
 
 The export includes browser preferences but omits executable paths. If the selected browser is unavailable on the new PC, links open in the Windows default browser. Use **Browse…** to locate the executable again.
 
-**The JSON contains neither cookies nor extension files.** Changing a path leaves the original files in place. To reuse sessions, pair the settings with the original storage folders. With a new folder or a different PC, sign in to X again. Removing an account clears its columns, saved searches and sign-in data in TimelineDeck.
+**The JSON contains neither cookies nor extension files.** Changing a path leaves the original files in place. To reuse sessions, pair the settings with the original storage folders. With a new folder or a different PC, sign in to X again. Removing an account clears its tiles, saved searches and sign-in data in TimelineDeck.

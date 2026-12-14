@@ -1,3 +1,4 @@
+import { validHeight, minimumHeight, maximumHeight, type TileHeight } from './tiles'
 import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
@@ -102,16 +103,19 @@ export function AddColumn({
   state,
   close,
   add,
+  targets,
   selected,
   setProfile,
 }: {
   state: State
   close: () => void
-  add: (c: Column) => void
+  add: (c: Column, below?: string) => void
+  targets: { id: string; title: string }[]
   selected: Profile
   setProfile: (profile: string) => void
 }) {
   const t = useText()
+  const [below, setBelow] = useState('')
   const [kind, setKind] = useState<Kind>()
   const [input, setInput] = useState('')
   const [latest, setLatest] = useState(true)
@@ -120,7 +124,8 @@ export function AddColumn({
     setKind(k)
     setInput('')
     setError('')
-    if (!['url', 'search', 'profile', 'lists'].includes(k)) add(makeColumn(selected, k, state.prefs.defaults))
+    if (!['url', 'search', 'profile', 'lists'].includes(k))
+      add(makeColumn(selected, k, state.prefs.defaults), below)
   }
   function submit() {
     if (!kind) return
@@ -132,14 +137,27 @@ export function AddColumn({
     if (kind === 'search' && v) value = queryUrl(v, latest)
     if (!value && (v || !['profile', 'lists'].includes(kind)))
       return setError(t('入力内容を確認してください', 'Check the input'))
-    add(makeColumn(selected, kind, state.prefs.defaults, value))
+    add(makeColumn(selected, kind, state.prefs.defaults, value), below)
   }
   return (
-    <Modal title={t('カラムを追加', 'Add column')} close={close} className="add-modal">
+    <Modal title={t('タイルを追加', 'Add tile')} close={close} className="add-modal">
       <div className="line">
         <span>{t('アカウント', 'Account')}</span>
         <Profiles items={state.profiles} value={selected.id} change={setProfile} />
       </div>
+      {targets.length > 0 && (
+        <label className="line">
+          {t('追加位置', 'Placement')}
+          <select value={below} onChange={(e) => setBelow(e.target.value)}>
+            <option value="">{t('右端の新規カラム', 'New column on the right')}</option>
+            {targets.map((target, i) => (
+              <option key={target.id} value={target.id}>
+                {t(`${i + 1}. ${target.title} の下`, `Below ${i + 1}. ${target.title}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className="choice-grid">
         {(Object.keys(kinds) as Kind[]).map((k) => {
           const [Icon, ja, en] = kinds[k]
@@ -212,6 +230,9 @@ export function EditColumn({
   duplicate,
   remove,
   shift,
+  pixels,
+  share,
+  others,
   position,
   count,
 }: {
@@ -227,11 +248,19 @@ export function EditColumn({
   duplicate: (c: Column) => void
   remove: () => void
   shift: (i: number) => void
+  pixels?: number
+  share?: number
+  others: number
   position: number
   count: number
 }) {
   const t = useText()
   const [original] = useState(column)
+  const [height, setHeight] = useState<TileHeight>()
+  const size = height ?? column.height ?? { unit: '%', value: 100 }
+  const validSize =
+    !height ||
+    (validHeight(height) && (height.unit === 'px' || (others ? height.value < 100 : height.value === 100)))
   const [v, set] = useState(column)
   // Combine explicit edits with any rules applied or removed in Settings
   // while this window was open.
@@ -246,7 +275,8 @@ export function EditColumn({
   const url = xUrl(v.url)
   const notifications = !!url && kindOf(url) === 'notifications'
   const settings = notifications ? { ...v, refreshSeconds: original.refreshSeconds } : v
-  const valid = !!url && validDisplay(settings) && (!profiles.length || profiles.some((p) => p.id === v.profile))
+  const valid =
+    validSize && !!url && validDisplay(settings) && (!profiles.length || profiles.some((p) => p.id === v.profile))
   const result = () => ({
     ...settings,
     url,
@@ -260,12 +290,12 @@ export function EditColumn({
   const inherited = { images: owner?.images ?? defaults.images, filter: owner?.filter ?? defaults.filter }
   return (
     <Modal
-      title={t('カラム設定', 'Column settings')}
+      title={t('タイル設定', 'Tile settings')}
       close={close}
       footer={
         confirm ? (
           <>
-            <span className="grow">{t('カラムを削除しますか？', 'Remove column?')}</span>
+            <span className="grow">{t('タイルを削除しますか？', 'Remove tile?')}</span>
             <button className="secondary" onClick={() => setConfirm(false)}>
               {t('キャンセル', 'Cancel')}
             </button>
@@ -278,12 +308,12 @@ export function EditColumn({
             <IconButton
               icon={Trash2}
               className="danger-text"
-              label={t('カラムを削除', 'Remove column')}
+              label={t('タイルを削除', 'Remove tile')}
               onClick={() => setConfirm(true)}
             />
             <button className="secondary" disabled={!valid} onClick={() => duplicate(result())}>
               <CopyPlus size={16} />
-              {t('カラムを複製', 'Duplicate column')}
+              {t('タイルを複製', 'Duplicate tile')}
             </button>
             <div className="grow" />
             <button className="secondary" onClick={close}>
@@ -295,15 +325,18 @@ export function EditColumn({
               onClick={() => {
                 // Preserve changes made from the title bar while this editor was open.
                 const next = result()
-                save(
-                  Object.fromEntries(
+                save({
+                  ...(height ? { height } : {}),
+                  ...Object.fromEntries(
                     Object.entries(next).filter(([field, value]) =>
-                      field === 'filter' || field === 'wordIds' || field === 'images' || field === 'width'
-                        ? JSON.stringify(value) !== JSON.stringify(column[field])
-                        : value !== original[field as keyof Column],
+                      field === 'height' || field === 'stack'
+                        ? false
+                        : field === 'filter' || field === 'wordIds' || field === 'images' || field === 'width'
+                          ? JSON.stringify(value) !== JSON.stringify(column[field])
+                          : value !== original[field as keyof Column],
                     ),
                   ),
-                )
+                })
               }}
             >
               {t('適用', 'Apply')}
@@ -331,7 +364,7 @@ export function EditColumn({
           <IconButton
             icon={ArrowLeft}
             disabled={!position}
-            label={t('左へ移動', 'Move left')}
+            label={t('前へ移動', 'Move earlier')}
             onClick={() => shift(-1)}
           />
           <span>
@@ -340,13 +373,13 @@ export function EditColumn({
           <IconButton
             icon={ArrowRight}
             disabled={position === count - 1}
-            label={t('右へ移動', 'Move right')}
+            label={t('次へ移動', 'Move later')}
             onClick={() => shift(1)}
           />
         </div>
       </div>
       <label className="field">
-        {t('カラム名', 'Column name')}
+        {t('タイル名', 'Tile name')}
         <input
           value={v.title}
           placeholder={t('自動', 'Automatic')}
@@ -373,6 +406,58 @@ export function EditColumn({
             <option value="following">{t('フォロー中', 'Following')}</option>
           </select>
         </label>
+      )}
+      <div className="line">
+        <span>
+          {t('タイルの高さ', 'Tile height')}
+          <small>
+            {size.unit === 'px'
+              ? t('固定', 'Locked')
+              : t('固定分を除いた高さの割合', 'Share of the unlocked space')}
+          </small>
+        </span>
+        <div className="row">
+          <input
+            type="number"
+            aria-label={t('タイルの高さ', 'Tile height')}
+            value={height ? height.value || '' : Math.round(size.value * 100) / 100}
+            min={size.unit === 'px' ? minimumHeight : 0.01}
+            max={size.unit === 'px' ? maximumHeight : others ? 99.99 : 100}
+            step={size.unit === 'px' ? 1 : 0.01}
+            disabled={!others && size.unit === '%'}
+            onChange={(e) => setHeight({ ...size, value: +e.target.value })}
+          />
+          <select
+            aria-label={t('高さの単位', 'Height unit')}
+            value={size.unit}
+            onChange={(e) =>
+              setHeight(
+                e.target.value === 'px'
+                  ? {
+                      unit: 'px',
+                      value: column.height?.unit === 'px' ? column.height.value : pixels || minimumHeight,
+                    }
+                  : { unit: '%', value: others ? Math.min(99.99, share ?? 50) : 100 },
+              )
+            }
+          >
+            <option value="%">%</option>
+            <option value="px">px</option>
+          </select>
+        </div>
+      </div>
+      {!validSize && (
+        <small className="error">
+          {size.unit === 'px'
+            ? t(
+                `${minimumHeight}〜${maximumHeight} px の整数で指定してください。`,
+                `Enter a whole number from ${minimumHeight} to ${maximumHeight} px.`,
+              )
+            : t(
+                '0 より大きく 100 未満の割合を指定してください。',
+                'Enter a percentage greater than 0 and less than 100.',
+              )}
+        </small>
       )}
       <DisplayFields
         value={v}
@@ -459,7 +544,7 @@ export function Setup({
           </button>
           <button className="secondary" disabled={!valid} onClick={() => finish('column')}>
             <Plus size={16} />
-            {t('設定を完了してカラムを追加', 'Finish and add a column')}
+            {t('設定を完了してタイルを追加', 'Finish and add a tile')}
           </button>
           <button className="primary" disabled={!valid} onClick={() => finish('finish')}>
             <Check size={16} />

@@ -280,7 +280,7 @@ function Decks({
                       )}
                     </div>
                     <small>
-                      {account.name} · {d.columns.length} {t('カラム', 'columns')}
+                      {account.name} · {d.columns.length} {t('タイル', 'tiles')}
                     </small>
                   </div>
                   {confirm !== d.id && (
@@ -301,7 +301,7 @@ function Decks({
                       className="danger"
                       onClick={() => void change({ type: 'remove-deck', id: d.id }).then(() => setConfirm(''))}
                     >
-                      {t('カラムごと削除', 'Remove with columns')}
+                      {t('タイルごと削除', 'Remove with tiles')}
                     </button>
                     <IconButton label={t('キャンセル', 'Cancel')} icon={X} onClick={() => setConfirm('')} />
                   </>
@@ -619,7 +619,7 @@ export function Settings({
             <div className="line font-setting">
               <label htmlFor="page-zoom">
                 {t('ページ倍率', 'Page zoom')}
-                <small>{t('カラムと検索結果の X 画面全体', 'Entire X page in columns and search results')}</small>
+                <small>{t('タイルと検索結果の X 画面全体', 'Entire X page in tiles and search results')}</small>
               </label>
               <div className="row">
                 <input
@@ -644,7 +644,7 @@ export function Settings({
             <div className="line font-setting">
               <label htmlFor="post-size">
                 {t('文字の大きさ', 'Text size')}
-                <small>{t('カラム名とポスト本文', 'Column titles and post text')}</small>
+                <small>{t('タイル名とポスト本文', 'Tile titles and post text')}</small>
               </label>
               <div className="row">
                 <span aria-hidden="true" style={{ fontSize: p.fontSize || 15 }}>
@@ -714,8 +714,8 @@ export function Settings({
             <Switch
               label={t('画像と動画の拡大', 'Enlarge photos and videos')}
               detail={t(
-                '拡大ボタンを表示し、X で画像や全画面動画を開くとカラムを広げます。',
-                'Show the enlarge button and expand the column for photos and fullscreen video on X.',
+                '拡大ボタンを表示し、X で画像や全画面動画を開くとタイルを広げます。',
+                'Show the enlarge button and expand the tile for photos and fullscreen video on X.',
               )}
               checked={p.mediaViewer}
               change={(mediaViewer) => pref({ mediaViewer, download: mediaViewer && p.download })}
@@ -742,11 +742,11 @@ export function Settings({
                 notify={notify}
               />
             ))}
-            <h3>{t('新しいカラムの初期値', 'New column initial settings')}</h3>
+            <h3>{t('新しいタイルの初期値', 'New tile initial settings')}</h3>
             <p className="hint">
               {t(
-                'カラムを作成するときに使います。既存のカラムは「カラム設定」で変更します。',
-                'Used when a column is created. Change existing columns in Column settings.',
+                'タイルを作成するときに使います。既存のタイルは「タイル設定」で変更します。',
+                'Used when a tile is created. Change existing tiles in Tile settings.',
               )}
             </p>
             <DisplayFields
@@ -772,7 +772,7 @@ export function Settings({
               set={(images) => pref({ defaults: { ...p.defaults, images } })}
               apply={async (images) => {
                 if (await change({ type: 'apply-images', images }))
-                  notify(t('全カラムに画像設定を適用しました', 'Applied image settings to all columns'))
+                  notify(t('全タイルに画像設定を適用しました', 'Applied image settings to all tiles'))
               }}
             />
             <FilterFields
@@ -783,8 +783,8 @@ export function Settings({
                 if (await change({ type: 'apply-filters', filter }))
                   notify(
                     t(
-                      '全カラムに国・地域と言語の設定を適用しました',
-                      'Updated regions and languages in all columns',
+                      '全タイルに国・地域と言語の設定を適用しました',
+                      'Updated regions and languages in all tiles',
                     ),
                   )
               }}
@@ -802,8 +802,8 @@ export function Settings({
                   </h3>
                   <p>
                     {t(
-                      'このアカウントのログイン情報、カラム、保存済み検索をすべて削除します。',
-                      'Removes local sign-in data, saved searches and all columns for this account.',
+                      'このアカウントのログイン情報、タイル、保存済み検索をすべて削除します。',
+                      'Removes local sign-in data, saved searches and all tiles for this account.',
                     )}
                   </p>
                   <div className="row">
@@ -833,15 +833,15 @@ export function Settings({
                       if (await change({ type: 'apply-images', profile: edit.id, images, inherit: !edit.images }))
                         notify(
                           t(
-                            'このアカウントの全カラムに画像設定を適用しました',
-                            'Applied image settings to this account’s columns',
+                            'このアカウントの全タイルに画像設定を適用しました',
+                            'Applied image settings to this account’s tiles',
                           ),
                         )
                     }}
                     applyFilter={async (filter) => {
                       if (await change({ type: 'apply-filters', profile: edit.id, filter, inherit: !edit.filter }))
                         notify(
-                          t('このアカウントの全カラムに適用しました', 'Applied to all columns for this account'),
+                          t('このアカウントの全タイルに適用しました', 'Applied to all tiles for this account'),
                         )
                     }}
                   />
@@ -960,14 +960,14 @@ export function Settings({
             </div>
             <p>
               {t(
-                'X公式Webサイトのタイムラインを複数のカラムに並べて読めます。シンプルな画面構成で情報密度を高め、用途別のデッキを複数のウィンドウで同時に閲覧・管理できます。デッキごとにメインアカウントを選び、同じデッキに複数のアカウントのタイムラインを並べられます。',
-                'Read timelines from the official X website side by side. A simple layout leaves more room for posts. Organize columns into decks and manage several decks in separate windows. Choose a primary account for each deck and mix timelines from different accounts in the same window.',
+                'X公式Webサイトのタイムラインをタイルとして縦横に並べて読めます。シンプルな画面構成で情報密度を高め、用途別のデッキを複数のウィンドウで同時に閲覧・管理できます。デッキごとにメインアカウントを選び、同じデッキに複数のアカウントのタイムラインを並べられます。',
+                'Arrange timelines from the official X website in rows and columns. A simple layout leaves more room for posts. Organize tiles into decks and manage several decks in separate windows. Choose a primary account for each deck and mix timelines from different accounts in the same window.',
               )}
             </p>
             <p>
               {t(
-                '正規表現で指定する禁止・許可ワードと、投稿者の国・地域、ポストの言語を組み合わせて、カラムごとに表示を絞り込めます。Xのレート制限に合わせて更新間隔を自動調整し、手動操作用に残す割合も指定できます。',
-                'Filter each column by author region, post language, and regular expressions that hide or allow posts. TimelineDeck adjusts refresh intervals to match X’s rate limits. You can reserve a percentage of each limit for manual use.',
+                '正規表現で指定する禁止・許可ワードと、投稿者の国・地域、ポストの言語を組み合わせて、タイルごとに表示を絞り込めます。Xのレート制限に合わせて更新間隔を自動調整し、手動操作用に残す割合も指定できます。',
+                'Filter each tile by author region, post language, and regular expressions that hide or allow posts. TimelineDeck adjusts refresh intervals to match X’s rate limits. You can reserve a percentage of each limit for manual use.',
               )}
             </p>
             <p className="hint">

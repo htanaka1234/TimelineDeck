@@ -45,7 +45,7 @@ test('edits preserve per-column selections, including disabled columns and unope
       .every((c) => c.wordIds.join() === b.id),
   )
   const copy = { ...columns()[0], id: id() }
-  apply({ type: 'add-column', column: copy, after: home.id })
+  apply({ type: 'add-column', column: copy, below: home.id })
   apply({ type: 'save-word', list: 'blockedWords', word: { ...a, pattern: '変更後' } })
   assert.equal(columns()[1].homeTab, 'following')
   assert.ok(matchWords(state.prefs.blockedWords, columns()[1].wordIds)('変更後'))

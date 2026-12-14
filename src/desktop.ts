@@ -493,7 +493,9 @@ export class Desktop {
     const column =
       change.type === 'add-column'
         ? change.column.id
-        : change.type === 'move-column' || (change.type === 'edit-column' && sender.panel)
+        : change.type === 'move-column' ||
+            change.type === 'place-tile' ||
+            (change.type === 'edit-column' && sender.panel)
           ? change.id
           : ''
     if (column) this.decks.get(deck)?.win.webContents.send('signal', { type: 'reveal-column', key: column })

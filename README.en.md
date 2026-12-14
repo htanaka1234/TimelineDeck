@@ -2,19 +2,19 @@
 
 [日本語](README.md) · **English**
 
-Read timelines from the [official X website](https://x.com/) side by side in a desktop app. You can sign in with your X account without an API key.
+Read timelines from the [official X website](https://x.com/) in a desktop app that lets you arrange tiles side by side or stack them vertically. You can sign in with your X account without an API key.
 
-- **Fit more posts on screen.** Column controls appear when you need them, leaving more room for text and media.
+- **Fit more posts on screen.** Tile controls appear when you need them, leaving more room for text and media.
 - **Arrange decks across windows.** Keep Home and Notifications on one monitor and work lists and searches on another.
-- **Mix accounts in one deck.** Choose a primary account for posting and searching in each deck. Pick a different account for any column. Each account has its own saved searches and browser preference.
-- **Filter what you read.** Combine regular expressions for blocked and allowed words with author regions and post languages in each column. Set separate region and language rules for quotes and replies.
-- **Manage X rate limits.** Check remaining requests and reset times in the sidebar. Choose how much to reserve for manual use. When requests run low, TimelineDeck slows columns sharing a limit by the same factor, preserving their relative refresh intervals.
+- **Mix accounts in one deck.** Choose a primary account for posting and searching in each deck. Pick a different account for any tile. Each account has its own saved searches and browser preference.
+- **Filter what you read.** Combine regular expressions for blocked and allowed words with author regions and post languages in each tile. Set separate region and language rules for quotes and replies.
+- **Manage X rate limits.** Check remaining requests and reset times in the sidebar. Choose how much to reserve for manual use. When requests run low, TimelineDeck slows tiles sharing a limit by the same factor, preserving their relative refresh intervals.
 
 X Corp. does not provide or endorse this app.
 
 ![Dragging the Work deck by its title bar over the Personal deck, with both windows open](docs/preview.en.png)
 
-The Personal window in the background shows Haru’s Home and Notifications. In front, the Work window pairs Haru Studio’s bookmarks with a photo search from Haru’s personal account. The example uses fictional accounts and posts.
+The Personal window in the background shows Haru’s Home and Notifications. The Work window stacks Haru Studio’s bookmarks above Haru’s personal mentions on the left, with photo search results on the right. Hold **Ctrl** to see each tile’s number. The example uses fictional accounts and posts.
 
 ## Install on Windows x64
 
@@ -24,17 +24,17 @@ The Personal window in the background shows Haru’s Home and Notifications. In 
 
 **Switch to English** by opening **設定** (Settings) → **表示** (Appearance) → **言語** (Language) and choosing **English**. Press **F9** if the sidebar is hidden.
 
-## Add your first column
+## Add your first tile
 
 1. Select **Sign in to X** at the top right. Press **F10** to reveal the toolbar.
-2. Sign in and review your account settings. Select **Finish and add a column**.
-3. Choose **Home** or another timeline. Select **Add column** in the sidebar to add notifications, lists or search results.
+2. Sign in and review your account settings. Select **Finish and add a tile**.
+3. Choose **Home** or another timeline. Select **Add tile** in the sidebar to add notifications, lists or search results.
 
 **The × button closes all decks and leaves TimelineDeck in the system tray.** Double-click its icon to restore those decks. To quit, use the power button at the bottom right of the sidebar or press **Ctrl + Q**.
 
 ## Guides
 
-- [Sign-in, decks, accounts, columns and search](docs/usage.en.md)
+- [Sign-in, decks, accounts, tiles and search](docs/usage.en.md)
 - [Updates, portable builds and restoring settings](docs/maintenance.en.md)
 - [Development, tests and CI](docs/development.en.md)
 - [Image credits](NOTICE.txt)

@@ -440,6 +440,25 @@ aside button > span:not(.badge, .column-kind) {
   margin: 0;
   accent-color: var(--accent);
 }
+.tile-tools {
+  display: flex;
+  align-items: center;
+}
+.tile-tools .reload-all {
+  flex: 1;
+}
+.rail-column[data-group-start]:not(:first-child) {
+  margin-top: 7px;
+}
+.rail-column[data-stacked]::before {
+  content: '';
+  position: absolute;
+  inset: -1px auto -1px 1px;
+  width: 2px;
+  background: color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 2px;
+  pointer-events: none;
+}
 .rail-column {
   display: flex;
   align-items: center;
@@ -970,8 +989,18 @@ kbd {
   overscroll-behavior: contain;
   min-height: 0;
 }
-.column {
+.tile-stack {
   flex: 1 0 var(--column-width);
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+}
+.column {
+  min-height: 96px;
   --active-edge: 0px;
   --cover: 0px;
   --progress: 0px;
@@ -987,7 +1016,7 @@ kbd {
   isolation: isolate;
 }
 /* The standard X avatar and gap take up 40 + 8px. Fixed widths use inline flex. */
-.surface[data-wide-posts] .column {
+.surface[data-wide-posts] .tile-stack {
   flex-basis: calc(var(--column-width) - 48px);
 }
 .column.timed {
@@ -1011,6 +1040,42 @@ kbd {
   z-index: 5;
   pointer-events: none;
   box-shadow: inset 0 0 0 var(--active-edge) color-mix(in srgb, #8097a6 var(--edge-tint, 58%), var(--panel));
+}
+.tile-number {
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  z-index: 7;
+  pointer-events: none;
+  user-select: none;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  text-align: center;
+  font: 700 14px/26px system-ui;
+  color: white;
+  background: #203447ed;
+  box-shadow:
+    0 0 0 1px #ffffff66,
+    0 2px 6px #0003;
+}
+.tile-divider {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 6;
+  height: 6px;
+  background: linear-gradient(var(--line) 1px, transparent 1px);
+  cursor: row-resize;
+  touch-action: none;
+}
+.column:has(> .tile-divider) {
+  --divider: 6px;
+}
+.tile-divider:is(:hover, :active) {
+  box-shadow: inset 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.height-lock.locked {
+  color: var(--accent);
 }
 .resize-grip {
   position: absolute;
@@ -1041,13 +1106,19 @@ kbd {
 .column.drag-source .web-clip {
   bottom: max(3px, var(--scroll-cover, 0px));
 }
+.tile-stack:has(> .insert-before) {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.tile-stack:has(> .insert-after) {
+  box-shadow: inset -3px 0 var(--accent);
+}
 .column.insert-before {
   --marker-left: 3px;
 }
 .column.insert-after {
   --marker-right: 3px;
 }
-.column:is(.insert-before, .insert-after)::after {
+.column:is(.insert-before, .insert-after, .insert-above, .insert-below)::after {
   content: '';
   position: absolute;
   z-index: 5;
@@ -1059,12 +1130,22 @@ kbd {
 .column.insert-after::after {
   inset: 0 0 0 auto;
 }
+.column:is(.insert-above, .insert-below)::after {
+  width: 100%;
+  height: 3px;
+}
+.column.insert-below::after {
+  inset: auto 0 0;
+}
+.column.insert-below .web-clip {
+  bottom: max(3px, var(--scroll-cover, 0px));
+}
 .app[data-scroll-x] .surface {
   --scroll-cover: var(--scroll-hit);
 }
 .web-clip {
   position: absolute;
-  inset: max(var(--active-edge), var(--cover)) max(var(--active-edge), var(--marker-right))
+  inset: max(var(--active-edge), var(--cover), var(--divider, 0px)) max(var(--active-edge), var(--marker-right))
     max(var(--active-edge), var(--scroll-cover, 0px)) max(var(--active-edge), var(--marker-left));
   pointer-events: none;
 }
@@ -1165,6 +1246,10 @@ kbd {
   height: 30px;
   width: 30px;
 }
+.col-head .head-actions .icon {
+  width: 26px;
+}
+.col-head:has(.height-lock),
 .timed .col-head,
 .col-head:has(.enable-refresh) {
   gap: 6px;
@@ -1199,6 +1284,9 @@ kbd {
   color: var(--muted);
   border-bottom: 1px solid var(--lightline);
   font-size: 12px;
+}
+.column:has(> .tile-number) .demo-page-header {
+  padding-right: 46px;
 }
 .demo-page-header strong {
   color: var(--text);
