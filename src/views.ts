@@ -850,13 +850,11 @@ export class Views {
         // move. Only the exposed part of the timeline owns pointer movement.
         if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
         if (pane.owner?.pending.has(spec.key)) pane.nativeHover = true
-        const top = y < 30
-        const bottom = y >= box.height - 18
+        // The lower button already clears the scrollbar. Keep the full bottom edge available.
         const nearJump =
-          (top || bottom) &&
-          pane.headButtons?.includes(top ? 'u' : 'd') &&
-          nearHeadButton(x, box.width, wc.getZoomFactor())
-        const edge = nearJump ? 'body' : top ? 'title:' + Math.round(x / 4) * 4 : bottom ? 'bottom' : 'body'
+          y < 30 && pane.headButtons?.includes('u') && nearHeadButton(x, box.width, wc.getZoomFactor())
+        const edge =
+          y < 30 && !nearJump ? 'title:' + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
         const now = Date.now()
         if (edge === previous && now - lastSent < 150) return
         previous = edge
