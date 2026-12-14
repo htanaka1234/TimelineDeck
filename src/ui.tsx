@@ -75,6 +75,7 @@ import { DemoDetail, DemoFeed, Lightbox, type Interact, type Post } from './demo
 import { Settings } from './settings'
 import { StorageForm } from './storage-form'
 import { overlayScrollbar } from './scrollbar'
+import { timelineHeads } from './timeline-heads'
 import { keyOf, type Panel } from './panels'
 import { applyChange, deckOptions, type Change } from './workspace'
 
@@ -90,7 +91,25 @@ type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location', string>> &
 const empty: Page = {}
 const account = (s: State, key: string) => s.profiles.find((p) => p.id === key) || s.profiles[0] || demo
 const pagePath = (url?: string) => (url ? new URL(url).pathname.replace(/\/$/, '') : '')
-const feedScrollbar = (el: HTMLDivElement | null) => (el ? overlayScrollbar(el).dispose : undefined)
+const demoHeads = new WeakMap<HTMLElement, ReturnType<typeof timelineHeads>>()
+function feedScrollbar(el: HTMLDivElement | null) {
+  if (!el) return
+  const scrollbar = overlayScrollbar(el)
+  if (!el.classList.contains('feed')) return scrollbar.dispose
+  const nav = timelineHeads({ feed: el, enabled: () => true, en: () => document.documentElement.lang === 'en' })
+  demoHeads.set(el, nav)
+  const observer = new MutationObserver(nav.refresh)
+  observer.observe(el, { childList: true, subtree: true })
+  el.addEventListener('load', nav.refresh, true)
+  nav.refresh()
+  return () => {
+    observer.disconnect()
+    el.removeEventListener('load', nav.refresh, true)
+    demoHeads.delete(el)
+    nav.dispose()
+    scrollbar.dispose()
+  }
+}
 
 // Switching between Chromium surfaces can emit pointerleave without the
 // pointer moving out of the newly exposed control.
@@ -394,11 +413,13 @@ function App({ boot }: { boot: Boot }) {
     if (e.buttons || e.pointerType === 'touch' || drag || scrollX.current?.dragging) return
     hoverToolbar()
   }
-  // A native drag on a transparent maximized window moves the whole
-  // work-area rectangle. Capture on the shell so revealing the toolbar
-  // and restoring the window cannot interrupt the drag.
-  function dragMaximized(e: React.PointerEvent<HTMLDivElement>) {
-    if (!maximized || !info.win || e.button !== 0 || !e.isPrimary) return
+  // The hidden reveal strip can disappear between two clicks. Use one
+  // persistent capture target in both window states, including during drag.
+  const lastCaptionClick = useRef<{ time: number; x: number; y: number } | undefined>(undefined)
+  function captionPress(e: React.PointerEvent<HTMLDivElement>) {
+    const last = lastCaptionClick.current
+    lastCaptionClick.current = undefined
+    if (!info.win || e.button !== 0 || !e.isPrimary) return
     const target = e.target as Element
     if (!target.closest('.topbar, .reveal-tools') || target.closest('button, .searchbox')) return
     e.preventDefault()
@@ -412,13 +433,20 @@ function App({ boot }: { boot: Boot }) {
       moved = true
       window.deck.dragCaption(event.screenX, event.screenY, fraction, offset)
     }
+    function release(event: PointerEvent) {
+      if (moved || event.pointerId !== e.pointerId || event.button !== 0) return
+      const { timeStamp: time, screenX: x, screenY: y } = e
+      if (last && time - last.time <= (info.doubleClickTime ?? 500) && Math.hypot(x - last.x, y - last.y) < 4)
+        void window.deck.tools('maximize')
+      else lastCaptionClick.current = { time, x, y }
+    }
     function end() {
       shell.removeEventListener('pointermove', move)
-      delete shell.dataset.dragCaption
+      shell.removeEventListener('pointerup', release)
     }
-    shell.dataset.dragCaption = ''
     shell.setPointerCapture(e.pointerId)
     shell.addEventListener('pointermove', move)
+    shell.addEventListener('pointerup', release)
     shell.addEventListener('lostpointercapture', end, { once: true })
   }
   const reveal = useCallback(() => {
@@ -736,7 +764,7 @@ function App({ boot }: { boot: Boot }) {
       command(key, 'reload')
       return
     }
-    feed(key)?.scrollTo({ top: 0, behavior: 'smooth' })
+    feed(key)?.scrollTo({ top: 0, behavior: 'instant' })
     setPage(key, { loading: '1' })
     setTimeout(() => setPage(key, { loading: '0' }), 580)
   }
@@ -831,8 +859,10 @@ function App({ boot }: { boot: Boot }) {
       }
     } else if (action === 'moveRight' || action === 'moveLeft') shift(key, idx + (action === 'moveRight' ? 1 : -1))
     else if (!offline) command(key, action)
-    else if (action === 'top' || action === 'bottom')
-      feed(key)?.scrollTo({ top: action === 'top' ? 0 : 1e6, behavior: 'smooth' })
+    else if (action === 'top' || action === 'newerHead' || action === 'olderHead') {
+      const el = feed(key)
+      if (el) demoHeads.get(el)?.jump(action)
+    } else if (action === 'bottom') feed(key)?.scrollTo({ top: 1e6, behavior: 'smooth' })
     else if (action === 'next' || action === 'previous') {
       const elements = Array.from(feed(key)?.querySelectorAll<HTMLElement>('[data-post]') || [])
       const old = elements.findIndex((el) => el.dataset.post === selected[key])
@@ -860,14 +890,12 @@ function App({ boot }: { boot: Boot }) {
       const home = columns.find((c) => c.kind === 'home')
       if (home) {
         go(home.id)
-        feed(home.id)?.scrollTo({ top: 0 })
+        feed(home.id)?.scrollTo({ top: 0, behavior: 'instant' })
       } else void add(makeColumn(demo, 'home', prefs.defaults))
       notify(t('デモのホームに追加しました', 'Added to demo home'))
       return
     }
-    if (type === 'captionDoubleClick') {
-      void window.deck.tools('maximize')
-    } else if (type === 'caption') {
+    if (type === 'caption') {
       if (value === 'leave') {
         if (overToolbar.current) hideLater()
       } else if (toolbar || (!drag && !scrollX.current?.dragging)) hoverToolbar()
@@ -901,7 +929,8 @@ function App({ boot }: { boot: Boot }) {
       } else if (state.profiles.some((p) => p.id === who && p.handle !== value)) {
         void change({ type: 'profile', id: who!, patch: { handle: value } })
       }
-    } else if (type === 'key') keyboard(value, key, target)
+    } else if (type === 'key')
+      keyboard(value, ['top', 'newerHead', 'olderHead'].includes(value) ? undefined : key, target)
     else if (type === 'focus' && columns.some((c) => c.id === key)) setFocus(key)
     else if (type === 'wheel' && !expanded) surface.current?.scrollBy({ left: +value })
     else if (type === 'edge') edge(key, value)
@@ -1622,18 +1651,8 @@ function App({ boot }: { boot: Boot }) {
           toolbar ? 'tools-open' : 'quiet',
         ].join(' ')}
         data-scroll-x={scrolling || undefined}
-        onPointerDown={dragMaximized}
-        onDoubleClick={(e) => {
-          // Pointer capture on the shell can retarget a double click.
-          const target = document.elementFromPoint(e.clientX, e.clientY)
-          if (
-            info.win &&
-            e.button === 0 &&
-            target?.closest('.topbar, .reveal-tools') &&
-            !target.closest('button, .searchbox')
-          )
-            void window.deck.tools('maximize')
-        }}
+        data-client-caption={info.win || undefined}
+        onPointerDown={captionPress}
         onPointerMoveCapture={(e) => {
           // The edge trigger disappears on reveal and may never receive a leave.
           if (overToolbar.current && !(e.target as Element).closest('.topbar, .reveal-tools')) hideLater()

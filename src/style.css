@@ -127,7 +127,7 @@ strong {
 .app.maximized {
   background: var(--bg);
 }
-.app:is(.maximized, [data-drag-caption]) :is(.topbar, .reveal-tools) {
+.app[data-client-caption] :is(.topbar, .reveal-tools) {
   -webkit-app-region: no-drag;
   user-select: none;
 }
@@ -972,6 +972,7 @@ kbd {
 }
 .column {
   flex: 1 0 var(--column-width);
+  --active-edge: 0px;
   --cover: 0px;
   --progress: 0px;
   --marker-left: 0px;
@@ -992,6 +993,18 @@ kbd {
 .column.timed {
   --progress: 3px;
   --cover: var(--progress);
+}
+/* Expose one pixel of the shell around the native view without resizing X. */
+.column.active:not(.expanded, .drag-source) {
+  --active-edge: 1px;
+}
+.column.active:not(.expanded, .drag-source)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 var(--active-edge) color-mix(in srgb, #8097a6 58%, var(--panel));
 }
 .resize-grip {
   position: absolute;
@@ -1045,7 +1058,8 @@ kbd {
 }
 .web-clip {
   position: absolute;
-  inset: var(--cover) var(--marker-right) var(--scroll-cover, 0px) var(--marker-left);
+  inset: max(var(--active-edge), var(--cover)) max(var(--active-edge), var(--marker-right))
+    max(var(--active-edge), var(--scroll-cover, 0px)) max(var(--active-edge), var(--marker-left));
   pointer-events: none;
 }
 /* Keep the column in the flex row so opening media cannot clamp the deck's scrollLeft. */

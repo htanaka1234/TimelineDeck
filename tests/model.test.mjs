@@ -186,6 +186,13 @@ test('movement preserves identity and keyboard shortcuts respect editing and IME
     assert.equal(keyAction({ key, ctrlKey: true, isComposing: true }, false), '')
   }
   assert.equal(keyAction({ key: 'ArrowLeft', ctrlKey: true, shiftKey: true }, false), 'moveLeft')
+  for (const [key, post, head] of [['ArrowUp', 'previous', 'newerHead'], ['ArrowDown', 'next', 'olderHead']]) {
+    assert.equal(keyAction({ key, ctrlKey: true }, false), post)
+    const jump = { key, ctrlKey: true, shiftKey: true }
+    assert.equal(keyAction(jump, false), head)
+    assert.equal(keyAction(jump, true), '')
+    assert.equal(keyAction({ ...jump, isComposing: true }, false), '')
+  }
   assert.equal(keyAction({ key: 'Backspace' }, true), '')
 })
 test('extension archives must remain in their staging folder', () => {

@@ -23,6 +23,7 @@ import {
 } from './model'
 import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos } from './media'
 import { overlayScrollbar } from './scrollbar'
+import { timelineHeads, type Head } from './timeline-heads'
 import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
 import { matchWords } from './words'
 import { homeTab } from './home-tabs'
@@ -288,6 +289,8 @@ function listName() {
 
 let activeList: string | undefined
 let scrollbar: ReturnType<typeof overlayScrollbar> | undefined
+let heads: ReturnType<typeof timelineHeads> | undefined
+let savedHeads: Head[] | undefined
 const notificationsPage = () => /^\/notifications(?:\/mentions)?\/?$/.test(location.pathname)
 // Establish a separate baseline in every document, including after
 // a reload. The first count is already covered by the initial page load.
@@ -460,6 +463,27 @@ function applyDisplay() {
   )
   if (column && !scrollbar && document.body && document.scrollingElement instanceof HTMLElement)
     scrollbar = overlayScrollbar(document.scrollingElement)
+  if (column && !heads && document.body && document.scrollingElement) {
+    heads = timelineHeads({
+      enabled: () =>
+        !!config &&
+        !config.expanded &&
+        !config.staging &&
+        !config.initial &&
+        !position &&
+        !refreshOrigin &&
+        atBase(location.href, config.url) &&
+        !document.fullscreenElement &&
+        !get('[role=dialog]'),
+      en: () => !!config?.en,
+      zoom: () => (config?.prefs.pageZoom ?? 100) / 100,
+      save: (items) => send('heads', JSON.stringify(items)),
+      beforeJump: prepareJump,
+      afterJump: () => rememberPost(),
+    })
+    if (savedHeads) heads.restore(savedHeads)
+    savedHeads = undefined
+  }
   const kind = kindOf(location.href)
   if (kind !== 'home' || display.header) {
     for (const el of document.querySelectorAll(homeHeader)) el.removeAttribute('data-deck-home-header')
@@ -652,6 +676,7 @@ function scan() {
     changed('auth-options', (prompt ? 'prompt,' : '') + [...methods.keys()].join(','))
   }
   if (mode !== 'column') return
+  heads?.refresh()
   if (config.watchNotifications) observeUnread()
   if (!config.display.header && kindOf(location.href) === 'home') markHomeHeader()
   const currentList = listId(location.href)
@@ -775,6 +800,21 @@ function readOlder() {
   readingOlder = true
   maskNotices()
 }
+function prepareJump(y: number) {
+  stopNotificationStart()
+  alignFirstPost = false
+  clearShift()
+  held = undefined
+  anchoredTop = 0
+  stopFollowing()
+  selected?.removeAttribute('data-deck-active')
+  selected = undefined
+  if (y > 0) readOlder()
+  else {
+    readingOlder = false
+    maskNotices()
+  }
+}
 function showTop() {
   if (scrollY > 0) {
     window.scrollTo({ top: 0, behavior: 'instant' })
@@ -879,6 +919,7 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
       showTop()
       followBatch()
     }
+    heads?.refresh()
     rememberPost()
     send('incremental', 'done')
   }
@@ -1092,6 +1133,7 @@ function action(key: string) {
   if (key === 'refresh-check' || key === 'wheel-check') {
     if ((key === 'wheel-check' ? wheelReady() : timelineReady()) && !readingOlder) {
       stopFollowing()
+      heads?.refresh()
       refreshOrigin = readingPosition()
       send('incremental', 'ready')
     } else send('incremental', 'done')
@@ -1135,12 +1177,18 @@ function action(key: string) {
   if (key === 'escape' && closeMedia()) return true
   if (config?.mode !== 'column') return false
   if (['top', 'bottom', 'next', 'previous'].includes(key)) stopNotificationStart()
-  if (key === 'top' || key === 'bottom') {
-    if (key === 'bottom') readOlder()
-    else stopFollowing()
+  if (key === 'top' || key === 'newerHead' || key === 'olderHead') {
+    if (position || config.expanded) return true
+    if (key === 'top' && (!heads || !atBase(location.href, config.url))) {
+      prepareJump(0)
+      window.scrollTo({ top: 0, behavior: 'instant' })
+      rememberPost()
+    } else heads?.jump(key)
+  } else if (key === 'bottom') {
+    readOlder()
     selected?.removeAttribute('data-deck-active')
     selected = undefined
-    window.scrollTo({ top: key === 'top' ? 0 : document.documentElement.scrollHeight, behavior: 'smooth' })
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })
   } else if (key === 'next' || key === 'previous') navigate(key === 'next' ? 1 : -1)
   else if (['find', 'like', 'repost', 'bookmark'].includes(key)) {
     if (!selected?.isConnected && key === 'find') {
@@ -1206,6 +1254,7 @@ function start() {
     { passive: true },
   )
   function readerInput() {
+    heads?.cancel()
     alignFirstPost = false
     stopNotificationStart()
     clearShift()
@@ -1216,6 +1265,7 @@ function start() {
   window.addEventListener(
     'pointerdown',
     (event) => {
+      if (event.isTrusted && event.button === 0 && config?.mode === 'column') send('focus')
       stopFollowing()
       if (event.target instanceof Element && event.target.closest('.deck-scroll-y')) readOlder()
     },
@@ -1234,6 +1284,10 @@ function start() {
   })
 }
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
+  ipc.on('heads', (_, items: Head[]) => {
+    if (heads) heads.restore(items)
+    else savedHeads = items
+  })
   ipc.on('author-regions', (_, results: Record<string, string>) => {
     receiveRegions(results)
     scheduleTextLayout()
@@ -1246,6 +1300,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     if (!config) alignFirstPost = c.mode === 'column' && !c.staging && filtersPosts(c.display, c.prefs.hideAds)
     if (!atBase(location.href, c.url) || !filtersPosts(c.display, c.prefs.hideAds)) alignFirstPost = false
     const wasExpanded = config?.expanded
+    if (config && config.display.homeTab !== c.display.homeTab) heads?.restore([])
     if (!config && c.mode === 'column' && notificationsPage() && kindOf(location.href) === kindOf(c.url)) {
       notificationStart = location.pathname
       window.addEventListener('scroll', alignNotifications, { capture: true, passive: true })
@@ -1283,14 +1338,18 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     'keydown',
     (e) => {
       if (!e.isTrusted) return
-      if (['ArrowDown', 'PageDown', 'End', ' '].includes(e.key) && !editing()) readOlder()
-      const key = keyAction(e, editing())
+      const editingText = editing()
+      const key = keyAction(e, editingText)
+      if (key !== 'olderHead' && ['ArrowDown', 'PageDown', 'End', ' '].includes(e.key) && !editingText) readOlder()
       if (!key || (key === 'submit' && config?.mode !== 'compose')) return
       if (key === 'escape' && document.fullscreenElement) return
       if (key === 'escape' && config?.mode === 'column' && get('[role=dialog]') && !get('#deck-media')) return
       e.preventDefault()
       e.stopImmediatePropagation()
-      if (!action(key)) send('key', key)
+      // A wheel gesture can activate a different column without moving
+      // Chromium's keyboard focus. The shell knows the active column.
+      if (config?.mode === 'column' && ['top', 'newerHead', 'olderHead'].includes(key)) send('key', key)
+      else if (!action(key)) send('key', key)
     },
     true,
   )

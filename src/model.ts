@@ -450,6 +450,7 @@ export type Info = {
   electron: string
   arch: string
   win: boolean
+  doubleClickTime?: number
   dark: boolean
   english: boolean
   data: string
@@ -565,6 +566,8 @@ export function keyAction(
     if (/^[1-9]$/.test(key)) return key
     if (key === 'arrowright') return e.shiftKey ? 'moveRight' : 'right'
     if (key === 'arrowleft') return e.shiftKey ? 'moveLeft' : 'left'
+    if (e.shiftKey && key === 'arrowup') return 'newerHead'
+    if (e.shiftKey && key === 'arrowdown') return 'olderHead'
     return (
       (
         { arrowdown: 'next', arrowup: 'previous', r: 'repost', f: 'find', l: 'like', b: 'bookmark' } as Record<

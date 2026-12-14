@@ -255,6 +255,18 @@ Snoozes affect X’s **For you** feed and carry over to other devices using the 
 
 While the relevant Home column is visible, TimelineDeck checks X settings in a temporary page using the same session. It renews only selected snoozes that have expired. It checks when settings change, about every 15 minutes and near expiry for snoozes it set. If a snooze expires while paused, the next check runs when the column becomes visible again. Unchecking a topic stops renewal. Its current snooze lasts until X expires it.
 
+### Return to a previous timeline start
+
+A thin blue-gray outline identifies the column that receives keyboard shortcuts. Click a column, scroll it with the wheel or press **Ctrl + 1–9** to select it.
+
+Each column remembers up to three previous starts as new posts arrive. Refreshing with the same first post leaves the history unchanged.
+
+- Press **Ctrl + Shift + ↓** or click **⌄** at the bottom center to return to the nearest start below your current position.
+- Press **Ctrl + Shift + ↑** or click **⌃** at the top center to move to the nearest start above your current position.
+- Press **Home** to go straight to the latest start.
+
+Buttons appear only in directions with a destination. Each jump is instant. History stays in memory across reloads of the same column and clears when the app releases its page or quits.
+
 ### New posts and reloading
 
 **Notifications** refresh when the unread badge for the same account increases. The first count sets the baseline. Repeated or lower counts do not trigger an update. The interval control is disabled and the column has no countdown bar or start button. If reading or inactivity pauses refresh, the update waits until it can resume.
@@ -331,6 +343,7 @@ When the automatic allowance runs out, refresh pauses until reset and then resum
 | Ctrl + Enter | Send a post |
 | Ctrl + Q | Save the open deck arrangement and quit |
 | Ctrl + ↑ / ↓ | Select a post |
+| Ctrl + Shift + ↑ / ↓ | Jump to the next newer / older timeline start |
 | Ctrl + R, Ctrl + B, Ctrl + L | Repost, bookmark, like |
 | Ctrl + F | Like the selected post, or search if no post is selected |
 | ?, Esc | Open help, close |

@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict'
+import { defaults, initialState, id, makeColumn, register } from '../src/model.ts'
+import { until } from './windows.mjs'
+
+// Use real WebContentsViews. The fixture replaces its entire DOM as X can
+// do when bringing virtualized rows back into the viewport.
+export async function testTimelineHeads(app, page) {
+  const profile = { id: id(), handle: 'heads', name: 'Test', badge: 'T', color: '#3388cc' }
+  const state = register(initialState(), profile)
+  const timeline = makeColumn(profile, 'lists', { ...defaults, refreshSeconds: 0 }, 'https://x.com/i/lists/56789')
+  const sibling = makeColumn(profile, 'home', { ...defaults, refreshSeconds: 0 })
+  state.decks[0].columns = [timeline, sibling]
+  await app.evaluate(({ session, ipcMain }, profile) => {
+    const ses = session.fromPartition('persist:deck-' + profile)
+    let visits = 0
+    globalThis.marks = []
+    const watch = (e, type, value) => {
+      if (type === 'heads' && e.sender.session === ses && e.sender.getURL().includes('/lists/'))
+        globalThis.marks = JSON.parse(value)
+    }
+    ipcMain.on('guest', watch)
+    globalThis.stopWatchingHeads = () => ipcMain.removeListener('guest', watch)
+    ses.protocol.handle('https', (req) => {
+      const list = new URL(req.url).pathname === '/i/lists/56789'
+      const first = list && visits++ ? 6 : 1
+      return new Response(
+        `<!doctype html><style>html{scroll-behavior:smooth;overflow-anchor:none}body{margin:0}article{height:160px}</style>
+        <main data-testid="primaryColumn"></main><script>
+        window.render=(n)=>{document.querySelector('main').innerHTML=Array.from({length:15},(_,i)=>'<article data-testid="tweet"><a href="/a/status/'+(100+n-i)+'"><time>post</time></a></article>').join('')}
+        window.stops=[]
+        document.addEventListener('scroll',()=>stops.push(scrollY))
+        render(${first})
+        </script>`,
+        { headers: { 'content-type': 'text/html' } },
+      )
+    })
+  }, profile.id)
+  try {
+    assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+    await page.reload()
+    await page.waitForSelector('#web-' + timeline.id)
+    const current = () => app.evaluate(() => globalThis.marks)
+    const guest = (script, url = timeline.url) =>
+      app.evaluate(
+        ({ webContents }, [url, script]) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          if (!wc || wc.isLoading()) return null
+          return wc.executeJavaScript(script)
+        },
+        [url, script],
+      )
+    const head = (n) =>
+      until(async () => (await current())[0]?.id === String(100 + n), 'Missing timeline start ' + n)
+    const jump = async (key, y) => {
+      await guest('stops.length=0')
+      await page.keyboard.press(key)
+      await until(async () => (await guest('scrollY')) === y, 'Missed ' + key + ' to ' + y)
+      await until(() => guest('stops.at(-1)===' + y), 'Scroll event missing')
+      assert.deepEqual(await guest('stops.slice()'), [y], 'Unexpected animated scroll')
+    }
+    const up = 'Control+Shift+ArrowUp',
+      down = 'Control+Shift+ArrowDown'
+    const buttons = () => guest('["up","down"].map(d=>!!document.querySelector(".deck-head-"+d)?.offsetWidth)')
+    await head(1)
+    assert.deepEqual(await buttons(), [false, false])
+    for (let n = 2; n <= 5; n++) {
+      await guest('render(' + n + ')')
+      await head(n)
+    }
+    assert.deepEqual(
+      (await current()).map((h) => h.id),
+      ['105', '104', '103', '102'],
+    )
+    assert.deepEqual(await buttons(), [false, true])
+    await page.keyboard.press('Control+1')
+    await jump(down, 160)
+    assert.deepEqual(await buttons(), [true, true])
+    await jump(down, 320)
+    await jump(down, 480)
+    assert.deepEqual(await buttons(), [true, false])
+    await jump(up, 320)
+    await guest("window.scrollTo({top:230,behavior:'instant'})")
+    // The previous scroll event is delivered on the next frame. Drain it
+    // before observing the shortcut's own scroll sequence.
+    await until(() => guest('stops.at(-1)===230'), 'Manual scroll not delivered')
+    await jump(up, 160)
+    await jump('Home', 0)
+    assert.equal(await guest('scrollY', sibling.url), 0)
+    // A delayed media layout changes all older starts without advancing history.
+    await guest('document.querySelector("article").style.height="234px"')
+    await jump(down, 234)
+    await jump('Home', 0)
+    // A staged F5 replaces the entire Chromium view and retains the last three.
+    await page.keyboard.press('F5')
+    await head(6)
+    assert.deepEqual(
+      (await current()).map((h) => h.id),
+      ['106', '105', '104', '103'],
+    )
+    for (const [direction, expected] of [
+      ['down', 160],
+      ['up', 0],
+    ]) {
+      const pos = await guest(
+        `(()=>{const b=document.querySelector('.deck-head-${direction}').getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2,innerWidth,innerHeight]})()`,
+      )
+      const [x, y, width, height] = pos
+      assert.ok(Math.abs(x - width / 2) < 1)
+      assert.ok(direction === 'up' ? y < height / 3 : y > (height * 2) / 3)
+      await app.evaluate(
+        ({ webContents }, [url, x, y]) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          for (const type of ['mouseDown', 'mouseUp'])
+            wc.sendInputEvent({ type, button: 'left', clickCount: 1, x: Math.round(x), y: Math.round(y) })
+        },
+        [timeline.url, x, y],
+      )
+      await until(async () => (await guest('scrollY')) === expected, 'Head button did not jump ' + direction)
+    }
+    console.log('Three previous starts, instant Home, centered buttons, reflow and page swaps passed')
+  } finally {
+    await app.evaluate(() => globalThis.stopWatchingHeads())
+  }
+}

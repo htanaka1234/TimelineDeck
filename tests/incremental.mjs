@@ -6,6 +6,7 @@ import path from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 import { initialState, register, makeColumn, defaults, id, queryUrl, composeUrl } from '../src/model.ts'
+import { testTimelineHeads } from './timeline-heads.mjs'
 const root = await mkdtemp(path.resolve('.test-wheel-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const executablePath = process.argv.includes('--packaged')
@@ -22,6 +23,7 @@ try {
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
   await page.waitForSelector('.app')
+  await testTimelineHeads(app, page)
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
   const state = register(initialState(), profile)
   const make = (url, refreshSeconds = 60) => makeColumn(profile, 'url', { ...defaults, refreshSeconds }, url)
@@ -173,6 +175,7 @@ try {
     assert.equal(await mask(col).count(), 1)
     await checkRefreshing(col)
     await restored(col)
+    await until(() => guest(col, '!!document.querySelector(".deck-head-down")?.offsetWidth'), 'Missing previous start after refresh')
     await until(() => bar(col).evaluate((el) => el.value > 0), 'Refresh clock did not restart after the reveal')
     assert.deepEqual(await guest(col, '[layingOut,scrollY,document.querySelector("time").textContent]'), [
       false,

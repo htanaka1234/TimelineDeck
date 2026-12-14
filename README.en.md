@@ -12,9 +12,9 @@ Read timelines from the [official X website](https://x.com/) side by side in a d
 
 X Corp. does not provide or endorse this app.
 
-![Personal and Work decks side by side, with the account menu open on the left and the deck menu on the right](docs/preview.en.png)
+![Dragging the Work deck by its title bar over the Personal deck, with both windows open](docs/preview.en.png)
 
-The Personal deck shows Home and Notifications for Haru. The Work deck pairs Haru Studio’s bookmarks with a photo search from Haru’s personal account. The example uses fictional accounts and posts.
+The Personal window in the background shows Haru’s Home and Notifications. In front, the Work window pairs Haru Studio’s bookmarks with a photo search from Haru’s personal account. The example uses fictional accounts and posts.
 
 ## Install on Windows x64
 

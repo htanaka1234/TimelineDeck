@@ -38,12 +38,14 @@ import { Snoozes } from './snooze-scheduler'
 import { Regions } from './regions'
 import { watchVisibility } from './visibility'
 import { activateOnFirstClick, watchCaption } from './windows'
+import type { Head } from './timeline-heads'
 
 type ViewLayout = Layout & { prefs: Preferences; watched: Set<string>; busy: boolean }
 type RefreshMethod = 'capture' | 'home' | 'notice' | 'tab'
 type Pane = {
   owner?: Views
   list?: { id: string; name: string }
+  heads?: Head[]
   spec: Mount
   host: View
   view: WebContentsView
@@ -399,7 +401,17 @@ export class Views {
     else if (type === 'snooze-change' && pane.spec.snoozedTopics?.length)
       this.sessions.snoozes.recheck(pane.spec.profile)
     else if (type === 'refresh-tick') this.refreshTick(pane, value)
-    else if (type === 'notifications-increased' && pane.spec.mode === 'column') {
+    else if (type === 'heads' && pane.spec.mode === 'column') {
+      try {
+        const rows = JSON.parse(value)
+        if (
+          Array.isArray(rows) &&
+          rows.length <= 4 &&
+          rows.every((row) => typeof row?.id === 'string' && row.id.length <= 64 && Number.isSafeInteger(row.y))
+        )
+          pane.heads = rows
+      } catch {}
+    } else if (type === 'notifications-increased' && pane.spec.mode === 'column') {
       const count = Number(value)
       if (!Number.isSafeInteger(count) || count <= 0) return
       // Use the same pause conditions and rate limits as scheduled refreshes.
@@ -846,6 +858,7 @@ export class Views {
       if (!isXPage(wc.getURL())) return
       pane.ready = true
       pane.failed = false
+      if (pane.heads) wc.send('heads', pane.heads)
       // A delayed About lookup must not hide X's own retry or sign-in UI.
       // The guest keeps filtering and marks unresolved authors as pending.
       pane.owner?.watchInitial(pane)
@@ -1079,6 +1092,12 @@ export class Views {
       return
     }
     const focused = old.view.webContents.isFocused()
+    // Only transfer at the actual handoff. A failed or cancelled reload
+    // must never advance the list of previously visible timeline starts.
+    if (old.heads) {
+      next.heads = old.heads
+      next.view.webContents.send('heads', old.heads)
+    }
     this.pending.delete(key)
     this.panes.set(key, next)
     this.position(next)
@@ -1218,6 +1237,7 @@ export class Views {
       const pane = existing ?? this.restore(data.deck, spec) ?? this.create(spec)
       const show = !pane.spec.box && !!spec.box
       if (pane.spec.display.homeTab !== spec.display.homeTab && kindOf(spec.url) === 'home') {
+        pane.heads = undefined
         this.cancelReload(spec.key)
         if (pane.refresh) this.stopRefresh(pane)
         pane.operation = defaultOperation(spec.url, spec.display.homeTab)

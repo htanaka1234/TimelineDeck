@@ -33,7 +33,7 @@ npm start
 | `node tests/topics.mjs --packaged` | 模擬アカウントでスヌーズの再設定と通知の未読数に応じた更新・既読処理を検証 |
 | `node tests/filters.mjs --packaged` | 全体・引用・リプライごとの国・地域と言語の絞り込み、アカウントと全デッキへの反映を検証 |
 | `node tests/home-words.mjs --packaged` | ホームのタブ選択、ワードの登録と優先順位、境界ドラッグ、画像・動画・リンクの縮小位置、画像の横スクロールとぼかしを検証 |
-| `node tests/incremental.mjs --packaged` | 差分取得、表示位置の復元、レート制限と自動更新の一時停止・再開を検証 |
+| `node tests/incremental.mjs --packaged` | 差分取得、先頭位置の履歴と移動、表示位置の復元、レート制限と自動更新の一時停止・再開を検証 |
 | `node tests/portable.mjs` | ZIP の SHA-256 を照合し、展開した各ファイルをビルド元と比較 |
 
 インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1) を取得し、SHA-256 と[発行元の署名](https://jrsoftware.org/inno-setup/downloads/verify)を確認してから `node_modules\.cache` に展開します。サイレントインストールでは対話式の設定復元と自動起動を省略します。

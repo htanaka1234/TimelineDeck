@@ -31,7 +31,7 @@ npm start
 | `node tests/topics.mjs --packaged` | Test repeated topic snoozing, unread count changes and marking notifications as read with a simulated account. |
 | `node tests/filters.mjs --packaged` | Verify region and language filters for timelines, quotes and replies, including applying rules to an account or all decks. |
 | `node tests/home-words.mjs --packaged` | Check Home tabs, word rules and precedence, column resizing, compact image, video and link previews, horizontal galleries and blur. |
-| `node tests/incremental.mjs --packaged` | Check incremental refresh, scroll restoration, rate limits and pausing and resuming automatic updates. |
+| `node tests/incremental.mjs --packaged` | Check incremental refresh, jumps between timeline starts, scroll restoration, rate limits and pausing and resuming automatic updates. |
 | `node tests/portable.mjs` | Check the ZIP’s SHA-256 and compare every extracted file against the build. |
 
 The first installer build uses PowerShell 7 to download [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1), verify its SHA-256 and [publisher signature](https://jrsoftware.org/inno-setup/downloads/verify), then extract it to `node_modules\.cache`. Silent installation skips interactive settings restoration and automatic launch.

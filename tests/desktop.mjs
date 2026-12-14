@@ -134,12 +134,12 @@ try {
     await page
       .locator('.reveal-tools')
       .evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')),
-    'drag',
+    process.platform === 'win32' ? 'no-drag' : 'drag',
   )
   assert.equal(await page.evaluate(() => document.elementFromPoint(90, 20)?.className), 'reveal-tools')
   if (process.platform === 'win32') {
     assert.deepEqual(await barAlpha(), [0, 0, 0, 0, 255], 'Only the hidden toolbar should be transparent')
-    // Check what Windows will actually drag, including the hidden search field and buttons.
+    // Windows must deliver both presses to Chromium, even over hidden controls.
     const { default: koffi } = await import('koffi')
     const hitTest = koffi
       .load('user32.dll')
@@ -157,8 +157,8 @@ try {
     for (const { x, y } of points)
       assert.equal(
         Number(hitTest(BigInt(handle), 0x84, 0, (y << 16) | (x & 65535))),
-        2,
-        'Hidden title bar must return HTCAPTION',
+        1,
+        'The hidden title bar must be a client area',
       )
   }
   const cards = await columns.evaluateAll((els) =>
@@ -629,6 +629,23 @@ try {
   await closePanel(app, 'ポストする', 'compose')
   await page.getByText('ローカルでテスト', { exact: true }).first().waitFor()
   assert.equal(await page.locator('.post .text').first().textContent(), 'ローカルでテスト')
+  await home.locator('.deck-head-down').waitFor()
+  await page.keyboard.press('Control+Shift+ArrowDown')
+  await home.locator('.deck-head-up').waitFor()
+  assert.ok(await feed.evaluate((el) => el.scrollTop > 0))
+  await page.keyboard.press('Home')
+  assert.equal(await feed.evaluate((el) => el.scrollTop), 0)
+  await page.keyboard.press('Control+2')
+  await columns.nth(1).locator('css=.feed').waitFor()
+  await until(
+    async () =>
+      columns
+        .nth(1)
+        .evaluate((el) => el.matches('.active') && getComputedStyle(el, '::before').boxShadow !== 'none'),
+    'Active outline did not move',
+  )
+  assert.equal(await page.locator('.column.active').count(), 1)
+  await page.keyboard.press('Control+1')
   await page.keyboard.press('Control+k')
   await page.waitForSelector('.searchbox input:focus')
   await quick.fill('富士山')
@@ -857,18 +874,25 @@ if (process.platform === 'win32') {
     assert.deepEqual(await placement(), bounds)
     await page.mouse.move(350, 250)
     await page.waitForSelector('.app.quiet')
-    // Real Windows non-client input bypasses the renderer's dblclick handler.
-    const { default: koffi } = await import('koffi')
-    const nativeClick = koffi
-      .load('user32.dll')
-      .func('intptr_t SendMessageW(void *hwnd, uint32_t msg, uintptr_t wParam, intptr_t lParam)')
-    const handle = await app.evaluate(() => String(globalThis.testDeck.getNativeWindowHandle().readBigUInt64LE()))
-    nativeClick(BigInt(handle), 0xa3, 2, 0)
+    // Send separate clicks, without a synthetic double-click event or a
+    // Windows message that presupposes successful double-click detection.
+    const twice = async () => {
+      await page.mouse.click(120, 22)
+      await page.mouse.click(120, 22)
+    }
+    await twice()
     await page.waitForSelector('.app.maximized')
-    await click('Restore window')
+    await twice()
     await page.waitForSelector('.app:not(.maximized)')
     assert.deepEqual(await placement(), bounds)
-    console.log('Double-click toggled both visible and hidden captions, leaving search alone')
+    await page.mouse.move(125, 22)
+    await page.mouse.down()
+    await page.mouse.move(155, 45)
+    await page.mouse.up()
+    await until(async () => (await placement()).x === bounds.x + 30, 'Normal caption did not drag')
+    await app.evaluate((_, rect) => globalThis.testDeck.setBounds(rect), bounds)
+    await until(async () => (await placement()).x === bounds.x, 'Normal bounds did not reset')
+    console.log('Two presses on the caption toggled the window, leaving search and drag alone')
     // The restored window uses the saved auto-hide preference.
     await page.keyboard.press('F10')
     await click('Maximize')

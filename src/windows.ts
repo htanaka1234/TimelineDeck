@@ -154,9 +154,8 @@ function normalBounds(bounds: Electron.Rectangle, minimum: number) {
 
 export function rememberWindow(win: BrowserWindow) {
   const windows = process.platform === 'win32'
-  const isZoomed = windows
-    ? loadKoffi(app.isPackaged).load('user32.dll').func('int IsZoomed(void *hwnd)')
-    : undefined
+  const user = windows ? loadKoffi(app.isPackaged).load('user32.dll') : undefined
+  const isZoomed = user?.func('int IsZoomed(void *hwnd)')
   const handle = windows ? win.getNativeWindowHandle().readBigUInt64LE() : undefined
   let normal = normalBounds(win.getBounds(), win.getMinimumSize()[0])
   let display = displayOf(normal)
@@ -211,6 +210,7 @@ export function rememberWindow(win: BrowserWindow) {
   }
   return {
     position,
+    doubleClickTime: user?.func('uint32_t GetDoubleClickTime()')() as number | undefined,
     setMinimum(minimum: number) {
       const [width, height] = win.getMinimumSize()
       const area = screen.getDisplayMatching(win.getBounds()).workArea
@@ -326,10 +326,6 @@ export function watchCaption(win: BrowserWindow, height: () => number) {
     send(target && ancestor(target, 2) === hwnd ? String(x) : 'leave') // GA_ROOT
   }, 50)
   win.once('closed', () => clearInterval(timer))
-  // Transparent Windows frames omit the default title-bar double click.
-  win.hookWindowMessage(0x00a3, (hit) => {
-    if (hit.readUInt32LE() === 2) win.webContents.send('signal', { type: 'captionDoubleClick', key: '' })
-  }) // WM_NCLBUTTONDBLCLK, HTCAPTION
   win.hookWindowMessage(0x0231, () => {
     moving = true
     send('leave')

@@ -960,6 +960,7 @@ export function Help({ close }: { close: () => void }) {
     ['Ctrl + Shift + ← →', t('カラムを移動', 'Move column')],
     ['Shift + Wheel', t('横スクロール', 'Scroll horizontally')],
     ['Ctrl + ↑ ↓', t('ポストを選択', 'Select post')],
+    ['Ctrl + Shift + ↑ ↓', t('次の先頭 / 前の先頭', 'Newer / older timeline start')],
     ['Ctrl + L', t('選択したポストにいいね', 'Like selected post')],
     ['Ctrl + F', t('ポストを選択中ならいいね、未選択なら検索欄に移動', 'Like the selected post, or focus search')],
     ['Ctrl + R / Ctrl + B', t('リポスト / ブックマーク', 'Repost / bookmark')],

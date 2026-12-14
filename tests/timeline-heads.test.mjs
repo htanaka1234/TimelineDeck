@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { nearbyHeads, updateHeads } from '../src/timeline-heads.ts'
+
+test('a virtualized start follows a measured neighbour and snaps to its own row on remount', () => {
+  const original = [
+    { id: 'C', y: 0 },
+    { id: 'B', y: 290 },
+    { id: 'A', y: 490 },
+  ]
+  const after = updateHeads(
+    original,
+    [
+      { id: 'D', y: 0 },
+      { id: 'C', y: 320 },
+    ],
+    true,
+    900,
+  )
+  assert.deepEqual(
+    after.map((h) => h.y),
+    [0, 320, 610, 810],
+  )
+  const remeasured = updateHeads(after, [{ id: 'A', y: 837 }], false, 0)
+  assert.deepEqual(nearbyHeads(remeasured, 812, 1500), { up: 610, down: 837 })
+  assert.deepEqual(nearbyHeads(remeasured, 840, 1500), { up: 837, down: undefined })
+  assert.deepEqual(nearbyHeads(remeasured, 510, 510), { up: 320, down: undefined })
+})
+
+test('a full viewport of new posts shifts unmounted starts once, without consuming slots on repeat', () => {
+  const previous = [
+    { id: 'B', y: 0 },
+    { id: 'A', y: 280 },
+  ]
+  const batch = [
+    { id: 'D', y: 0 },
+    { id: 'C', y: 470 },
+  ]
+  const changed = updateHeads(previous, batch, true, 930)
+  assert.deepEqual(changed, [
+    { id: 'D', y: 0 },
+    { id: 'B', y: 930 },
+    { id: 'A', y: 1210 },
+  ])
+  assert.deepEqual(updateHeads(changed, batch, true, 930), changed)
+  assert.deepEqual(updateHeads(changed, [], true, 0), changed)
+})

@@ -224,6 +224,7 @@ async function launch() {
     warning,
     info: {
       win: isWin,
+      doubleClickTime: sender.placement?.doubleClickTime,
       dark: dark(),
       english: !app.getLocale().startsWith('ja'),
       data: configDir,
