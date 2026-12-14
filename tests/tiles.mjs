@@ -45,45 +45,77 @@ try {
     )
   await rows.nth(3).waitFor()
   assert.deepEqual(await layout(), [['ホーム'], ['通知'], ['#写真部'], ['ブックマーク']])
-  const drag = async (source, x, y) => {
+  const drag = async (source, x, y, marker) => {
     await source.hover({ position: { x: 28, y: 18 } })
     await page.mouse.down()
     await page.mouse.move(x, y, { steps: 6 })
+    if (marker) {
+      const [side, count] = marker
+      const marked = page.locator('.rail-column[data-insert="' + side + '"]')
+      await until(async () => (await marked.count()) === count, 'Wrong sidebar insertion marker ' + side)
+      const vertical = side === 'left' || side === 'right'
+      assert.equal(await page.locator('.rail-column[data-insert]').count(), count)
+      assert.ok(
+        await marked.evaluateAll(
+          (els, vertical) =>
+            els.every((el) => {
+              const line = getComputedStyle(el, '::after')
+              return vertical
+                ? parseFloat(line.height) >= el.clientHeight && parseFloat(line.width) === 3
+                : parseFloat(line.width) > el.clientWidth / 2 && parseFloat(line.height) === 3
+            }),
+          vertical,
+        ),
+      )
+      if (vertical) assert.equal(await page.locator('.column.insert-' + side).count(), count)
+    }
     await page.mouse.up()
   }
-  async function place(from, to, right) {
+  async function place(from, to, right, count) {
     const box = await rows.nth(to).boundingBox()
     await drag(
       rows.nth(from).locator('.rail-target'),
       box.x + box.width * (right ? 0.75 : 0.25),
       box.y + box.height / 2,
+      [right ? 'right' : 'left', count],
     )
   }
-  await place(2, 0, false)
+  await place(2, 0, false, 1)
   await until(async () => (await groups.count()) === 3, 'Left drop did not stack above')
-  await place(2, 1, true)
+  await place(2, 1, true, 2)
   await until(async () => (await groups.count()) === 2, 'Right drop did not stack below')
   assert.deepEqual(await layout(), [['#写真部', 'ホーム', '通知'], ['ブックマーク']])
   const gaps = await rows.evaluateAll((els) =>
     els.slice(1).map((el, i) => el.getBoundingClientRect().top - els[i].getBoundingClientRect().bottom),
   )
   assert.ok(gaps[2] > gaps[1])
-  await place(3, 1, false)
+  await place(3, 1, false, 3)
   await until(async () => (await layout())[0][0] === 'ブックマーク', 'Left half should prepend to the whole stack')
-  await place(0, 1, true)
+  await place(0, 1, true, 4)
   await until(async () => (await layout())[0][3] === 'ブックマーク', 'Right half should append to the whole stack')
   const secondRow = await rows.nth(1).boundingBox()
-  await drag(rows.last().locator('.rail-target'), secondRow.x + secondRow.width * 0.8, secondRow.y + 3)
+  await drag(rows.last().locator('.rail-target'), secondRow.x + secondRow.width * 0.8, secondRow.y + 3, [
+    'before',
+    1,
+  ])
   await until(async () => (await layout())[0][1] === 'ブックマーク', 'Upper edge should override the right half')
   await drag(rows.nth(1).locator('.rail-target'), secondRow.x + 20, secondRow.y + 2 * secondRow.height)
   await until(async () => (await layout())[0][2] === 'ブックマーク', 'Lower edge should override the left half')
   const lastRow = await rows.last().boundingBox()
-  await drag(rows.nth(2).locator('.rail-target'), lastRow.x + 20, lastRow.y + lastRow.height + 5)
+  await drag(rows.nth(2).locator('.rail-target'), lastRow.x + 20, lastRow.y + lastRow.height + 5, ['after', 1])
   await until(async () => (await groups.count()) === 2, 'Dropping below the last stack did not detach')
   assert.deepEqual(await layout(), [['#写真部', 'ホーム', '通知'], ['ブックマーク']])
   console.log('Sidebar group ends and internal boundaries passed')
+  const outline = () => page.locator('.column.active').evaluate((el) => getComputedStyle(el, '::before').boxShadow)
+  const normal = await outline()
   await page.keyboard.down('Control')
   await page.waitForSelector('.tile-number')
+  const bright = await page
+    .locator('.tile-number')
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor)
+  assert.ok((await outline()).includes(bright))
+  assert.ok(!normal.includes(bright))
   assert.deepEqual(await page.locator('.tile-number').allTextContents(), ['1', '2', '3', '4'])
   for (const [key, index] of [
     ['Home', 0],
@@ -101,6 +133,7 @@ try {
   }
   await page.keyboard.up('Control')
   await page.locator('.tile-number').first().waitFor({ state: 'detached' })
+  assert.equal(await outline(), normal)
   console.log('Both sidebar drop directions, column spacing, Ctrl overlay and reading order passed')
   const divider = page.locator('.tile-divider').first()
   async function resizePair(by) {
@@ -228,6 +261,9 @@ try {
             bounds: h.getBounds(),
             url: wc.getURL(),
             number: await wc.executeJavaScript('document.querySelector(".deck-tile-number")?.textContent || ""'),
+            color: await wc.executeJavaScript(
+              'document.querySelector(".deck-tile-number") ? getComputedStyle(document.querySelector(".deck-tile-number")).backgroundColor : ""',
+            ),
           }
         }),
       )
@@ -255,6 +291,7 @@ try {
         .join('') === '123',
     'Missing native number overlays',
   )
+  assert.ok((await frames()).every((f) => f.color === bright))
   await ctrl('keyUp')
   await until(async () => (await frames()).every((f) => !f.number), 'Native number overlay stuck')
   console.log('Native X views at 80% have disjoint bounds and display their numbers while Ctrl is held')

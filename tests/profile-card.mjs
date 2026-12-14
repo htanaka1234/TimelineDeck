@@ -12,8 +12,13 @@ export async function testProfileCard(app, page) {
     globalThis.previews = []
     ses.protocol.handle('https', (req) => {
       const path = new URL(req.url).pathname
-      const profile = path === '/ao'
+      const profile = path === '/ao' || path === '/sora'
       if (profile) globalThis.previews.push(path)
+      if (path === '/sora')
+        return new Response(
+          '<main><div data-testid="UserDescription">Mountain trails</div><a href="/sora/following">84 following</a><a href="/sora/followers">16 followers</a></main>',
+          { headers: { 'content-type': 'text/html' } },
+        )
       return new Response(
         '<!doctype html><meta charset="utf-8"><main data-testid="primaryColumn">' +
           (profile
@@ -72,9 +77,38 @@ export async function testProfileCard(app, page) {
       'X card duplicated or clipped',
     )
     assert.deepEqual(await app.evaluate(() => globalThis.previews), ['/ao'])
+    await guest('true', [14, 400])
+    await guest(`document.querySelector('[data-testid=HoverCard]').remove()
+      document.querySelector('article').insertAdjacentHTML('beforeend',
+        '<div role="link"><div data-testid="User-Name"><b id="quoted">空の旅</b> <span dir="ltr">@Sora</span> <time>12h</time></div>' +
+        '<div data-testid="tweetText">Hello @Ao</div></div>' +
+        '<div data-testid="quoteTweet"><div data-testid="UserAvatar-Container-Sora" id="avatar">Avatar</div>' +
+        '<div data-testid="User-Name">空の旅</div></div>' +
+        '<a href="/Sora/status/876"><div data-testid="quoteTweetContainer"><div data-testid="User-Name" id="status-author">空の旅</div></div></a>')`)
+    const hover = async (selector) => {
+      const point = await guest(
+        `(()=>{const b=document.querySelector('${selector}').getBoundingClientRect(); return [Math.round(b.left+5),Math.round(b.top+b.height/2)]})()`,
+      )
+      await guest('true', point)
+    }
+    for (const selector of ['#quoted', '#avatar', '#status-author']) {
+      await hover(selector)
+      await until(
+        () => guest("document.querySelector('.deck-profile')?.innerText.includes('Mountain trails')"),
+        'Missing quoted author at ' + selector,
+      )
+      assert.equal(await guest("document.querySelector('.deck-profile').pathname"), '/Sora')
+      assert.match(await guest("document.querySelector('.deck-profile').innerText"), /^空の旅[\s\S]*@Sora/)
+      await guest('true', [14, 400])
+      await until(() => guest("!document.querySelector('.deck-profile')"), 'Quote preview stayed open')
+    }
+    await hover('[role=link] [data-testid=tweetText]')
+    await guest('new Promise(resolve=>setTimeout(resolve,800))')
+    assert.equal(await guest("!!document.querySelector('.deck-profile')"), false)
+    assert.deepEqual(await app.evaluate(() => globalThis.previews), ['/ao', '/sora'])
     assert.equal(await guest('scrollY'), 0)
     console.log(
-      '262px column fitted X and fallback cards, reused one profile lookup, and preserved scroll position',
+      '262px tile fitted native and fallback cards and reused separate lookups for original and quoted authors',
     )
   } finally {
     await app.evaluate((_, bounds) => globalThis.testDeck.setBounds(bounds), original)

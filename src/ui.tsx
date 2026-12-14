@@ -91,6 +91,7 @@ type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location', string>> &
   methods?: string[]
   list?: { id: string; name: string }
 }
+type Insertion = Drop & { edge?: 'left' | 'right' }
 const empty: Page = {}
 const account = (s: State, key: string) => s.profiles.find((p) => p.id === key) || s.profiles[0] || demo
 const pagePath = (url?: string) => (url ? new URL(url).pathname.replace(/\/$/, '') : '')
@@ -361,7 +362,7 @@ function App({ boot }: { boot: Boot }) {
   const [drag, setDrag] = useState('')
   const resizeStart = useRef<{ right: string; id: string; width: number } | null>(null)
   const [sizing, setSizing] = useState<{ id: string; width: number }>()
-  const [insertion, setInsertion] = useState<Drop | null>(null)
+  const [insertion, setInsertion] = useState<Insertion | null>(null)
   const [numbers, setNumbers] = useState(false)
   const [guarded, setGuarded] = useState(false)
   const [resized, setResized] = useState<Column[]>()
@@ -396,6 +397,13 @@ function App({ boot }: { boot: Boot }) {
   const { columns } = deck
   const groups = stacks(columns)
   const groupOf = (id: string) => groups.find((g) => g.some((t) => t.id === id))!
+  const insertionGroup = insertion && groupOf(insertion.target)
+  function railMarker(tile: Column) {
+    if (!insertion) return
+    if (insertion.edge) return insertionGroup?.includes(tile) ? insertion.edge : undefined
+    if (insertion.target === tile.id)
+      return insertion.side === 'below' || insertion.side === 'after' ? 'after' : 'before'
+  }
   useLayoutEffect(() => scrollX.current?.refresh(), [columns])
   const index = Math.max(
     columns.findIndex((c) => c.id === focus),
@@ -734,7 +742,7 @@ function App({ boot }: { boot: Boot }) {
     stopResize()
   }
   function dragHandlers(key: string, fromRail = false): React.HTMLAttributes<HTMLElement> {
-    function slotAt(x: number, y: number): Drop | null {
+    function slotAt(x: number, y: number): Insertion | null {
       const nav = fromRail && rail.current?.querySelector('.rail-nav')
       if (nav) {
         const box = nav.getBoundingClientRect()
@@ -754,7 +762,9 @@ function App({ boot }: { boot: Boot }) {
             // Elsewhere, the two halves address the ends of the whole stack.
             if (target !== first && y <= r.top + 6) return { target, side: 'above' }
             if (target !== last && y >= r.bottom - 6) return { target, side: 'below' }
-            return x < r.left + r.width / 2 ? { target: first, side: 'above' } : { target: last, side: 'below' }
+            return x < r.left + r.width / 2
+              ? { target: first, side: 'above', edge: 'left' }
+              : { target: last, side: 'below', edge: 'right' }
           }
           return { target: columns.at(-1)!.id, side: 'after' }
         }
@@ -807,7 +817,7 @@ function App({ boot }: { boot: Boot }) {
         if (grab?.key !== key || grab.pointer !== e.pointerId) return
         if (dragged.current) {
           const slot = slotAt(e.clientX, e.clientY)
-          if (slot) void change({ type: 'place-tile', id: key, drop: slot })
+          if (slot) void change({ type: 'place-tile', id: key, drop: { target: slot.target, side: slot.side } })
           setTitlesVisible(false)
           if (fromRail && !pointerOver(e, '.drawer-zone')) setPreview(false)
         }
@@ -1638,12 +1648,10 @@ function App({ boot }: { boot: Boot }) {
     const shown = columnDisplay(state, c)
     const active = current?.id === c.id
     const height = (resized?.find((t) => t.id === c.id) ?? c).height
+    const wholeGroup = insertion?.edge || insertion?.side === 'before' || insertion?.side === 'after'
     const marker =
-      insertion &&
-      (insertion.side === 'before' || insertion.side === 'after'
-        ? group.some((t) => t.id === insertion.target)
-        : insertion.target === c.id)
-        ? 'insert-' + insertion.side
+      insertion && (wholeGroup ? group === insertionGroup : insertion.target === c.id)
+        ? 'insert-' + (insertion.edge ?? insertion.side)
         : ''
     const { progress, autoStatus, kindIcon, buttons, back, away, timed, enlarged } = controls[i]
     return (
@@ -1660,6 +1668,19 @@ function App({ boot }: { boot: Boot }) {
         ].join(' ')}
         style={{ flex: height?.unit === 'px' ? '0 0 ' + height.value + 'px' : (height?.value ?? 100) + ' 0 0px' }}
         onMouseDown={() => setFocus(c.id)}
+        onWheelCapture={(e) => {
+          if (
+            !e.isTrusted ||
+            !e.deltaY ||
+            e.ctrlKey ||
+            e.shiftKey ||
+            expanded ||
+            !(e.target as Element).closest('.feed,.web')
+          )
+            return
+          setFocus(c.id)
+          if (!document.hasFocus() || guarded) command(c.id, 'wheel-focus')
+        }}
         onPointerMove={(e) => {
           if (e.buttons || drag || e.pointerType === 'touch' || (e.target as Element).closest('.tile-divider'))
             return cancelReveal(c.id)
@@ -1767,7 +1788,6 @@ function App({ boot }: { boot: Boot }) {
               data-blur={shown.images?.blur || undefined}
               tabIndex={0}
               id={'feed-' + c.id}
-              onWheel={() => setFocus(c.id)}
             >
               {c.header && hasPageHeader(c.kind) && (
                 <header className="demo-page-header">
@@ -2156,13 +2176,7 @@ function App({ boot }: { boot: Boot }) {
                         data-group-start={!c.stack || c.stack === c.id || undefined}
                         data-stacked={!!c.stack || undefined}
                         data-moving={drag === c.id || undefined}
-                        data-insert={
-                          insertion?.target === c.id
-                            ? insertion.side === 'below' || insertion.side === 'after'
-                              ? 'after'
-                              : 'before'
-                            : undefined
-                        }
+                        data-insert={railMarker(c)}
                         {...dragHandlers(c.id, true)}
                         onDoubleClick={(e) => {
                           if (!(e.target as Element).closest('.icon')) reload(c.id)

@@ -103,6 +103,9 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     await outline(true)
     top(other, true)
     await outline(false)
+    // The outline can take a polling interval to update. Aim again in case
+    // the user moved the pointer while we waited, without moving their cursor.
+    aim(mid, box.y + 120)
     assert.equal(check(), 2, 'Click through to a background window')
     assert.equal(checkRenderer(), 2, 'Click through to a background Chromium page')
     assert.equal(check(0xa1, 2), 1, 'Background caption lost the first click')
@@ -137,6 +140,31 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     top(other)
     assert.equal(check(), 2, 'Ordinary background deck passed the first click')
     await outline(false)
+    await guest("window.dispatchEvent(new WheelEvent('wheel',{deltaY:80}))")
+    aim(mid, box.y + 120)
+    assert.equal(check(), 2, 'Scripted wheel activated a background deck')
+    await page.keyboard.press('Control+2')
+    await page.waitForSelector('#col-' + sibling.id + '.active')
+    await outline(false)
+    const before = await guest('scrollY')
+    await app.evaluate(({ webContents }, url) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+      wc.sendInputEvent({
+        type: 'mouseWheel',
+        x: 80,
+        y: 120,
+        deltaX: 0,
+        deltaY: -100,
+        canScroll: true,
+        hasPreciseScrollingDeltas: true,
+      })
+    }, timeline.url)
+    await until(async () => (await guest('scrollY')) > before, 'Wheel no longer scrolled the page')
+    await outline(true)
+    await page.waitForSelector('#col-' + timeline.id + '.active', { timeout: 4000 })
+    assert.equal(check(), 1, 'A wheel over a background tile did not restore page clicks')
+    assert.equal(checkRenderer(), 1, 'Chromium still blocked the click after scrolling')
+    console.log('Wheel scrolling restored the tile outline and native page clicks')
     console.log('Only decks accepting page clicks highlighted the selected tile')
     console.log(
       'Passive topmost apps allowed clicks. Background decks selected the column and protected the page.',

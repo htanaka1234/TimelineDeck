@@ -541,6 +541,16 @@ aside button > span:not(.badge, .column-kind) {
 .rail-nav [data-insert='after']::after {
   inset: auto 1px -2px;
 }
+.rail-nav :is([data-insert='left'], [data-insert='right'])::after {
+  inset: -1px auto -1px 1px;
+  width: 3px;
+  height: auto;
+  border-radius: 0;
+  pointer-events: none;
+}
+.rail-nav [data-insert='right']::after {
+  inset: -1px 1px -1px auto;
+}
 .rail-nav small {
   color: var(--muted);
   margin: 3px 10px;
@@ -628,7 +638,6 @@ aside button > span:not(.badge, .column-kind) {
   display: grid;
   --rate-heading: 19px;
   --rate-row: 34px;
-  --reset-color: #8a9097;
   grid-template-columns: 13px minmax(0, max-content) minmax(28px, 1fr);
   column-gap: 5px;
   color: var(--muted);
@@ -667,8 +676,8 @@ aside button > span:not(.badge, .column-kind) {
 .rate-values {
   display: grid;
   text-align: right;
-  line-height: 13px;
-  row-gap: 7px;
+  line-height: 12px;
+  row-gap: 10px;
   visibility: hidden;
   pointer-events: none;
 }
@@ -676,14 +685,15 @@ aside button > span:not(.badge, .column-kind) {
   visibility: visible;
 }
 .rate-tracks {
-  overflow: hidden;
-  border-radius: 2px;
+  position: relative;
 }
 .rate-row progress {
   display: block;
   width: 100%;
-  height: 4px;
+  height: 5px;
   appearance: none;
+  overflow: hidden;
+  border-radius: 3px;
 }
 .rate-row progress::-webkit-progress-bar {
   background: var(--line);
@@ -692,11 +702,19 @@ aside button > span:not(.badge, .column-kind) {
   background: var(--accent);
   opacity: 0.75;
 }
-.rate-row .reset-bar {
-  height: 3px;
+.reset-marker {
+  position: absolute;
+  pointer-events: none;
+  width: 2px;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--text);
+  box-shadow: 0 0 0 1px var(--panel);
 }
-.rate-row .reset-bar::-webkit-progress-value {
-  background: var(--reset-color);
+.rate-tracks .reset-marker {
+  top: 50%;
+  left: calc(var(--time-left) * 100%);
+  transform: translate(-50%, -50%);
 }
 .narrow .rate-bars {
   /* Preserve the account and settings hit targets when the rail expands. */
@@ -708,28 +726,33 @@ aside button > span:not(.badge, .column-kind) {
 }
 .rate-rings {
   --ring-color: color-mix(in srgb, var(--accent) 30%, var(--muted));
+  position: relative;
+  width: 34px;
+  height: 34px;
   display: grid;
   place-items: center;
-}
-.rate-ring,
-.reset-ring {
-  grid-area: 1 / 1;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
   color: var(--sub);
 }
-.reset-ring {
-  width: 28px;
-  height: 28px;
+.rate-ring,
+.rate-rings svg {
+  grid-area: 1 / 1;
+  border-radius: 50%;
 }
-.reset-ring svg {
+.rate-ring {
+  width: 30px;
+  height: 30px;
+}
+.rate-rings svg {
   box-sizing: content-box;
   background: var(--panel);
-  border-radius: 50%;
   padding: 5px;
+}
+.rate-rings .reset-marker {
+  height: 7px;
+  top: 0;
+  left: calc(50% - 1px);
+  transform-origin: 50% 17px;
+  transform: rotate(calc(var(--time-left) * 1turn));
 }
 .drawer-tools {
   border-top: 1px solid var(--line);
@@ -980,6 +1003,7 @@ kbd {
   color: var(--text);
 }
 .surface {
+  --number-color: #38bcff;
   grid-area: 2 / 2;
   display: flex;
   align-items: stretch;
@@ -1028,7 +1052,8 @@ kbd {
 .surface:not([data-guarded]) .column.active:not(.expanded, .drag-source) {
   --active-edge: 1px;
 }
-.surface[data-fractional-scale]:not([data-guarded]) .column.active:not(.expanded, .drag-source):has(> .web) {
+.surface:where([data-fractional-scale]):not([data-guarded])
+  .column.active:not(.expanded, .drag-source):has(> .web) {
   /* The extra half pixel rounds the clip inward even at the window edge. */
   --active-edge: 2.5px;
   --edge-tint: 46%;
@@ -1039,7 +1064,12 @@ kbd {
   inset: 0;
   z-index: 5;
   pointer-events: none;
-  box-shadow: inset 0 0 0 var(--active-edge) color-mix(in srgb, #8097a6 var(--edge-tint, 58%), var(--panel));
+  box-shadow: inset 0 0 0 var(--active-edge)
+    var(--edge-color, color-mix(in srgb, #8097a6 var(--edge-tint, 58%), var(--panel)));
+}
+.surface:not([data-guarded]) .column.active:not(.expanded, .drag-source):has(> .tile-number) {
+  --active-edge: 3px;
+  --edge-color: var(--number-color);
 }
 .tile-number {
   position: absolute;
@@ -1053,10 +1083,10 @@ kbd {
   border-radius: 7px;
   text-align: center;
   font: 700 14px/26px system-ui;
-  color: white;
-  background: #203447ed;
+  color: #06243a;
+  background: var(--number-color);
   box-shadow:
-    0 0 0 1px #ffffff66,
+    0 0 0 1px #06243a55,
     0 2px 6px #0003;
 }
 .tile-divider {
@@ -1118,7 +1148,13 @@ kbd {
 .column.insert-after {
   --marker-right: 3px;
 }
-.column:is(.insert-before, .insert-after, .insert-above, .insert-below)::after {
+.column.insert-left {
+  --marker-left: 8px;
+}
+.column.insert-right {
+  --marker-right: 8px;
+}
+.column:is(.insert-before, .insert-after, .insert-above, .insert-below, .insert-left, .insert-right)::after {
   content: '';
   position: absolute;
   z-index: 5;
@@ -1129,6 +1165,12 @@ kbd {
 }
 .column.insert-after::after {
   inset: 0 0 0 auto;
+}
+.column.insert-left::after {
+  left: 5px;
+}
+.column.insert-right::after {
+  inset: 0 5px 0 auto;
 }
 .column:is(.insert-above, .insert-below)::after {
   width: 100%;

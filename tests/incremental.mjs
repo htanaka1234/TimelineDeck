@@ -32,12 +32,16 @@ try {
   const list = make('https://x.com/i/lists/12345')
   const live = make(queryUrl('alpha 3', true))
   state.decks[0].columns = [list, live]
-  await app.evaluate(({ BrowserWindow, session }, profile) => {
+  await app.evaluate(({ BrowserWindow, session, ipcMain }, profile) => {
     const win = (globalThis.deckWin = BrowserWindow.getAllWindows()[0])
     win.setContentSize(960, 640)
     globalThis.loads = []
     globalThis.requests = []
     const ses = session.fromPartition('persist:deck-' + profile)
+    globalThis.wheelFocus = 0
+    ipcMain.on('guest', (e, type) => {
+      if (type === 'wheel-focus' && e.sender.session === ses) globalThis.wheelFocus++
+    })
     ses.protocol.handle('https', async (req) => {
       const u = new URL(req.url)
       if (u.origin !== 'https://x.com') return new Response('', { status: 403 })
@@ -232,6 +236,7 @@ try {
   }
   assert.deepEqual(await app.evaluate(() => requests.sort()), ['ListLatestTweetsTimeline', 'SearchTimeline'])
   assert.deepEqual(await app.evaluate(() => loads.sort()), [list.url, live.url].sort())
+  assert.equal(await app.evaluate(() => globalThis.wheelFocus), 0, 'Automatic pulls tried to activate the deck')
   console.log('List and latest search used trusted wheels under the original image, without reloading')
 
   // A user entering the column or minimizing the window cancels the pending upward input.

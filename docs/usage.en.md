@@ -71,6 +71,8 @@ You can narrow the window to the width of its first column plus the visible port
 
 While a deck blocks the first click on an X page, it keeps the selected tile but hides its outline and sidebar highlight. Both return when the deck accepts page clicks again.
 
+Scroll vertically over a tile with the mouse wheel to bring its deck forward and select the tile. You can then open a post or link with one click. Automatic refreshes leave the deck in the background.
+
 Left-click an X page in a background deck to bring the window forward and select that tile. Click again to open a post or link. The title bar, sidebar, tile controls and both timeline jump buttons work on the first click.
 
 With **Always on top** off, a deck at the front of the ordinary windows accepts the first click on X even if a pinned window is above it. With it on, clicks in the active deck reach X even if another pinned app such as Task Manager stays above it.
@@ -143,8 +145,8 @@ Each timeline occupies a tile. New tiles open in their own column on the right. 
 ### Arrange tiles in rows and columns
 
 - **In the deck**, hover near the top of a tile to reveal its title bar. Drag the bar to the upper or lower half of the destination tile and release at the horizontal blue line to stack the tiles. Drop near a column boundary or an outside edge at the vertical blue line to insert a new column there.
-- **In the sidebar**, drop between two tiles in the same column to insert there. Away from a divider, the left half of any entry inserts at the top of the group and the right half at the bottom. Drop in the wider gap between groups to create a new column.
-- **Numbering** runs from top to bottom in each column, starting on the left. Hold **Ctrl** to see numbers in the upper-right corner of each tile.
+- **In the sidebar**, drag over the left half of an entry to see a vertical line along the left edge of the whole group. Drop there to insert at the top of the column. The right edge marks the bottom. A horizontal line between two entries in a group inserts the tile there. A horizontal line in the wider gap between groups creates a new column.
+- **Numbering** runs from top to bottom in each column, starting on the left. Hold **Ctrl** to highlight the selected tile’s outline in bright blue. The number in the upper-right corner of each tile uses the same color.
 
 ### Adjust tile heights
 
@@ -281,7 +283,7 @@ While the relevant Home tile is visible, TimelineDeck checks X settings in a tem
 
 ### Preview an author’s profile
 
-Hover over the author’s picture or name on a post. In narrow tiles, if X does not show its own profile card, TimelineDeck shows a compact card after about 650 ms. Move the pointer away or press **Esc** to close it.
+Hover over the author’s picture or name on a post or a quoted post. In narrow tiles, if X does not show its own profile card, TimelineDeck shows a compact card after about 650 ms. Move the pointer away or press **Esc** to close it.
 
 The compact card loads the author’s X profile using the tile’s signed-in account. It shows the bio and following and follower counts when available. TimelineDeck reuses these results in memory for five minutes, separately for each login. You may see only the name and handle if X limits requests or the profile is unavailable.
 
@@ -341,12 +343,12 @@ A 3 px bar at the top of each tile and an underline in the sidebar show time rem
 
 Look below the sidebar account to see the primary account’s remaining requests and time until reset.
 
-| Measure | Wide sidebar | Icon-only sidebar |
-| --- | --- | --- |
-| Remaining requests / limit | Upper blue bar | Outer blue-gray ring |
-| Time to reset | Gray bar directly below | Inner gray ring |
+The fill shows the fraction of requests remaining. A tick on the same scale marks the fraction of time left until reset. Read the wide bar from left to right, or the icon-only ring clockwise from the top.
 
-The time bar starts full when TimelineDeck first sees that reset time. It shrinks until reset even if the remaining request count changes. Hover over a row in the wide sidebar to see exact counts, minutes and seconds.
+- If the fill extends past the tick, you have requests to spare at the current pace.
+- If the fill falls short of the tick, you may run out before the reset.
+
+For example, with half the time left, 60% of requests remaining puts you ahead and 40% puts you behind. The time scale starts at 100% when TimelineDeck first sees the reset time. If you start partway through a period, the tick is an estimate based on that shorter interval. Hover over a row in the wide sidebar for the exact counts, minutes and seconds.
 
 The remaining count comes from X and includes any reserve for manual use. Limits without data and limits past their reset time stay hidden until another response. A known remaining count of zero is shown.
 
@@ -364,7 +366,7 @@ When the automatic allowance runs out, refresh pauses until reset and then resum
 
 | Keys | Action |
 | --- | --- |
-| Ctrl | Hold to show each tile’s number in its upper-right corner |
+| Ctrl | Hold to highlight the selected tile and show the number on each tile |
 | Ctrl + 1–9, Ctrl + ← / → | Select a numbered tile or the previous / next tile in number order |
 | Ctrl + Home / End | Select the first / last tile |
 | Ctrl + Shift + ← / → | Move the selected tile |

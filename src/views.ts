@@ -389,6 +389,15 @@ export class Views {
     this.guarded = guarded
     this.win.webContents.send('signal', { key: '', type: 'guarded', value: guarded ? '1' : '0' } satisfies Signal)
   }
+  private activateOnWheel(pane?: Pane) {
+    const win = this.win
+    if (win.isDestroyed() || !win.isVisible() || win.isMinimized() || win.isFocused()) return
+    win.focus()
+    // Windows can refuse foreground focus while still allowing a change of z-order.
+    if (guardsPageClicks(win)) win.moveTop()
+    if (pane && !pane.view.webContents.isDestroyed()) pane.view.webContents.focus()
+    this.updateActivation()
+  }
   private pageClick(x: number, y: number) {
     for (const pane of this.panes.values()) {
       const { spec, host, view } = pane
@@ -453,6 +462,21 @@ export class Views {
       return
     }
     if (typeof value !== 'string' || value.length > 8192) return
+    if (type === 'wheel-focus') {
+      // Automatic timeline pulls also use trusted wheel events.
+      if (
+        pane.spec.mode === 'column' &&
+        pane.host.getVisible() &&
+        !pane.refresh &&
+        !pane.initial &&
+        !pane.viewer &&
+        !pane.spec.expanded
+      ) {
+        this.activateOnWheel(pane)
+        this.report(pane, 'focus')
+      }
+      return
+    }
     if (type === 'profile-preview' && pane.spec.mode === 'column') {
       this.sessions.previews.cancel(e.sender)
       if (
@@ -1454,6 +1478,7 @@ export class Views {
   }
   command(key: string, action: string) {
     if (this.paused && action !== 'header-leave') return
+    if (action === 'wheel-focus') return this.activateOnWheel()
     const pane = this.panes.get(key)
     if (!pane) return
     const wc = pane.view.webContents

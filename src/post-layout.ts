@@ -1,3 +1,7 @@
+// Each quoted post owns its own author and attachments, even without a nested article.
+export const postScope =
+  'article,[data-testid=quoteTweet],[data-testid=quoteTweetContainer],div[role=link]:has([data-testid=User-Name])'
+
 // The incoming stem ends above the avatar. Only a continuation below
 // the avatar needs the left margin for the rest of this post.
 function continuesThread(post: Element, avatarNode: Element, avatar: DOMRect) {

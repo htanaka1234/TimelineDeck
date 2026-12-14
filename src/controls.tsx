@@ -150,7 +150,7 @@ export function RateBars({
   const title = t('レート制限の残り', 'Rate limits remaining')
   return (
     <section className="rate-bars" aria-label={title + ' @' + profile.handle}>
-      {!narrow && <small>{t('レート制限の残り / リセットまで', 'Rate limits / Resets in')}</small>}
+      {!narrow && <small>{t('レート制限の残り · 目盛りは時間', 'Rate limits · tick = time left')}</small>}
       {active.map(({ operation, limit, remaining, reset, observed }) => {
         const [kindIcon, ja, en] = kinds[rateKinds[operation]]
         const Icon = operation === 'HomeLatestTimeline' ? UserRoundCheck : kindIcon
@@ -163,8 +163,9 @@ export function RateBars({
                 ? t('返信', 'Replies')
                 : t(ja, en)
         const count = remaining + ' / ' + limit
-        const windowSeconds = Math.ceil((reset - observed) / 1000)
-        const seconds = Math.min(windowSeconds, Math.ceil((reset - now) / 1000))
+        const duration = Math.max(1, reset - observed)
+        const left = Math.min(duration, reset - now)
+        const seconds = Math.ceil(left / 1000)
         const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
         const until = label + t('のリセットまで', ' resets in')
         const hint =
@@ -176,6 +177,19 @@ export function RateBars({
           ' (' +
           new Date(reset).toLocaleTimeString() +
           ')'
+        // The tick and the remaining quota share the same zero and full scale.
+        const marker = (
+          <span
+            className="reset-marker"
+            role="progressbar"
+            aria-label={until}
+            aria-valuemin={0}
+            aria-valuemax={Math.ceil(duration / 1000)}
+            aria-valuenow={seconds}
+            aria-valuetext={time}
+            style={{ '--time-left': left / duration } as React.CSSProperties}
+          />
+        )
         if (narrow)
           return (
             <div className="rate-rings" key={operation} title={hint}>
@@ -192,21 +206,8 @@ export function RateBars({
                     'conic-gradient(var(--ring-color) ' + (remaining / limit) * 100 + '%, var(--line) 0)',
                 }}
               />
-              <div
-                className="reset-ring"
-                role="progressbar"
-                aria-label={until}
-                aria-valuemin={0}
-                aria-valuemax={windowSeconds}
-                aria-valuenow={seconds}
-                aria-valuetext={time}
-                style={{
-                  background:
-                    'conic-gradient(var(--reset-color) ' + (seconds / windowSeconds) * 100 + '%, var(--line) 0)',
-                }}
-              >
-                <Icon size={14} aria-hidden />
-              </div>
+              <Icon size={14} aria-hidden />
+              {marker}
             </div>
           )
         return (
@@ -215,13 +216,7 @@ export function RateBars({
             <span>{label}</span>
             <div className="rate-tracks">
               <progress aria-label={label} aria-valuetext={count} value={remaining} max={limit} />
-              <progress
-                className="reset-bar"
-                aria-label={until}
-                aria-valuetext={time}
-                value={seconds}
-                max={windowSeconds}
-              />
+              {marker}
             </div>
             <div className="rate-values">
               <span>{count}</span>
@@ -956,7 +951,7 @@ export function Help({ close }: { close: () => void }) {
     ],
     ['Ctrl + Enter', t('投稿する', 'Send post')],
     ['Ctrl + K / F3', t('検索欄に移動', 'Focus search box')],
-    ['Ctrl', t('押している間、タイル番号を表示', 'Hold to show tile numbers')],
+    ['Ctrl', t('選択枠を強調してタイル番号を表示', 'Highlight selection and show tile numbers')],
     ['Ctrl + 1–9 / ← →', t('番号順にタイルを選択', 'Select a tile in number order')],
     ['Ctrl + Home / End', t('最初 / 最後のタイル', 'First / last tile')],
     ['Ctrl + Shift + ← →', t('タイルを移動', 'Move tile')],

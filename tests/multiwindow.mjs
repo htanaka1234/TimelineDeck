@@ -357,12 +357,26 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
       'No shared search usage in sidebar',
     )
     const countdown = daily.getByRole('progressbar', { name: '検索のリセットまで' })
-    const startSeconds = Number(await countdown.getAttribute('value'))
+    const startSeconds = Number(await countdown.getAttribute('aria-valuenow'))
     const usageBounds = await meter(daily).boundingBox()
-    const timeBounds = await countdown.boundingBox()
-    assert.equal(usageBounds.x, timeBounds.x)
-    assert.equal(usageBounds.width, timeBounds.width)
-    assert.equal(timeBounds.y, usageBounds.y + usageBounds.height)
+    const markerPosition = () =>
+      countdown.evaluate((marker) => {
+        const tick = marker.getBoundingClientRect()
+        const track = marker.parentElement.querySelector('progress,[role=meter]').getBoundingClientRect()
+        return {
+          x: tick.left + tick.width / 2 - track.left,
+          y: tick.top + tick.height / 2 - track.top,
+          width: track.width,
+          height: track.height,
+          fraction: parseFloat(marker.style.getPropertyValue('--time-left')),
+          seconds: Number(marker.getAttribute('aria-valuenow')),
+          duration: Number(marker.getAttribute('aria-valuemax')),
+        }
+      })
+    const barMarker = await markerPosition()
+    assert.ok(Math.abs(barMarker.x - barMarker.fraction * barMarker.width) < 0.1)
+    assert.ok(Math.abs(barMarker.y - barMarker.height / 2) < 0.1)
+    assert.ok(Math.abs(barMarker.seconds - barMarker.duration * barMarker.fraction) < 1)
     assert.ok(startSeconds > 0)
     const timeText = daily.locator('.rate-row .reset-time')
     const countText = daily.locator('.rate-values span').first()
@@ -374,15 +388,17 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     assert.ok(await countText.isVisible())
     assert.equal(await countText.innerText(), '26 / 50')
     assert.match(await timeText.innerText(), /^\d+:\d\d$/)
-    assert.deepEqual(await countdown.boundingBox(), timeBounds)
+    assert.deepEqual(await meter(daily).boundingBox(), usageBounds)
     await daily.mouse.move(580, 340)
     await timeText.waitFor({ state: 'hidden' })
     assert.ok(await countText.isHidden())
     await until(
-      async () => Number(await countdown.getAttribute('value')) < startSeconds,
-      'The reset bar did not count down independently of new X requests',
+      async () =>
+        (await markerPosition()).x < barMarker.x &&
+        Number(await countdown.getAttribute('aria-valuenow')) < startSeconds,
+      'The reset marker did not advance independently of new X requests',
     )
-    assert.equal(await other.locator('.rate-bars progress').count(), 2)
+    assert.equal(await other.locator('.rate-bars progress').count(), 1)
     const compact = (narrowSidebar) =>
       daily.evaluate(
         ([deck, narrowSidebar]) => window.deck.change(deck, { type: 'window', patch: { narrowSidebar } }),
@@ -394,11 +410,13 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await ring.waitFor()
     assert.equal(await ring.getAttribute('aria-valuenow'), '26')
     assert.equal(await ring.getAttribute('aria-valuemax'), '50')
-    const inner = await countdown.boundingBox()
-    const outer = await ring.boundingBox()
-    assert.ok(inner.width < outer.width && inner.width === inner.height)
-    assert.equal(inner.x + inner.width / 2, outer.x + outer.width / 2)
-    assert.equal(inner.y + inner.height / 2, outer.y + outer.height / 2)
+    const pointer = await markerPosition()
+    const angle = 2 * Math.PI * pointer.fraction
+    const radius = Math.hypot(pointer.x - pointer.width / 2, pointer.y - pointer.height / 2)
+    assert.ok(radius <= pointer.width / 2 && radius >= pointer.width / 2 - 4)
+    assert.ok(Math.abs(pointer.x - pointer.width / 2 - radius * Math.sin(angle)) < 0.1)
+    assert.ok(Math.abs(pointer.y - pointer.height / 2 + radius * Math.cos(angle)) < 0.1)
+    assert.ok(pointer.fraction < barMarker.fraction && pointer.duration === barMarker.duration)
     assert.ok(
       await ring.evaluate(
         (el) => getComputedStyle(el).backgroundImage.includes('52%') && el.offsetWidth === el.offsetHeight,

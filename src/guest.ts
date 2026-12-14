@@ -1312,8 +1312,8 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     numberBadge.textContent = String(number)
     numberBadge.style.cssText = `position:fixed;top:7px;right:9px;z-index:2147483647;pointer-events:none;
       user-select:none;box-sizing:border-box;min-width:26px;padding:0 6px;border-radius:7px;
-      text-align:center;font:700 14px/26px system-ui;color:white;background:#203447ed;
-      box-shadow:0 0 0 1px #ffffff66,0 2px 6px #0003;zoom:${100 / (config?.prefs.pageZoom ?? 100)}`
+      text-align:center;font:700 14px/26px system-ui;color:#06243a;background:#38bcff;
+      box-shadow:0 0 0 1px #06243a55,0 2px 6px #0003;zoom:${100 / (config?.prefs.pageZoom ?? 100)}`
     document.documentElement.append(numberBadge)
   })
   ipc.on('heads', (_, items: Head[]) => {
@@ -1442,8 +1442,18 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
         return
       }
       if (e.deltaY > 0 && !e.shiftKey && !e.ctrlKey && !position) readOlder()
-      if (Date.now() - lastWheel > 200) {
-        send('focus')
+      if (
+        e.isTrusted &&
+        e.deltaY &&
+        !e.ctrlKey &&
+        !position &&
+        config?.mode === 'column' &&
+        config.visible &&
+        !config.staging &&
+        !config.expanded &&
+        Date.now() - lastWheel > 200
+      ) {
+        send('wheel-focus')
         lastWheel = Date.now()
       }
     },

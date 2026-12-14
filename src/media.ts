@@ -1,5 +1,6 @@
 import { ipcRenderer } from 'electron'
 import { postUrl } from './model'
+import { postScope } from './post-layout'
 
 let dismiss: (() => void) | undefined
 export function closeMedia() {
@@ -407,9 +408,6 @@ function saveControls(bar: HTMLElement, media: HTMLVideoElement | HTMLImageEleme
   if (video) addSave(true)
 }
 
-// A quote or nested post has its own set of attachments. A poster belongs to its video.
-const postScope =
-  'article,[data-testid=quoteTweet],[data-testid=quoteTweetContainer],div[role=link]:has([data-testid=User-Name])'
 // An overlay Play button can be a sibling of the poster. Never activate
 // controls from a different attachment or an embedded quote.
 function playControl(box: HTMLElement) {

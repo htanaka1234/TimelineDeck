@@ -1,4 +1,5 @@
 import { isHandle } from './model'
+import { postScope } from './post-layout'
 
 export const profileStyles = `
 @media (max-width:360px) {
@@ -10,10 +11,48 @@ export const profileStyles = `
 .deck-profile span{font-size:13px;opacity:.75}
 .deck-profile div:not(:empty){clear:both;padding-top:8px;white-space:pre-line}`
 
+const header = '[data-testid=User-Name]'
+const avatar = '[data-testid=Tweet-User-Avatar],[data-testid^=UserAvatar],img[src*="/profile_images/"]'
+
+// X frequently makes the entire quote one link. Resolve its unlinked author
+// inside that quote only, never from a surrounding post or a body mention.
+function authorAt(target: Element) {
+  const part = target.closest(header + ',' + avatar)
+  if (!part || !part.closest('article')) return
+  const post = part.closest(postScope)
+  if (!post) return
+  const local = <T extends Element>(selector: string) =>
+    Array.from(post.querySelectorAll<T>(selector)).find((el) => el.closest(postScope) === post)
+  const author = part.matches(header) ? part : local(header)
+  const link = target.closest<HTMLAnchorElement>('a[href]')
+  const direct = link?.origin === location.origin && link.pathname.match(/^\/(\w{1,15})\/?$/)?.[1]
+  let name = direct || ''
+  if (!name && post.parentElement?.closest('article')) {
+    const profile =
+      author?.querySelector<HTMLAnchorElement>('a[href]') ??
+      local('a[href*="/status/"] time')?.closest('a') ??
+      link
+    const byId = local('[data-testid^=UserAvatar-Container-]')
+      ?.getAttribute('data-testid')
+      ?.slice('UserAvatar-Container-'.length)
+    const byLink =
+      profile?.origin === location.origin && profile.pathname.match(/^\/(\w{1,15})(?:\/status\/\d+)?\/?$/)?.[1]
+    const byText = author?.textContent
+      ?.match(/@\w{1,15}(?!\w)/g)
+      ?.at(-1)
+      ?.slice(1)
+    name = byId || byLink || byText || ''
+  }
+  if (!isHandle(name)) return
+  const label = author?.textContent?.split(new RegExp('@' + name + '\\b', 'i'))[0].trim()
+  const image = local<HTMLImageElement>('img[src*="/profile_images/"]')
+  return { post, author, name, label, image }
+}
+
 // X's compact layout can omit its hover card. Only start a lookup after
 // the pointer has settled on a post author and X has had time to respond.
 export function profileCard(enabled: () => boolean, lookup: (handle: string) => void) {
-  let anchor: HTMLAnchorElement | undefined
+  let anchor: Element | undefined
   let card: HTMLAnchorElement | undefined
   let handle = ''
   let timer = 0
@@ -40,14 +79,11 @@ export function profileCard(enabled: () => boolean, lookup: (handle: string) => 
     if (Math.abs(delta) > 0.1) el.style.setProperty('--deck-card-x', shift + delta + 'px')
     return true
   }
-  function show(link: HTMLAnchorElement, name: string) {
+  function show(link: Element) {
     if (!enabled() || !link.isConnected || nativeCard() || !link.matches(':hover')) return dismiss()
-    const post = link.closest('article')
-    if (!post) return dismiss()
-    const author = Array.from(post.querySelectorAll<HTMLAnchorElement>('[data-testid="User-Name"] a[href]')).find(
-      (a) => a.pathname.toLowerCase() === link.pathname.toLowerCase(),
-    )
-    const label = author?.innerText.trim().split('\n')[0]
+    const info = authorAt(link)
+    if (!info) return dismiss()
+    const { post, author, name, label, image } = info
     handle = name
     const el = document.createElement('a')
     el.className = 'deck-profile'
@@ -60,9 +96,6 @@ export function profileCard(enabled: () => boolean, lookup: (handle: string) => 
     const background = getComputedStyle(document.body).backgroundColor
     if (background !== 'rgba(0, 0, 0, 0)') el.style.backgroundColor = background
     el.style.color = getComputedStyle(post.querySelector('[data-testid=tweetText]') ?? author ?? post).color
-    const image = Array.from(post.querySelectorAll<HTMLImageElement>('a[href] img[src*="/profile_images/"]')).find(
-      (img) => img.closest('a')?.pathname.toLowerCase() === link.pathname.toLowerCase(),
-    )
     if (image?.currentSrc.startsWith('https://pbs.twimg.com/')) {
       const avatar = new Image(32, 32)
       avatar.src = image.currentSrc
@@ -89,21 +122,14 @@ export function profileCard(enabled: () => boolean, lookup: (handle: string) => 
         clearTimeout(leave)
         return
       }
-      if (innerWidth > 360) return
-      const link = e.target.closest<HTMLAnchorElement>('a[href]')
-      if (
-        !link ||
-        link.origin !== location.origin ||
-        !link.closest('article') ||
-        !e.target.closest('[data-testid=User-Name],[data-testid=Tweet-User-Avatar],[data-testid^=UserAvatar]') ||
-        !enabled()
-      )
+      if (innerWidth > 360 || !enabled() || e.target.closest('time,button,[role=button],[data-testid=tweetText]'))
         return
-      const name = link.pathname.slice(1).replace(/\/$/, '')
-      if (!isHandle(name)) return
+      const part = e.target.closest(header + ',' + avatar)
+      if (!part) return
+      const link = e.target.closest('a[href],span,b,' + header + ',' + avatar) ?? part
       dismiss()
       anchor = link
-      timer = window.setTimeout(() => show(link, name), 650)
+      timer = window.setTimeout(() => show(link), 650)
     },
     true,
   )
