@@ -154,6 +154,7 @@ function useWebViews(
       return box.width && box.height ? { ...box, clip } : null
     }
     function sync() {
+      node.toggleAttribute('data-fractional-scale', !Number.isInteger(window.devicePixelRatio))
       const mounts: Mount[] = []
       if (!panel && state.profiles.length)
         for (const c of state.decks.find((d) => d.id === state.active)!.columns) {

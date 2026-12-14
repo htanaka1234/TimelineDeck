@@ -994,9 +994,13 @@ kbd {
   --progress: 3px;
   --cover: var(--progress);
 }
-/* Expose one pixel of the shell around the native view without resizing X. */
+/* Clip the native host without resizing X. At fractional display scales the
+   host and its neighbor can each cover part of a one-pixel outline. */
 .column.active:not(.expanded, .drag-source) {
   --active-edge: 1px;
+}
+.surface[data-fractional-scale] .column.active:not(.expanded, .drag-source):has(> .web) {
+  --active-edge: 2px;
 }
 .column.active:not(.expanded, .drag-source)::before {
   content: '';

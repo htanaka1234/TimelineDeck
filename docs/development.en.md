@@ -26,6 +26,7 @@ npm start
 | `npm run installer` | Build the Windows x64 app, installer and `.sha256` file in `out`. |
 | `npm run test:installer` | Test a temporary installation, upgrade, settings restoration and uninstall. The test stops if it detects an existing registration or conflicting shortcut. |
 | `node tests/desktop.mjs --packaged` | Test the demo and restoration in the packaged Windows x64 app. |
+| `node tests/scaling.mjs --packaged` | Check that dragging a deck and repeatedly restoring it from maximized preserves its pixel size at 125% display scaling. Verify that both sides of the active column remain visible. |
 | `node tests/multiwindow.mjs --packaged` | Test concurrent edits, drafts, tray behavior, which decks reopen, column expiry, scroll restoration, closing during a refresh while maximized, window sizing, shared sessions and shared rate limits. |
 | `node tests/views.mjs --packaged` | Exercise local X fixtures in the packaged Windows x64 app. |
 | `node tests/topics.mjs --packaged` | Test repeated topic snoozing, unread count changes and marking notifications as read with a simulated account. |

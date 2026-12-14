@@ -173,10 +173,17 @@ export function rememberWindow(win: BrowserWindow) {
   const windows = process.platform === 'win32'
   const user = windows ? loadKoffi(app.isPackaged).load('user32.dll') : undefined
   const isZoomed = user?.func('int IsZoomed(void *hwnd)')
+  const getWindowRect = user?.func('int GetWindowRect(void *hwnd, _Out_ int32_t *rect)')
+  const rect = Buffer.alloc(16)
+  const setWindowPos = user?.func(
+    'int SetWindowPos(void *hwnd, void *after, int x, int y, int width, int height, uint32_t flags)',
+  )
   const handle = windows ? win.getNativeWindowHandle().readBigUInt64LE() : undefined
   let normal = normalBounds(win.getBounds(), win.getMinimumSize()[0])
+  let pixels: (Electron.Size & { scale: number }) | undefined
   let display = displayOf(normal)
   let maximized = current()
+  let moving = false
   let settle: NodeJS.Timeout | undefined
   function current() {
     return win.isMaximized() || !!isZoomed?.(handle) || (windows && fillsArea(win.getBounds()))
@@ -185,9 +192,21 @@ export function rememberWindow(win: BrowserWindow) {
     if (win.isDestroyed() || win.isMinimized()) return
     const next = current()
     const bounds = win.getBounds()
-    const target = displayOf(bounds)
-    if (!next) normal = bounds
-    else if (
+    const { id, workArea, scaleFactor: scale } = screen.getDisplayMatching(bounds)
+    const target = { id, workArea }
+    if (!next) {
+      normal = bounds
+      pixels = undefined
+      // getBounds rounds both edges outwards. Measure the size independently
+      // of the origin and keep exact pixels across a maximize/restore cycle.
+      if (scale > 1 && getWindowRect?.(handle, rect)) {
+        const width = rect.readInt32LE(8) - rect.readInt32LE(0)
+        const height = rect.readInt32LE(12) - rect.readInt32LE(4)
+        pixels = { width, height, scale }
+        normal.width = Math.floor(width / scale)
+        normal.height = Math.floor(height / scale)
+      }
+    } else if (
       target.id !== display.id ||
       target.workArea.x !== display.workArea.x ||
       target.workArea.y !== display.workArea.y ||
@@ -197,6 +216,7 @@ export function rememberWindow(win: BrowserWindow) {
       // Win+Shift+Arrow moves a maximized window without an unmaximize event.
       const moved = moveBetweenDisplays(normal, display.workArea, target.workArea)
       normal = normalBounds(fitWindow(moved, [target.workArea]), win.getMinimumSize()[0])
+      pixels = undefined
     }
     display = target
     if (maximized === next) return
@@ -204,6 +224,9 @@ export function rememberWindow(win: BrowserWindow) {
     win.webContents.send('signal', { type: 'maximized', key: '', value: maximized ? '1' : '0' })
   }
   function changed() {
+    // SetWindowPos sends synchronous move/resize events. Read the settled
+    // rectangle once, after returning from the native call.
+    if (moving) return
     sync()
     // Some native resize events precede the final bounds and state.
     clearTimeout(settle)
@@ -220,8 +243,21 @@ export function rememberWindow(win: BrowserWindow) {
     sync()
     return { ...normal, maximized, display }
   }
+  function place(origin: Electron.Point, size?: Electron.Size) {
+    const { x, y } = screen.dipToScreenPoint(origin)
+    const flags = 0x0004 | 0x0010 | (size ? 0 : 0x0001) // SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE
+    moving = true
+    try {
+      setWindowPos!(handle, null, x, y, size?.width ?? 0, size?.height ?? 0, flags)
+    } finally {
+      moving = false
+    }
+    changed()
+  }
   function restore(bounds: Electron.Rectangle) {
+    const size = pixels
     win.unmaximize()
+    if (size && size.scale === screen.getDisplayMatching(bounds).scaleFactor) return place(bounds, size)
     if (windows) win.setBounds(bounds)
     changed()
   }
@@ -238,6 +274,7 @@ export function rememberWindow(win: BrowserWindow) {
       if (before.width < required) {
         const placed = windowPlacement(required, before)
         normal = placed.bounds
+        pixels = undefined
         if (!before.maximized) win.setBounds(normal)
       }
     },
@@ -246,6 +283,7 @@ export function rememberWindow(win: BrowserWindow) {
       win.setMinimumSize(Math.min(minimum, bounds.width), Math.min(560, bounds.height))
       win.setBounds(bounds)
       normal = normalBounds(bounds, minimum)
+      pixels = undefined
       display = displayOf(normal)
       if (zoom) win.maximize()
       changed()
@@ -261,7 +299,7 @@ export function rememberWindow(win: BrowserWindow) {
     },
     drag(x: number, y: number, fraction: number, offset: number) {
       if (
-        !windows ||
+        !setWindowPos ||
         ![x, y, fraction, offset].every(Number.isFinite) ||
         fraction < 0 ||
         fraction > 1 ||
@@ -271,8 +309,10 @@ export function rememberWindow(win: BrowserWindow) {
         return
       const left = Math.round(x - normal.width * fraction)
       const top = Math.round(y - offset)
-      if (maximized) restore({ ...normal, x: left, y: top })
-      else win.setPosition(left, top)
+      if (maximized) return restore({ ...normal, x: left, y: top })
+      // Electron's setPosition round-trips the size through integer DIPs.
+      // At fractional scale that can add pixels on every pointer move.
+      place({ x: left, y: top })
     },
   }
 }

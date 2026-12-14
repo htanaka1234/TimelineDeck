@@ -28,6 +28,7 @@ npm start
 | `npm run installer` | Windows x64 版とインストーラー、照合用の `.sha256` ファイルを `out` に出力 |
 | `npm run test:installer` | ビルドしたインストーラーで一時インストール、上書き、設定の復元、アンインストールを検証。既存の登録や同名ショートカットがある場合は中止 |
 | `node tests/desktop.mjs --packaged` | Windows x64 版の実行ファイルでデモと復元を検証 |
+| `node tests/scaling.mjs --packaged` | 表示倍率 125% でデッキをドラッグし、最大化からの復元を繰り返しても実寸が変わらず、選択カラムの左右の枠が隠れないことを検証 |
 | `node tests/multiwindow.mjs --packaged` | 複数デッキの同時編集、下書き、トレイ常駐と復元対象、カラムごとの破棄とスクロール位置の復元、最大化中の更新と終了、最小幅とサイズの復元、セッションと取得制限の共有を検証 |
 | `node tests/views.mjs --packaged` | Windows x64 版の実行ファイルでローカルの模擬 X ページを操作して検証 |
 | `node tests/topics.mjs --packaged` | 模擬アカウントでスヌーズの再設定と通知の未読数に応じた更新・既読処理を検証 |
