@@ -71,7 +71,15 @@ type Options = {
 
 // The native first-click check and the DOM buttons share CSS-pixel geometry.
 export function headButton(up: boolean, zoom = 1) {
-  return up ? { size: 26, inset: Math.max(4 / zoom, 4) } : { size: 30, inset: Math.max(16 / zoom, 14) }
+  // Keep the upper button inside the first 32px of the author row. Both
+  // centers move down by 3px without extending into the bottom scrollbar.
+  return { size: 24, inset: up ? 8 : Math.max(16 / zoom, 14) }
+}
+
+// Leave a clear approach to the button from the edge of the column. This
+// padding suppresses hover reveals only. It never makes the button clickable.
+export function nearHeadButton(x: number, width: number, zoom = 1) {
+  return Math.abs(x - width / 2) <= (headButton(true).size * zoom) / 2 + 10
 }
 
 export function timelineHeads(options: Options) {
@@ -144,7 +152,6 @@ export function timelineHeads(options: Options) {
     if (!enabled) return display()
     const en = options.en()
     const zoom = options.zoom?.() ?? 1
-    // Use the first post's metadata line, just clear of the 3 DIP timer.
     up.style.top = headButton(true, zoom).inset + 'px'
     down.style.bottom = headButton(false, zoom).inset + 'px'
     for (const [el, label, key] of [

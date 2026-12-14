@@ -125,6 +125,7 @@ export const compactMedia = `
   }
   [data-deck-shrink^=strip]:not([data-deck-filter]) {
     --deck-tile:calc((100% - 12px) / 3.2);
+    container:deck-album / scroll-state;
     display:flex!important; flex-flow:row nowrap!important; align-items:start!important; justify-content:flex-start!important;
     box-sizing:border-box!important; gap:4px!important; min-width:0!important; height:auto!important; aspect-ratio:auto!important;
     overflow-x:auto!important; overflow-y:hidden!important; overscroll-behavior-x:contain;
@@ -141,14 +142,23 @@ export const compactMedia = `
     max-width:none!important; aspect-ratio:1!important; margin:0!important; padding:0!important;
     box-sizing:border-box!important; overflow:hidden!important; border-radius:6px
   }
-  [data-deck-shrink=tile] .deck-enlarge {
-    width:24px!important; height:24px!important; top:3px!important; right:3px!important
+  @container deck-album not (scroll-state(scrollable: left) or scroll-state(scrollable: right)) {
+    [data-deck-shrink=slide] { display:none!important }
+  }
+  :is([data-deck-shrink=tile],[data-deck-shrink=single]) .deck-enlarge {
+    width:24px!important; height:24px!important; top:2px!important; right:2px!important
+  }
+  :is([data-deck-shrink=tile],[data-deck-shrink=single]) .deck-enlarge svg {
+    width:16px!important; height:16px!important
   }
   [data-deck-shrink=tile] img { width:100%!important; height:100%!important; object-fit:cover!important }`
 
 const body = '[data-testid=tweetText]'
 const card = '[data-testid="card.wrapper"]'
 const thumbnail = '[data-testid^="card.layout"][data-testid$=".media"]'
+const slideLabel =
+  /^(?:(?:go to )?(?:next|prev(?:ious)?)(?: (?:slide|photo|image|item))?|scroll (?:left|right)|(?:次|前)(?:へ|の(?:スライド|画像|写真|項目)(?:へ)?)?|(?:左|右)(?:へ|に)(?:スクロール|スライド)?)$/i
+const slideId = /^(?:ScrollSnap|Carousel)[-_]?(?:button[-_]?)?(?:next|prev(?:ious)?|left|right)(?:[-_]?button)?$/i
 const otherRows = `[data-testid=User-Name],[role=group]:not(:is(${attachment},${card}) *):not(:has(${attachment}))`
 export function shrinkMedia(enabled: boolean) {
   const old = new Set(document.querySelectorAll('[data-deck-shrink]'))
@@ -187,6 +197,17 @@ export function shrinkMedia(enabled: boolean) {
         // Keep the links and their handlers. Only flatten the intermediate
         // positioning boxes that would otherwise recreate X's mosaic.
         mark(frame, boxes.length < 4 ? 'strip' + boxes.length : 'strip')
+        // X can leave its own arrows over the photo strip after compacting.
+        // Let Chromium recheck both scroll directions after resizing or zoom.
+        for (const control of frame.querySelectorAll<HTMLElement>(
+          'button,[role=button],[aria-label],[data-testid^=ScrollSnap i],[data-testid^=Carousel i]',
+        )) {
+          const label = control.getAttribute('aria-label') || control.getAttribute('title')
+          if (!slideId.test(control.dataset.testid ?? '') && !slideLabel.test(label?.trim() ?? '')) continue
+          const button = control.closest<HTMLElement>('button,[role=button]') ?? control
+          if (frame.contains(button) && !button.closest(attachment) && !button.querySelector(attachment))
+            mark(button, 'slide')
+        }
         for (const tile of boxes) {
           mark(tile, 'tile')
           for (let el = tile.parentElement; el && el !== frame; el = el.parentElement) mark(el, 'path')

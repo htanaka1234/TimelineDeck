@@ -22,7 +22,7 @@ try {
   await page.waitForSelector('.app')
   const account = { id: id(), name: 'Sample', handle: 'sample', badge: 'S', color: '#0055ff' }
   const state = register(initialState(), account)
-  state.prefs = { ...state.prefs, pinSidebar: true, pinToolbar: true, widePostText: false }
+  state.prefs = { ...state.prefs, pinSidebar: true, pinToolbar: true, widePostText: false, mediaViewer: true }
   const deck = state.decks[0]
   const home = () => makeColumn(account, 'home', { ...defaults, refreshSeconds: 0, header: false })
   deck.columns = [home(), home()]
@@ -259,6 +259,17 @@ try {
     async () => (await sizes()).join('|') === '120,60,true,false|240,120,false,false',
     'Photo frame, blur or video exclusion failed',
   )
+  const enlarge = (selector) =>
+    read(`(()=>{
+    const button=document.querySelector('${selector} .deck-enlarge')
+    if(!button)return null
+    const photo=button.parentElement.getBoundingClientRect(), icon=button.getBoundingClientRect()
+    return [Math.round(icon.top-photo.top),Math.round(photo.right-icon.right),icon.width]
+  })()`)
+  await until(
+    async () => (await enlarge('#photos')).join('|') === '2,2,24|8,8,34',
+    'Single-image controls missed their compact or original positions',
+  )
   await read('document.querySelector("#photos [data-testid=tweetPhoto]").append(document.createElement("video"))')
   await until(async () => (await sizes())[0] === '120,60,false,false', 'Video lost its scale or was blurred')
   const geometry = await read(`(()=>{
@@ -340,6 +351,36 @@ try {
       assert.deepEqual(scroll[0], [true, 0, true])
     }
   }
+  // The same three photos can fit or overflow without X replacing any DOM.
+  await read(`document.querySelector('#mosaic').innerHTML =
+    '<style>#mosaic [data-deck-shrink=tile]{flex-basis:92px!important;width:92px!important}</style>'+
+    '<div data-testid="ScrollSnap-List" style="display:flex;overflow-x:auto">'+
+    '<a><div data-testid="tweetPhoto" style="min-width:40px"><img></div></a>'.repeat(3)+'</div>'+
+    '<button aria-label="前のスライド" style="position:absolute;left:0">←</button>'+
+    '<div role="button" aria-label="Next" style="position:absolute;right:0">→</div>'+
+    '<button aria-label="More" style="position:absolute;right:0;bottom:0">…</button>'`)
+  const arrows = () =>
+    read(`[...document.querySelectorAll('#mosaic > [aria-label]')].map(el=>el.checkVisibility())`)
+  const expectSlides = async (visible) =>
+    until(
+      async () => (await arrows())[0].join() === [visible, visible, true].join(),
+      'Incorrect compact slide controls, expected visible=' + visible,
+    )
+  await expectSlides(false)
+  assert.deepEqual((await arrows())[1], [true, true, true])
+  await until(
+    async () => (await enlarge('#mosaic'))[0]?.join() === '2,2,24',
+    'Compact tile control missed its corner',
+  )
+  await read('document.querySelector("#album").style.width="240px"')
+  await expectSlides(true)
+  await read('document.querySelector("#mosaic").scrollLeft=1000')
+  await expectSlides(true)
+  await read('document.querySelector("#album").style.width="300px"')
+  await expectSlides(false)
+  console.log(
+    'Compact slide controls followed overflow on resize, preserving other actions and full-size controls',
+  )
   await read('document.querySelector("#album").remove()')
   await read('document.querySelector("#preview").parentElement.replaceChildren("plain link")')
   await until(

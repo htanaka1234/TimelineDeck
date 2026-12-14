@@ -1351,6 +1351,13 @@ small,
   width: 50%;
   margin-inline: auto;
 }
+.feed[data-shrink] .demo-enlarge {
+  top: 2px;
+  right: 2px;
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+}
 .feed[data-shrink] .text.wide + .post-picture {
   width: calc((100% + 49px) / 2);
   margin-left: calc(25% - 36.75px);

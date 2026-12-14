@@ -75,7 +75,7 @@ import { DemoDetail, DemoFeed, Lightbox, type Interact, type Post } from './demo
 import { Settings } from './settings'
 import { StorageForm } from './storage-form'
 import { overlayScrollbar } from './scrollbar'
-import { timelineHeads } from './timeline-heads'
+import { nearHeadButton, timelineHeads } from './timeline-heads'
 import { keyOf, type Panel } from './panels'
 import { applyChange, deckOptions, type Change } from './workspace'
 
@@ -1512,8 +1512,13 @@ function App({ boot }: { boot: Boot }) {
         onMouseDown={() => setFocus(c.id)}
         onPointerMove={(e) => {
           if (e.buttons || drag || e.pointerType === 'touch') return cancelReveal(c.id)
-          const y = e.clientY - e.currentTarget.getBoundingClientRect().top
-          if (y < 30 && !(e.target as Element).closest('.deck-head-up')) edge(c.id, 'title:' + e.clientX)
+          const box = e.currentTarget.getBoundingClientRect()
+          const y = e.clientY - box.top
+          const nearJump =
+            y < 30 &&
+            nearHeadButton(e.clientX - box.left, box.width) &&
+            e.currentTarget.querySelector<HTMLElement>('.deck-head-up')?.offsetWidth
+          if (y < 30 && !nearJump) edge(c.id, 'title:' + e.clientX)
           else {
             cancelReveal(c.id)
             if (titlesVisible && !(e.target as Element).closest('.col-head')) setTitlesVisible(false)

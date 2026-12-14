@@ -107,7 +107,7 @@ export async function testTimelineHeads(app, page) {
       )
       const [x, y, width, height] = pos
       assert.ok(Math.abs(x - width / 2) < 1)
-      assert.ok(direction === 'up' ? y < height / 3 : y > (height * 2) / 3)
+      assert.ok(direction === 'up' ? y >= 20 && y < height / 3 : y >= height - 28)
       if (direction === 'up') {
         assert.ok(
           await guest(
@@ -119,10 +119,15 @@ export async function testTimelineHeads(app, page) {
             const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
             wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y) })
           },
-          [timeline.url, x, y],
+          // Just outside the circle, where the title used to appear while aiming.
+          [timeline.url, x + 20, y],
         )
         await page.waitForTimeout(550)
-        assert.equal(await page.locator('.surface.show-head').count(), 0, 'Title covered the up button')
+        assert.equal(
+          await page.locator('.surface.show-head').count(),
+          0,
+          'Title covered the approach to the up button',
+        )
       }
       await app.evaluate(
         ({ webContents }, [url, x, y]) => {

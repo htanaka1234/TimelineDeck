@@ -71,7 +71,7 @@ You can narrow the window to the width of its first column plus the visible port
 
 Left-click an X page in a background deck to bring the window forward and select that column. Click again to open a post or link. The title bar, sidebar, column controls and both timeline jump buttons work on the first click.
 
-With **Always on top** off, a deck at the front of the ordinary windows accepts the first click on X even if a pinned window is above it.
+With **Always on top** off, a deck at the front of the ordinary windows accepts the first click on X even if a pinned window is above it. With it on, clicks in the active deck reach X even if another pinned app such as Task Manager stays above it.
 
 **Multiple displays.** Each deck remembers its last display and work area. When displays move or scaling changes, the deck adjusts to the same display if it is still available. If you disconnect it, the deck fits the remaining desktop.
 
@@ -180,6 +180,7 @@ Turn off **Show reposts** to hide ordinary reposts in that column. Quote posts r
 
 - **Shrink images** places compact images, videos and link previews below the post text. A single image is centered at about half the text width.
 - Multiple images share one horizontal row. With four or more, you see three and part of the next one. Use **Shift + wheel** over the images, swipe horizontally on a touchpad or drag the scrollbar below the row.
+- The slide arrows disappear when all the thumbnails fit. If the media viewer is enabled, the enlarge button appears in the upper-right corner of each thumbnail.
 - **Blur images** blurs thumbnails. Open an image to see it clearly. You can combine blur with shrinking.
 
 ### How defaults work
@@ -272,6 +273,8 @@ Each column remembers up to three previous starts as new posts arrive. Refreshin
 - Press **Ctrl + Shift + ↓** or click **⌄** at the bottom center to return to the nearest start below your current position.
 - Press **Ctrl + Shift + ↑** or click **⌃** at the top center to move to the nearest start above your current position.
 - Press **Home** to go straight to the latest start.
+
+Hovering on or just beside the upper jump button keeps the column title bar hidden. To reveal the title bar, hover near the top edge farther to the left or right.
 
 Buttons appear only in directions with a destination. Each jump is instant. History stays in memory across reloads of the same column and clears when the app releases its page or quits.
 

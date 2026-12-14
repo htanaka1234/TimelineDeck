@@ -39,7 +39,7 @@ import { Regions } from './regions'
 import { ProfilePreviews } from './account-pages'
 import { watchVisibility } from './visibility'
 import { activateOnFirstClick, watchCaption } from './windows'
-import { headButton, type Head } from './timeline-heads'
+import { headButton, nearHeadButton, type Head } from './timeline-heads'
 
 type ViewLayout = Layout & { prefs: Preferences; watched: Set<string>; busy: boolean }
 type RefreshMethod = 'capture' | 'home' | 'notice' | 'tab'
@@ -850,11 +850,13 @@ export class Views {
         // move. Only the exposed part of the timeline owns pointer movement.
         if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
         if (pane.owner?.pending.has(spec.key)) pane.nativeHover = true
-        // Keep the title bar from covering the up button while aiming at it.
-        const overJump =
-          y < 30 && pane.headButtons?.includes('u') && Math.abs(x - box.width / 2) <= 16 * wc.getZoomFactor()
-        const edge =
-          y < 30 && !overJump ? 'title:' + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
+        const top = y < 30
+        const bottom = y >= box.height - 18
+        const nearJump =
+          (top || bottom) &&
+          pane.headButtons?.includes(top ? 'u' : 'd') &&
+          nearHeadButton(x, box.width, wc.getZoomFactor())
+        const edge = nearJump ? 'body' : top ? 'title:' + Math.round(x / 4) * 4 : bottom ? 'bottom' : 'body'
         const now = Date.now()
         if (edge === previous && now - lastSent < 150) return
         previous = edge

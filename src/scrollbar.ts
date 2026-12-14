@@ -116,6 +116,7 @@ export function overlayScrollbar(
     }
   const nearEdge = (e: PointerEvent) => {
     if (e.buttons || e.pointerType === 'touch') return
+    if (horizontal && e.target instanceof Element && e.target.closest('.deck-head-down')) return
     const edge = page
       ? innerWidth
       : horizontal

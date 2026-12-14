@@ -16,6 +16,17 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
   const pos = user.func('int SetWindowPos(void *hwnd, intptr_t after, int x, int y, int w, int h, uint32_t flags)')
   const cursor = user.func('int GetCursorPos(_Out_ int32_t *point)')
   const dpi = user.func('uint32_t GetDpiForWindow(void *hwnd)')
+  // A second process can leave a topmost window above the deck without
+  // taking focus. Reproduce that with an invisible popup owned by this test.
+  const create = user.func(
+    'void *CreateWindowExW(uint32_t ex, const char16_t *cls, const char16_t *name, uint32_t style, int x, int y, int w, int h, void *parent, void *menu, void *instance, void *param)',
+  )
+  const transparent = user.func(
+    'int SetLayeredWindowAttributes(void *h, uint32_t color, uint8_t alpha, uint32_t flags)',
+  )
+  const destroy = user.func('int DestroyWindow(void *h)')
+  const previous = user.func('void *GetWindow(void *hwnd, uint32_t command)')
+  const style = user.func('uint32_t GetWindowLongW(void *hwnd, int index)')
   const [target, other] = await app
     .evaluate(({ BrowserWindow }) => {
       const w = globalThis.testDeck
@@ -57,7 +68,9 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       ),
     )
   }
+  const external = create(0x80088, 'STATIC', null, 0x80000000, 0, 0, 100, 80, null, null, null, null)
   try {
+    assert.ok(external && transparent(external, 0, 0, 2))
     top(target, true)
     aim(mid, box.y + 120)
     assert.equal(check(), 1)
@@ -65,6 +78,14 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     assert.ok(renderer, 'Missing Chromium window')
     const checkRenderer = () => Number(msg(renderer, 0x21, target, (0x201 << 16) | 1))
     assert.equal(checkRenderer(), 1)
+    assert.ok(pos(external, 0, 0, 0, 0, 0, 0x57)) // Show without activation or a z-order change
+    assert.ok(pos(target, external, 0, 0, 0, 0, 0x13))
+    assert.ok(style(external, -20) & style(target, -20) & 8, 'Both windows must be topmost')
+    assert.equal(previous(target, 3), external, 'External peer must be above the deck')
+    for (let i = 0; i < 2; i++) {
+      assert.equal(check(), 1, 'A passive topmost application blocked the active deck')
+      assert.equal(checkRenderer(), 1, 'A passive topmost application blocked an X page')
+    }
     top(other, true)
     assert.equal(check(), 2, 'Click through to a background window')
     assert.equal(checkRenderer(), 2, 'Click through to a background Chromium page')
@@ -73,17 +94,19 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     top(other, true)
     aim(mid, 20)
     assert.equal(check(), 1, 'Title bar blocked')
-    aim(mid, box.y + box.height - 31)
+    aim(mid, box.y + box.height - 28)
     assert.equal(check(), 1, 'Visible down button blocked')
-    aim(mid, box.y + 17)
+    aim(mid, box.y + 20)
     assert.equal(check(), 2, 'Click went through an invisible up button')
     aim(mid, box.y + 120)
     assert.equal(check(0x204), 1, 'Right click should still pass')
     await guest("window.scrollTo({top:160,behavior:'instant'})")
     await until(() => guest("!!document.querySelector('.deck-head-up')?.offsetWidth"), 'Missing up button')
     top(other, true)
-    aim(mid, box.y + 17)
+    aim(mid, box.y + 20)
     assert.equal(check(), 1, 'Visible up button blocked')
+    aim(mid + 20, box.y + 20)
+    assert.equal(check(), 2, 'Hover padding passed an unintended click into the page')
     aim(mid, box.y + 120)
     // An unrelated foreground app can prevent a non-activating HWND_TOP
     // from taking first place. Pinning the peer must not change the result.
@@ -93,8 +116,11 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     assert.equal(check(), normal, 'Pinned peer changed ordinary-window activation')
     top(other)
     assert.equal(check(), 2, 'Ordinary background deck passed the first click')
-    console.log('Background clicks selected the column and protected the page, controls accepted the first click')
+    console.log(
+      'Passive topmost apps allowed clicks. Background decks selected the column and protected the page.',
+    )
   } finally {
+    if (external) destroy(external)
     await app.evaluate((_, bounds) => {
       globalThis.peer.destroy()
       const w = globalThis.testDeck

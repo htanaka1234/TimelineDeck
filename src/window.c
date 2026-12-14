@@ -24,6 +24,8 @@ __declspec(dllexport) void DetachTrayIME(void) {
 // WM_MOUSEACTIVATE runs before Windows changes the z-order. Electron's
 // hookWindowMessage can observe it, but cannot return MA_ACTIVATEANDEAT.
 static BOOL behindWindow(HWND target) {
+    const HWND foreground = GetForegroundWindow();
+    if (foreground == target) return FALSE;
     const BOOL pinned = (GetWindowLongW(target, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     HWND above = target;
     // Ignore shell surfaces, transient overlays and other virtual desktops.
@@ -32,8 +34,17 @@ static BOOL behindWindow(HWND target) {
         if (!above || above == target) break;
         if (!IsWindowVisible(above) || IsIconic(above)) continue;
         LONG style = GetWindowLongW(above, GWL_EXSTYLE);
-        if (!pinned && (style & WS_EX_TOPMOST)) continue;
+        const BOOL abovePinned = (style & WS_EX_TOPMOST) != 0;
+        if (abovePinned != pinned) continue;
         if (style & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT)) continue;
+        // Task Manager can stay above an activated topmost deck. Preserve
+        // ordering between our own windows, but only guard against another
+        // pinned application while it actually has foreground focus.
+        if (pinned && above != foreground) {
+            DWORD process = 0;
+            GetWindowThreadProcessId(above, &process);
+            if (process != GetCurrentProcessId()) continue;
+        }
         RECT rect;
         if (!GetWindowRect(above, &rect) || IsRectEmpty(&rect)) continue;
         DWORD cloaked = 0;
