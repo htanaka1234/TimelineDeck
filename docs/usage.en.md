@@ -69,7 +69,9 @@ You can narrow the window to the width of its first column plus the visible port
 
 **Window controls.** Double-click a blank area of the deck’s title bar to maximize or restore the window, even with the toolbar hidden. The search field and buttons retain their usual actions.
 
-The first left click on a background window brings it forward. Click again to interact with a post or control. With **Always on top** off, a deck at the front of the ordinary windows accepts the first click even if a pinned window is above it.
+Left-click an X page in a background deck to bring the window forward and select that column. Click again to open a post or link. The title bar, sidebar, column controls and both timeline jump buttons work on the first click.
+
+With **Always on top** off, a deck at the front of the ordinary windows accepts the first click on X even if a pinned window is above it.
 
 **Multiple displays.** Each deck remembers its last display and work area. When displays move or scaling changes, the deck adjusts to the same display if it is still available. If you disconnect it, the deck fits the remaining desktop.
 
@@ -254,6 +256,12 @@ Choose **Settings → Accounts → Default snoozed topics**. Changes immediately
 Snoozes affect X’s **For you** feed and carry over to other devices using the account.
 
 While the relevant Home column is visible, TimelineDeck checks X settings in a temporary page using the same session. It renews only selected snoozes that have expired. It checks when settings change, about every 15 minutes and near expiry for snoozes it set. If a snooze expires while paused, the next check runs when the column becomes visible again. Unchecking a topic stops renewal. Its current snooze lasts until X expires it.
+
+### Preview an author’s profile
+
+Hover over the author’s picture or name on a post. In narrow columns, if X does not show its own profile card, TimelineDeck shows a compact card after about 650 ms. Move the pointer away or press **Esc** to close it.
+
+The compact card loads the author’s X profile using the column’s signed-in account. It shows the bio and following and follower counts when available. TimelineDeck reuses these results in memory for five minutes, separately for each login. You may see only the name and handle if X limits requests or the profile is unavailable.
 
 ### Return to a previous timeline start
 

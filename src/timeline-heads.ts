@@ -64,9 +64,14 @@ type Options = {
   en: () => boolean
   zoom?: () => number
   save?: (heads: Head[]) => void
-  showUp?: (visible: boolean) => void
+  buttons?: (up: boolean, down: boolean) => void
   beforeJump?: (at: number) => void
   afterJump?: () => void
+}
+
+// The native first-click check and the DOM buttons share CSS-pixel geometry.
+export function headButton(up: boolean, zoom = 1) {
+  return up ? { size: 26, inset: Math.max(4 / zoom, 4) } : { size: 30, inset: Math.max(16 / zoom, 14) }
 }
 
 export function timelineHeads(options: Options) {
@@ -88,9 +93,9 @@ export function timelineHeads(options: Options) {
     el.style.cssText =
       'display:none;position:' +
       (feed ? 'absolute' : 'fixed') +
-      ';left:50%;transform:translateX(-50%);width:30px;height:30px;padding:0;place-items:center;box-sizing:border-box;cursor:pointer;border-radius:50%;border:1px solid #c8d6df70;background:#283743d9;color:white;box-shadow:0 1px 4px #0002'
+      ';left:50%;transform:translateX(-50%);padding:0;place-items:center;box-sizing:border-box;cursor:pointer;border-radius:50%;border:1px solid #c8d6df70;background:#283743d9;color:white;box-shadow:0 1px 4px #0002'
     el.style.zIndex = feed ? '2' : '9998'
-    if (up) el.style.width = el.style.height = '26px'
+    el.style.width = el.style.height = headButton(up).size + 'px'
     const icon = document.createElement('span')
     icon.style.cssText =
       'width:9px;height:9px;box-sizing:border-box;border:solid currentColor;border-width:2px 2px 0 0;transform:translateY(' +
@@ -114,11 +119,9 @@ export function timelineHeads(options: Options) {
       [down, targets.down],
     ] as const) {
       const show = at !== undefined ? 'grid' : 'none'
-      if (el.style.display !== show) {
-        el.style.display = show
-        if (el === up) options.showUp?.(at !== undefined)
-      }
+      if (el.style.display !== show) el.style.display = show
     }
+    options.buttons?.(targets.up !== undefined, targets.down !== undefined)
   }
   function scroll(at: number) {
     options.beforeJump?.(at)
@@ -142,8 +145,8 @@ export function timelineHeads(options: Options) {
     const en = options.en()
     const zoom = options.zoom?.() ?? 1
     // Use the first post's metadata line, just clear of the 3 DIP timer.
-    up.style.top = Math.max(4 / zoom, 4) + 'px'
-    down.style.bottom = Math.max(16 / zoom, 14) + 'px'
+    up.style.top = headButton(true, zoom).inset + 'px'
+    down.style.bottom = headButton(false, zoom).inset + 'px'
     for (const [el, label, key] of [
       [up, en ? 'Newer timeline start' : '次の先頭へ', '↑'],
       [down, en ? 'Older timeline start' : '前の先頭へ', '↓'],

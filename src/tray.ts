@@ -1,16 +1,23 @@
 import { app, BaseWindow, ImageView, Menu, nativeImage, screen, systemPreferences, Tray } from 'electron'
 import path from 'node:path'
 import type { State } from './model'
+import { detachTrayIME } from './windows'
 
 export class DeckTray {
   private readonly icon = new Tray(path.join(__dirname, 'app.ico'))
   private signature = ''
+  private menu?: Menu
   constructor(
     private open: (id: string) => void,
     private settings: () => void,
     private restore: () => void,
   ) {
     this.icon.setToolTip('TimelineDeck')
+    if (process.platform === 'win32') {
+      detachTrayIME()
+      // Take the anchor before Electron gives the tray host foreground focus.
+      this.icon.on('right-click', () => this.icon.popUpContextMenu(this.menu, screen.getCursorScreenPoint()))
+    }
     this.icon.on('double-click', restore)
     app.once('will-quit', () => this.icon.destroy())
   }
@@ -21,19 +28,18 @@ export class DeckTray {
     const signature = JSON.stringify([en, decks])
     if (signature === this.signature) return
     this.signature = signature
-    this.icon.setContextMenu(
-      Menu.buildFromTemplate([
-        { label: en ? 'Restore deck windows' : 'デッキウィンドウを復元', click: this.restore },
-        { type: 'separator' },
-        ...decks.map(({ id, title }) => ({
-          label: (title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&'),
-          click: () => this.open(id),
-        })),
-        { type: 'separator' },
-        { label: en ? 'Settings' : '設定', click: this.settings },
-        { label: en ? 'Quit TimelineDeck' : 'TimelineDeck を終了', click: () => app.quit() },
-      ]),
-    )
+    this.menu = Menu.buildFromTemplate([
+      { label: en ? 'Restore deck windows' : 'デッキウィンドウを復元', click: this.restore },
+      { type: 'separator' },
+      ...decks.map(({ id, title }) => ({
+        label: (title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&'),
+        click: () => this.open(id),
+      })),
+      { type: 'separator' },
+      { label: en ? 'Settings' : '設定', click: this.settings },
+      { label: en ? 'Quit TimelineDeck' : 'TimelineDeck を終了', click: () => app.quit() },
+    ])
+    if (process.platform !== 'win32') this.icon.setContextMenu(this.menu)
   }
   target() {
     const b = this.icon.getBounds()

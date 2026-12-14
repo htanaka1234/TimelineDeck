@@ -1,8 +1,39 @@
-// Read only the public "Account based in" row of X's About this account view.
-// Profile location and "Connected via" are different fields.
 import { ipcRenderer as ipc } from 'electron'
 import { regionCode } from './filters'
 
+// A narrow column may get no native hover card. Return just the requested
+// author's visible bio and counts. Do not copy HTML or data from their posts.
+if (process.isMainFrame && location.origin === 'https://x.com' && /^\/\w{1,15}$/.test(location.pathname)) {
+  const handle = location.pathname.slice(1).toLowerCase()
+  const observer = new MutationObserver(readProfile)
+  function readProfile() {
+    const main = document.querySelector('[data-testid=primaryColumn],main')
+    if (!main) return
+    const read = (selector: string) =>
+      main.querySelector<HTMLElement>(selector)?.innerText.replace(/\s+/g, ' ').trim() ?? ''
+    const following = read('a[href="/' + handle + '/following" i]')
+    const followers = read('a[href="/' + handle + '/verified_followers" i],a[href="/' + handle + '/followers" i]')
+    if (!following || !followers) return
+    observer.disconnect()
+    ipc.send(
+      'profile-text',
+      [read('[data-testid=UserDescription]'), following + ' · ' + followers]
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, 600),
+    )
+  }
+  window.addEventListener(
+    'DOMContentLoaded',
+    () => {
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+      readProfile()
+    },
+    { once: true },
+  )
+}
+
+// The "Account based in" row is distinct from profile location and "Connected via".
 if (
   process.isMainFrame &&
   location.origin === 'https://x.com' &&

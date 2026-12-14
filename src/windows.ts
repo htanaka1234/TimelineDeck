@@ -12,17 +12,34 @@ function displayOf(bounds: Electron.Rectangle): DisplayArea {
 }
 
 // Keep the native subclass loaded until all of our HWNDs have been destroyed.
-let watchActivation: ((hwnd: bigint) => number) | undefined
-export function activateOnFirstClick(win: BrowserWindow) {
-  if (process.platform !== 'win32' || win.isDestroyed()) return
+function loadWindowHelpers() {
   const dir = app.isPackaged
     ? process.resourcesPath
     : path.join(__dirname, '../node_modules/.cache/timelinedeck', process.arch)
-  watchActivation ??= loadKoffi(app.isPackaged)
-    .load(path.join(dir, 'window.dll'))
-    .func('int WatchActivation(void *hwnd)')
-  if (!watchActivation(win.getNativeWindowHandle().readBigUInt64LE()))
-    console.warn('Could not set Windows click activation behavior')
+  const dll = loadKoffi(app.isPackaged).load(path.join(dir, 'window.dll'))
+  return {
+    watch: dll.func('unsigned int WatchActivation(void *hwnd)'),
+    consume: dll.func('void ConsumeActivation(void *hwnd)'),
+    detachTrayIME: dll.func('void DetachTrayIME(void)'),
+  }
+}
+let native: ReturnType<typeof loadWindowHelpers> | undefined
+export function detachTrayIME() {
+  if (process.platform !== 'win32') return
+  native ??= loadWindowHelpers()
+  native.detachTrayIME()
+}
+
+export function activateOnFirstClick(win: BrowserWindow, pageClick?: (x: number, y: number) => boolean) {
+  if (process.platform !== 'win32' || win.isDestroyed()) return
+  native ??= loadWindowHelpers()
+  const hwnd = win.getNativeWindowHandle().readBigUInt64LE()
+  const message = native.watch(hwnd)
+  if (!message) return console.warn('Could not set Windows click activation behavior')
+  if (pageClick)
+    win.hookWindowMessage(message, (x, y) => {
+      if (!win.isDestroyed() && pageClick(x.readInt32LE(), y.readInt32LE())) native!.consume(hwnd)
+    })
 }
 
 // Keep the open set separate from the deck definitions. Closing a window

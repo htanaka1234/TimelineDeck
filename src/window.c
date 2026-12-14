@@ -2,6 +2,24 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <imm.h>
+
+// Electron activates its hidden notification host before showing a menu.
+// Never change the shared input context or disable text input on deck windows.
+static BOOL CALLBACK findTray(HWND hwnd, LPARAM unused) {
+    (void)unused;
+    WCHAR name[80];
+    if (GetClassNameW(hwnd, name, ARRAYSIZE(name)) &&
+        !lstrcmpW(name, L"Electron_NotifyIconHostWindow")) {
+        ImmAssociateContext(hwnd, NULL);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+__declspec(dllexport) void DetachTrayIME(void) {
+    EnumThreadWindows(GetCurrentThreadId(), findTray, 0);
+}
 
 // WM_MOUSEACTIVATE runs before Windows changes the z-order. Electron's
 // hookWindowMessage can observe it, but cannot return MA_ACTIVATEANDEAT.
@@ -23,6 +41,7 @@ static BOOL behindWindow(HWND target) {
         WCHAR name[80];
         if (GetClassNameW(above, name, ARRAYSIZE(name)) &&
             (!lstrcmpW(name, L"Shell_TrayWnd") || !lstrcmpW(name, L"Shell_SecondaryTrayWnd") ||
+             ((style & WS_EX_TOOLWINDOW) && !lstrcmpW(name, L"XamlExplorerHostIslandWindow")) ||
              !lstrcmpW(name, L"Progman") || !lstrcmpW(name, L"WorkerW") || !lstrcmpW(name, L"#32768"))) continue;
         return TRUE;
     }
@@ -31,14 +50,32 @@ static BOOL behindWindow(HWND target) {
 
 static BOOL CALLBACK watchChild(HWND child, LPARAM unused);
 
+static UINT query;
+static const WCHAR consume[] = L"TimelineDeck.ConsumeActivation";
+
+// Ask the deck synchronously so only the currently exposed page is protected.
+// No view pointers or copies of the layout are retained by the native window.
+__declspec(dllexport) void ConsumeActivation(HWND root) {
+    SetPropW(root, consume, (HANDLE)1);
+}
+
+static BOOL pageClick(HWND root) {
+    POINT pt;
+    if (!GetCursorPos(&pt) || !ScreenToClient(root, &pt)) return FALSE;
+    const UINT dpi = GetDpiForWindow(root);
+    if (!dpi) return FALSE;
+    SendMessageW(root, query, MulDiv(pt.x, 96, dpi), MulDiv(pt.y, 96, dpi));
+    return RemovePropW(root, consume) != NULL;
+}
+
 static LRESULT CALLBACK activation(HWND hwnd, UINT message, WPARAM w, LPARAM l,
                                    UINT_PTR id, DWORD_PTR data) {
     (void)data;
     if (message == WM_MOUSEACTIVATE) {
         UINT button = HIWORD(l);
-        if ((button == WM_LBUTTONDOWN || button == WM_LBUTTONDBLCLK ||
-             button == WM_NCLBUTTONDOWN || button == WM_NCLBUTTONDBLCLK) &&
-            behindWindow(GetAncestor(hwnd, GA_ROOT)))
+        HWND root = GetAncestor(hwnd, GA_ROOT);
+        if ((button == WM_LBUTTONDOWN || button == WM_LBUTTONDBLCLK) &&
+            LOWORD(l) == HTCLIENT && behindWindow(root) && pageClick(root))
             return MA_ACTIVATEANDEAT;
     }
     if (message == WM_PARENTNOTIFY && LOWORD(w) == WM_CREATE) watchChild((HWND)l, 0);
@@ -55,8 +92,9 @@ static BOOL CALLBACK watchChild(HWND child, LPARAM unused) {
     return TRUE;
 }
 
-__declspec(dllexport) BOOL WatchActivation(HWND hwnd) {
-    if (!SetWindowSubclass(hwnd, activation, 1, 0)) return FALSE;
+__declspec(dllexport) UINT WatchActivation(HWND hwnd) {
+    if (!query) query = RegisterWindowMessageW(L"TimelineDeck.QueryPageClick");
+    if (!query || !SetWindowSubclass(hwnd, activation, 1, 0)) return 0;
     EnumChildWindows(hwnd, watchChild, 0);
-    return TRUE;
+    return query;
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { defaults, initialState, id, makeColumn, register } from '../src/model.ts'
+import { checkActivation } from './activation.mjs'
 import { until } from './windows.mjs'
 
 // Use real WebContentsViews. The fixture replaces its entire DOM as X can
@@ -133,6 +134,7 @@ export async function testTimelineHeads(app, page) {
       )
       await until(async () => (await guest('scrollY')) === expected, 'Head button did not jump ' + direction)
     }
+    if (process.platform === 'win32') await checkActivation(app, page, timeline, sibling, guest)
     console.log('Three previous starts, instant Home, centered buttons, reflow and page swaps passed')
   } finally {
     await app.evaluate(() => globalThis.stopWatchingHeads())

@@ -10,6 +10,44 @@ const executablePath = process.argv.includes('--packaged')
   : undefined
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const dir = await mkdtemp(path.resolve('.test-windows-'))
+
+// Notify only this test process's own tray host. No desktop input or menu
+// is generated. Electron 45 uses WM_APP+1, with 3 as its first icon ID.
+async function testTrayClick(app) {
+  const detached = await app.evaluate(({ app, Tray }) => {
+    const k = process.mainModule.require(
+      app.isPackaged ? process.resourcesPath + '/koffi.node' : app.getAppPath() + '/node_modules/koffi',
+    )
+    const user = k.load('user32.dll')
+    const find = user.func('void *FindWindowExW(void *parent, void *after, const char16_t *cls, void *text)')
+    const pid = user.func('uint32_t GetWindowThreadProcessId(void *h, _Out_ uint32_t *pid)')
+    const send = user.func('intptr_t SendMessageW(void *hwnd, uint32_t msg, uintptr_t wParam, intptr_t lParam)')
+    let hwnd = null
+    const ids = [0]
+    do {
+      hwnd = find(null, hwnd, 'Electron_NotifyIconHostWindow', null)
+      if (!hwnd) throw Error('Test tray host not found')
+      pid(hwnd, ids)
+    } while (ids[0] !== process.pid)
+    Tray.prototype.popUpContextMenu = function (menu, position) {
+      globalThis.deckTray = this
+      globalThis.trayMenu = menu
+      globalThis.trayPoint = position
+    }
+    send(hwnd, 0x8001, 3, 0x204)
+    const imm = k.load('imm32.dll')
+    const context = imm.func('void *ImmGetContext(void *hwnd)')(hwnd)
+    if (context) imm.func('int ImmReleaseContext(void *hwnd, void *imc)')(hwnd, context)
+    return !context
+  })
+  assert.ok(detached, 'Tray host still has an input context')
+  await until(
+    () =>
+      app.evaluate(() => Number.isInteger(globalThis.trayPoint?.x) && Number.isInteger(globalThis.trayPoint?.y)),
+    'No menu anchor for tray right click',
+  )
+}
+
 const file = path.join(dir, 'deck.json')
 console.log('Profile:', dir)
 const state = initialState()
@@ -447,6 +485,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
   try {
     // Inspect and invoke real Electron menu items, without OS-level mouse automation.
     await app.evaluate(({ Tray }) => {
+      if (process.platform === 'win32') return
       const install = Tray.prototype.setContextMenu
       Tray.prototype.setContextMenu = function (menu) {
         globalThis.deckTray = this
@@ -456,6 +495,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     })
     const clickTray = (label) =>
       app.evaluate((_, label) => {
+        if (process.platform === 'win32') globalThis.deckTray.emit('right-click')
         if (!label) globalThis.deckTray.emit('double-click')
         else globalThis.trayMenu.items.find((i) => i.label === label).click()
       }, label)
@@ -488,6 +528,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await button(setup, '仕事 を上へ移動').click()
     await until(async () => (await boot(page)).state.decks[0].id === b.id, 'Deck order not updated')
     assert.equal((await boot(page)).state.active, a.id)
+    if (process.platform === 'win32') await testTrayClick(app)
     assert.deepEqual(await app.evaluate(() => globalThis.trayMenu.items.map((i) => i.label).slice(2, 5)), [
       '仕事',
       '日常',

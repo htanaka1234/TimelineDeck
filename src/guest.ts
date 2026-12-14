@@ -28,6 +28,7 @@ import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
 import { matchWords } from './words'
 import { homeTab } from './home-tabs'
 import { layoutPostText } from './post-layout'
+import { profileCard, profileStyles } from './profile-card'
 import { showResizeGrip } from './column-resize'
 import { acknowledgeNotifications, firstNotification, notificationBadge } from './notifications'
 
@@ -290,6 +291,7 @@ function listName() {
 let activeList: string | undefined
 let scrollbar: ReturnType<typeof overlayScrollbar> | undefined
 let heads: ReturnType<typeof timelineHeads> | undefined
+let preview: ReturnType<typeof profileCard> | undefined
 let savedHeads: Head[] | undefined
 const notificationsPage = () => /^\/notifications(?:\/mentions)?\/?$/.test(location.pathname)
 // Establish a separate baseline in every document, including after
@@ -458,6 +460,20 @@ function applyDisplay() {
   if (!config || !document.head) return
   const { display, mode, prefs } = config
   const column = mode === 'column'
+  if (column && !preview)
+    preview = profileCard(
+      () =>
+        !!config?.visible &&
+        !config.staging &&
+        !config.initial &&
+        !config.paused &&
+        !config.expanded &&
+        !menuOpen &&
+        !document.fullscreenElement &&
+        !get('[role=dialog]'),
+      (handle) => send('profile-preview', handle.toLowerCase()),
+    )
+  preview?.update()
   showResizeGrip(column && !!config.resizeLeft && !config.expanded && !config.staging, (value) =>
     send('resize-column', value),
   )
@@ -478,7 +494,7 @@ function applyDisplay() {
       en: () => !!config?.en,
       zoom: () => (config?.prefs.pageZoom ?? 100) / 100,
       save: (items) => send('heads', JSON.stringify(items)),
-      showUp: (visible) => send('head-up', visible ? '1' : '0'),
+      buttons: (up, down) => changed('head-buttons', (up ? 'u' : '') + (down ? 'd' : '')),
       beforeJump: prepareJump,
       afterJump: () => rememberPost(),
     })
@@ -491,6 +507,7 @@ function applyDisplay() {
   } else if (column) markHomeHeader()
   // Remove only our own hiding rules when a switch is on. X owns its responsive layout.
   const css = [
+    column ? profileStyles : '',
     `[data-deck-filter=hide]{display:none!important}
     [data-deck-filter=pending]{overflow:hidden!important;height:36px!important;display:block!important;text-align:center}
     [data-deck-filter=pending]>*{display:none!important}
@@ -677,6 +694,7 @@ function scan() {
     changed('auth-options', (prompt ? 'prompt,' : '') + [...methods.keys()].join(','))
   }
   if (mode !== 'column') return
+  preview?.update()
   heads?.refresh()
   if (config.watchNotifications) observeUnread()
   if (!config.display.header && kindOf(location.href) === 'home') markHomeHeader()
@@ -1289,6 +1307,7 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     if (heads) heads.restore(items)
     else savedHeads = items
   })
+  ipc.on('profile-preview', (_, name: string, text: string) => preview?.fill(name, text))
   ipc.on('author-regions', (_, results: Record<string, string>) => {
     receiveRegions(results)
     scheduleTextLayout()
@@ -1341,6 +1360,11 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
       if (!e.isTrusted) return
       const editingText = editing()
       const key = keyAction(e, editingText)
+      if (key === 'escape' && preview?.close()) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        return
+      }
       if (key !== 'olderHead' && ['ArrowDown', 'PageDown', 'End', ' '].includes(e.key) && !editingText) readOlder()
       if (!key || (key === 'submit' && config?.mode !== 'compose')) return
       if (key === 'escape' && document.fullscreenElement) return

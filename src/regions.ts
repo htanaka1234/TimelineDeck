@@ -1,5 +1,5 @@
-import { WebContentsView, type WebContents } from 'electron'
-import path from 'node:path'
+import type { WebContentsView, WebContents } from 'electron'
+import { accountPage, accountRetryAt } from './account-pages'
 import { isHandle } from './model'
 import { filterNames } from './filters'
 
@@ -44,10 +44,8 @@ export class Regions {
   response(id: number | undefined, status: number, headers?: Record<string, string[]>) {
     const current = this.visit
     if (!current || current.view.webContents.id !== id) return
-    const header = (name: string) => Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === name)?.[1][0]
-    if (status !== 429 && header('x-rate-limit-remaining') !== '0') return
-    const until = Number(header('x-rate-limit-reset')) * 1000
-    this.cooldown.set(current.profile, until > Date.now() ? until : Date.now() + 15 * 60000)
+    const until = accountRetryAt(status, headers)
+    if (until) this.cooldown.set(current.profile, until)
   }
 
   private schedule() {
@@ -81,36 +79,13 @@ export class Regions {
   }
 
   private start(source: WebContents, profile: string, handle: string) {
-    const view = new WebContentsView({
-      webPreferences: {
-        session: source.session,
-        contextIsolation: true,
-        sandbox: true,
-        nodeIntegration: false,
-        preload: path.join(__dirname, 'about.cjs'),
-      },
+    let code = 'unknown'
+    const view = accountPage(source, 'https://x.com/' + handle + '/about', 'account-region', (value) => {
+      if (filterNames('regions', true).has(value)) code = value
     })
-    view.setBounds({ x: 0, y: 0, width: 800, height: 600 })
     this.visit = { profile, handle, view }
     this.next = Date.now() + 2000
-    const wc = view.webContents
-    const url = 'https://x.com/' + handle + '/about'
-    const timeout = setTimeout(() => wc.close(), 12000)
-    let code = 'unknown'
-    wc.setAudioMuted(true)
-    wc.setWindowOpenHandler(() => ({ action: 'deny' }))
-    wc.on('will-navigate', (e) => e.preventDefault())
-    wc.on('will-redirect', (e, destination) => {
-      if (destination.toLowerCase() !== url) e.preventDefault()
-    })
-    wc.on('ipc-message', (event, channel, value) => {
-      if (channel !== 'account-region' || event.senderFrame !== wc.mainFrame || wc.getURL().toLowerCase() !== url)
-        return
-      if (filterNames('regions', true).has(value)) code = value
-      wc.close()
-    })
-    wc.once('destroyed', () => {
-      clearTimeout(timeout)
+    view.webContents.once('destroyed', () => {
       this.visit = undefined
       let used = false
       for (const [target, watch] of this.watches) {
@@ -125,9 +100,6 @@ export class Regions {
         this.results.set(key, { code, expires: Date.now() + (code === 'unknown' ? 15 : 360) * 60000 })
       }
       this.schedule()
-    })
-    void wc.loadURL(url).catch(() => {
-      if (!wc.isDestroyed()) wc.close()
     })
   }
 }

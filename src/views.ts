@@ -36,9 +36,10 @@ import { defaultOperation, RateLimits, RefreshClock, timelineOperation, type Ref
 import { Extensions } from './extensions'
 import { Snoozes } from './snooze-scheduler'
 import { Regions } from './regions'
+import { ProfilePreviews } from './account-pages'
 import { watchVisibility } from './visibility'
 import { activateOnFirstClick, watchCaption } from './windows'
-import type { Head } from './timeline-heads'
+import { headButton, type Head } from './timeline-heads'
 
 type ViewLayout = Layout & { prefs: Preferences; watched: Set<string>; busy: boolean }
 type RefreshMethod = 'capture' | 'home' | 'notice' | 'tab'
@@ -46,7 +47,7 @@ type Pane = {
   owner?: Views
   list?: { id: string; name: string }
   heads?: Head[]
-  headUp?: boolean
+  headButtons?: string
   spec: Mount
   host: View
   view: WebContentsView
@@ -101,6 +102,7 @@ export function isSystemIdle(minutes: number) {
 export class ViewSessions {
   readonly limits = new RateLimits()
   readonly regions = new Regions()
+  readonly previews = new ProfilePreviews()
   readonly snoozes = new Snoozes((profile) => this.sessionFor(profile))
   readonly owners = new Map<number, Pane>()
   private parked = new Map<
@@ -236,6 +238,7 @@ export class ViewSessions {
       ses.webRequest.onBeforeRedirect(filter, finish)
       ses.webRequest.onResponseStarted(filter, (details) => {
         this.regions.response(details.webContentsId, details.statusCode, details.responseHeaders)
+        this.previews.response(details.webContentsId, details.statusCode, details.responseHeaders)
         const operation = finish(details)
         if (
           !operation ||
@@ -303,6 +306,7 @@ export class ViewSessions {
     this.limits.forget(id)
     this.limitsChanged()
     this.regions.forget(id)
+    this.previews.forget(id)
     const ses = this.sessionFor(id)
     await ses.clearData()
     await ses.clearCache()
@@ -330,6 +334,8 @@ export class Views {
       this.clear()
     })
     if (!isDeck) return
+    activateOnFirstClick(win, (x, y) => this.pageClick(x, y))
+    win.webContents.on('dom-ready', () => activateOnFirstClick(win))
     // OS idle time includes input outside this app. The synthetic wheel
     // events we send to individual columns must not count as user activity.
     const idleTimer = setInterval(() => {
@@ -356,6 +362,36 @@ export class Views {
       },
       test,
     )
+  }
+  private pageClick(x: number, y: number) {
+    for (const pane of this.panes.values()) {
+      const { spec, host, view } = pane
+      if (spec.mode !== 'column' || !spec.box || !host.getVisible()) continue
+      const clip = host.getBounds()
+      if (x < clip.x || x >= clip.x + clip.width || y < clip.y || y >= clip.y + clip.height) continue
+      const wc = view.webContents
+      if (wc.isDestroyed()) return false
+      if (pane.headButtons && !pane.viewer && !spec.expanded) {
+        const box = spec.box
+        const zoom = wc.getZoomFactor()
+        const dx = (x - box.x - box.width / 2) / zoom
+        for (const key of pane.headButtons) {
+          const up = key === 'u'
+          const { size, inset } = headButton(up, zoom)
+          const edge = up ? y - box.y : box.y + box.height - y
+          if (Math.hypot(dx, edge / zoom - inset - size / 2) < size / 2) return false
+        }
+      }
+      // Let Windows finish activation before restoring keyboard focus. Never
+      // replay the click into X, even if the page changes under the pointer.
+      setImmediate(() => {
+        if (pane.owner !== this || wc.isDestroyed() || !host.getVisible()) return
+        wc.focus()
+        this.report(pane, 'focus')
+      })
+      return true
+    }
+    return false
   }
   guest(e: Electron.IpcMainEvent, type: string, value: string | PostMenuTarget) {
     const pane = this.sessions.owners.get(e.sender.id)
@@ -391,6 +427,20 @@ export class Views {
       return
     }
     if (typeof value !== 'string' || value.length > 8192) return
+    if (type === 'profile-preview' && pane.spec.mode === 'column') {
+      this.sessions.previews.cancel(e.sender)
+      if (
+        value &&
+        pane.host.getVisible() &&
+        !this.updatesPaused &&
+        !pane.viewer &&
+        !pane.spec.expanded &&
+        !pane.refresh &&
+        !pane.initial
+      )
+        this.sessions.previews.show(e.sender, pane.spec.profile, value)
+      return
+    }
     if (
       type === 'resize-column' &&
       pane.spec.resizeLeft &&
@@ -402,7 +452,7 @@ export class Views {
     else if (type === 'snooze-change' && pane.spec.snoozedTopics?.length)
       this.sessions.snoozes.recheck(pane.spec.profile)
     else if (type === 'refresh-tick') this.refreshTick(pane, value)
-    else if (type === 'head-up') pane.headUp = value === '1'
+    else if (type === 'head-buttons' && /^u?d?$/.test(value)) pane.headButtons = value
     else if (type === 'heads' && pane.spec.mode === 'column') {
       try {
         const rows = JSON.parse(value)
@@ -801,7 +851,8 @@ export class Views {
         if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
         if (pane.owner?.pending.has(spec.key)) pane.nativeHover = true
         // Keep the title bar from covering the up button while aiming at it.
-        const overJump = y < 30 && pane.headUp && Math.abs(x - box.width / 2) <= 16 * wc.getZoomFactor()
+        const overJump =
+          y < 30 && pane.headButtons?.includes('u') && Math.abs(x - box.width / 2) <= 16 * wc.getZoomFactor()
         const edge =
           y < 30 && !overJump ? 'title:' + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
         const now = Date.now()
@@ -823,7 +874,8 @@ export class Views {
         else pane.owner?.uncover(pane)
       }
       if (main && !inPlace) {
-        pane.headUp = false
+        pane.owner?.sessions.previews.cancel(wc)
+        pane.headButtons = ''
         if (pane.viewer) pane.owner?.report(pane, 'expand', '0')
         pane.viewer = false
         pane.rendered = false
@@ -860,7 +912,7 @@ export class Views {
       if (main) location()
     })
     wc.on('dom-ready', () => {
-      if (pane.owner) activateOnFirstClick(pane.owner.win)
+      if (pane.owner && spec.mode === 'column') activateOnFirstClick(pane.owner.win)
       if (!isXPage(wc.getURL())) return
       pane.ready = true
       pane.failed = false
@@ -1172,6 +1224,8 @@ export class Views {
         p.clock.pause()
       const { box, ...spec } = p.spec
       const lookupRegions = this.canLookupRegions(p)
+      if (this.updatesPaused || !p.host.getVisible() || p.viewer || spec.expanded)
+        this.sessions.previews.cancel(p.view.webContents)
       if (!lookupRegions) this.sessions.regions.unwatch(p.view.webContents)
       const selected =
         spec.mode === 'column' && spec.display.wordIds?.length ? new Set(spec.display.wordIds) : undefined
@@ -1301,6 +1355,7 @@ export class Views {
     this.dispose(p)
   }
   private detach(p: Pane) {
+    this.sessions.previews.cancel(p.view.webContents)
     this.sessions.regions.unwatch(p.view.webContents)
     clearTimeout(p.initialTimer)
     p.initialTimer = undefined
