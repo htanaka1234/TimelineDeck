@@ -1,5 +1,7 @@
 # 更新と設定の復元
 
+**日本語** · [English](maintenance.en.md)
+
 [初めてのインストール](../README.md) · [使い方](usage.md)
 
 ## インストーラー版と ZIP 版

@@ -1,5 +1,7 @@
 # TimelineDeck の開発
 
+**日本語** · [English](development.en.md)
+
 [インストール](../README.md) · [更新と設定の復元](maintenance.md)
 
 ## ソースから起動する

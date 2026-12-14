@@ -964,6 +964,12 @@ export function Settings({
                 'Read timelines from the official X website side by side. A simple layout leaves more room for posts. Organize columns into decks and manage several decks in separate windows. Choose a primary account for each deck and mix timelines from different accounts in the same window.',
               )}
             </p>
+            <p>
+              {t(
+                '正規表現で指定する禁止・許可ワードと、投稿者の国・地域、ポストの言語を組み合わせて、カラムごとに表示を絞り込めます。Xのレート制限に合わせて更新間隔を自動調整し、手動操作用に残す割合も指定できます。',
+                'Filter each column by author region, post language, and regular expressions that hide or allow posts. TimelineDeck adjusts refresh intervals to match X’s rate limits. You can reserve a percentage of each limit for manual use.',
+              )}
+            </p>
             <p className="hint">
               {t(
                 '本アプリはX Corp.が提供・公認する製品ではありません。',

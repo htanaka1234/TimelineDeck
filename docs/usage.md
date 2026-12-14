@@ -1,5 +1,7 @@
 # TimelineDeck の使い方
 
+**日本語** · [English](usage.en.md)
+
 [インストール](../README.md) · [更新と設定の復元](maintenance.md)
 
 ## 初回のログイン
