@@ -46,6 +46,20 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
   // Query WM_MOUSEACTIVATE directly on our own HWNDs. No system mouse or
   // keyboard input is generated. 1 = MA_ACTIVATE, 2 = MA_ACTIVATEANDEAT.
   const check = (button = 0x201, hit = 1) => Number(msg(target, 0x21, target, (button << 16) | hit))
+  const outline = async (expected) => {
+    await until(
+      () =>
+        page
+          .locator('.column.active')
+          .evaluate(
+            (el, expected) =>
+              (getComputedStyle(el, '::before').boxShadow !== 'none') === expected &&
+              parseFloat(getComputedStyle(el).getPropertyValue('--active-edge')) > 0 === expected,
+            expected,
+          ),
+      'Tile outline did not follow the first-click guard',
+    )
+  }
   const top = (h, pin = false) => {
     const flags = 0x1 | 0x2 | 0x10 | 0x40 // Show without activating, moving or resizing
     if (!pin) pos(h, -2, 0, 0, 0, 0, flags)
@@ -86,11 +100,17 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       assert.equal(check(), 1, 'A passive topmost application blocked the active deck')
       assert.equal(checkRenderer(), 1, 'A passive topmost application blocked an X page')
     }
+    await outline(true)
     top(other, true)
+    await outline(false)
     assert.equal(check(), 2, 'Click through to a background window')
     assert.equal(checkRenderer(), 2, 'Click through to a background Chromium page')
     assert.equal(check(0xa1, 2), 1, 'Background caption lost the first click')
     await page.waitForSelector('#col-' + timeline.id + '.active', { timeout: 4000 })
+    await outline(false)
+    top(target, true)
+    await outline(true)
+    assert.equal(await page.locator('.column.active').getAttribute('id'), 'col-' + timeline.id)
     top(other, true)
     aim(mid, 20)
     assert.equal(check(), 1, 'Title bar blocked')
@@ -116,6 +136,8 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     assert.equal(check(), normal, 'Pinned peer changed ordinary-window activation')
     top(other)
     assert.equal(check(), 2, 'Ordinary background deck passed the first click')
+    await outline(false)
+    console.log('Only decks accepting page clicks highlighted the selected tile')
     console.log(
       'Passive topmost apps allowed clicks. Background decks selected the column and protected the page.',
     )

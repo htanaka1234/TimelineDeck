@@ -363,6 +363,7 @@ function App({ boot }: { boot: Boot }) {
   const [sizing, setSizing] = useState<{ id: string; width: number }>()
   const [insertion, setInsertion] = useState<Drop | null>(null)
   const [numbers, setNumbers] = useState(false)
+  const [guarded, setGuarded] = useState(false)
   const [resized, setResized] = useState<Column[]>()
   const [grab, setGrab] = useState<{
     key: string
@@ -981,6 +982,7 @@ function App({ boot }: { boot: Boot }) {
     const target = panel && keyOf(panel) === key ? panel : undefined
     if (target?.mode === 'search' && who && target.profile !== who) return
     if (type === 'tile-numbers') return setNumbers(value === '1')
+    if (type === 'guarded') return setGuarded(value === '1')
     if (type === 'reveal-column') {
       if (expanded) command(expanded, 'escape')
       setExpanded('')
@@ -2170,7 +2172,7 @@ function App({ boot }: { boot: Boot }) {
                           className="rail-target"
                           title={title(c)}
                           aria-label={title(c)}
-                          aria-current={selected ? 'page' : undefined}
+                          aria-current={selected && !guarded ? 'page' : undefined}
                           onClick={(e) => {
                             if (e.detail && dragged.current) return
                             if (away) command(c.id, 'base')
@@ -2255,6 +2257,7 @@ function App({ boot }: { boot: Boot }) {
         </div>
         <main
           ref={surface}
+          data-guarded={guarded || undefined}
           data-wide-posts={prefs.widePostText || undefined}
           className={drag ? 'surface reordering' : titlesVisible ? 'surface show-head' : 'surface'}
           onPointerLeave={(e) => {

@@ -50,7 +50,8 @@ __declspec(dllexport) void DetachTrayIME(void) {
 
 // WM_MOUSEACTIVATE runs before Windows changes the z-order. Electron's
 // hookWindowMessage can observe it, but cannot return MA_ACTIVATEANDEAT.
-static BOOL behindWindow(HWND target) {
+__declspec(dllexport) BOOL BehindWindow(HWND target) {
+    if (!IsWindowVisible(target) || IsIconic(target)) return FALSE;
     const HWND foreground = GetForegroundWindow();
     if (foreground == target) return FALSE;
     const BOOL pinned = (GetWindowLongW(target, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
@@ -113,7 +114,7 @@ static LRESULT CALLBACK activation(HWND hwnd, UINT message, WPARAM w, LPARAM l,
         UINT button = HIWORD(l);
         HWND root = GetAncestor(hwnd, GA_ROOT);
         if ((button == WM_LBUTTONDOWN || button == WM_LBUTTONDBLCLK) &&
-            LOWORD(l) == HTCLIENT && behindWindow(root) && pageClick(root))
+            LOWORD(l) == HTCLIENT && BehindWindow(root) && pageClick(root))
             return MA_ACTIVATEANDEAT;
     }
     if (message == WM_PARENTNOTIFY && LOWORD(w) == WM_CREATE) watchChild((HWND)l, 0);

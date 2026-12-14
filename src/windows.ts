@@ -21,6 +21,7 @@ function loadWindowHelpers() {
     beginMove: dll.func('void BeginCaptionMove(void *hwnd, uint32_t width, uint32_t height)'),
     endMove: dll.func('void EndCaptionMove(void *hwnd)'),
     watch: dll.func('unsigned int WatchActivation(void *hwnd)'),
+    behind: dll.func('int BehindWindow(void *hwnd)'),
     consume: dll.func('void ConsumeActivation(void *hwnd)'),
     detachTrayIME: dll.func('void DetachTrayIME(void)'),
   }
@@ -30,6 +31,13 @@ export function detachTrayIME() {
   if (process.platform !== 'win32') return
   native ??= loadWindowHelpers()
   native.detachTrayIME()
+}
+
+// Use the exact WM_MOUSEACTIVATE rule, including the separate topmost layer.
+export function guardsPageClicks(win: BrowserWindow) {
+  if (process.platform !== 'win32') return win.isVisible() && !win.isFocused()
+  native ??= loadWindowHelpers()
+  return !!native.behind(win.getNativeWindowHandle().readBigUInt64LE())
 }
 
 export function activateOnFirstClick(win: BrowserWindow, pageClick?: (x: number, y: number) => boolean) {

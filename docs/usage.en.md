@@ -69,6 +69,8 @@ You can narrow the window to the width of its first column plus the visible port
 
 **Window controls.** Double-click a blank area of the deck’s title bar to maximize or restore the window, even with the toolbar hidden. The search field and buttons retain their usual actions.
 
+While a deck blocks the first click on an X page, it keeps the selected tile but hides its outline and sidebar highlight. Both return when the deck accepts page clicks again.
+
 Left-click an X page in a background deck to bring the window forward and select that tile. Click again to open a post or link. The title bar, sidebar, tile controls and both timeline jump buttons work on the first click.
 
 With **Always on top** off, a deck at the front of the ordinary windows accepts the first click on X even if a pinned window is above it. With it on, clicks in the active deck reach X even if another pinned app such as Task Manager stays above it.

@@ -1025,15 +1025,15 @@ kbd {
 }
 /* Clip the native host without resizing X. At fractional display scales the
    host and its neighbor can each cover part of a one-pixel outline. */
-.column.active:not(.expanded, .drag-source) {
+.surface:not([data-guarded]) .column.active:not(.expanded, .drag-source) {
   --active-edge: 1px;
 }
-.surface[data-fractional-scale] .column.active:not(.expanded, .drag-source):has(> .web) {
+.surface[data-fractional-scale]:not([data-guarded]) .column.active:not(.expanded, .drag-source):has(> .web) {
   /* The extra half pixel rounds the clip inward even at the window edge. */
   --active-edge: 2.5px;
   --edge-tint: 46%;
 }
-.column.active:not(.expanded, .drag-source)::before {
+.surface:not([data-guarded]) .column.active:not(.expanded, .drag-source)::before {
   content: '';
   position: absolute;
   inset: 0;

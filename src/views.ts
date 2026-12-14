@@ -38,7 +38,7 @@ import { Snoozes } from './snooze-scheduler'
 import { Regions } from './regions'
 import { ProfilePreviews } from './account-pages'
 import { watchVisibility } from './visibility'
-import { activateOnFirstClick, watchCaption } from './windows'
+import { activateOnFirstClick, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from './timeline-heads'
 
 type ViewLayout = Layout & { prefs: Preferences; watched: Set<string>; busy: boolean }
@@ -320,6 +320,7 @@ export class Views {
   private sequence = 0
   private paused = false
   private idle = false
+  private guarded: boolean | undefined = false
 
   constructor(
     private win: BrowserWindow,
@@ -340,10 +341,23 @@ export class Views {
         win.webContents.send('signal', { type: 'tile-numbers', key: '', value: '0' } satisfies Signal)
     })
     activateOnFirstClick(win, (x, y) => this.pageClick(x, y))
-    win.webContents.on('dom-ready', () => activateOnFirstClick(win))
+    win.webContents.on('dom-ready', () => {
+      this.guarded = undefined
+      activateOnFirstClick(win)
+    })
+    // Let Windows finish changing the z-order before checking it.
+    const check = () => setImmediate(() => this.updateActivation())
+    win
+      .on('focus', check)
+      .on('blur', check)
+      .on('show', check)
+      .on('restore', check)
+      .on('always-on-top-changed', check)
     // OS idle time includes input outside this app. The synthetic wheel
     // events we send to individual columns must not count as user activity.
     const idleTimer = setInterval(() => {
+      // A peer can change its z-order without activating either window.
+      this.updateActivation()
       this.checkIdle()
       // Suspended/covered guests do not send renderer ticks. Advance only
       // their paused clocks, without asking X for data or waking the page.
@@ -367,6 +381,13 @@ export class Views {
       },
       test,
     )
+  }
+  private updateActivation() {
+    if (this.win.isDestroyed() || this.win.webContents.isDestroyed()) return
+    const guarded = guardsPageClicks(this.win)
+    if (guarded === this.guarded) return
+    this.guarded = guarded
+    this.win.webContents.send('signal', { key: '', type: 'guarded', value: guarded ? '1' : '0' } satisfies Signal)
   }
   private pageClick(x: number, y: number) {
     for (const pane of this.panes.values()) {
@@ -1298,6 +1319,7 @@ export class Views {
     p.host.setVisible(this.panes.get(p.spec.key) === p)
   }
   async sync(data: ViewLayout) {
+    if (this.guarded === undefined) this.updateActivation()
     const ticket = ++this.sequence
     const idleChanged = this.layout?.prefs.idleMinutes !== data.prefs.idleMinutes
     this.layout = data
