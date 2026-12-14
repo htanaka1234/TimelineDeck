@@ -214,7 +214,7 @@ async function launch() {
     })
   nativeTheme.on('updated', () => desktop?.signal({ type: 'theme', key: '', value: dark() ? 'dark' : 'light' }))
   handle('boot', (sender): Boot => ({
-    ...(desktop?.snapshot(sender) ?? { state, open: [] }),
+    ...(desktop?.snapshot(sender) ?? { state, open: [], revision: 0 }),
     panel: sender.panel,
     avatars: desktop?.avatars ?? {},
     limits: desktop?.sessions.limits.readings(Date.now()) ?? [],

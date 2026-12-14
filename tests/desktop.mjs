@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
-import { closePanel, paintHiddenWindow, panelClick, panelSwitch, panelWindow, until } from './windows.mjs'
+import { closePanel, paintHiddenWindow, panelClick, panelSwitch, panelWindow, steadySwitch, until } from './windows.mjs'
 import { showTitleBar } from './titlebar.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-desktop-'))
@@ -483,7 +483,8 @@ try {
   await click('設定')
   const general = await panelWindow(app, 'settings')
   assert.equal(await general.getByText('試験機能').count(), 0)
-  await toggle('常に手前に表示', true)
+  // This is the first change from a new settings window.
+  await steadySwitch(general, '常に手前に表示', true)
   await page.keyboard.press('Control+n')
   const draft = await panelWindow(app, 'compose')
   await draft.locator('textarea').fill('下書きを残す')
@@ -663,7 +664,7 @@ try {
   const wideSwitch = settings.getByRole('switch', { name: 'ポスト本文を広く表示' })
   assert.equal(await wideSwitch.isChecked(), true)
   for (const on of [false, true]) {
-    await wideSwitch.click()
+    await steadySwitch(settings, 'ポスト本文を広く表示', on)
     await until(
       async () =>
         (await wideSwitch.isChecked()) === on &&

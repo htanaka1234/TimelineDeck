@@ -60,6 +60,7 @@ export class Desktop {
   readonly sessions: ViewSessions
   readonly avatars: Record<string, string> = {}
   posts = samplePosts
+  private revision = 0
 
   constructor(
     profile: string,
@@ -306,6 +307,7 @@ export class Desktop {
       state: { ...this.state, active },
       open: [...this.decks.keys()],
       frontDeck: surface.panel?.mode === 'settings' ? this.frontDeck() : undefined,
+      revision: ++this.revision,
     }
   }
   signal(event: Signal) {
@@ -475,7 +477,9 @@ export class Desktop {
       else child.deck = next.active
     }
   }
-  change(sender: Surface, deck: string, change: Change) {
+  // Reply with the sender's committed snapshot. The broadcast copy can arrive
+  // after this reply, which would briefly show the previous value.
+  change(sender: Surface, deck: string, change: Change): Snapshot | boolean {
     if (this.quitting || sender.deck !== deck) return false
     this.save(applyChange(this.state, deck, change))
     this.publish()
@@ -488,7 +492,10 @@ export class Desktop {
           ? change.id
           : ''
     if (column) this.decks.get(deck)?.win.webContents.send('signal', { type: 'reveal-column', key: column })
-    return true
+    // A removed deck can close or rebind its own windows. Publish has already
+    // skipped any surface without an active deck.
+    if (sender.win.isDestroyed() || !this.state.decks.some((d) => d.id === sender.deck)) return true
+    return this.snapshot(sender)
   }
   seed(next: State) {
     if (!this.test || this.decks.size !== 1) return false
