@@ -221,7 +221,7 @@ export class Desktop {
   }
   private onTop(id: string) {
     const deck = this.state.decks.find((d) => d.id === id)
-    return !!deck && deckOptions(deck, this.state.prefs).alwaysOnTop
+    return !!deck && deckOptions(this.state.prefs).alwaysOnTop
   }
   private raise(win: BrowserWindow) {
     if (win.isMinimized()) win.restore()
