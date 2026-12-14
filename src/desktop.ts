@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron'
+import { app, BrowserWindow, nativeTheme, powerMonitor, type BrowserWindowConstructorOptions } from 'electron'
 import path from 'node:path'
 import type { Layout, Signal, Snapshot, State } from './model'
 import type { Action, Post } from './sample-posts'
@@ -91,6 +91,8 @@ export class Desktop {
       },
     )
     this.sessions.limits.setReservePercent(this.state.prefs.rateReservePercent)
+    // A suspended machine can sleep past a closed column's deadline.
+    powerMonitor.on('resume', () => this.sessions.prune(this.state))
     app.on('before-quit', () => this.beforeQuit())
   }
   private get state() {
@@ -162,6 +164,7 @@ export class Desktop {
   private beforeQuit() {
     if (this.quitting) return
     this.quitting = true
+    this.sessions.prune()
     this.record()
   }
   private detach(surface: Surface, wc: Electron.WebContents) {
@@ -186,7 +189,8 @@ export class Desktop {
         this.releaseChildren(deck)
       }
     }
-    surface.views?.clear()
+    const keep = !panel && !this.quitting && this.state.decks.some((d) => d.id === deck)
+    surface.views?.clear(keep ? deck : undefined)
     if (this.quitting) return
     this.publish()
     if (panel?.mode === 'compose' && !surface.warm) setImmediate(() => this.warmComposer())
@@ -458,6 +462,7 @@ export class Desktop {
   private save(next: State) {
     const before = this.state
     this.persist(next)
+    this.sessions.prune(next)
     this.sessions.limits.setReservePercent(next.prefs.rateReservePercent)
     this.parked = this.parked.filter((id) => next.decks.some((d) => d.id === id))
     if (before.prefs.theme !== next.prefs.theme) nativeTheme.themeSource = next.prefs.theme

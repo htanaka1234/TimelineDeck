@@ -14,6 +14,7 @@ import {
 import path from 'node:path'
 import {
   atBase,
+  columnUrl,
   followsTimeline,
   isHandle,
   kindOf,
@@ -27,6 +28,7 @@ import {
   type Preferences,
   type Mount,
   type Signal,
+  type State,
   type Topic,
 } from './model'
 import { filtersBy, showsRegions } from './filters'
@@ -40,6 +42,7 @@ import { watchCaption } from './windows'
 type ViewLayout = Layout & { prefs: Preferences; watched: Set<string>; busy: boolean }
 type RefreshMethod = 'capture' | 'home' | 'notice' | 'tab'
 type Pane = {
+  owner?: Views
   spec: Mount
   host: View
   view: WebContentsView
@@ -95,7 +98,11 @@ export class ViewSessions {
   readonly limits = new RateLimits()
   readonly regions = new Regions()
   readonly snoozes = new Snoozes((profile) => this.sessionFor(profile))
-  readonly owners = new Map<number, { views: Views; pane: Pane }>()
+  readonly owners = new Map<number, Pane>()
+  private parked = new Map<
+    string,
+    { deck: string; pane: Pane; expires: number; timer: NodeJS.Timeout; muted: boolean }
+  >()
   readonly windows = new Set<Views>()
   private accounts = new Map<string, Promise<void>>()
   private configured = new Set<string>()
@@ -106,11 +113,84 @@ export class ViewSessions {
     readonly avatar: (profile: string, value: string) => void,
     private readonly limitsChanged: () => void,
   ) {
-    ipcMain.on('guest', (event, type, value) => this.owners.get(event.sender.id)?.views.guest(event, type, value))
+    ipcMain.on('guest', (event, type, value) => this.owners.get(event.sender.id)?.owner?.guest(event, type, value))
     ipcMain.handle(
       'save-media',
-      (event, format, data) => this.owners.get(event.sender.id)?.views.download(event, format, data) ?? 'error',
+      (event, format, data) => this.owners.get(event.sender.id)?.owner?.download(event, format, data) ?? 'error',
     )
+  }
+  // Keep only the native timeline and its clock. The shell can be destroyed
+  // and the same column can later be mounted in another BrowserWindow.
+  park(deck: string, pane: Pane, expires: number) {
+    const key = deck + '/' + pane.spec.key
+    this.discard(key)
+    const wc = pane.view.webContents
+    const muted = wc.isAudioMuted()
+    wc.setAudioMuted(true)
+    pane.owner = undefined
+    // Rate-limit pacing can stretch a long interval beyond Node's timer limit.
+    const schedule = (): NodeJS.Timeout =>
+      setTimeout(
+        () => {
+          const saved = this.parked.get(key)
+          if (saved?.pane !== pane) return
+          if (Date.now() >= expires) this.discard(key)
+          else saved.timer = schedule()
+        },
+        Math.min(2 ** 31 - 1, Math.ceil(expires - Date.now())),
+      )
+    this.parked.set(key, { deck, pane, expires, timer: schedule(), muted })
+  }
+  take(deck: string, spec: Mount) {
+    const key = deck + '/' + spec.key
+    const saved = this.parked.get(key)
+    if (!saved) return
+    const { pane, expires, timer, muted } = saved
+    const wc = pane.view.webContents
+    if (
+      Date.now() >= expires ||
+      wc.isDestroyed() ||
+      pane.failed ||
+      spec.profile !== pane.spec.profile ||
+      spec.url !== pane.spec.url ||
+      spec.display.refreshSeconds !== pane.spec.display.refreshSeconds
+    ) {
+      this.discard(key)
+      return
+    }
+    this.parked.delete(key)
+    clearTimeout(timer)
+    wc.setAudioMuted(muted)
+    return pane
+  }
+  private discard(key: string) {
+    const saved = this.parked.get(key)
+    if (!saved) return
+    this.parked.delete(key)
+    clearTimeout(saved.timer)
+    this.close(saved.pane)
+  }
+  prune(state?: State) {
+    for (const [key, { deck, pane, expires }] of this.parked) {
+      const column = state?.decks.find((d) => d.id === deck)?.columns.find((c) => c.id === pane.spec.key)
+      const profile = state?.profiles.find((p) => p.id === pane.spec.profile)
+      if (
+        !column ||
+        !profile ||
+        column.profile !== profile.id ||
+        columnUrl(column, profile) !== pane.spec.url ||
+        column.refreshSeconds !== pane.spec.display.refreshSeconds ||
+        expires <= Date.now()
+      )
+        this.discard(key)
+    }
+  }
+  close(pane: Pane) {
+    const wc = pane.view.webContents
+    pane.owner = undefined
+    if (wc.isDestroyed()) return
+    this.owners.delete(wc.id)
+    wc.close()
   }
   updateSnoozes() {
     const topics = new Map<string, Topic[]>()
@@ -141,8 +221,8 @@ export class ViewSessions {
         return operation
       }
       const completed = (details: { id: number; webContentsId?: number }) => {
-        const owner = this.owners.get(details.webContentsId ?? -1)
-        if (owner) owner.views.completed(owner.pane, details.id)
+        const pane = this.owners.get(details.webContentsId ?? -1)
+        pane?.owner?.completed(pane, details.id)
       }
       ses.webRequest.onCompleted(filter, completed)
       ses.webRequest.onErrorOccurred(filter, (details) => {
@@ -160,8 +240,8 @@ export class ViewSessions {
           !['GET', 'POST'].includes(details.method)
         )
           return
-        const source = this.owners.get(details.webContentsId ?? -1)?.pane
-        if (source && atBase(source.view.webContents.getURL(), source.spec.url)) {
+        const source = this.owners.get(details.webContentsId ?? -1)
+        if (source?.owner && atBase(source.view.webContents.getURL(), source.spec.url)) {
           const base = defaultOperation(source.spec.url)
           if (!base || (base === 'HomeTimeline' && /^Home(?:Latest)?Timeline$/.test(operation)))
             source.operation = operation
@@ -187,10 +267,10 @@ export class ViewSessions {
           (operation || detail || /\/timelines?\/|\/statuses\/\w+_timeline\.json$/i.test(path))
         if (!timeline) return respond({ cancel: false })
         // Columns can share an account/session. Stop only the originating timeline.
-        const owner = this.owners.get(request.webContentsId ?? -1)
+        const pane = this.owners.get(request.webContentsId ?? -1)
         // A quoted preview can require X's post-detail player. Keep the
         // originating timeline paused even while X resolves that post.
-        const cancel = owner?.views.beforeRequest(owner.pane, request.id, operation, detail) ?? false
+        const cancel = pane ? !pane.owner || pane.owner.beforeRequest(pane, request.id, operation, detail) : false
         if (!cancel && operation) {
           this.limits.begin(profile + '/' + operation, request.id, request.webContentsId)
         }
@@ -274,7 +354,7 @@ export class Views {
     )
   }
   guest(e: Electron.IpcMainEvent, type: string, value: string | PostMenuTarget) {
-    const pane = this.sessions.owners.get(e.sender.id)?.pane
+    const pane = this.sessions.owners.get(e.sender.id)
     if (!pane || e.senderFrame !== e.sender.mainFrame || !isXPage(e.sender.getURL())) return
     const key = pane.spec.key
     const staging = this.pending.get(key) === pane
@@ -505,7 +585,12 @@ export class Views {
     menu.popup({ window: owner })
   }
   private report(p: Pane, type: string, value = '') {
-    if (!this.win.isDestroyed() && this.panes.get(p.spec.key) === p)
+    if (
+      this.layout &&
+      !this.win.isDestroyed() &&
+      !this.win.webContents.isDestroyed() &&
+      this.panes.get(p.spec.key) === p
+    )
       this.win.webContents.send('signal', {
         key: p.spec.key,
         type,
@@ -598,6 +683,7 @@ export class Views {
     view.setBackgroundColor('#10151c')
     const wc = view.webContents
     const pane: Pane = {
+      owner: this,
       spec,
       host,
       view,
@@ -612,136 +698,17 @@ export class Views {
       missedUpdates: 0,
       clock: new RefreshClock(),
     }
-    this.sessions.owners.set(wc.id, { views: this, pane })
+    const { owners } = this.sessions
+    const id = wc.id
+    owners.set(id, pane)
+    wc.once('destroyed', () => owners.delete(id))
     if (current) {
       this.pending.set(spec.key, pane)
       wc.setBackgroundThrottling(false)
       this.position(pane)
       pane.timeout = setTimeout(() => this.cancelReload(spec.key, true), 45000)
     } else this.panes.set(spec.key, pane)
-    const fail = (msg: string) => {
-      if (this.pending.get(spec.key) === pane) return this.cancelReload(spec.key, true)
-      if (this.panes.get(spec.key) !== pane) return
-      pane.failed = true
-      this.uncover(pane)
-      pane.editing = false
-      host.setVisible(false)
-      this.report(pane, 'error', msg)
-      this.configure()
-    }
-    wc.setWindowOpenHandler(({ url }) => {
-      if (webUrl(url)) void this.open(url, spec.profile)
-      return { action: 'deny' }
-    })
-    wc.on('will-navigate', (e, url) => {
-      if (isXPage(url)) return
-      e.preventDefault()
-      if (webUrl(url)) void this.open(url, spec.profile)
-    })
-    wc.on('will-redirect', (e, url, _inPlace, main) => {
-      if (main && !isXPage(url)) {
-        e.preventDefault()
-        fail('External redirect')
-      }
-    })
-    wc.on('focus', () => this.report(pane, 'focus'))
-    // X is a separate native view. Its DOM can miss pointer events while it is
-    // rendering, navigating or swapping after a reload. Observe the mouse first.
-    let fullscreen = false
-    if (spec.mode === 'column') {
-      let previous = ''
-      let lastSent = 0
-      wc.on('before-mouse-event', (_, { type, x, y, modifiers }) => {
-        const box = pane.spec.box
-        if (!box || !host.getVisible() || pane.viewer || pane.spec.expanded || fullscreen) return
-        if (type === 'mouseLeave') {
-          previous = ''
-          pane.nativeHover = false
-          this.finishReload(spec.key)
-          this.report(pane, 'edge', 'leave')
-          return
-        }
-        if (type !== 'mouseMove' || modifiers?.some((m) => m.toLowerCase().endsWith('buttondown'))) return
-        if (pane.refresh) this.stopRefresh(pane)
-        // Clipping a native view under a title or scrollbar can itself send a
-        // move. Only the exposed part of the timeline owns pointer movement.
-        if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
-        if (this.pending.has(spec.key)) pane.nativeHover = true
-        const edge = y < 30 ? 'title:' + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
-        const now = Date.now()
-        if (edge === previous && now - lastSent < 150) return
-        previous = edge
-        lastSent = now
-        this.report(pane, 'edge', edge)
-      })
-    }
-    wc.on('did-start-loading', () => this.report(pane, 'loading', '1'))
-    wc.on('did-stop-loading', () => {
-      this.report(pane, 'loading', '0')
-      if (this.pending.get(spec.key) === pane) this.finishReload(spec.key)
-    })
-    wc.on('did-start-navigation', (_e, url, inPlace, main) => {
-      if (main && this.panes.get(spec.key) === pane) this.cancelReload(spec.key)
-      if (main && pane.refresh && !(inPlace && atBase(url, pane.spec.url))) {
-        if (inPlace) this.stopRefresh(pane)
-        else this.uncover(pane)
-      }
-      if (main && !inPlace) {
-        if (pane.viewer) this.report(pane, 'expand', '0')
-        pane.viewer = false
-        pane.rendered = false
-        pane.ready = false
-        pane.editing = false
-        this.configure()
-      }
-    })
-    wc.on('did-fail-load', (_e, code, desc, _u, main) => {
-      if (main && code !== -3) fail(desc)
-    })
-    wc.on('render-process-gone', (_e, d) => fail(d.reason))
-    const location = () => {
-      const current = wc.getURL()
-      if (!isXPage(current)) return
-      const path = new URL(current).pathname
-      // The viewer owns the temporary X detail route and closes it on exit.
-      if (!pane.viewer) this.report(pane, 'location', current)
-      if (spec.mode === 'compose') {
-        if (/^\/compose\/(post|tweet)/.test(path)) pane.composerSeen = true
-        else if (pane.composerSeen && !/^\/i\/flow\//.test(path)) {
-          pane.composerSeen = false
-          if (pane.spec.box) this.report(pane, 'close')
-        }
-      }
-      pane.previous = undefined
-      this.configure()
-    }
-    wc.on('did-navigate', (_e, _url, status) => {
-      if (this.pending.get(spec.key) === pane && status >= 400) return fail('HTTP ' + status)
-      location()
-    })
-    wc.on('did-navigate-in-page', (_e, _u, main) => {
-      if (main) location()
-    })
-    wc.on('dom-ready', () => {
-      if (!isXPage(wc.getURL())) return
-      pane.ready = true
-      pane.failed = false
-      // A delayed About lookup must not hide X's own retry or sign-in UI.
-      // The guest keeps filtering and marks unresolved authors as pending.
-      if (pane.initial && !pane.initialTimer) pane.initialTimer = setTimeout(() => this.revealInitial(pane), 15000)
-      pane.previous = undefined
-      this.report(pane, 'error', '')
-      this.position(pane)
-      this.configure()
-    })
-    wc.on('enter-html-full-screen', () => {
-      fullscreen = true
-      if (this.layout?.prefs.mediaViewer) this.report(pane, 'expand', '1')
-    })
-    wc.on('leave-html-full-screen', () => {
-      fullscreen = false
-      if (!pane.viewer) this.report(pane, 'expand', '0')
-    })
+    const fail = Views.observe(pane)
     const history = current?.view.webContents.navigationHistory
     const load =
       history && history.length() > 1
@@ -753,6 +720,144 @@ export class Views {
       if (!wc.isDestroyed() && err.code !== 'ERR_ABORTED') fail(err.code || err.message)
     })
     return pane
+  }
+  private watchInitial(pane: Pane) {
+    if (pane.initial && !pane.initialTimer) pane.initialTimer = setTimeout(() => this.revealInitial(pane), 15000)
+  }
+  // Register once for the life of the WebContents. All events follow its
+  // current owner, never the BrowserWindow that first loaded the page.
+  private static observe(pane: Pane) {
+    const { spec, host } = pane
+    const wc = pane.view.webContents
+    const fail = (msg: string) => {
+      const owner = pane.owner
+      if (!owner) {
+        pane.failed = true
+        return
+      }
+      if (owner.pending.get(spec.key) === pane) return owner.cancelReload(spec.key, true)
+      if (owner.panes.get(spec.key) !== pane) return
+      pane.failed = true
+      owner.uncover(pane)
+      pane.editing = false
+      host.setVisible(false)
+      owner.report(pane, 'error', msg)
+      owner.configure()
+    }
+    wc.setWindowOpenHandler(({ url }) => {
+      if (webUrl(url)) void pane.owner?.open(url, spec.profile)
+      return { action: 'deny' }
+    })
+    wc.on('will-navigate', (e, url) => {
+      if (isXPage(url)) return
+      e.preventDefault()
+      if (webUrl(url)) void pane.owner?.open(url, spec.profile)
+    })
+    wc.on('will-redirect', (e, url, _inPlace, main) => {
+      if (main && !isXPage(url)) {
+        e.preventDefault()
+        fail('External redirect')
+      }
+    })
+    wc.on('focus', () => pane.owner?.report(pane, 'focus'))
+    // X is a separate native view. Its DOM can miss pointer events while it is
+    // rendering, navigating or swapping after a reload. Observe the mouse first.
+    let fullscreen = false
+    if (spec.mode === 'column') {
+      let previous = ''
+      let lastSent = 0
+      wc.on('before-mouse-event', (_, { type, x, y, modifiers }) => {
+        const box = pane.spec.box
+        if (!pane.owner || !box || !host.getVisible() || pane.viewer || pane.spec.expanded || fullscreen) return
+        if (type === 'mouseLeave') {
+          previous = ''
+          pane.nativeHover = false
+          pane.owner?.finishReload(spec.key)
+          pane.owner?.report(pane, 'edge', 'leave')
+          return
+        }
+        if (type !== 'mouseMove' || modifiers?.some((m) => m.toLowerCase().endsWith('buttondown'))) return
+        if (pane.refresh) pane.owner?.stopRefresh(pane)
+        // Clipping a native view under a title or scrollbar can itself send a
+        // move. Only the exposed part of the timeline owns pointer movement.
+        if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
+        if (pane.owner?.pending.has(spec.key)) pane.nativeHover = true
+        const edge = y < 30 ? 'title:' + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
+        const now = Date.now()
+        if (edge === previous && now - lastSent < 150) return
+        previous = edge
+        lastSent = now
+        pane.owner?.report(pane, 'edge', edge)
+      })
+    }
+    wc.on('did-start-loading', () => pane.owner?.report(pane, 'loading', '1'))
+    wc.on('did-stop-loading', () => {
+      pane.owner?.report(pane, 'loading', '0')
+      if (pane.owner?.pending.get(spec.key) === pane) pane.owner?.finishReload(spec.key)
+    })
+    wc.on('did-start-navigation', (_e, url, inPlace, main) => {
+      if (main && pane.owner?.panes.get(spec.key) === pane) pane.owner?.cancelReload(spec.key)
+      if (main && pane.refresh && !(inPlace && atBase(url, pane.spec.url))) {
+        if (inPlace) pane.owner?.stopRefresh(pane)
+        else pane.owner?.uncover(pane)
+      }
+      if (main && !inPlace) {
+        if (pane.viewer) pane.owner?.report(pane, 'expand', '0')
+        pane.viewer = false
+        pane.rendered = false
+        pane.ready = false
+        pane.editing = false
+        pane.owner?.configure()
+      }
+    })
+    wc.on('did-fail-load', (_e, code, desc, _u, main) => {
+      if (main && code !== -3) fail(desc)
+    })
+    wc.on('render-process-gone', (_e, d) => fail(d.reason))
+    const location = () => {
+      const current = wc.getURL()
+      if (!isXPage(current)) return
+      const path = new URL(current).pathname
+      // The viewer owns the temporary X detail route and closes it on exit.
+      if (!pane.viewer) pane.owner?.report(pane, 'location', current)
+      if (spec.mode === 'compose') {
+        if (/^\/compose\/(post|tweet)/.test(path)) pane.composerSeen = true
+        else if (pane.composerSeen && !/^\/i\/flow\//.test(path)) {
+          pane.composerSeen = false
+          if (pane.spec.box) pane.owner?.report(pane, 'close')
+        }
+      }
+      pane.previous = undefined
+      pane.owner?.configure()
+    }
+    wc.on('did-navigate', (_e, _url, status) => {
+      if (pane.owner?.pending.get(spec.key) === pane && status >= 400) return fail('HTTP ' + status)
+      location()
+    })
+    wc.on('did-navigate-in-page', (_e, _u, main) => {
+      if (main) location()
+    })
+    wc.on('dom-ready', () => {
+      if (!isXPage(wc.getURL())) return
+      pane.ready = true
+      pane.failed = false
+      // A delayed About lookup must not hide X's own retry or sign-in UI.
+      // The guest keeps filtering and marks unresolved authors as pending.
+      pane.owner?.watchInitial(pane)
+      pane.previous = undefined
+      pane.owner?.report(pane, 'error', '')
+      pane.owner?.position(pane)
+      pane.owner?.configure()
+    })
+    wc.on('enter-html-full-screen', () => {
+      fullscreen = true
+      if (pane.owner?.layout?.prefs.mediaViewer) pane.owner?.report(pane, 'expand', '1')
+    })
+    wc.on('leave-html-full-screen', () => {
+      fullscreen = false
+      if (!pane.viewer) pane.owner?.report(pane, 'expand', '0')
+    })
+    return fail
   }
   private get updatesPaused() {
     return this.paused || this.idle
@@ -1069,14 +1174,14 @@ export class Views {
   }
   private position(p: Pane) {
     const b = p.spec.box
-    if (!b || p.failed || this.win.isDestroyed()) {
+    if (!b || !this.layout || p.failed || this.win.isDestroyed()) {
       p.host.setVisible(false)
       return
     }
     const [width, height] = this.win.getContentSize()
     // Only clip the host. X keeps its viewport and scroll position as overlays come and go.
     const clip = b.clip ?? b
-    const left = Math.max(p.spec.mode === 'column' || p.spec.key === 'quick' ? this.layout!.left : 0, clip.x)
+    const left = Math.max(p.spec.mode === 'column' || p.spec.key === 'quick' ? this.layout.left : 0, clip.x)
     const top = Math.max(0, clip.y)
     const visible = Math.min(clip.x + clip.width, width) - left
     const bottom = Math.min(clip.y + clip.height, height)
@@ -1105,7 +1210,7 @@ export class Views {
     }
     for (const spec of mounts) {
       const existing = this.panes.get(spec.key)
-      const pane = existing || this.create(spec)
+      const pane = existing ?? this.restore(data.deck, spec) ?? this.create(spec)
       const show = !pane.spec.box && !!spec.box
       if (pane.spec.display.homeTab !== spec.display.homeTab && kindOf(spec.url) === 'home') {
         this.cancelReload(spec.key)
@@ -1139,26 +1244,78 @@ export class Views {
     }
     this.configure()
   }
+  private restore(deck: string, spec: Mount) {
+    if (spec.mode !== 'column') return
+    const pane = this.sessions.take(deck, spec)
+    if (!pane) return
+    const wc = pane.view.webContents
+    pane.owner = this
+    pane.previous = undefined
+    pane.lastTimer = undefined
+    this.panes.set(spec.key, pane)
+    this.win.contentView.addChildView(pane.host)
+    if (pane.ready) this.watchInitial(pane)
+    this.report(pane, 'location', wc.getURL())
+    this.report(pane, 'loading', wc.isLoading() ? '1' : '0')
+    const timer = pane.clock.resume(Date.now())
+    if (timer) this.reportTimer(pane, timer)
+    return pane
+  }
   private remove(key: string) {
     this.cancelReload(key)
     const p = this.panes.get(key)!
-    this.uncover(p)
     this.panes.delete(key)
     this.dispose(p)
   }
-  private dispose(p: Pane) {
+  private detach(p: Pane) {
     this.sessions.regions.unwatch(p.view.webContents)
     clearTimeout(p.initialTimer)
+    p.initialTimer = undefined
     clearTimeout(p.timeout)
     clearTimeout(p.swap)
-    this.sessions.owners.delete(p.view.webContents.id)
+    clearTimeout(p.refresh?.timer)
+    p.refresh = undefined
     if (!this.win.isDestroyed()) this.win.contentView.removeChildView(p.host)
-    if (!p.view.webContents.isDestroyed()) p.view.webContents.close()
   }
-  clear() {
+  private dispose(p: Pane) {
+    this.detach(p)
+    this.sessions.close(p)
+  }
+  clear(closingDeck?: string) {
     this.clearMenuGuard?.()
-    this.layout = undefined
     ++this.sequence
+    if (closingDeck && this.layout?.deck === closingDeck && !this.win.isDestroyed()) {
+      this.paused = true
+      const now = Date.now()
+      const keep = new Map<Pane, number>()
+      for (const p of this.panes.values()) {
+        const { spec } = p
+        if (
+          spec.mode !== 'column' ||
+          watchesUnread(spec) ||
+          p.failed ||
+          p.refresh ||
+          p.view.webContents.isDestroyed()
+        )
+          continue
+        const expires = p.clock.park(spec.display.refreshSeconds, now)
+        if (expires <= now) continue
+        p.host.setVisible(false)
+        p.spec = { ...spec, box: null, expanded: false }
+        p.pointed = p.nativeHover = p.viewer = p.quoteVideo = false
+        keep.set(p, expires)
+      }
+      // Tell the guests to stop before disconnecting their shell. Never
+      // re-position a captured frame after its layout has been discarded.
+      this.configure()
+      for (const [p, expires] of keep) {
+        this.cancelReload(p.spec.key)
+        this.panes.delete(p.spec.key)
+        this.detach(p)
+        this.sessions.park(closingDeck, p, expires)
+      }
+    }
+    this.layout = undefined
     for (const key of this.panes.keys()) this.remove(key)
     this.sessions.updateSnoozes()
   }

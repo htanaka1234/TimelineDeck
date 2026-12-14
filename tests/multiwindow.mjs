@@ -560,11 +560,125 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true })
     assert.deepEqual((await boot(last)).open, [a.id])
     await minimize(last)
     await clickTray(b.title)
-    assert.deepEqual((await boot(await deckPage(app, b))).open, [b.id])
+    const single = await deckPage(app, b)
+    assert.deepEqual((await boot(single)).open, [b.id])
     console.log(
       'Tray residency, native menu order, settings without decks, individual and exact group restore passed',
     )
+    await testClosedColumns(app, single, clickTray)
   } finally {
     await app.close()
   }
+}
+
+async function testClosedColumns(app, page, restore) {
+  const profile = { id: id(), handle: 'paused', name: 'Test', badge: 'T', color: '#3388cc' }
+  const online = register(initialState(), profile)
+  online.prefs = { ...online.prefs, pinToolbar: true }
+  const deck = online.decks[0]
+  deck.title = '保留テスト'
+  const column = (name, refreshSeconds) =>
+    makeColumn(profile, 'url', { ...defaults, refreshSeconds }, queryUrl(name, true))
+  const long = column('keep', 120),
+    short = column('expire', 5),
+    manual = column('manual', 0)
+  const inbox = makeColumn(profile, 'notifications', { ...defaults, refreshSeconds: 120 })
+  deck.columns = [long, short, manual, inbox]
+  await app.evaluate(({ session }, id) => {
+    const ses = session.fromPartition('persist:deck-' + id)
+    ses.protocol.handle('https', (req) => {
+      const url = new URL(req.url)
+      if (url.pathname.endsWith('/SearchTimeline')) return new Response('ok')
+      return new Response(
+        '<!doctype html><main style="height:3200px"><article data-testid="tweet">Test</article></main>',
+        { headers: { 'Content-Type': 'text/html' } },
+      )
+    })
+  }, profile.id)
+  assert.ok(await page.evaluate((s) => window.deck.seed(s), online))
+  await page.reload()
+  const identify = () =>
+    app.evaluate(
+      ({ webContents }, urls) =>
+        urls.map(
+          (url) => webContents.getAllWebContents().find((w) => w.getURL() === url && !w.isLoading())?.id || 0,
+        ),
+      deck.columns.map((c) => c.url),
+    )
+  const mounted = async () => {
+    await until(async () => (await identify()).every(Boolean), 'The four timelines did not load')
+    return identify()
+  }
+  const guest = (id, script) =>
+    app.evaluate(
+      ({ webContents }, [id, script]) => webContents.fromId(id)?.executeJavaScript(script),
+      [id, script],
+    )
+  const poll = 'fetch("/i/api/graphql/fixture/SearchTimeline").then(r=>r.text()).catch(()=>"paused")'
+  const [keep, expire, off, notify] = await mounted()
+  const muted = () => app.evaluate(({ webContents }, id) => webContents.fromId(id)?.isAudioMuted(), keep)
+  const originalMute = await muted()
+  await guest(keep, 'window.marker=123;scrollTo(0,420)')
+  await guest(expire, 'scrollTo(0,410)')
+  await until(async () => await guest(keep, 'scrollY===420'), 'Initial scroll position was not set')
+  await all(page)
+  await until(
+    async () => (await identify()).join() === [keep, expire, 0, 0].join(),
+    'Manual and notification views must close immediately',
+  )
+  assert.equal(await muted(), true)
+  assert.equal(await guest(keep, poll), 'paused')
+  await until(async () => !(await identify())[1], 'The paused five-second column did not expire', 14000)
+  assert.deepEqual(await identify(), [keep, 0, 0, 0])
+  await restore()
+  const back = await deckPage(app, deck)
+  const ids = await mounted()
+  assert.equal(ids[0], keep)
+  assert.notEqual(ids[1], expire)
+  assert.notEqual(ids[2], off)
+  assert.notEqual(ids[3], notify)
+  await until(async () => (await guest(keep, poll)) === 'ok', 'Parked view did not resume after mounting')
+  assert.equal(await muted(), originalMute)
+  assert.deepEqual(await guest(keep, '[window.marker,scrollY]'), [123, 420])
+  const timer = back.locator('.column > .reload-progress').first()
+  await until(async () => Number(await timer.getAttribute('value')) <= 115, 'A reused timer restarted at 120')
+  console.log(
+    'Closed deck retained the live page and scroll offset, blocked polling, and expired columns independently',
+  )
+  await back.evaluate(() => window.deck.tools('maximize'))
+  await back.waitForSelector('.app.maximized')
+  await back.evaluate(() => window.deck.tools('maximize'))
+  await back.waitForSelector('.app:not(.maximized)')
+  await minimize(back)
+  await restore()
+  const again = await deckPage(app, deck)
+  assert.equal((await mounted())[0], keep)
+  await again.evaluate(() => window.deck.tools('maximize'))
+  await again.waitForSelector('.app.maximized')
+  // Close during capture, before the new frame can be sent to the shell.
+  // In 5.4.4 this tried to read layout.left after clear() dropped the layout.
+  const win = await app.browserWindow(again)
+  const closing = again.waitForEvent('close')
+  const captured = await app.evaluate(
+    ({ BrowserWindow, webContents, ipcMain }, [windowId, id]) => {
+      const wc = webContents.fromId(id)
+      const win = BrowserWindow.fromId(windowId)
+      const capture = wc.capturePage.bind(wc)
+      let started = false
+      wc.capturePage = () => {
+        started = true
+        return capture()
+      }
+      const event = { sender: wc, senderFrame: wc.mainFrame }
+      ipcMain.emit('guest', event, 'pointed', '0')
+      ipcMain.emit('guest', event, 'incremental', 'capture')
+      win.close()
+      return started
+    },
+    [await win.evaluate((w) => w.id), keep],
+  )
+  assert.equal(captured, true)
+  await closing
+  await until(async () => !(await identify())[0], 'Updating column survived at zero')
+  console.log('Maximized deck closed cleanly during an active capture after two restores')
 }

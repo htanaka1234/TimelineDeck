@@ -144,6 +144,35 @@ test('pauses count down to five seconds of the effective interval, preserving sh
   assert.ok(tick(32, true).run)
   assert.equal(permissions, 1)
 })
+
+test('a closed column keeps its paced deadline through repeated restores and the last five seconds', () => {
+  const clock = new RefreshClock()
+  clock.start(10, true, start + 1000)
+  assert.equal(clock.update(1.5, 0, false, () => true).timer.remaining, 14)
+  const due = start + 15000
+  assert.equal(clock.park(10, start + 1800), due)
+  assert.equal(clock.demand, 0)
+  assert.equal(clock.resume(start + 11200).remaining, 4)
+  clock.start(10, true, start + 11700)
+  assert.equal(clock.update(1.5, 0, false, () => true).timer.remaining, 4)
+  assert.equal(clock.park(10, start + 11900), due)
+  assert.equal(clock.resume(due), undefined)
+})
+
+test('closing before the first tick, while rate limited, or at zero never schedules a refresh', () => {
+  const clock = new RefreshClock()
+  assert.equal(clock.park(0, start), 0)
+  assert.equal(clock.park(60, start), start + 60000)
+  assert.equal(clock.resume(start + 12000).remaining, 48)
+  clock.start(60, true, start + 13000)
+  clock.update(1, 90, false, () => assert.fail('rate limited'))
+  assert.equal(clock.park(60, start + 13000), start + 103000)
+  assert.equal(clock.resume(start + 73000).wait, 30)
+  clock.start(60, true, start + 103000)
+  assert.ok(clock.update(1, 0, true, () => true).run)
+  assert.equal(clock.park(60, start + 103000), 0)
+})
+
 test('a slow refresh holds at zero, blocks duplicate requests, then waits the full interval after display', () => {
   const clock = new RefreshClock()
   let requests = 0

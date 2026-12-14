@@ -160,16 +160,17 @@ export class RefreshClock {
   private elapsed = 0
   private last = 0
   private step = 0
-  private inFlight?: RefreshTimer
+  private reading?: RefreshTimer
+  private deadline = 0
   active = false
   get refreshing() {
-    return !!this.inFlight
+    return !!this.reading?.refreshing
   }
   get demand() {
     return this.active ? 1 / this.base : 0
   }
   start(seconds: number, active: boolean, now: number) {
-    if (this.inFlight) return
+    if (this.refreshing) return
     this.step = this.last ? Math.max(0, Math.min(5, (now - this.last) / 1000)) : 1
     this.last = now
     if (this.base !== seconds) this.elapsed = 0
@@ -179,18 +180,40 @@ export class RefreshClock {
   pause() {
     this.active = false
   }
+  // Unlike a temporarily covered window, a closed deck runs down to zero.
+  // Keep the current paced deadline even when this column leaves the budget.
+  park(seconds: number, now: number) {
+    this.pause()
+    if (!seconds || this.refreshing) return 0
+    if (!this.reading || this.base !== seconds) {
+      // The first renderer tick may not have arrived yet.
+      this.start(seconds, false, now)
+      this.step = 0
+      this.update(1, 0, false, () => false)
+    }
+    return this.deadline
+  }
+  resume(now: number) {
+    const timer = this.reading
+    if (!timer || now >= this.deadline) return
+    const left = Math.ceil((this.deadline - now) / 1000)
+    if (!timer.wait) this.elapsed += Math.max(0, (now - this.last) / 1000)
+    this.last = now
+    return { ...timer, ...(timer.wait ? { wait: left } : { remaining: left }), paused: true }
+  }
   // The interval starts at the visible handoff. Exclude the download,
   // layout and any time spent waiting to uncover the new page.
   complete(now: number) {
-    const current = this.inFlight
-    if (!current) return
-    this.inFlight = undefined
+    const current = this.reading
+    if (!current?.refreshing) return
     this.elapsed = 0
     this.last = now
-    return { ...current, remaining: current.interval, refreshing: false, paused: !this.active }
+    this.deadline = now + current.interval * 1000
+    this.reading = { ...current, remaining: current.interval, refreshing: false, paused: !this.active }
+    return this.reading
   }
   update(factor: number, wait: number, notice: boolean, permit: () => boolean) {
-    if (this.inFlight) return { timer: this.inFlight, run: false }
+    if (this.reading?.refreshing) return { timer: this.reading, run: false }
     const base = this.base
     const interval = base * factor
     // A pause still counts toward the effective interval. Preserve the last
@@ -208,7 +231,8 @@ export class RefreshClock {
       paused: !this.active || !!wait || (due && !run),
       wait,
     }
-    if (run) this.inFlight = timer
+    this.reading = timer
+    this.deadline = this.last + (wait || (due ? 0 : interval - this.elapsed)) * 1000
     return { timer, run }
   }
 }

@@ -1233,6 +1233,13 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     if (c.expanded || c.paused || !c.visible) stopFollowing()
     // The shell can be reloaded while paused. Re-send Home's status on resume.
     if (c.paused) last.delete('auto')
+    if (c.paused && !c.visible) {
+      clearTimeout(leaveTimer)
+      held = undefined
+      last.delete('listName')
+      last.delete('pointed')
+      hovering = overHeader = menuOpen = false
+    }
     if (!c.watchNotifications) {
       lastUnread = undefined
       unreadOnRow = null
