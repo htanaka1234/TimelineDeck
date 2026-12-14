@@ -6,6 +6,7 @@ import { _electron } from 'playwright-core'
 import { initialState, defaults, makeColumn, register, id } from '../src/model.ts'
 import { closePanel, paintHiddenWindow, panelWindow, until } from './windows.mjs'
 import { showTitleBar } from './titlebar.mjs'
+import { testTimelineHeads } from './timeline-heads.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-tiles-'))
 console.log('Profile:', dir)
@@ -25,7 +26,7 @@ try {
   const resize = (h) => app.evaluate((_, h) => globalThis.testDeck.setContentSize(1390, h), h)
   await resize(840)
   const state = initialState()
-  state.prefs.pinSidebar = true
+  state.prefs = { ...state.prefs, pinSidebar: true }
   assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
   await page.reload()
   const tiles = page.locator('.column')
@@ -257,8 +258,7 @@ try {
   console.log('Restored the stack and inserted new columns from either side of a boundary, including blank space')
   const account = { id: id(), handle: 'test', name: 'Test', color: '#0066cc', badge: 'T' }
   const native = register(initialState(), account)
-  native.prefs.pinSidebar = false
-  native.prefs.pageZoom = 80
+  native.prefs = { ...native.prefs, pinSidebar: false, pageZoom: 80 }
   native.decks[0].columns = [1, 2, 3].map((n) =>
     makeColumn(account, 'lists', { ...defaults, refreshSeconds: 0 }, 'https://x.com/i/lists/32' + n),
   )
@@ -320,6 +320,9 @@ try {
   await ctrl('keyUp')
   await until(async () => (await frames()).every((f) => !f.number), 'Native number overlay stuck')
   console.log('Native X views at 80% have disjoint bounds and display their numbers while Ctrl is held')
+  // Native activation shows and hides the window. On Windows that can throttle
+  // later hidden captures, so run it last, apart from the refresh fixtures.
+  await testTimelineHeads(app, page)
 } finally {
   await app.close()
 }

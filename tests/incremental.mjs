@@ -7,7 +7,6 @@ import { mkdtemp } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
 import { initialState, register, makeColumn, defaults, id, queryUrl, composeUrl } from '../src/model.ts'
 import { testProfileCard } from './profile-card.mjs'
-import { testTimelineHeads } from './timeline-heads.mjs'
 const root = await mkdtemp(path.resolve('.test-wheel-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const executablePath = process.argv.includes('--packaged')
@@ -24,7 +23,6 @@ try {
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
   await page.waitForSelector('.app')
-  await testTimelineHeads(app, page)
   await testProfileCard(app, page)
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
   const state = register(initialState(), profile)
