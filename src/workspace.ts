@@ -17,20 +17,15 @@ import {
 } from './model.ts'
 import type { TimelineFilter } from './filters.ts'
 
-// Files from single-window releases store these three defaults globally.
-// An override (including false) belongs only to its deck.
-export function deckOptions(deck: Deck, prefs: Preferences): Required<DeckOptions> {
-  return {
-    alwaysOnTop: deck.alwaysOnTop ?? prefs.alwaysOnTop,
-    pinSidebar: deck.pinSidebar ?? !!prefs.pinSidebar,
-    narrowSidebar: deck.narrowSidebar ?? !!prefs.narrowSidebar,
-  }
+// The window options apply to every deck.
+export function deckOptions(prefs: Preferences): Required<DeckOptions> {
+  return { alwaysOnTop: prefs.alwaysOnTop, pinSidebar: !!prefs.pinSidebar, narrowSidebar: !!prefs.narrowSidebar }
 }
 
 // Match the rail and the smallest-window breakpoint in style.css. A pinned
 // wide rail takes 17% of the window, clamped to 204–240 CSS pixels.
 export function minimumWidth(deck: Deck, prefs: Preferences) {
-  const { narrowSidebar, pinSidebar } = deckOptions(deck, prefs)
+  const { narrowSidebar, pinSidebar } = deckOptions(prefs)
   const column = deck.columns[0]?.width || (prefs.widePostText ? 262 : 310)
   if (narrowSidebar) return column + 56
   if (!pinSidebar) return column + 12
@@ -86,7 +81,7 @@ export function applyChange(state: State, target: string, change: Change): State
     case 'preferences':
       return { ...state, prefs: { ...state.prefs, ...change.patch } }
     case 'window':
-      return edit(change.patch)
+      return { ...state, prefs: { ...state.prefs, ...change.patch } }
     case 'primary':
       return edit({ primary: change.id, lastPoster: undefined })
     case 'posted': {
@@ -138,33 +133,37 @@ export function applyChange(state: State, target: string, change: Change): State
         })),
       }
     }
+    // Store the value at the chosen level and make every column below it inherit again.
     case 'apply-filters':
     case 'apply-images': {
-      const patch = change.type === 'apply-images' ? { images: change.images } : { filter: change.filter }
-      const accountPatch = !change.inherit
-        ? patch
-        : change.type === 'apply-images'
-          ? { images: undefined }
-          : { filter: undefined }
+      const field = change.type === 'apply-images' ? 'images' : 'filter'
+      const value = change.type === 'apply-images' ? change.images : change.filter
+      const inherit = <T extends Profile | Column>(item: T): T => {
+        const { [field]: _, ...rest } = item
+        return rest as T
+      }
       return {
         ...state,
-        prefs: change.profile ? state.prefs : { ...state.prefs, defaults: { ...state.prefs.defaults, ...patch } },
-        profiles: change.profile
-          ? state.profiles.map((p) => (p.id === change.profile ? { ...p, ...accountPatch } : p))
-          : state.profiles,
+        prefs: change.profile
+          ? state.prefs
+          : { ...state.prefs, defaults: { ...state.prefs.defaults, [field]: value } },
+        profiles: state.profiles.map((p) =>
+          !change.profile
+            ? inherit(p)
+            : p.id !== change.profile
+              ? p
+              : change.inherit
+                ? inherit(p)
+                : { ...p, [field]: value },
+        ),
         decks: state.decks.map((d) => ({
           ...d,
-          columns: d.columns.map((c) =>
-            !change.profile || c.profile === change.profile ? { ...c, ...patch } : c,
-          ),
+          columns: d.columns.map((c) => (!change.profile || c.profile === change.profile ? inherit(c) : c)),
         })),
       }
     }
     case 'apply-topics':
-      return {
-        ...state,
-        profiles: state.profiles.map((p) => ({ ...p, snoozedTopics: [...state.prefs.defaultSnoozedTopics] })),
-      }
+      return { ...state, profiles: state.profiles.map(({ snoozedTopics, ...p }) => p) }
     case 'saved-search':
       return editSearch(state, change.profile, change.url, change.previous)
     case 'create-deck':
@@ -178,7 +177,6 @@ export function applyChange(state: State, target: string, change: Change): State
             title: change.title,
             primary: change.primary || state.primary,
             columns: [],
-            ...deckOptions(deck, state.prefs),
           },
         ],
       }

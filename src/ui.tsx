@@ -34,6 +34,7 @@ import {
 import {
   atBase,
   incrementalTimeline,
+  columnDisplay,
   columnUrl,
   composeUrl,
   defaults,
@@ -48,6 +49,7 @@ import {
   savedSearch,
   searchesFor,
   shortcut,
+  snoozedTopicsOf,
   xUrl,
   type Boot,
   type Column,
@@ -141,9 +143,9 @@ function useWebViews(
             key: c.id,
             resizeLeft: mounts.length > 0,
             profile: c.profile,
-            snoozedTopics: c.kind === 'home' ? account(state, c.profile).snoozedTopics : undefined,
+            snoozedTopics: c.kind === 'home' ? snoozedTopicsOf(state, account(state, c.profile)) : undefined,
             url: columnUrl(c, account(state, c.profile)),
-            display: c,
+            display: columnDisplay(state, c),
             mode: 'column',
             expanded: expanded === c.id,
             box: active ? rect(c.id) : null,
@@ -233,7 +235,7 @@ function App({ boot }: { boot: Boot }) {
   const loginPanel = panel?.mode === 'login' ? panel : undefined
   const [systemDark, setDark] = useState(info.dark)
   const deck = state.decks.find((d) => d.id === state.active)!
-  const { pinSidebar: pinned, narrowSidebar: preferNarrow } = deckOptions(deck, state.prefs)
+  const { pinSidebar: pinned, narrowSidebar: preferNarrow } = deckOptions(state.prefs)
   const [avatars, setAvatars] = useState(boot.avatars)
   const [browsers, setBrowsers] = useState(info.browsers)
   const [posts, setPosts] = useState(boot.demoPosts)
@@ -1011,6 +1013,7 @@ function App({ boot }: { boot: Boot }) {
         return c ? (
           <EditColumn
             column={{ ...c, url: columnUrl(c, account(state, c.profile)) }}
+            defaults={prefs.defaults}
             words={prefs.blockedWords}
             allowed={prefs.allowedWords}
             addWord={(addWord) => setPanel({ mode: 'settings', page: 1, addWord })}
@@ -1105,7 +1108,8 @@ function App({ boot }: { boot: Boot }) {
         return (
           <Setup
             defaults={prefs.defaults}
-            profile={{ ...panel.profile, snoozedTopics: prefs.defaultSnoozedTopics }}
+            topics={prefs.defaultSnoozedTopics}
+            profile={panel.profile}
             close={close}
             done={async (p, next) => {
               if (!(await change({ type: 'register', profile: p }))) return
@@ -1460,6 +1464,7 @@ function App({ boot }: { boot: Boot }) {
   }
   const controls = columns.map(columnControls)
   function columnView(c: Column, i: number) {
+    const shown = columnDisplay(state, c)
     const active = current?.id === c.id
     const width = sizing?.id === c.id ? sizing.width : c.width
     const { progress, autoStatus, kindIcon, buttons, back, away, timed, enlarged } = controls[i]
@@ -1557,8 +1562,8 @@ function App({ boot }: { boot: Boot }) {
             <div
               ref={feedScrollbar}
               className="feed"
-              data-shrink={c.images?.shrink || undefined}
-              data-blur={c.images?.blur || undefined}
+              data-shrink={shown.images?.shrink || undefined}
+              data-blur={shown.images?.blur || undefined}
               tabIndex={0}
               id={'feed-' + c.id}
               onWheel={() => setFocus(c.id)}
@@ -1575,7 +1580,7 @@ function App({ boot }: { boot: Boot }) {
                 </button>
               )}
               <DemoFeed
-                column={c}
+                column={shown}
                 words={prefs.blockedWords}
                 allowed={prefs.allowedWords}
                 actions={actions}

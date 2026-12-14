@@ -132,7 +132,13 @@ try {
       async ({ webContents }, [part, code, n]) => {
         const wc = webContents.getAllWebContents().filter((w) => w.getURL().startsWith('https://x.com/' + part))[n]
         if (!wc || wc.isLoading()) return null
-        return wc.executeJavaScript(code)
+        try {
+          return await wc.executeJavaScript(code)
+        } catch (error) {
+          // Switching the search account replaces the page during a read. Poll the new page instead.
+          if (/Render frame was disposed/.test(String(error))) return null
+          throw error
+        }
       },
       [part, code, n],
     )
@@ -959,7 +965,7 @@ try {
   assert.equal(await editor.getByRole('textbox', { name: '表示名' }).inputValue(), '@demo_1')
   await panelClick(app, '全般', 'settings')
   await panelSwitch(app, '常に手前に表示', true)
-  await panelClick(app, '表示', 'settings')
+  await panelClick(app, 'アカウント', 'settings')
   await editor.getByRole('checkbox', { name: 'AI', exact: true }).check()
   await panelClick(app, '閉じる', 'settings')
   await until(() => editor.isClosed(), 'Editor still open')

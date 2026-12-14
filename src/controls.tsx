@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import {
   demo,
+  hasPageHeader,
   originalImages,
   type ImageOptions,
   snoozeTopics,
@@ -439,11 +440,14 @@ export function Switch({
 export function DisplayFields({
   value: v,
   set,
+  kind,
   defaults = false,
   notifications = false,
 }: {
   value: Display
   set: (v: Display) => void
+  // Without a kind, show every option (new column defaults).
+  kind?: Kind
   defaults?: boolean
   notifications?: boolean
 }) {
@@ -471,16 +475,21 @@ export function DisplayFields({
         checked={v.sidebar}
         change={(sidebar) => set({ ...v, sidebar })}
       />
-      <Switch
-        label={t('ホームの投稿ボックス', 'Inline home composer')}
-        checked={v.composer}
-        change={(composer) => set({ ...v, composer })}
-      />
-      <Switch
-        label={t('X のページヘッダー', 'X page header')}
-        checked={v.header}
-        change={(header) => set({ ...v, header })}
-      />
+      {(!kind || kind === 'home') && (
+        <Switch
+          label={t('ホームの投稿ボックス', 'Inline home composer')}
+          detail={kind ? undefined : t('ホームのカラムだけに表示します', 'Shown only in Home columns')}
+          checked={v.composer}
+          change={(composer) => set({ ...v, composer })}
+        />
+      )}
+      {(!kind || hasPageHeader(kind)) && (
+        <Switch
+          label={t('X のページヘッダー', 'X page header')}
+          checked={v.header}
+          change={(header) => set({ ...v, header })}
+        />
+      )}
       {!defaults && (
         <Switch
           label={t('リポストを表示', 'Show reposts')}
@@ -610,30 +619,81 @@ function FilterChoices({
   )
 }
 
+export type SettingLevel = 'default' | 'account' | 'column'
+
+// Shows where an inherited value comes from and how to return to it.
+function InheritLine({ level, reset, apply }: { level: SettingLevel; reset?: () => void; apply?: () => void }) {
+  const t = useText()
+  return (
+    <div className="line">
+      {level === 'default' ? (
+        <small>
+          {t(
+            'アカウントやカラムで個別に設定していなければ、変更がすぐに反映されます。',
+            'Accounts and columns without their own settings follow changes immediately.',
+          )}
+        </small>
+      ) : (
+        <button type="button" className="link" disabled={!reset} onClick={reset}>
+          {level === 'account'
+            ? reset
+              ? t('「表示」の既定値に戻す', 'Use Appearance defaults')
+              : t('「表示」の既定値を使用中', 'Using Appearance defaults')
+            : reset
+              ? t('アカウントの設定に戻す', 'Use account settings')
+              : t('アカウントの設定を使用中', 'Using account settings')}
+        </button>
+      )}
+      {apply && (
+        <button
+          type="button"
+          className="secondary"
+          title={
+            level === 'account'
+              ? t(
+                  'このアカウントのカラムの個別設定を解除し、この設定を使います。',
+                  'Clear column settings for this account and use these settings.',
+                )
+              : t(
+                  'すべてのアカウントとカラムの個別設定を解除し、この設定を使います。',
+                  'Clear settings for every account and column and use these settings.',
+                )
+          }
+          onClick={apply}
+        >
+          {level === 'account'
+            ? t('このアカウントの全カラムに適用', 'Apply to all columns for this account')
+            : t('全てのカラムに適用', 'Apply to all columns')}
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function ImageFields({
   value = originalImages,
   set,
+  level,
   apply,
-  account = false,
   reset,
 }: {
   value?: ImageOptions
   set: (options: ImageOptions) => void
+  level: SettingLevel
   apply?: (options: ImageOptions) => void
-  account?: boolean
   reset?: () => void
 }) {
   const t = useText()
   return (
     <section className="image-settings">
       <h3>
-        {account || apply ? t('添付画像の既定値', 'Default attached images') : t('添付画像', 'Attached images')}
+        {level === 'column' ? t('添付画像', 'Attached images') : t('添付画像の既定値', 'Default attached images')}
       </h3>
       <Switch
         label={t('画像を縮小', 'Shrink images')}
         detail={t(
-          '画像・動画・リンク先のプレビューを本文の下に縮小表示します。画像が1枚なら中央に揃え、複数なら横一列に並べます。',
-          'Show smaller photos, videos and link previews below the text. Center single photos and scroll through multiple photos horizontally.',
+          '画像、動画、リンク先のサムネイルを縮小します。画像が1枚なら中央に、3～4枚なら横一列に表示します。',
+          'Shrink photo, video and link thumbnails. Center single photos and arrange three or four photos in one row.',
         )}
         checked={value.shrink}
         change={(shrink) => set({ ...value, shrink })}
@@ -644,26 +704,7 @@ export function ImageFields({
         checked={value.blur}
         change={(blur) => set({ ...value, blur })}
       />
-      {(account || apply) && (
-        <div className="line">
-          {account ? (
-            <button type="button" className="link" disabled={!reset} onClick={reset}>
-              {reset
-                ? t('「表示」の既定値に戻す', 'Use Appearance defaults')
-                : t('「表示」の既定値を使用中', 'Using Appearance defaults')}
-            </button>
-          ) : (
-            <small>{t('新しいカラムの既定値です。', 'Used for new columns.')}</small>
-          )}
-          {apply && (
-            <button type="button" className="secondary" onClick={() => apply(value)}>
-              {account
-                ? t('このアカウントの全カラムに適用', 'Apply to all columns for this account')
-                : t('全てのカラムに適用', 'Apply to all columns')}
-            </button>
-          )}
-        </div>
-      )}
+      <InheritLine level={level} reset={reset} apply={apply && (() => apply(value))} />
     </section>
   )
 }
@@ -671,13 +712,15 @@ export function ImageFields({
 export function FilterFields({
   value = allPosts,
   set,
-  overwrite,
-  account = false,
+  level,
+  apply,
+  reset,
 }: {
   value?: TimelineFilter
   set: (v: TimelineFilter) => void
-  overwrite?: (v: TimelineFilter) => void
-  account?: boolean
+  level: SettingLevel
+  apply?: (v: TimelineFilter) => void
+  reset?: () => void
 }) {
   const t = useText()
   const [scope, setScope] = useState<FilterScope>('timeline')
@@ -686,9 +729,9 @@ export function FilterFields({
   return (
     <section className="timeline-filter">
       <h3>
-        {overwrite || account
-          ? t('国・地域と言語の既定値', 'Default regions and languages')
-          : t('国・地域と言語', 'Regions and languages')}
+        {level === 'column'
+          ? t('国・地域と言語', 'Regions and languages')
+          : t('国・地域と言語の既定値', 'Default regions and languages')}
       </h3>
       <div className="filter-scopes" role="group" aria-label={t('絞り込みの対象', 'Filter by post type')}>
         {(['timeline', 'quotes', 'replies'] as const).map((key, i) => (
@@ -734,24 +777,7 @@ export function FilterFields({
           'Showing or filtering by region loads X’s About this account pages. Unavailable values count as Unknown.',
         )}
       </small>
-      {overwrite && (
-        <div className="line">
-          <small>
-            {account
-              ? t(
-                  'このアカウントの国・地域と言語を保存し、全デッキでこのアカウントを使うカラムに適用します。',
-                  'Save these preferences and apply them only to columns using this account in every deck.',
-                )
-              : t(
-                  '新しいカラムに適用します。「上書き保存」で全デッキの既存カラムにも反映します。',
-                  'Used for new columns. Overwrite applies these settings to all columns in all decks.',
-                )}
-          </small>
-          <button className="secondary" type="button" onClick={() => overwrite(value)}>
-            {t('上書き保存', 'Overwrite')}
-          </button>
-        </div>
-      )}
+      <InheritLine level={level} reset={reset} apply={apply && (() => apply(value))} />
     </section>
   )
 }
@@ -856,13 +882,15 @@ export function ProfileFields({
   value: p,
   set,
   defaults,
-  overwrite,
+  topics,
+  applyFilter,
   applyImages,
 }: {
   value: Profile
   set: (v: Profile) => void
   defaults: Display
-  overwrite?: (v: TimelineFilter) => void
+  topics: Topic[]
+  applyFilter?: (v: TimelineFilter) => void
   applyImages?: (v: ImageOptions) => void
 }) {
   const t = useText()
@@ -890,35 +918,31 @@ export function ProfileFields({
       </div>
       <BrowserSelect inherit value={p.edge} change={(v) => set({ ...p, edge: v === 'inherit' ? undefined : v })} />
       <h3>{t('スヌーズするトピック', 'Snoozed topics')}</h3>
-      <SnoozeTopics value={p.snoozedTopics ?? []} set={(snoozedTopics) => set({ ...p, snoozedTopics })} />
+      <SnoozeTopics value={p.snoozedTopics ?? topics} set={(snoozedTopics) => set({ ...p, snoozedTopics })} />
+      <div className="line">
+        <button
+          type="button"
+          className="link"
+          disabled={!p.snoozedTopics}
+          onClick={() => set({ ...p, snoozedTopics: undefined })}
+        >
+          {p.snoozedTopics ? t('既定値に戻す', 'Use defaults') : t('既定値を使用中', 'Using defaults')}
+        </button>
+      </div>
       <ImageFields
-        account
+        level="account"
         value={p.images ?? defaults.images}
         set={(images) => set({ ...p, images })}
         reset={p.images ? () => set({ ...p, images: undefined }) : undefined}
         apply={applyImages}
       />
       <FilterFields
-        account
+        level="account"
         value={p.filter ?? defaults.filter}
         set={(filter) => set({ ...p, filter })}
-        overwrite={overwrite}
+        reset={p.filter ? () => set({ ...p, filter: undefined }) : undefined}
+        apply={applyFilter}
       />
-      <div className="line">
-        <small>
-          {p.filter
-            ? t('新しいカラムにこのアカウントの設定を使います。', 'New columns use this account’s settings.')
-            : t('「表示」の既定値を使用中です。', 'Using the defaults from Appearance.')}
-        </small>
-        <button
-          type="button"
-          className="link"
-          disabled={!p.filter}
-          onClick={() => set({ ...p, filter: undefined })}
-        >
-          {t('既定値に戻す', 'Use defaults')}
-        </button>
-      </div>
     </>
   )
 }
@@ -926,14 +950,18 @@ export function Help({ close }: { close: () => void }) {
   const t = useText()
   const keys = [
     ['Ctrl + N', t('新規投稿', 'Compose')],
-    ['Ctrl + P / Ctrl + Shift + P', t('投稿アカウントを切り替え', 'Cycle posting accounts')],
+    [
+      'Ctrl + P / Ctrl + Shift + P',
+      t('投稿画面で投稿アカウントを切り替え', 'Cycle posting accounts in the composer'),
+    ],
     ['Ctrl + Enter', t('投稿する', 'Send post')],
     ['Ctrl + K / F3', t('検索欄に移動', 'Focus search box')],
     ['Ctrl + 1–9 / ← →', t('カラムを選択', 'Focus column')],
     ['Ctrl + Shift + ← →', t('カラムを移動', 'Move column')],
     ['Shift + Wheel', t('横スクロール', 'Scroll horizontally')],
     ['Ctrl + ↑ ↓', t('ポストを選択', 'Select post')],
-    ['Ctrl + F / Ctrl + L', t('選択したポストにいいね', 'Like selected post')],
+    ['Ctrl + L', t('選択したポストにいいね', 'Like selected post')],
+    ['Ctrl + F', t('ポストを選択中ならいいね、未選択なら検索欄に移動', 'Like the selected post, or focus search')],
     ['Ctrl + R / Ctrl + B', t('リポスト / ブックマーク', 'Repost / bookmark')],
     ['Home / End', t('先頭 / 末尾', 'Top / bottom')],
     ['F5', t('再読み込み', 'Reload')],

@@ -19,6 +19,7 @@ import {
   removeProfile,
   savedSearch,
   shortcut,
+  snoozedTopicsOf,
   validState,
   xUrl,
 } from '../src/model.ts'
@@ -143,7 +144,7 @@ test('removing an account repairs only the decks that used it, including the las
     [b.id, b.id],
   )
 })
-test('adding an account leaves shared column defaults alone and copies snoozes independently', () => {
+test('adding an account leaves shared column defaults alone and follows default snoozes until set', () => {
   const profile = { id: id(), handle: 'one', name: 'First', color: '#eca012', badge: '1' }
   const before = register(initialState(), profile)
   const shared = { ...defaults, width: 425, sidebar: true, header: false, composer: true, refreshSeconds: 82 }
@@ -156,10 +157,12 @@ test('adding an account leaves shared column defaults alone and copies snoozes i
   assert.deepEqual(custom.prefs.defaultSnoozedTopics, ['sports', 'ai'])
   assert.deepEqual(
     after.profiles.map((p) => p.snoozedTopics),
-    [[], ['sports', 'ai']],
+    [undefined, undefined],
   )
-  after.profiles[1].snoozedTopics.pop()
-  assert.deepEqual(after.prefs.defaultSnoozedTopics, ['sports', 'ai'])
+  assert.deepEqual(snoozedTopicsOf(after, after.profiles[1]), ['sports', 'ai'])
+  after.prefs.defaultSnoozedTopics = ['crypto']
+  assert.deepEqual(snoozedTopicsOf(after, after.profiles[1]), ['crypto'])
+  assert.deepEqual(snoozedTopicsOf(custom, custom.profiles[2]), [])
   for (const value of [['ai', 'ai'], ['bad'], null]) {
     assert.ok(!validState({ ...after, prefs: { ...after.prefs, defaultSnoozedTopics: value } }))
   }
