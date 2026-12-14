@@ -18,6 +18,8 @@ function loadWindowHelpers() {
     : path.join(__dirname, '../node_modules/.cache/timelinedeck', process.arch)
   const dll = loadKoffi(app.isPackaged).load(path.join(dir, 'window.dll'))
   return {
+    beginMove: dll.func('void BeginCaptionMove(void *hwnd, uint32_t width, uint32_t height)'),
+    endMove: dll.func('void EndCaptionMove(void *hwnd)'),
     watch: dll.func('unsigned int WatchActivation(void *hwnd)'),
     consume: dll.func('void ConsumeActivation(void *hwnd)'),
     detachTrayIME: dll.func('void DetachTrayIME(void)'),
@@ -175,15 +177,11 @@ export function rememberWindow(win: BrowserWindow) {
   const isZoomed = user?.func('int IsZoomed(void *hwnd)')
   const getWindowRect = user?.func('int GetWindowRect(void *hwnd, _Out_ int32_t *rect)')
   const rect = Buffer.alloc(16)
-  const setWindowPos = user?.func(
-    'int SetWindowPos(void *hwnd, void *after, int x, int y, int width, int height, uint32_t flags)',
-  )
   const handle = windows ? win.getNativeWindowHandle().readBigUInt64LE() : undefined
   let normal = normalBounds(win.getBounds(), win.getMinimumSize()[0])
   let pixels: (Electron.Size & { scale: number }) | undefined
   let display = displayOf(normal)
   let maximized = current()
-  let moving = false
   let settle: NodeJS.Timeout | undefined
   function current() {
     return win.isMaximized() || !!isZoomed?.(handle) || (windows && fillsArea(win.getBounds()))
@@ -224,9 +222,6 @@ export function rememberWindow(win: BrowserWindow) {
     win.webContents.send('signal', { type: 'maximized', key: '', value: maximized ? '1' : '0' })
   }
   function changed() {
-    // SetWindowPos sends synchronous move/resize events. Read the settled
-    // rectangle once, after returning from the native call.
-    if (moving) return
     sync()
     // Some native resize events precede the final bounds and state.
     clearTimeout(settle)
@@ -243,22 +238,20 @@ export function rememberWindow(win: BrowserWindow) {
     sync()
     return { ...normal, maximized, display }
   }
-  function place(origin: Electron.Point, size?: Electron.Size) {
-    const { x, y } = screen.dipToScreenPoint(origin)
-    const flags = 0x0004 | 0x0010 | (size ? 0 : 0x0001) // SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE
-    moving = true
+  function place(bounds: Electron.Rectangle, size?: Electron.Size) {
+    native ??= loadWindowHelpers()
+    native.beginMove(handle, size?.width ?? 0, size?.height ?? 0)
     try {
-      setWindowPos!(handle, null, x, y, size?.width ?? 0, size?.height ?? 0, flags)
+      win.setBounds(bounds)
     } finally {
-      moving = false
+      native.endMove(handle)
     }
-    changed()
   }
   function restore(bounds: Electron.Rectangle) {
     const size = pixels
     win.unmaximize()
-    if (size && size.scale === screen.getDisplayMatching(bounds).scaleFactor) return place(bounds, size)
-    if (windows) win.setBounds(bounds)
+    if (size && size.scale === screen.getDisplayMatching(bounds).scaleFactor) place(bounds, size)
+    else if (windows) win.setBounds(bounds)
     changed()
   }
   return {
@@ -299,7 +292,7 @@ export function rememberWindow(win: BrowserWindow) {
     },
     drag(x: number, y: number, fraction: number, offset: number) {
       if (
-        !setWindowPos ||
+        !windows ||
         ![x, y, fraction, offset].every(Number.isFinite) ||
         fraction < 0 ||
         fraction > 1 ||
@@ -309,10 +302,11 @@ export function rememberWindow(win: BrowserWindow) {
         return
       const left = Math.round(x - normal.width * fraction)
       const top = Math.round(y - offset)
-      if (maximized) return restore({ ...normal, x: left, y: top })
+      const bounds = { ...normal, x: left, y: top }
+      if (maximized) return restore(bounds)
       // Electron's setPosition round-trips the size through integer DIPs.
       // At fractional scale that can add pixels on every pointer move.
-      place({ x: left, y: top })
+      place(bounds)
     },
   }
 }

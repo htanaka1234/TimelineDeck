@@ -37,7 +37,7 @@ npm start
 
 The first installer build uses PowerShell 7 to download [Inno Setup 7.1.1](https://github.com/jrsoftware/issrc/releases/tag/is-7_1_1), verify its SHA-256 and [publisher signature](https://jrsoftware.org/inno-setup/downloads/verify), then extract it to `node_modules\.cache`. Silent installation skips interactive settings restoration and automatic launch.
 
-`scripts/windows.mjs` compiles `src/window.c` into `window.dll` for Windows click activation and tray host IME handling. Packaged builds ship the DLL in `resources`.
+`scripts/windows.mjs` compiles `src/window.c` into `window.dll`. The DLL preserves window dimensions during deck moves and handles click activation and the tray host's IME. Packaged builds ship the DLL in `resources`.
 
 `tests/incremental.mjs` runs `tests/activation.mjs`, which sends `WM_MOUSEACTIVATE` to a transparent test deck to check window order, click location and jump button visibility. It also runs `tests/profile-card.mjs` to check minimum-width cards and cache reuse with local pages. `tests/multiwindow.mjs` checks the tray host’s input context and right-click menu.
 

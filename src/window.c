@@ -4,6 +4,33 @@
 #include <dwmapi.h>
 #include <imm.h>
 
+// Let Electron move the window on its own UI stack. Only override the
+// requested size for this move, leaving any later DPI change to Windows.
+static LRESULT CALLBACK captionMove(HWND hwnd, UINT message, WPARAM w, LPARAM l,
+                                    UINT_PTR id, DWORD_PTR size) {
+    if (message == WM_WINDOWPOSCHANGING) {
+        RemoveWindowSubclass(hwnd, captionMove, id);
+        WINDOWPOS *pos = (WINDOWPOS *)l;
+        if (!size) {
+            pos->flags |= SWP_NOSIZE;
+        } else {
+            pos->cx = (int)(size >> 32);
+            pos->cy = (int)(size & 0xffffffff);
+            pos->flags &= ~SWP_NOSIZE;
+        }
+    }
+    return DefSubclassProc(hwnd, message, w, l);
+}
+
+__declspec(dllexport) void BeginCaptionMove(HWND hwnd, UINT width, UINT height) {
+    SetWindowSubclass(hwnd, captionMove, 1, ((DWORD_PTR)width << 32) | height);
+}
+
+__declspec(dllexport) void EndCaptionMove(HWND hwnd) {
+    // No message is sent if the destination already matches.
+    RemoveWindowSubclass(hwnd, captionMove, 1);
+}
+
 // Electron activates its hidden notification host before showing a menu.
 // Never change the shared input context or disable text input on deck windows.
 static BOOL CALLBACK findTray(HWND hwnd, LPARAM unused) {

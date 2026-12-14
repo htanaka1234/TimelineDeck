@@ -52,7 +52,10 @@ try {
       await page.waitForSelector('.app.maximized')
     }
     await page.evaluate((x) => {
-      for (let i = 0; i < 24; i++) window.deck.dragCaption(x + i + 177, 60 + i, 0.25, 22)
+      // A burst of position changes must not accumulate rounding errors.
+      // Only the last point reaches the destination checked below.
+      for (let i = 0; i < 480; i++) window.deck.dragCaption(x + 177 + (i % 20), 60 + (i % 16), 0.25, 22)
+      window.deck.dragCaption(x + 200, 83, 0.25, 22)
     }, x)
     await until(
       () =>
