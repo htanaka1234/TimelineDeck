@@ -109,6 +109,16 @@ try {
   const outline = () => page.locator('.column.active').evaluate((el) => getComputedStyle(el, '::before').boxShadow)
   const normal = await outline()
   const railNumbers = rows.locator('.rail-number')
+  const selection = () =>
+    page.locator('.rail-column:has([aria-current])').evaluate((el) => {
+      const style = getComputedStyle(el)
+      return [
+        style.backgroundColor,
+        style.getPropertyValue('--tile-selection').trim() === style.getPropertyValue('--number-color').trim(),
+      ]
+    })
+  const [usual, numbered] = await selection()
+  assert.equal(numbered, false)
   assert.equal(await railNumbers.count(), 0)
   const targetBounds = await rows.first().locator('.rail-target').boundingBox()
   await page.keyboard.down('Control')
@@ -121,6 +131,8 @@ try {
   assert.ok(!normal.includes(bright))
   assert.deepEqual(await page.locator('.tile-number').allTextContents(), ['1', '2', '3', '4'])
   assert.deepEqual(await railNumbers.allTextContents(), ['1', '2', '3', '4'])
+  const [highlight, matchesNumber] = await selection()
+  assert.ok(matchesNumber && highlight !== usual)
   assert.ok(
     await railNumbers.evaluateAll(
       (els, color) => els.every((el) => el.offsetWidth && getComputedStyle(el).backgroundColor === color),
@@ -145,6 +157,7 @@ try {
   await page.keyboard.up('Control')
   await page.locator('.tile-number').first().waitFor({ state: 'detached' })
   assert.equal(await railNumbers.count(), 0)
+  assert.equal((await selection())[1], false)
   assert.equal(await outline(), normal)
   console.log('Both sidebar drop directions, column spacing, Ctrl overlay and reading order passed')
   const divider = page.locator('.tile-divider').first()

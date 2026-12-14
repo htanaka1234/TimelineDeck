@@ -472,11 +472,15 @@ aside button > span:not(.badge, .column-kind) {
   touch-action: none;
   user-select: none;
 }
+.rail-column:has(.rail-number) {
+  --tile-selection: var(--number-color);
+  --selection-fill: 34%;
+}
 .rail-column:has([aria-current]):not([data-moving]) {
-  background: color-mix(in srgb, var(--tile-selection) 22%, var(--panel));
+  background: color-mix(in srgb, var(--tile-selection) var(--selection-fill, 22%), var(--panel));
 }
 .rail-column:has([aria-current]):not([data-moving]):is(:hover, :focus-within) {
-  background: color-mix(in srgb, var(--tile-selection) 32%, var(--panel));
+  background: color-mix(in srgb, var(--tile-selection) calc(var(--selection-fill, 22%) + 10%), var(--panel));
 }
 .rail-column .rail-target[aria-current] {
   color: color-mix(in srgb, var(--tile-selection) 32%, var(--text));

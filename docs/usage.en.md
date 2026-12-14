@@ -146,7 +146,7 @@ Each timeline occupies a tile. New tiles open in their own column on the right. 
 
 - **In the deck**, hover near the top of a tile to reveal its title bar. Drag the bar to the upper or lower half of the destination tile and release at the horizontal blue line to stack the tiles. Drop near a column boundary or an outside edge at the vertical blue line to insert a new column there.
 - **In the sidebar**, drag over the left half of an entry to see a vertical line along the left edge of the whole group. Drop there to insert at the top of the column. The right edge marks the bottom. A horizontal line between two entries in a group inserts the tile there. A horizontal line in the wider gap between groups creates a new column.
-- **Numbering** runs from top to bottom in each column, starting on the left. Hold **Ctrl** to highlight the selected tile’s outline in bright blue. Matching numbers appear in the upper-right corner of each tile and in the sidebar while you hold the key. In the narrow sidebar, numbers temporarily replace the tile icons.
+- **Numbering** runs from top to bottom in each column, starting on the left. Hold **Ctrl** to highlight the selected tile’s outline and its sidebar row in bright blue. Matching numbers appear in the upper-right corner of each tile and in the sidebar while you hold the key. In the narrow sidebar, numbers temporarily replace the tile icons.
 
 ### Adjust tile heights
 
