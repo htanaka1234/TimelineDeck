@@ -478,6 +478,7 @@ function applyDisplay() {
       en: () => !!config?.en,
       zoom: () => (config?.prefs.pageZoom ?? 100) / 100,
       save: (items) => send('heads', JSON.stringify(items)),
+      showUp: (visible) => send('head-up', visible ? '1' : '0'),
       beforeJump: prepareJump,
       afterJump: () => rememberPost(),
     })

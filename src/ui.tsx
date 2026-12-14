@@ -1513,7 +1513,7 @@ function App({ boot }: { boot: Boot }) {
         onPointerMove={(e) => {
           if (e.buttons || drag || e.pointerType === 'touch') return cancelReveal(c.id)
           const y = e.clientY - e.currentTarget.getBoundingClientRect().top
-          if (y < 30) edge(c.id, 'title:' + e.clientX)
+          if (y < 30 && !(e.target as Element).closest('.deck-head-up')) edge(c.id, 'title:' + e.clientX)
           else {
             cancelReveal(c.id)
             if (titlesVisible && !(e.target as Element).closest('.col-head')) setTitlesVisible(false)

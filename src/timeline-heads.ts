@@ -64,6 +64,7 @@ type Options = {
   en: () => boolean
   zoom?: () => number
   save?: (heads: Head[]) => void
+  showUp?: (visible: boolean) => void
   beforeJump?: (at: number) => void
   afterJump?: () => void
 }
@@ -87,7 +88,9 @@ export function timelineHeads(options: Options) {
     el.style.cssText =
       'display:none;position:' +
       (feed ? 'absolute' : 'fixed') +
-      ';z-index:9998;left:50%;transform:translateX(-50%);width:30px;height:30px;padding:0;place-items:center;box-sizing:border-box;cursor:pointer;border-radius:50%;border:1px solid #c8d6df70;background:#283743d9;color:white;box-shadow:0 1px 4px #0002'
+      ';left:50%;transform:translateX(-50%);width:30px;height:30px;padding:0;place-items:center;box-sizing:border-box;cursor:pointer;border-radius:50%;border:1px solid #c8d6df70;background:#283743d9;color:white;box-shadow:0 1px 4px #0002'
+    el.style.zIndex = feed ? '2' : '9998'
+    if (up) el.style.width = el.style.height = '26px'
     const icon = document.createElement('span')
     icon.style.cssText =
       'width:9px;height:9px;box-sizing:border-box;border:solid currentColor;border-width:2px 2px 0 0;transform:translateY(' +
@@ -111,7 +114,10 @@ export function timelineHeads(options: Options) {
       [down, targets.down],
     ] as const) {
       const show = at !== undefined ? 'grid' : 'none'
-      if (el.style.display !== show) el.style.display = show
+      if (el.style.display !== show) {
+        el.style.display = show
+        if (el === up) options.showUp?.(at !== undefined)
+      }
     }
   }
   function scroll(at: number) {
@@ -135,7 +141,8 @@ export function timelineHeads(options: Options) {
     if (!enabled) return display()
     const en = options.en()
     const zoom = options.zoom?.() ?? 1
-    up.style.top = Math.max(48 / zoom, 34) + 'px'
+    // Use the first post's metadata line, just clear of the 3 DIP timer.
+    up.style.top = Math.max(4 / zoom, 4) + 'px'
     down.style.bottom = Math.max(16 / zoom, 14) + 'px'
     for (const [el, label, key] of [
       [up, en ? 'Newer timeline start' : '次の先頭へ', '↑'],

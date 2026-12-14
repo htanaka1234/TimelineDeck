@@ -46,6 +46,7 @@ type Pane = {
   owner?: Views
   list?: { id: string; name: string }
   heads?: Head[]
+  headUp?: boolean
   spec: Mount
   host: View
   view: WebContentsView
@@ -401,6 +402,7 @@ export class Views {
     else if (type === 'snooze-change' && pane.spec.snoozedTopics?.length)
       this.sessions.snoozes.recheck(pane.spec.profile)
     else if (type === 'refresh-tick') this.refreshTick(pane, value)
+    else if (type === 'head-up') pane.headUp = value === '1'
     else if (type === 'heads' && pane.spec.mode === 'column') {
       try {
         const rows = JSON.parse(value)
@@ -798,7 +800,10 @@ export class Views {
         // move. Only the exposed part of the timeline owns pointer movement.
         if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
         if (pane.owner?.pending.has(spec.key)) pane.nativeHover = true
-        const edge = y < 30 ? 'title:' + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
+        // Keep the title bar from covering the up button while aiming at it.
+        const overJump = y < 30 && pane.headUp && Math.abs(x - box.width / 2) <= 16 * wc.getZoomFactor()
+        const edge =
+          y < 30 && !overJump ? 'title:' + Math.round(x / 4) * 4 : y >= box.height - 18 ? 'bottom' : 'body'
         const now = Date.now()
         if (edge === previous && now - lastSent < 150) return
         previous = edge
@@ -818,6 +823,7 @@ export class Views {
         else pane.owner?.uncover(pane)
       }
       if (main && !inPlace) {
+        pane.headUp = false
         if (pane.viewer) pane.owner?.report(pane, 'expand', '0')
         pane.viewer = false
         pane.rendered = false

@@ -26,7 +26,7 @@ export async function testTimelineHeads(app, page) {
       return new Response(
         `<!doctype html><style>html{scroll-behavior:smooth;overflow-anchor:none}body{margin:0}article{height:160px}</style>
         <main data-testid="primaryColumn"></main><script>
-        window.render=(n)=>{document.querySelector('main').innerHTML=Array.from({length:15},(_,i)=>'<article data-testid="tweet"><a href="/a/status/'+(100+n-i)+'"><time>post</time></a></article>').join('')}
+        window.render=(n)=>{document.querySelector('main').innerHTML=Array.from({length:15},(_,i)=>'<article data-testid="tweet"><a style="display:block;height:32px" href="/a/status/'+(100+n-i)+'"><time>post</time></a><div data-testid="tweetText">Sample post</div></article>').join('')}
         window.stops=[]
         document.addEventListener('scroll',()=>stops.push(scrollY))
         render(${first})
@@ -107,6 +107,22 @@ export async function testTimelineHeads(app, page) {
       const [x, y, width, height] = pos
       assert.ok(Math.abs(x - width / 2) < 1)
       assert.ok(direction === 'up' ? y < height / 3 : y > (height * 2) / 3)
+      if (direction === 'up') {
+        assert.ok(
+          await guest(
+            `document.querySelector('.deck-head-up').getBoundingClientRect().bottom <= document.querySelectorAll('[data-testid=tweetText]')[1].getBoundingClientRect().top`,
+          ),
+        )
+        await app.evaluate(
+          ({ webContents }, [url, x, y]) => {
+            const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+            wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y) })
+          },
+          [timeline.url, x, y],
+        )
+        await page.waitForTimeout(550)
+        assert.equal(await page.locator('.surface.show-head').count(), 0, 'Title covered the up button')
+      }
       await app.evaluate(
         ({ webContents }, [url, x, y]) => {
           const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
