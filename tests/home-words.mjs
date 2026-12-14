@@ -193,13 +193,20 @@ try {
         const host = globalThis.testDeck.contentView.children
           .filter((h) => h.getVisible() && h.children[0]?.webContents.getURL() === 'https://x.com/home')
           .sort((a, b) => a.getBounds().x - b.getBounds().x)[1]
-        const wc = host.children[0].webContents
+        // The active outline clips the host by 1 DIP. Input coordinates
+        // are relative to the full page, whose origin stays fixed inside it.
+        const view = host.children[0]
+        const windowBounds = globalThis.testDeck.getContentBounds()
+        const clip = host.getBounds()
+        const page = view.getBounds()
+        const y = 136
+        const wc = view.webContents
         wc.sendInputEvent({
           type,
           x,
-          y: 136,
-          globalX: host.getBounds().x + x,
-          globalY: 220,
+          y,
+          globalX: windowBounds.x + clip.x + page.x + x,
+          globalY: windowBounds.y + clip.y + page.y + y,
           button: 'left',
           clickCount: 1,
           modifiers: type === 'mouseMove' ? ['leftButtonDown'] : [],
