@@ -361,11 +361,18 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const usageBounds = await meter(daily).boundingBox()
     const markerPosition = () =>
       countdown.evaluate((marker) => {
-        const tick = marker.getBoundingClientRect()
         const track = marker.parentElement.querySelector('progress,[role=meter]').getBoundingClientRect()
+        const center = (element) => {
+          const tick = element.getBoundingClientRect()
+          return {
+            x: tick.left + tick.width / 2 - track.left,
+            y: tick.top + tick.height / 2 - track.top,
+          }
+        }
+        const auto = marker.parentElement.querySelector('.auto-marker')
         return {
-          x: tick.left + tick.width / 2 - track.left,
-          y: tick.top + tick.height / 2 - track.top,
+          ...center(marker),
+          auto: auto && center(auto),
           width: track.width,
           height: track.height,
           fraction: parseFloat(marker.style.getPropertyValue('--time-left')),
@@ -375,13 +382,26 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
         }
       })
     const barMarker = await markerPosition()
-    assert.ok(Math.abs(barMarker.x - barMarker.fraction * barMarker.width) < 0.1)
-    assert.ok(Math.abs(barMarker.y - barMarker.height / 2) < 0.1)
-    const checkTimeScale = (sample, reserved) => {
+    const checkTimeScale = (sample, reserved, circular = false) => {
       assert.equal(sample.reserved, reserved)
-      const timeFraction = (sample.fraction - reserved) / (1 - reserved)
-      assert.ok(timeFraction >= 0 && timeFraction <= 1)
-      assert.ok(Math.abs(sample.seconds - sample.duration * timeFraction) < 1)
+      const { width, height, fraction } = sample
+      assert.ok(fraction >= 0 && fraction <= 1)
+      assert.ok(Math.abs(sample.seconds - sample.duration * fraction) < 1)
+      const checkPosition = ({ x, y }, position) => {
+        if (!circular) {
+          assert.ok(Math.abs(x - position * width) < 0.1)
+          assert.ok(Math.abs(y - height / 2) < 0.1)
+          return
+        }
+        const angle = 2 * Math.PI * position
+        const radius = Math.hypot(x - width / 2, y - height / 2)
+        assert.ok(radius <= width / 2 && radius >= width / 2 - 4)
+        assert.ok(Math.abs(x - width / 2 - radius * Math.sin(angle)) < 0.1)
+        assert.ok(Math.abs(y - height / 2 + radius * Math.cos(angle)) < 0.1)
+      }
+      checkPosition(sample, fraction)
+      if (reserved > 0 && reserved < 1) checkPosition(sample.auto, reserved + (1 - reserved) * fraction)
+      else assert.equal(sample.auto, null)
     }
     checkTimeScale(barMarker, 0.5)
     assert.ok(startSeconds > 0)
@@ -419,12 +439,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     assert.equal(await ring.getAttribute('aria-valuenow'), '26')
     assert.equal(await ring.getAttribute('aria-valuemax'), '50')
     const pointer = await markerPosition()
-    checkTimeScale(pointer, 0.5)
-    const angle = 2 * Math.PI * pointer.fraction
-    const radius = Math.hypot(pointer.x - pointer.width / 2, pointer.y - pointer.height / 2)
-    assert.ok(radius <= pointer.width / 2 && radius >= pointer.width / 2 - 4)
-    assert.ok(Math.abs(pointer.x - pointer.width / 2 - radius * Math.sin(angle)) < 0.1)
-    assert.ok(Math.abs(pointer.y - pointer.height / 2 + radius * Math.cos(angle)) < 0.1)
+    checkTimeScale(pointer, 0.5, true)
     assert.ok(pointer.fraction < barMarker.fraction && pointer.duration === barMarker.duration)
     assert.ok(
       await ring.evaluate(
@@ -433,6 +448,29 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
           el.offsetWidth === el.offsetHeight,
       ),
     )
+    const checkRefreshSettings = async () => {
+      const settings = await panelWindow(app, 'settings')
+      const heading = settings.getByRole('heading', { name: 'タイムラインの自動更新' })
+      await heading.waitFor()
+      await until(
+        () =>
+          heading.evaluate((element) => {
+            const top = element.getBoundingClientRect().top - element.parentElement.getBoundingClientRect().top
+            return element.matches(':focus') && top >= 0 && top < 32
+          }),
+        'Refresh settings did not open at the section heading',
+      )
+      for (const field of ['refresh-seconds', 'idle-minutes', 'rate-reserve']) {
+        assert.ok(await settings.locator('#' + field).isVisible())
+      }
+      return settings
+    }
+    const bounds = await ring.boundingBox()
+    await daily.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+    const opened = await checkRefreshSettings()
+    await button(opened, '表示').click()
+    assert.equal(await opened.locator('#refresh-seconds').count(), 0)
+    await daily.mouse.move(580, 340)
     const accountIcon = daily.locator('.drawer-account .badge')
     const beforeHover = await accountIcon.boundingBox()
     await accountIcon.hover()
@@ -443,8 +481,9 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
       async () => (await max(daily)) > 200 && (await max(other)) > 200,
       'Did not combine both decks in the rate budget',
     )
-    await button(daily, '設定').click()
-    const general = await panelWindow(app, 'settings')
+    await meter(daily).click()
+    const general = await checkRefreshSettings()
+    assert.equal(general, opened)
     const reserve = general.locator('#rate-reserve')
     assert.equal(await reserve.inputValue(), '50')
     await reserve.fill('0')
@@ -459,7 +498,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
       async () => (await bar(daily).getAttribute('title')).includes('100%') && !(await ready(other)),
       'Reserving the whole budget did not pause both decks',
     )
-    await countdown.waitFor({ state: 'detached' })
+    checkTimeScale(await markerPosition(), 1)
     assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 0 \/ 0/)
     await reserve.fill('50')
     await until(

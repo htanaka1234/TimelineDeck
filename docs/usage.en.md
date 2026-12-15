@@ -194,7 +194,7 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 **Hide ads in timelines and replies** is off by default. When enabled, it hides posts identified by X’s ad labels. Some ads may remain depending on X’s layout and language.
 
-**New tile initial settings** under **Settings → Appearance** sets the width, X sidebar, inline Home composer, page header and refresh interval for future tiles across all accounts. Edit existing tiles individually. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
+**New tile initial settings** under **Settings → Appearance** sets the width, X sidebar, inline Home composer and page header for future tiles across all accounts. Edit existing tiles individually. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
 ### Choose a Home tab and control reposts
 
@@ -320,13 +320,13 @@ When the first notification becomes visible, TimelineDeck marks notifications as
 
 **Other tiles** refresh every 60 seconds by default.
 
-- For future tiles, change **Settings → Appearance → New tile initial settings → Auto refresh interval (seconds)**.
+- For future tiles, change **Settings → General → Timeline auto refresh → Auto refresh interval (seconds)**.
 - For an existing tile, choose 5–86400 seconds under **Tile settings**. Set zero to disable automatic refresh.
 - The countdown shows the time to the next refresh. Hover over the pause icon beside the title to see why a tile is paused. When automatic refresh is off, press the play button in the tile title bar or sidebar to enable it at the default interval, or 60 seconds if the default is zero.
 
 **Temporary pauses** let the countdown continue to five seconds remaining. If fewer than five seconds were left, the clock holds there. Automatic fetching stops while paused. Posts already received may appear immediately on resume. [Closing a deck](#use-multiple-decks) allows the countdown to reach zero and releases the page.
 
-**Inactivity.** Set **Pause automatic refresh after inactivity (minutes)** in **Settings → General**. The default is 60 minutes. Zero disables this pause.
+**Inactivity.** Set **Pause automatic refresh after inactivity (minutes)** in **Settings → General → Timeline auto refresh**. The default is 60 minutes. Zero disables this pause.
 
 When the PC has received no mouse or keyboard input for that long, all tiles pause. Moving the mouse or pressing a key, even in another app, clears this pause within about a second. Other reasons to pause, such as a locked screen or reading older posts, remain in effect until resolved.
 
@@ -356,18 +356,22 @@ A 3 px bar at the top of each tile and an underline in the sidebar show time rem
 
 Look below the sidebar account to see the primary account’s remaining requests and time until reset.
 
-Read the wide bar from left to right, or the icon-only ring clockwise from the top. Gray marks the reserve for manual use. The pale band shows the range available to automatic refreshes. Within that range, the solid fill shows the requests left and the tick shows the time until reset.
+Read the wide bar from left to right, or the icon-only ring clockwise from the top. Gray marks the reserve for manual use. The pale band shows the range available to automatic refreshes. Compare the end of the fill with the two ticks for time left until reset.
 
-- If the fill extends past the tick, you have requests to spare at the current pace.
-- If the fill falls short of the tick, automatic refreshes may exhaust their share before the reset.
+- The **bold tick** spans the full X quota. If the fill falls short of it, you may run out of requests before reset, including the reserve for manual use.
+- The **thin tick** spans the automatic refresh share. If the fill ends between the ticks, automatic refreshes may run out of requests before reset even though the full quota is on pace.
 
-For example, reserving 50% of a limit of 50 leaves 25 requests for automatic refreshes. If X reports 26 left, hover over the row in the wide sidebar to see **1 / 25** and the minutes and seconds left. The tick starts at the far end of the band when TimelineDeck first sees the reset time and moves back toward the start of the band as the reset approaches.
+For example, reserving 50% of a limit of 50 leaves 25 requests for automatic refreshes. Halfway through the period, the bold tick sits at 50% and the thin tick at 75%. If X reports 26 left, the fill ends between the ticks. Hover over the row in the wide sidebar to see **1 / 25** and the minutes and seconds left.
 
-At 0% reserve, the full range is available. At 100%, the tick disappears because no requests are available for automatic refreshes. Limits without data and limits past their reset time stay hidden until another response. A known remaining count of zero is shown.
+After startup, TimelineDeck measures the first period for each endpoint from the moment it first sees the reset time. It then uses the previous reset time as the starting point. If the computer sleeps through several periods, the last known reset time can make the fraction of time left look smaller than it is.
+
+At 0% or 100% reserve, only the bold tick appears. Limits without data and limits past their reset time stay hidden until another response. A known remaining count of zero is shown.
 
 When X supplies a limit, remaining count and reset time, TimelineDeck adjusts tiles using the same account and request type together. For example, low search capacity leaves lists with a separate limit unaffected.
 
-In **Settings → General → Rate limit reserve (%)**, choose a whole percentage from 0 to 100 for manual operations. Changes apply across decks immediately. The default is **50%**. Zero sets no reserve. At 100%, automatic refresh stops and manual reloads remain available.
+Click a rate limit bar or ring in the sidebar to open **Settings → General → Timeline auto refresh**.
+
+Under **Rate limit reserve (%)**, choose a whole percentage from 0 to 100 for manual operations. Changes apply across decks immediately. The default is **50%**. Zero sets no reserve. At 100%, automatic refresh stops and manual reloads remain available.
 
 The reserve is the X limit times the percentage, rounded up. For a limit of 50, 45 remaining and a 50% reserve, TimelineDeck sets aside 25 and can use up to 20 for automatic updates.
 

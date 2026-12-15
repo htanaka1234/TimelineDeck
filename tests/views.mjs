@@ -790,6 +790,7 @@ try {
   await click('表示')
   await toggle('画像と動画の拡大', true)
   await toggle('投稿時刻の横の検索ボタン', true)
+  await click('全般')
   await (await panelWindow(app, 'settings')).locator('#refresh-seconds').fill('73')
   await click('閉じる')
   await click('タイル設定')
@@ -1042,7 +1043,7 @@ try {
   assert.ok(await initialTopic.isChecked())
   await initialTopic.uncheck()
   // Neither completion action should overwrite a change in Settings.
-  await panelClick(app, '表示', 'settings')
+  await panelClick(app, '全般', 'settings')
   await settings.locator('#refresh-seconds').fill('81')
   await panelClick(app, '閉じる', 'settings')
   await until(async () => (await owner()) === undefined, 'Setup did not survive closing settings')

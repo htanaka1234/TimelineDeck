@@ -1,7 +1,7 @@
 // Only keep numeric limits, keyed by account and operation. No requests or cookies are stored.
 type Headers = Record<string, string[]>
 type Limit = { limit: number; remaining: number; reset: number }
-type ObservedLimit = Limit & { observed: number }
+type ObservedLimit = Limit & { windowStart: number }
 export type RateReading = ObservedLimit & { profile: string; operation: string }
 type Budget = ObservedLimit & {
   pending: Map<number, number>
@@ -61,10 +61,10 @@ export class RateLimits {
   private buckets = new Map<string, Budget>()
   readings(now: number) {
     const readings: RateReading[] = []
-    for (const [key, { limit, remaining, reset, observed }] of this.buckets) {
+    for (const [key, { limit, remaining, reset, windowStart }] of this.buckets) {
       if (reset <= now) continue
       const [profile, operation] = key.split('/')
-      readings.push({ profile, operation, limit, remaining, reset, observed })
+      readings.push({ profile, operation, limit, remaining, reset, windowStart })
     }
     return readings
   }
@@ -103,12 +103,16 @@ export class RateLimits {
     const pending = old?.pending ?? new Map<number, number>()
     if (sender !== undefined) pending.delete(sender)
     // Responses can arrive in reverse order. Only a new window can replenish the allowance.
-    if (old && old.reset === sample.reset) sample.remaining = Math.min(old.remaining, sample.remaining)
+    let windowStart = now
+    if (old && old.reset === sample.reset) {
+      sample.remaining = Math.min(old.remaining, sample.remaining)
+      windowStart = old.windowStart
+    } else if (old && old.reset <= now) {
+      windowStart = old.reset
+    }
     this.buckets.set(key, {
       ...sample,
-      // X reports the reset time but not the start of the period. Keep the
-      // same origin across later responses and reopened deck windows.
-      observed: old?.reset === sample.reset ? old.observed : now,
+      windowStart,
       pending,
       inFlight: old?.inFlight ?? new Set(),
       deferred: old?.deferred ?? new Set(),

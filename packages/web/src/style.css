@@ -665,6 +665,7 @@ aside.narrow .rail-number {
   color: var(--accent);
 }
 .rate-bars {
+  cursor: pointer;
   display: grid;
   --rate-heading: 19px;
   --rate-row: 34px;
@@ -711,7 +712,13 @@ aside.narrow .rail-number {
   visibility: hidden;
   pointer-events: none;
 }
-.rate-row:hover .rate-values {
+.rate-bars .rate-settings {
+  width: auto;
+  height: auto;
+  color: inherit;
+}
+.rate-row:hover .rate-values,
+.rate-row:focus-within .rate-values {
   visibility: visible;
 }
 .rate-tracks,
@@ -758,6 +765,10 @@ aside.narrow .rail-number {
   background: var(--text);
   box-shadow: 0 0 0 1px var(--panel);
 }
+.auto-marker {
+  width: 1px;
+  opacity: 0.65;
+}
 .rate-tracks .reset-marker {
   top: 50%;
   left: calc(var(--time-left) * 100%);
@@ -781,7 +792,7 @@ aside.narrow .rail-number {
   color: var(--sub);
 }
 .rate-ring,
-.rate-rings svg {
+.rate-rings .rate-settings {
   grid-area: 1 / 1;
   border-radius: 50%;
 }
@@ -806,9 +817,9 @@ aside.narrow .rail-number {
 .rate-rings .reset-marker {
   height: 7px;
   top: 0;
-  left: calc(50% - 1px);
+  left: 50%;
   transform-origin: 50% 17px;
-  transform: rotate(calc(var(--time-left) * 1turn));
+  transform: translateX(-50%) rotate(calc(var(--time-left) * 1turn));
 }
 .drawer-tools {
   border-top: 1px solid var(--line);
@@ -2150,6 +2161,9 @@ footer > span {
 }
 .settings-body h2 {
   margin-bottom: 14px;
+}
+.settings-body h3 {
+  scroll-margin-top: 16px;
 }
 .settings-body > .line > input[type='number'] {
   flex: none;

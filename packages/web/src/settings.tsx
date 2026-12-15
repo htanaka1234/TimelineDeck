@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsPage } from '@timelinedeck/core/panels'
 import { WordSettings } from './word-settings'
 import { deckOptions, type Change } from '@timelinedeck/core/workspace'
@@ -32,6 +32,7 @@ import {
   Modal,
   ProfileFields,
   Profiles,
+  RefreshInterval,
   SnoozeTopics,
   Switch,
   useText,
@@ -444,11 +445,15 @@ export function Settings({
   const { page, newDeckProfile } = target
   const [edit, setEdit] = useState(first.edit)
   const [deleting, setDeleting] = useState(false)
-  const [display, setDisplay] = useState(state.prefs.defaults)
+  const refreshHeading = useRef<HTMLHeadingElement>(null)
+  const [width, setWidth] = useState<number>()
+  const [interval, setIntervalSeconds] = useState<number>()
   const [idleMinutes, setIdleMinutes] = useState(String(state.prefs.idleMinutes))
   const [reserve, setReserve] = useState<string>()
   const [update, setUpdate] = useState('')
   const p = state.prefs
+  const display = { ...p.defaults, width: width ?? p.defaults.width }
+  const refreshSeconds = interval ?? p.defaults.refreshSeconds
   const pref = (patch: Partial<Preferences>) => change({ type: 'preferences', patch })
   const tabs = [
     [Globe, t('全般', 'General')],
@@ -484,6 +489,11 @@ export function Settings({
     setEdit((draft) => (draft?.id === first.edit?.id ? draft : first.edit))
     setDeleting(false)
   }, [first])
+  useLayoutEffect(() => {
+    if (target.section !== 'refresh') return
+    refreshHeading.current?.focus({ preventScroll: true })
+    refreshHeading.current?.scrollIntoView({ block: 'start' })
+  }, [target])
   return (
     <Modal title={t('設定', 'Settings')} close={close} className="settings">
       <nav>
@@ -521,6 +531,28 @@ export function Settings({
               checked={p.activateOnScroll}
               change={(activateOnScroll) => pref({ activateOnScroll })}
             />
+            <h3 ref={refreshHeading} tabIndex={-1}>
+              {t('タイムラインの自動更新', 'Timeline auto refresh')}
+            </h3>
+            <RefreshInterval
+              defaults
+              value={refreshSeconds}
+              change={(refreshSeconds) => {
+                const defaults = { ...p.defaults, refreshSeconds }
+                if (validDisplay(defaults)) {
+                  setIntervalSeconds(undefined)
+                  pref({ defaults })
+                } else setIntervalSeconds(refreshSeconds)
+              }}
+            />
+            {interval !== undefined && (
+              <small className="error">
+                {t(
+                  '間隔は 0 または 5〜86400 秒で指定してください。',
+                  'Use 0 or 5–86400 seconds for the interval.',
+                )}
+              </small>
+            )}
             <label className="line">
               <span>
                 {t(
@@ -763,17 +795,13 @@ export function Settings({
               defaults
               value={display}
               set={(d) => {
-                setDisplay(d)
-                if (validDisplay(d))
-                  pref({ defaults: { ...d, filter: p.defaults.filter, images: p.defaults.images } })
+                setWidth(d.width)
+                if (validDisplay(d)) pref({ defaults: d })
               }}
             />
             {!validDisplay(display) && (
               <small className="error">
-                {t(
-                  '幅は自動または 300〜1600 px、間隔は 0 または 5〜86400 秒で指定してください。',
-                  'Use auto or 300–1600 px for width and 0 or 5–86400 seconds for the interval.',
-                )}
+                {t('幅は自動または 300〜1600 px で指定してください。', 'Use auto or 300–1600 px for width.')}
               </small>
             )}
             <ImageFields

@@ -2,7 +2,13 @@ import type { Profile } from './model'
 import type { Post } from './sample-posts'
 import type { WordList } from './words'
 
-export type SettingsPage = { page: number; edit?: Profile; newDeckProfile?: string; addWord?: WordList }
+export type SettingsPage = {
+  page: number
+  section?: 'refresh'
+  edit?: Profile
+  newDeckProfile?: string
+  addWord?: WordList
+}
 
 export type Panel =
   | { mode: 'login'; profile: Profile; choose?: boolean; prompted?: boolean }

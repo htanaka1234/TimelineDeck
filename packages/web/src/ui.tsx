@@ -2281,6 +2281,7 @@ function App({ boot }: { boot: Boot }) {
                   profile={profile}
                   narrow={narrow}
                   reservePercent={prefs.rateReservePercent}
+                  openSettings={() => setPanel({ mode: 'settings', page: 0, section: 'refresh' })}
                 />
               )}
               <div className="drawer-tools">

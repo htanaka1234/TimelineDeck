@@ -72,13 +72,15 @@ test('sidebar reports actual account limits, excluding expired or unknown operat
   assert.deepEqual(limits.readings(start + 60000), [current[0]])
   assert.deepEqual(limits.readings(start + 120000), [])
 })
-test('the reset countdown keeps its first observation until the rate period changes', () => {
+test('the countdown starts at first observation, then at the previous reset even if a response is late', () => {
   const limits = new RateLimits()
   limits.observe(search, 1, headers(32), 200, start)
   limits.observe(search, 1, headers(31), 200, start + 20000)
-  assert.equal(limits.readings(start + 20000)[0].observed, start)
+  assert.equal(limits.readings(start + 20000)[0].windowStart, start)
   limits.observe(search, 1, headers(49, 240), 200, start + 122000)
-  assert.equal(limits.readings(start + 122000)[0].observed, start + 122000)
+  assert.equal(limits.readings(start + 122000)[0].windowStart, start + 120000)
+  limits.observe(search, 1, headers(48, 240), 200, start + 150000)
+  assert.equal(limits.readings(start + 150000)[0].windowStart, start + 120000)
 })
 test('sidebar uses the same rounded reserve as the refresh budget, even below the reserve', () => {
   assert.deepEqual(rateBudget(5, 4, 50), { reserved: 3, capacity: 2, available: 1 })

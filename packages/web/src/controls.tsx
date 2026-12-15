@@ -131,7 +131,9 @@ export function RateBars({
   profile,
   narrow,
   reservePercent,
+  openSettings,
 }: {
+  openSettings: () => void
   readings: RateReading[]
   profile: Profile
   narrow: boolean
@@ -153,9 +155,9 @@ export function RateBars({
   if (!running) return null
   const title = t('レート制限の残り', 'Rate limits remaining')
   return (
-    <section className="rate-bars" aria-label={title + ' @' + profile.handle}>
+    <section className="rate-bars" aria-label={title + ' @' + profile.handle} onClick={openSettings}>
       {!narrow && <small>{t('レート制限 · 自動更新の残り', 'Rate limits · auto refresh')}</small>}
-      {active.map(({ operation, limit, remaining, reset, observed }) => {
+      {active.map(({ operation, limit, remaining, reset, windowStart }) => {
         const [kindIcon, ja, en] = kinds[rateKinds[operation]]
         const Icon = operation === 'HomeLatestTimeline' ? UserRoundCheck : kindIcon
         const label =
@@ -177,11 +179,13 @@ export function RateBars({
           remaining +
           ' / ' +
           limit
-        const duration = Math.max(1, reset - observed)
+        const duration = Math.max(1, reset - windowStart)
         const left = Math.min(duration, reset - now)
+        const fraction = left / duration
         const seconds = Math.ceil(left / 1000)
         const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
         const until = label + t('のリセットまで', ' resets in')
+        const showAutoMarker = reserved > 0 && capacity > 0
         const hint =
           label +
           ' · ' +
@@ -190,24 +194,48 @@ export function RateBars({
           time +
           ' (' +
           new Date(reset).toLocaleTimeString() +
-          ')'
-        // Gray is the manual reserve. Both the fill and time tick start at
-        // its far edge, so a half period corresponds to half the usable quota.
+          ')' +
+          (showAutoMarker
+            ? t(
+                '\n太い目盛りは全体枠、細い目盛りは自動更新枠',
+                '\nBold tick: full quota · Thin tick: auto refresh',
+              )
+            : '')
         const scale = {
           '--reserved': (reserved / limit) * 100 + '%',
           '--remaining': (remaining / limit) * 100 + '%',
         } as React.CSSProperties
-        const marker = capacity > 0 && (
-          <span
-            className="reset-marker"
-            role="progressbar"
-            aria-label={until}
-            aria-valuemin={0}
-            aria-valuemax={Math.ceil(duration / 1000)}
-            aria-valuenow={seconds}
-            aria-valuetext={time}
-            style={{ '--time-left': (reserved + (capacity * left) / duration) / limit } as React.CSSProperties}
-          />
+        const action = (
+          <button
+            className="icon rate-settings"
+            aria-label={
+              label +
+              t('のレート制限からタイムラインの自動更新設定を開く', ' · Open timeline auto refresh settings')
+            }
+          >
+            <Icon size={narrow ? 14 : 13} aria-hidden />
+          </button>
+        )
+        const markers = (
+          <>
+            {showAutoMarker && (
+              <span
+                className="reset-marker auto-marker"
+                aria-hidden
+                style={{ '--time-left': (reserved + capacity * fraction) / limit } as React.CSSProperties}
+              />
+            )}
+            <span
+              className="reset-marker"
+              role="progressbar"
+              aria-label={until}
+              aria-valuemin={0}
+              aria-valuemax={Math.ceil(duration / 1000)}
+              aria-valuenow={seconds}
+              aria-valuetext={time}
+              style={{ '--time-left': fraction } as React.CSSProperties}
+            />
+          </>
         )
         if (narrow)
           return (
@@ -221,17 +249,17 @@ export function RateBars({
                 aria-valuenow={remaining}
                 aria-valuetext={details}
               />
-              <Icon size={14} aria-hidden />
-              {marker}
+              {action}
+              {markers}
             </div>
           )
         return (
           <div key={operation} className="rate-row" title={hint}>
-            <Icon size={13} aria-hidden />
+            {action}
             <span>{label}</span>
             <div className="rate-tracks" style={scale}>
               <progress aria-label={label} aria-valuetext={details} value={remaining} max={limit} />
-              {marker}
+              {markers}
             </div>
             <div className="rate-values">
               <span>{count}</span>
@@ -531,34 +559,56 @@ export function DisplayFields({
           change={(showReposts) => set({ ...v, showReposts })}
         />
       )}
-      <label className="line">
-        <span>
-          {t('自動更新間隔（秒）', 'Auto refresh interval (seconds)')}
-          <small>
-            {notifications
-              ? t(
-                  '通知は未読数が増えると自動取得します',
-                  'Notifications refresh automatically when the unread count increases.',
-                )
-              : defaults
-                ? t('新しいタイルに適用。5〜86400 秒、0 で無効', 'For new tiles. 5–86400 seconds, 0 to disable.')
-                : t(
-                    '5〜86400 秒、0 で無効。閲覧中・入力中は一時停止',
-                    '5–86400 seconds, 0 to disable. Pauses while reading or typing.',
-                  )}
-          </small>
-        </span>
-        <input
-          type="number"
-          id="refresh-seconds"
-          disabled={notifications}
-          min={0}
-          max={86400}
-          value={notifications ? '' : v.refreshSeconds}
-          onChange={(e) => set({ ...v, refreshSeconds: +e.target.value })}
+      {!defaults && (
+        <RefreshInterval
+          value={v.refreshSeconds}
+          notifications={notifications}
+          change={(refreshSeconds) => set({ ...v, refreshSeconds })}
         />
-      </label>
+      )}
     </>
+  )
+}
+export function RefreshInterval({
+  value,
+  change,
+  defaults = false,
+  notifications = false,
+}: {
+  value: number
+  change: (seconds: number) => void
+  defaults?: boolean
+  notifications?: boolean
+}) {
+  const t = useText()
+  return (
+    <label className="line">
+      <span>
+        {t('自動更新間隔（秒）', 'Auto refresh interval (seconds)')}
+        <small>
+          {notifications
+            ? t(
+                '通知は未読数が増えると自動取得します',
+                'Notifications refresh automatically when the unread count increases.',
+              )
+            : defaults
+              ? t('新しいタイルに適用。5〜86400 秒、0 で無効', 'For new tiles. 5–86400 seconds, 0 to disable.')
+              : t(
+                  '5〜86400 秒、0 で無効。閲覧中・入力中は一時停止',
+                  '5–86400 seconds, 0 to disable. Pauses while reading or typing.',
+                )}
+        </small>
+      </span>
+      <input
+        type="number"
+        id="refresh-seconds"
+        disabled={notifications}
+        min={0}
+        max={86400}
+        value={notifications ? '' : value}
+        onChange={(e) => change(+e.target.value)}
+      />
+    </label>
   )
 }
 function FilterChoices({
