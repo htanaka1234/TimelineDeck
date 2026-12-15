@@ -78,6 +78,7 @@ type Pane = RefreshTarget & {
   recovery?: boolean
   refresh?: {
     method: RefreshMethod
+    cover: 'dom' | 'image'
     phase: 'capture' | 'check' | 'click' | 'down' | 'up' | 'waiting' | 'settle' | 'cancel'
     request?: number
     timer: NodeJS.Timeout
@@ -537,9 +538,11 @@ export class Views {
           if (!next) target.unreadPending = count
           else if (count !== target.unreadPending) next.unreadPending = count
         }
-    } else if (type === 'incremental') {
+    } else if (type === 'incremental' || type === 'incremental-dom') {
       if (value === 'home' || value === 'notice' || value === 'capture' || value === 'short' || value === 'tab')
-        void this.captureTimeline(pane, value)
+        this.captureTimeline(pane, value, type === 'incremental-dom' ? 'dom' : 'image')
+      else if (value === 'image' && pane.refresh?.cover === 'dom' && pane.refresh.phase === 'check')
+        void this.captureImage(pane, pane.refresh)
       else if (value === 'ready') this.beginRefresh(pane)
       else if (value === 'filtering' && pane.refresh?.phase === 'settle') pane.refresh.timer.refresh()
       else if (value === 'done') this.uncover(pane)
@@ -1078,7 +1081,7 @@ export class Views {
   }
   // Start every automatic action, including Home and the new-post banner,
   // only after the renderer has painted the previous frame.
-  private async captureTimeline(p: Pane, method: RefreshMethod | 'short') {
+  private captureTimeline(p: Pane, method: RefreshMethod | 'short', cover: 'dom' | 'image') {
     clearTimeout(p.timeout)
     if (p.refresh || !this.canRefresh(p)) return this.finishClock(p)
     const monitored = p.operation === 'SearchTimeline' || p.operation === 'ListLatestTweetsTimeline'
@@ -1093,8 +1096,14 @@ export class Views {
       if (monitored) p.missedUpdates++
       return this.finishClock(p)
     }
+    p.refresh = { method, cover, phase: 'check', timer: setTimeout(() => this.stopRefresh(p), 5000) }
+    if (cover === 'image') void this.captureImage(p, p.refresh)
+    else p.view.webContents.send('command', method === 'capture' ? 'dom-wheel-check' : 'dom-refresh-check')
+  }
+  private async captureImage(p: Pane, refresh: NonNullable<Pane['refresh']>) {
+    refresh.cover = 'image'
+    refresh.phase = 'capture'
     const wc = p.view.webContents
-    const refresh = (p.refresh = { method, phase: 'capture', timer: setTimeout(() => this.stopRefresh(p), 5000) })
     try {
       const image = await wc.capturePage()
       if (p.refresh !== refresh) return
@@ -1167,6 +1176,8 @@ export class Views {
   }
   private uncover(p: Pane) {
     if (!p.refresh) return this.finishClock(p)
+    if (p.refresh.cover === 'dom' && !p.view.webContents.isDestroyed())
+      p.view.webContents.send('command', 'refresh-uncover')
     clearTimeout(p.refresh.timer)
     p.refresh = undefined
     if (!p.view.webContents.isDestroyed() && !this.win.isDestroyed()) {
@@ -1323,7 +1334,7 @@ export class Views {
       return
     }
     // Preserve X's viewport and visibility while the shell shows the captured frame.
-    const parked = p.initial || (p.refresh && !['capture', 'check'].includes(p.refresh.phase))
+    const parked = p.initial || (p.refresh?.cover === 'image' && !['capture', 'check'].includes(p.refresh.phase))
     p.clip = { x: left, y: top, width: visible, height: bottom - top }
     p.host.setBounds(parked ? { ...p.clip, x: -visible } : p.clip)
     p.view.setBounds({ x: b.x - left, y: b.y - top, width: b.width, height: b.height })

@@ -348,7 +348,7 @@ try {
       try {
         return await wc.executeJavaScript(
           command ||
-            `[scrollY,document.querySelector('main').scrollTop,[...document.querySelectorAll('article')].find(el=>el.checkVisibility())?.id]`,
+            `document.querySelector('[data-deck-cover]') ? null : [scrollY,document.querySelector('main').scrollTop,[...document.querySelectorAll('article')].find(el=>el.checkVisibility())?.id]`,
         )
       } catch (error) {
         // A reload can replace the native view during a read. Poll the
@@ -378,7 +378,7 @@ try {
   // Exceed the normal four-second compositor watchdog.
   await wait(4500)
   assert.equal(await frame(), null)
-  assert.equal(await page.locator('.refresh-still').count(), 1)
+  assert.equal(await frame('!!document.querySelector("[data-deck-cover]")'), true)
   await release('latest')
   await atTop('p8')
   console.log('Filtered startup, hidden reload and delayed automatic update revealed the first match at the top')

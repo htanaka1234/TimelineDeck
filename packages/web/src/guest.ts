@@ -21,6 +21,7 @@ import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos } from './
 import { overlayScrollbar } from './scrollbar'
 import { selectedPostText } from './selection'
 import { timelineHeads } from './timeline-heads'
+import { timelineCover } from './timeline-cover'
 import { type Head } from '@timelinedeck/core/timeline-heads'
 import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
 import { matchWords } from '@timelinedeck/core/words'
@@ -81,6 +82,7 @@ let held: typeof position
 let pendingWheel = 0
 let wheelFrame = 0
 let refreshOrigin: (ReturnType<typeof readingPosition> & { wheel?: number }) | undefined
+let cover: HTMLElement | undefined
 let anchoredTop = 0
 let lastShift: { y: number; by: number; until: number } | undefined
 function clearShift() {
@@ -1079,10 +1081,11 @@ function latestTab() {
 function refreshTimeline(retry: boolean) {
   if (!timelineReady()) return send('incremental', 'done')
   const notice = newPostsButton()
-  if (notice && notice !== lastNotice) send('incremental', 'notice')
-  else if (homeLink()) send('incremental', 'home')
-  else if (retry && latestTab()) send('incremental', 'tab')
-  else send('incremental', wheelReady() ? 'capture' : 'short')
+  const channel = getSelection()?.isCollapsed === false ? 'incremental' : 'incremental-dom'
+  if (notice && notice !== lastNotice) send(channel, 'notice')
+  else if (homeLink()) send(channel, 'home')
+  else if (retry && latestTab()) send(channel, 'tab')
+  else send(channel, wheelReady() ? 'capture' : 'short')
 }
 function activateTimeline(key: string) {
   if (!refreshOrigin || !timelineAvailable()) return finishRefresh(true)
@@ -1166,12 +1169,30 @@ function action(key: string) {
     refreshTimeline(key === 'retry-timeline')
     return true
   }
-  if (key === 'refresh-check' || key === 'wheel-check') {
-    if ((key === 'wheel-check' ? wheelReady() : timelineReady()) && !readingOlder) {
+  if (key === 'refresh-uncover') {
+    cover?.remove()
+    cover = undefined
+    refreshOrigin = undefined
+    return true
+  }
+  if (['refresh-check', 'wheel-check', 'dom-refresh-check', 'dom-wheel-check'].includes(key)) {
+    if ((key.endsWith('wheel-check') ? wheelReady() : timelineReady()) && !readingOlder) {
+      if (key.startsWith('dom-')) {
+        cover = timelineCover()
+        if (!cover) {
+          send('incremental', 'image')
+          return true
+        }
+      }
       stopFollowing()
       heads?.refresh()
       refreshOrigin = readingPosition()
-      send('incremental', 'ready')
+      const saved = refreshOrigin
+      if (cover)
+        afterPaint(() => {
+          if (refreshOrigin === saved) send('incremental', 'ready')
+        })
+      else send('incremental', 'ready')
     } else send('incremental', 'done')
     return true
   }
@@ -1448,7 +1469,13 @@ export function startGuest(bridge: GuestHost) {
     'wheel',
     (e) => {
       // These two inputs must not select a different column or mark it as being read.
-      if (refreshOrigin) return
+      if (refreshOrigin) {
+        if (cover && hovering && !e.ctrlKey && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+          e.preventDefault()
+          scrollFromCover(e.deltaY)
+        }
+        return
+      }
       const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY)
       if (!e.ctrlKey && config?.mode === 'column' && !position && (e.shiftKey || horizontal)) {
         e.preventDefault()

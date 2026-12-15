@@ -75,9 +75,13 @@ try {
       <main data-testid="primaryColumn">
         <button style="position:fixed;opacity:0" onclick="window.falseClick=true">新しいポストを表示</button>
         <button style="position:fixed;visibility:hidden" onclick="window.falseClick=true">Show new posts</button>
-        <article data-testid="tweet"><a href="/fixture/status/999"><time>Start</time></a></article>
+        <article data-testid="tweet"><a href="/fixture/status/999"><time>Start</time></a>
+          <div class="sample">更新前の本文です。Timeline</div>
+          ${u.pathname.startsWith('/i/lists/') ? '<canvas style="position:fixed;top:30px" width="20" height="20"></canvas>' : ''}
+        </article>
       </main>
       <script>
+      document.styleSheets[0].insertRule('.sample{position:absolute;top:52px;left:8px;font:17px/28px sans-serif;color:#102337}')
       window.events=[]; window.bottom=false; window.updates=0
       // Simulate X overshooting the new row, then anchoring again on a late media layout.
       window.renderBatch=(text)=>{
@@ -153,7 +157,7 @@ try {
   const fire = (col) =>
     app.evaluate(({ ipcMain, webContents }, url) => {
       const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
-      ipcMain.emit('guest', { sender: wc, senderFrame: wc.mainFrame }, 'incremental', 'capture')
+      ipcMain.emit('guest', { sender: wc, senderFrame: wc.mainFrame }, 'incremental-dom', 'capture')
     }, col.url)
   await until(() => guest(live, 'typeof events!=="undefined"'), 'Missing fixture')
   await page.waitForSelector('.app.quiet')
@@ -166,20 +170,40 @@ try {
   }
 
   const mask = (col) => page.locator('#web-' + col.id + ' .refresh-still')
+  const covered = (col) => guest(col, '!!document.querySelector("[data-deck-cover]")')
+  const textPixels = (col) =>
+    app.evaluate(async ({ webContents }, url) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+      const image = await wc.capturePage({ x: 5, y: 45, width: 200, height: 42 })
+      const pixels = image.toBitmap()
+      if (new Set(pixels).size <= 4) throw new Error('No text pixels in the sampled area')
+      return image.toPNG().toString('base64')
+    }, col.url)
   const waitDown = (col, ms) => until(() => guest(col, 'scrollY>=900'), 'No wheel on ' + col.url, ms)
   const restored = (col) =>
-    until(async () => (await native(col))?.x > 0 && !(await mask(col).count()), 'Column stayed covered')
+    until(
+      async () => (await native(col))?.x > 0 && !(await mask(col).count()) && !(await covered(col)),
+      'Column stayed covered',
+    )
   const checkRefreshing = async (col) => {
     assert.equal(await bar(col).evaluate((el) => el.value), 0)
     assert.match(await bar(col).getAttribute('title'), /更新中.*0:00/)
   }
   const revealAtTop = async (col) => {
     await until(() => guest(col, '!!window.layingOut'), 'No incoming batch on ' + col.url)
-    assert.ok((await native(col)).x < 0, 'Intermediate layout was exposed')
-    assert.equal(await mask(col).count(), 1)
+    if (col === list) {
+      assert.ok((await native(col)).x < 0, 'Intermediate layout was exposed')
+      assert.equal(await mask(col).count(), 1)
+    } else {
+      assert.equal(await covered(col), true)
+      assert.equal(await mask(col).count(), 0)
+    }
     await checkRefreshing(col)
     await restored(col)
-    await until(() => guest(col, '!!document.querySelector(".deck-head-down")?.offsetWidth'), 'Missing previous start after refresh')
+    await until(
+      () => guest(col, '!!document.querySelector(".deck-head-down")?.offsetWidth'),
+      'Missing previous start after refresh',
+    )
     await until(() => bar(col).evaluate((el) => el.value > 0), 'Refresh clock did not restart after the reveal')
     assert.deepEqual(await guest(col, '[layingOut,scrollY,document.querySelector("time").textContent]'), [
       false,
@@ -190,31 +214,37 @@ try {
 
   // A completed text selection must not block the next real one-minute refresh.
   const beforeRefresh = await Promise.all([list, live].map((col) => native(col)))
+  const originalText = await textPixels(live)
+  assert.equal(
+    await guest(list, 'getSelection().selectAllChildren(document.querySelector("article time"));getSelection().toString()'),
+    'Start',
+  )
   await Promise.all(
     [list, live].map(async (col) => {
-      assert.equal(
-        await guest(
-          col,
-          'getSelection().selectAllChildren(document.querySelector("article time"));getSelection().toString()',
-        ),
-        'Start',
-      )
       await waitDown(col, 80000)
       if (col === list) {
         await page.keyboard.down('Control')
         await page.waitForSelector('.tile-number')
       }
       const during = await native(col)
-      assert.ok(during.visible && during.x < 0)
+      assert.ok(during.visible)
       assert.equal(await guest(col, 'document.visibilityState'), 'visible')
-      assert.deepEqual(
-        await mask(col).evaluate((img) => {
-          const ctx = document.createElement('canvas').getContext('2d')
-          ctx.drawImage(img, 0, 0)
-          return Array.from(ctx.getImageData(100, 100, 1, 1).data)
-        }),
-        [8, 187, 68, 255],
-      )
+      if (col === live) {
+        assert.ok(during.x > 0)
+        assert.equal(await covered(col), true)
+        assert.equal(await guest(col, 'document.querySelectorAll("article").length'), 1)
+        assert.ok((await textPixels(col)) === originalText, 'Text changed under the DOM cover')
+      } else {
+        assert.ok(during.x < 0)
+        assert.deepEqual(
+          await mask(col).evaluate((img) => {
+            const ctx = document.createElement('canvas').getContext('2d')
+            ctx.drawImage(img, 0, 0)
+            return Array.from(ctx.getImageData(100, 100, 1, 1).data)
+          }),
+          [8, 187, 68, 255],
+        )
+      }
       await revealAtTop(col)
       const events = await guest(col, 'events')
       assert.equal(await guest(col, '!!window.falseClick'), false, 'A hidden notice consumed a refresh')
@@ -244,11 +274,13 @@ try {
   assert.deepEqual(await Promise.all([list, live].map((col) => native(col))), beforeRefresh)
   assert.deepEqual(await app.evaluate(() => loads.sort()), [list.url, live.url].sort())
   assert.equal(await app.evaluate(() => globalThis.wheelFocus), 0, 'Automatic pulls tried to activate the deck')
-  console.log('List and latest search used trusted wheels under the original image, without reloading')
+  console.log('Search preserved text pixels and the selected list text used the image fallback')
 
   // A user entering the column or minimizing the window cancels the pending upward input.
+  await guest(list, 'getSelection().removeAllRanges()')
   await fire(list)
   await waitDown(list)
+  assert.equal(await mask(list).count(), 1, 'Visible canvas lost its image fallback')
   // Simulate a late response growing the content above the post while the column is covered.
   await guest(list, 'document.querySelector("article").style.marginTop="120px"')
   const bounds = await mask(list).boundingBox()
@@ -261,12 +293,15 @@ try {
   await page.mouse.move(610, 12)
   await guest(list, 'window.scrollTo(0,0)')
   await fire(list)
-  await waitDown(list)
+  await fire(live)
+  await Promise.all([waitDown(list), waitDown(live)])
+  assert.equal(await covered(live), true)
   await app.evaluate(() => {
     deckWin.emit('minimize')
   })
-  await restored(list)
+  await Promise.all([restored(list), restored(live)])
   await wait(2100)
+  assert.deepEqual(await guest(live, '[scrollY,events.map(e=>e[1])]'), [0, [980, -1150, 980]])
   assert.deepEqual(await guest(list, '[scrollY,events.map(e=>e[1])]'), [0, [980, -1150, 980, 980]])
   await app.evaluate(() => {
     deckWin.emit('restore')
@@ -390,8 +425,8 @@ try {
   await until(() => app.evaluate(() => !!globalThis.releaseHome), 'Home did not start its slow request')
   await wait(10000)
   await checkRefreshing(home)
-  assert.equal(await mask(home).count(), 1, 'Slow update lost the original frame before the response')
-  assert.ok((await native(home)).x < 0)
+  assert.equal(await covered(home), true, 'Slow update lost the original frame before the response')
+  assert.ok((await native(home)).x > 0)
   await app.evaluate(() => globalThis.releaseHome())
   await revealAtTop(home)
   assert.equal(await guest(home, '!!window.consumed && !!window.response'), true)
