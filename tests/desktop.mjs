@@ -233,6 +233,7 @@ try {
   const left = await home.evaluate((el) => el.getBoundingClientRect().left)
   await page.locator('.drawer-edge').hover()
   await page.waitForSelector('#navigation')
+  assert.equal(await page.locator('#navigation').evaluate((el) => el.getBoundingClientRect().left), 0)
   assert.equal(await home.evaluate((el) => el.getBoundingClientRect().left), left)
   await page.locator('.drawer-brand').hover()
   await snap('preview')

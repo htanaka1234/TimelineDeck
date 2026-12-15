@@ -160,6 +160,10 @@ strong {
 .drawer-zone:hover .drawer-edge::after {
   background: var(--accent);
 }
+.drawer-edge[aria-expanded='true'] {
+  z-index: 1;
+  opacity: 0;
+}
 aside {
   position: absolute;
   inset: 0 0 8px 9px;
@@ -174,7 +178,7 @@ aside {
   min-width: 0;
 }
 .app:not(.drawer-open) aside {
-  left: var(--rail);
+  left: 0;
   width: var(--drawer);
   top: 4px;
 }
