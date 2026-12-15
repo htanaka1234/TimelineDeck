@@ -398,11 +398,10 @@ export class Views {
   }
   private activateOnWheel(pane?: Pane) {
     const win = this.win
-    if (win.isDestroyed() || !win.isVisible() || win.isMinimized() || !guardsPageClicks(win)) return
-    // Also handle trackpads and wheel input delivered straight to Chromium.
-    // Moving a pinned window to the top alone cannot give it keyboard focus.
-    win.focus()
-    if (pane && !pane.view.webContents.isDestroyed()) pane.view.webContents.focus()
+    if (win.isDestroyed() || !win.isVisible() || win.isMinimized()) return
+    if (guardsPageClicks(win)) win.focus()
+    const wc = pane?.view.webContents
+    if (wc && !wc.isDestroyed() && !wc.isFocused()) wc.focus()
     this.updateActivation()
   }
   private pageClick(x: number, y: number) {

@@ -189,21 +189,24 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     top(target, true)
     assert.ok(style(target, -20) & 8)
     const peerFocused = BigInt(foreground()) === other
-    const before = await guest('scrollY')
-    await app.evaluate(({ webContents }, url) => {
-      const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
-      wc.sendInputEvent({
-        type: 'mouseWheel',
-        x: 80,
-        y: 120,
-        deltaX: 0,
-        deltaY: -100,
-        canScroll: true,
-        hasPreciseScrollingDeltas: true,
-      })
-    }, timeline.url)
-    await until(async () => (await guest('scrollY')) > before, 'Wheel no longer scrolled the page')
-    await page.waitForSelector('#col-' + timeline.id + '.active', { timeout: 4000 })
+    const wheel = async (tile) => {
+      const before = await guest('scrollY', tile.url)
+      await app.evaluate(({ webContents }, url) => {
+        const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+        wc.sendInputEvent({
+          type: 'mouseWheel',
+          x: 80,
+          y: 120,
+          deltaX: 0,
+          deltaY: -100,
+          canScroll: true,
+          hasPreciseScrollingDeltas: true,
+        })
+      }, tile.url)
+      await until(async () => (await guest('scrollY', tile.url)) > before, 'Wheel no longer scrolled the page')
+      await page.waitForSelector('#col-' + tile.id + '.active', { timeout: 4000 })
+    }
+    await wheel(timeline)
     if (peerFocused) await until(() => BigInt(foreground()) === target, 'Pinned deck did not regain OS focus')
     const active = BigInt(foreground()) === target
     await outline(active)
@@ -213,6 +216,12 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     assert.equal(checkRenderer(), active ? 1 : 2, 'Chromium guard disagreed with its owner')
     console.log('Pinned deck wheel scrolled and selected the tile. Windows foreground transferred:', active)
     if (active) {
+      const focused = () => app.evaluate(({ webContents }) => webContents.getFocusedWebContents()?.getURL())
+      await until(async () => (await focused()) === timeline.url, 'Wheel did not focus the scrolled tile')
+      await wheel(sibling)
+      await until(async () => (await focused()) === sibling.url, 'Wheel left keyboard focus on the first tile')
+      await wheel(timeline)
+      await until(async () => (await focused()) === timeline.url, 'Wheel failed to return to the first tile')
       // Exercise the earlier WM_MOUSEWHEEL path as well as Chromium input.
       await app.evaluate(() => globalThis.peer.focus())
       await outline(false)

@@ -1410,7 +1410,6 @@ export function startGuest(bridge: GuestHost) {
     },
     true,
   )
-  let lastWheel = 0
   window.addEventListener(
     'wheel',
     (e) => {
@@ -1442,11 +1441,9 @@ export function startGuest(bridge: GuestHost) {
         config?.mode === 'column' &&
         config.visible &&
         !config.staging &&
-        !config.expanded &&
-        Date.now() - lastWheel > 200
+        !config.expanded
       ) {
         send('wheel-focus')
-        lastWheel = Date.now()
       }
     },
     { passive: false, capture: true },
