@@ -104,13 +104,41 @@ __declspec(dllexport) void ConsumeActivation(HWND root) {
     SetPropW(root, consume, (HANDLE)1);
 }
 
-static BOOL pageClick(HWND root) {
+static BOOL pageActivation(HWND root, BOOL wheel) {
     POINT pt;
     if (!GetCursorPos(&pt) || !ScreenToClient(root, &pt)) return FALSE;
     const UINT dpi = GetDpiForWindow(root);
     if (!dpi) return FALSE;
-    SendMessageW(root, query, MulDiv(pt.x, 96, dpi), MulDiv(pt.y, 96, dpi));
+    SendMessageW(root, query, wheel, MAKELPARAM(MulDiv(pt.x, 96, dpi), MulDiv(pt.y, 96, dpi)));
     return RemovePropW(root, consume) != NULL;
+}
+
+static void activateOnWheel(HWND root) {
+    HWND foreground = GetForegroundWindow();
+    if (!BehindWindow(root) || !IsWindowEnabled(root) || !pageActivation(root, TRUE)) return;
+    if (SetForegroundWindow(root) || !foreground || GetForegroundWindow() != foreground) return;
+
+    // Windows may deliver the wheel to a background process without activating it.
+    // Only retry while the other app is responsive and not in a modal input loop.
+    DWORD process;
+    DWORD other = GetWindowThreadProcessId(foreground, &process);
+    if (!other || process == GetCurrentProcessId()) return;
+    GUITHREADINFO info = { sizeof(info) };
+    if (!GetGUIThreadInfo(other, &info) || info.hwndActive != foreground ||
+        info.hwndCapture || info.hwndMenuOwner || info.hwndMoveSize ||
+        (info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE | GUI_INMOVESIZE))) return;
+    if (!SendMessageTimeoutW(foreground, WM_NULL, 0, 0,
+                             SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, 20, NULL)) return;
+
+    POINT pt;
+    DWORD self = GetCurrentThreadId();
+    if (GetForegroundWindow() != foreground || GetWindowThreadProcessId(root, NULL) != self ||
+        !IsWindowEnabled(root) || !BehindWindow(root) ||
+        !GetCursorPos(&pt) || GetAncestor(WindowFromPoint(pt), GA_ROOT) != root) return;
+    if (AttachThreadInput(self, other, TRUE)) {
+        if (GetForegroundWindow() == foreground) SetForegroundWindow(root);
+        AttachThreadInput(self, other, FALSE);
+    }
 }
 
 // Extend the invisible resize band without changing the client layout.
@@ -140,16 +168,14 @@ static LRESULT CALLBACK activation(HWND hwnd, UINT message, WPARAM w, LPARAM l,
         UINT button = HIWORD(l);
         HWND root = GetAncestor(hwnd, GA_ROOT);
         if ((button == WM_LBUTTONDOWN || button == WM_LBUTTONDBLCLK) &&
-            LOWORD(l) == HTCLIENT && BehindWindow(root) && pageClick(root))
+            LOWORD(l) == HTCLIENT && BehindWindow(root) && pageActivation(root, FALSE))
             return MA_ACTIVATEANDEAT;
     }
     // Request activation during genuine vertical wheel input. The later
     // renderer notification can arrive after the OS has moved on to another
     // input event. Never consume the scroll or change the topmost style.
-    if (message == WM_MOUSEWHEEL && HIWORD(w) && !(LOWORD(w) & (MK_CONTROL | MK_SHIFT))) {
-        HWND root = GetAncestor(hwnd, GA_ROOT);
-        if (BehindWindow(root) && pageClick(root)) SetForegroundWindow(root);
-    }
+    if (message == WM_MOUSEWHEEL && HIWORD(w) && !(LOWORD(w) & (MK_CONTROL | MK_SHIFT)))
+        activateOnWheel(GetAncestor(hwnd, GA_ROOT));
     if (message == WM_PARENTNOTIFY && LOWORD(w) == WM_CREATE) watchChild((HWND)l, 0);
     if (message == WM_NCDESTROY) RemoveWindowSubclass(hwnd, activation, id);
     return DefSubclassProc(hwnd, message, w, l);

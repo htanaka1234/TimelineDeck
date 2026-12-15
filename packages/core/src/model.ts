@@ -109,6 +109,7 @@ export interface Preferences {
   pinSidebar?: boolean
   narrowSidebar?: boolean
   alwaysOnTop: boolean
+  activateOnScroll: boolean
   widePostText: boolean
   hideAds: boolean
   blockedWords?: WordRule[]
@@ -144,6 +145,7 @@ export const defaults: Display = { width: 0, sidebar: false, composer: false, he
 export const initialPrefs: Preferences = {
   theme: 'dark',
   alwaysOnTop: false,
+  activateOnScroll: true,
   widePostText: true,
   hideAds: false,
   language: 'ja',

@@ -115,6 +115,26 @@ test('legacy decks inherit the old primary once and keep independent choices aft
   }
 })
 
+test('scroll activation defaults on for new and existing settings and stays off when disabled', () => {
+  const dir = fs.mkdtempSync(path.resolve('.test-legacy-'))
+  const file = path.join(dir, 'deck.json')
+  const paths = { profile: dir, session: dir }
+  const state = initialState()
+  const { activateOnScroll, ...prefs } = state.prefs
+  try {
+    fs.writeFileSync(file, JSON.stringify({ ...state, prefs }))
+    assert.equal(activateOnScroll, true)
+    const restored = readSettings(file, paths).state
+    assert.equal(restored.prefs.activateOnScroll, true)
+    restored.prefs.activateOnScroll = false
+    writeSettings(file, restored, paths)
+    assert.equal(readSettings(file, paths).state.prefs.activateOnScroll, false)
+  } finally {
+    fs.unlinkSync(file)
+    fs.rmdirSync(dir)
+  }
+})
+
 test('legacy media options migrate without turning on always-on-top or losing save buttons', () => {
   const dir = fs.mkdtempSync(path.resolve('.test-legacy-'))
   const file = path.join(dir, 'deck.json')

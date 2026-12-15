@@ -73,7 +73,9 @@ With **Snap windows** enabled in Windows, drag a blank part of the title bar to 
 
 When a deck loses focus, it keeps the selected tile but hides the outline and the sidebar highlight. This also applies when **Always on top** keeps the deck visible.
 
-Scroll vertically over a tile with the mouse wheel to focus the deck and select the tile. Once the outline returns, you can open a post or link with one click. Automatic refreshes leave the deck in the background.
+Scroll vertically over a tile with the mouse wheel to focus the deck and select the tile, even when another app is active. Once the outline returns, you can open a post or link with one click. Automatic refreshes leave the deck in the background.
+
+**Settings → General → Activate on timeline scroll** is on by default. Turn it off to scroll without changing keyboard focus or the selected tile. Changes apply immediately to every deck.
 
 The first left click on an X page in an unfocused deck selects the tile. Click again to open a post or link. The title bar, sidebar, tile controls and both timeline jump buttons work on the first click.
 
@@ -292,7 +294,7 @@ The compact card loads the author’s X profile using the tile’s signed-in acc
 
 ### Return to a previous timeline start
 
-A thin blue-gray outline identifies the tile that receives keyboard shortcuts. Click a tile, scroll it with the wheel or press **Ctrl + 1–9** to select it.
+A thin blue-gray outline identifies the tile that receives keyboard shortcuts. Click a tile or press **Ctrl + 1–9** to select it. By default, scrolling vertically over a tile also selects it.
 
 When a new post takes the top spot, the tile saves the previous start. After the first save, the next start must be at least one tile height away from the last saved start. The fourth save drops the oldest entry. This applies to automatic refreshes, scrolling with the wheel and clicking **Show posts**.
 

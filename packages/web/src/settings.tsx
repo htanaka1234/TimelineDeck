@@ -511,6 +511,15 @@ export function Settings({
               checked={deckOptions(p).alwaysOnTop}
               change={(alwaysOnTop) => change({ type: 'window', patch: { alwaysOnTop } })}
             />
+            <Switch
+              label={t('タイムラインのスクロールでアクティブにする', 'Activate on timeline scroll')}
+              detail={t(
+                'ホイールで縦にスクロールすると、デッキをアクティブにしてそのタイルを選択します。',
+                'Scrolling vertically with the mouse wheel activates the deck and selects the tile under the pointer.',
+              )}
+              checked={p.activateOnScroll}
+              change={(activateOnScroll) => pref({ activateOnScroll })}
+            />
             <label className="line">
               <span>
                 {t(

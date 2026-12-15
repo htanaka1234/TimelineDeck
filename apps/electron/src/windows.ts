@@ -31,15 +31,19 @@ export function guardsPageClicks(win: BrowserWindow) {
   return !!native.behind(win.getNativeWindowHandle().readBigUInt64LE())
 }
 
-export function activateOnFirstClick(win: BrowserWindow, pageClick?: (x: number, y: number) => boolean) {
+export function activateOnFirstClick(
+  win: BrowserWindow,
+  pageClick?: (x: number, y: number, wheel: boolean) => boolean,
+) {
   if (!isWindows || win.isDestroyed()) return
   const native = windowHelpers(nativeResources)
   const hwnd = win.getNativeWindowHandle().readBigUInt64LE()
   const message = native.watch(hwnd)
   if (!message) return console.warn('Could not set Windows click activation behavior')
   if (pageClick)
-    win.hookWindowMessage(message, (x, y) => {
-      if (!win.isDestroyed() && pageClick(x.readInt32LE(), y.readInt32LE())) native.consume(hwnd)
+    win.hookWindowMessage(message, (wheel, point) => {
+      if (!win.isDestroyed() && pageClick(point.readInt16LE(), point.readInt16LE(2), !!wheel.readUInt32LE()))
+        native.consume(hwnd)
     })
 }
 

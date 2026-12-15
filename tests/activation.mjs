@@ -83,6 +83,7 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
         0x15,
       ),
     )
+    return pt
   }
   const external = create(0x80088, 'STATIC', null, 0x80000000, 0, 0, 100, 80, null, null, null, null)
   try {
@@ -230,6 +231,57 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       await until(() => BigInt(foreground()) === target, 'Native wheel did not activate the pinned deck')
       await outline(true)
       assert.equal(checkRenderer(), 1)
+    }
+
+    // The peer above shares Electron's input queue. This HWND belongs to
+    // the test runner, so Chromium focus alone cannot satisfy this check.
+    const activate = user.func('int SetForegroundWindow(void *hwnd)')
+    const post = user.func('int PostMessageW(void *hwnd, uint32_t msg, uintptr_t w, intptr_t l)')
+    const scrollTile = async () => {
+      const before = await guest('scrollY')
+      const pt = aim(mid, box.y + 120)
+      const coords = (pt.readInt32LE(4) << 16) | (pt.readInt32LE() & 0xffff)
+      assert.ok(post(target, 0x20a, (-120 << 16) >>> 0, coords))
+      await until(async () => (await guest('scrollY')) > before, 'Window activation swallowed the scroll')
+    }
+    const setActivation = (activateOnScroll) =>
+      page.evaluate(async (activateOnScroll) => {
+        const { state } = await window.deck.boot()
+        return window.deck.change(state.active, { type: 'preferences', patch: { activateOnScroll } })
+      }, activateOnScroll)
+    assert.ok(await setActivation(false))
+    await page.keyboard.press('Control+2')
+    await page.waitForSelector('#col-' + sibling.id + '.active')
+    await blurDeck()
+    // A fully transparent window is excluded from Windows hit testing.
+    await app.evaluate(() => globalThis.testDeck.setOpacity(0.01))
+    top(target, true)
+    await scrollTile()
+    await outline(false)
+    assert.notEqual(BigInt(foreground()), target)
+    assert.equal(await page.locator('.column.active').getAttribute('id'), 'col-' + sibling.id)
+    assert.ok(await setActivation(true))
+
+    const peek = user.func('int PeekMessageW(void *msg, void *hwnd, uint32_t min, uint32_t max, uint32_t flags)')
+    const buffer = Buffer.alloc(64)
+    const pump = setInterval(() => peek(buffer, external, 0, 0, 0), 5)
+    try {
+      top(target, true)
+      if (!activate(external)) {
+        console.log('Cross-process test skipped because Windows denied focus to the test runner')
+        return
+      }
+      await until(() => BigInt(foreground()) === external, 'Test runner did not receive foreground focus')
+      await outline(false)
+      await scrollTile()
+      await until(() => BigInt(foreground()) === target, 'Wheel left keyboard focus in the other process', 3000)
+      await page.waitForSelector('#col-' + timeline.id + '.active', { timeout: 4000 })
+      await outline(true)
+      assert.equal(checkRenderer(), 1)
+      assert.ok(style(target, -20) & 8)
+      console.log('Wheel transferred Windows focus from another process')
+    } finally {
+      clearInterval(pump)
     }
   } finally {
     if (external) destroy(external)

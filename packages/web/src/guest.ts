@@ -1479,6 +1479,7 @@ export function startGuest(bridge: GuestHost) {
         !e.ctrlKey &&
         !position &&
         config?.mode === 'column' &&
+        config.prefs.activateOnScroll &&
         config.visible &&
         !config.staging &&
         !config.expanded

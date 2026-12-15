@@ -332,7 +332,7 @@ export class Views {
         win.webContents.send('signal', { type: 'tile-numbers', key: '', value: '0' } satisfies Signal)
     }
     win.on('blur', clearNumbers)
-    activateOnFirstClick(win, (x, y) => this.pageClick(x, y))
+    activateOnFirstClick(win, (x, y, wheel) => this.pageClick(x, y, wheel))
     win.webContents.on('dom-ready', () => {
       this.guarded = undefined
       activateOnFirstClick(win)
@@ -404,7 +404,8 @@ export class Views {
     if (wc && !wc.isDestroyed() && !wc.isFocused()) wc.focus()
     this.updateActivation()
   }
-  private pageClick(x: number, y: number) {
+  private pageClick(x: number, y: number, wheel: boolean) {
+    if (wheel && !this.layout?.prefs.activateOnScroll) return false
     for (const pane of this.panes.values()) {
       const { spec, host, view } = pane
       if (spec.mode !== 'column' || !spec.box || !host.getVisible()) continue
@@ -412,7 +413,7 @@ export class Views {
       if (x < clip.x || x >= clip.x + clip.width || y < clip.y || y >= clip.y + clip.height) continue
       const wc = view.webContents
       if (wc.isDestroyed()) return false
-      if (pane.headButtons && !pane.viewer && !spec.expanded) {
+      if (!wheel && pane.headButtons && !pane.viewer && !spec.expanded) {
         const box = spec.box
         const zoom = wc.getZoomFactor()
         const dx = (x - box.x - box.width / 2) / zoom
@@ -471,6 +472,7 @@ export class Views {
     if (type === 'wheel-focus') {
       // Automatic timeline pulls also use trusted wheel events.
       if (
+        this.layout?.prefs.activateOnScroll &&
         pane.spec.mode === 'column' &&
         pane.host.getVisible() &&
         !pane.refresh &&
@@ -1461,7 +1463,10 @@ export class Views {
   }
   command(key: string, action: string) {
     if (this.paused && action !== 'header-leave') return
-    if (action === 'wheel-focus') return this.activateOnWheel()
+    if (action === 'wheel-focus') {
+      if (this.layout?.prefs.activateOnScroll) this.activateOnWheel()
+      return
+    }
     const pane = this.panes.get(key)
     if (!pane) return
     const wc = pane.view.webContents

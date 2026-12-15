@@ -1648,8 +1648,10 @@ function App({ boot }: { boot: Boot }) {
             !(e.target as Element).closest('.feed,.web')
           )
             return
-          setFocus(c.id)
-          if (!document.hasFocus() || guarded) command(c.id, 'wheel-focus')
+          if (prefs.activateOnScroll) {
+            setFocus(c.id)
+            if (!document.hasFocus() || guarded) command(c.id, 'wheel-focus')
+          }
           // The wheel can hit the captured frame or its container during the handoff.
           if ((e.target as Element).matches('.refresh-still,.web') && Math.abs(e.deltaY) >= Math.abs(e.deltaX))
             command(c.id, 'still-wheel:' + e.deltaY)
