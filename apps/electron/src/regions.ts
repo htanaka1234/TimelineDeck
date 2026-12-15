@@ -80,9 +80,14 @@ export class Regions {
 
   private start(source: WebContents, profile: string, handle: string) {
     let code = 'unknown'
-    const view = accountPage(source, 'https://x.com/' + handle + '/about', 'account-region', (value) => {
-      if (filterNames('regions', true).has(value)) code = value
-    })
+    const { view } = accountPage(
+      source,
+      'https://x.com/' + handle + '/about',
+      'account-region',
+      (value: string) => {
+        if (filterNames('regions', true).has(value)) code = value
+      },
+    )
     this.visit = { profile, handle, view }
     this.next = Date.now() + 2000
     view.webContents.once('destroyed', () => {

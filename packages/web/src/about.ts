@@ -1,34 +1,84 @@
 import { regionCode } from '@timelinedeck/core/filters'
+import type { ProfileAction, ProfilePreview } from '@timelinedeck/core/layout'
 
-// A narrow column may get no native hover card. Return just the requested
-// author's visible bio and counts. Do not copy HTML or data from their posts.
-export function watchProfile(report: (text: string) => void) {
+// Only use the profile owner's control. A profile may also contain posts,
+// recommendations and other accounts' follow buttons.
+function profileControl(main: Element, account: RegExp) {
+  for (const button of main.querySelectorAll<HTMLElement>('button[data-testid], [role=button][data-testid]')) {
+    if (
+      button.closest('article,[data-testid=UserCell],[data-testid=sidebarColumn],[role=dialog]') ||
+      !account.test(button.getAttribute('aria-label') ?? '') ||
+      !button.checkVisibility({ visibilityProperty: true }) ||
+      button.matches(':disabled,[aria-disabled=true]')
+    )
+      continue
+    const action = button.dataset.testid?.match(/^\d+-(follow|unfollow|pending)$/)?.[1]
+    if (action === 'follow' || action === 'unfollow' || action === 'pending') return { button, action } as const
+  }
+}
+
+export function watchProfile(report: (preview: ProfilePreview) => void) {
   const handle = location.pathname.slice(1).toLowerCase()
+  const account = new RegExp('@' + handle + '\\b', 'i')
   const observer = new MutationObserver(readProfile)
+  let previous: ProfilePreview | undefined
+  let confirming = false
+
+  function profile() {
+    if (location.href.toLowerCase() !== 'https://x.com/' + handle) return
+    return document.querySelector('[data-testid=primaryColumn]') ?? document.querySelector('main')
+  }
   function readProfile() {
-    const main = document.querySelector('[data-testid=primaryColumn],main')
+    const main = profile()
     if (!main) return
+    if (confirming) {
+      const confirm = document.querySelector<HTMLElement>('[data-testid=confirmationSheetConfirm]')
+      const sheet = confirm?.closest('[role=alertdialog],[role=dialog],[data-testid=confirmationSheetDialog]')
+      if (
+        confirm &&
+        sheet &&
+        account.test(sheet.textContent ?? '') &&
+        /^(?:Unfollow|フォロー解除(?:する)?|フォローを解除(?:する)?)$/i.test(confirm.innerText.trim())
+      ) {
+        confirming = false
+        confirm.click()
+        return
+      }
+    }
     const read = (selector: string) =>
       main.querySelector<HTMLElement>(selector)?.innerText.replace(/\s+/g, ' ').trim() ?? ''
     const following = read('a[href="/' + handle + '/following" i]')
     const followers = read('a[href="/' + handle + '/verified_followers" i],a[href="/' + handle + '/followers" i]')
-    if (!following || !followers) return
-    observer.disconnect()
-    report(
-      [read('[data-testid=UserDescription]'), following + ' · ' + followers]
-        .filter(Boolean)
-        .join('\n')
-        .slice(0, 600),
-    )
+    const action = profileControl(main, account)?.action
+    const partial = !following || !followers
+    if (partial && !action && !previous?.action) return
+    const counts = [following, followers].filter(Boolean).join(' · ')
+    const text = [read('[data-testid=UserDescription]'), counts].filter(Boolean).join('\n').slice(0, 600)
+    if (previous?.text === text && previous.action === action && previous.partial === partial) return
+    previous = { text, action, partial }
+    report(previous)
   }
   window.addEventListener(
     'DOMContentLoaded',
     () => {
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributeFilter: ['aria-label', 'data-testid', 'aria-disabled', 'disabled', 'href', 'hidden'],
+      })
       readProfile()
     },
     { once: true },
   )
+  return (action: ProfileAction) => {
+    const main = profile()
+    if (!main || confirming || document.querySelector('[role=dialog],[role=alertdialog]')) return
+    const control = profileControl(main, account)
+    if (!control || control.action !== action || previous?.action !== action) return
+    confirming = action === 'unfollow'
+    control.button.click()
+  }
 }
 
 // The "Account based in" row is distinct from profile location and "Connected via".

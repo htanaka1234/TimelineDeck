@@ -290,7 +290,13 @@ While the relevant Home tile is visible, TimelineDeck checks X settings in a tem
 
 Hover over the author’s picture or name on a post or a quoted post. In narrow tiles, if X does not show its own profile card, TimelineDeck shows a compact card after about 650 ms. Move the pointer away or press **Esc** to close it.
 
-The compact card loads the author’s X profile using the tile’s signed-in account. It shows the bio and following and follower counts when available. TimelineDeck reuses these results in memory for five minutes, separately for each login. You may see only the name and handle if X limits requests or the profile is unavailable.
+The compact card shows a spinner while it loads the author’s X profile using the tile’s signed-in account. It shows the bio and following and follower counts when available. The button appears as soon as the card can verify the author’s follow status, even if the counts are still loading.
+
+If the profile does not load within 12 seconds and the card is still open, TimelineDeck retries once. If X limits profile requests, the card reports that it could not verify the status and skips the retry.
+
+When the card can verify the author’s follow status, select **Follow** to follow them with the tile’s account. To unfollow, hover over **Following** and select **Unfollow**. Check the handle, then select **Unfollow** or **Cancel**.
+
+TimelineDeck reuses profile details in memory for five minutes, separately for each login. When you use a cached card, TimelineDeck checks the current status on X before it changes anything.
 
 ### Return to a previous timeline start
 

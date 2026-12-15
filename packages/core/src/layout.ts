@@ -23,10 +23,13 @@ export type GuestConfig = Omit<Mount, 'box' | 'tileNumber'> & {
   en: boolean
 }
 
+export type ProfileAction = 'follow' | 'unfollow'
+export type ProfilePreview = { text: string; action?: ProfileAction | 'pending'; partial?: boolean }
+
 export interface GuestMessages {
   'tile-number': [number?: number]
   heads: [items: Head[]]
-  'profile-preview': [name: string, text: string]
+  'profile-preview': [name: string, preview?: ProfilePreview]
   'author-regions': [results: Record<string, string>]
   config: [config: GuestConfig]
   command: [key: string]

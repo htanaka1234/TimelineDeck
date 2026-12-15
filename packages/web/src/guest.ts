@@ -472,6 +472,8 @@ function applyDisplay() {
         !document.fullscreenElement &&
         !get('[role=dialog]'),
       (handle) => send('profile-preview', handle.toLowerCase()),
+      (handle, action) => send('profile-' + action, handle.toLowerCase()),
+      () => !!config?.en,
     )
   preview?.update()
   showResizeGrip(column && !!config.resizeLeft && !config.expanded && !config.staging, (value) =>
@@ -1343,7 +1345,7 @@ export function startGuest(bridge: GuestHost) {
     if (heads) heads.restore(items)
     else savedHeads = items
   })
-  host.on('profile-preview', (name: string, text: string) => preview?.fill(name, text))
+  host.on('profile-preview', (name, data) => preview?.fill(name, data))
   host.on('author-regions', (results: Record<string, string>) => {
     receiveRegions(results)
     scheduleTextLayout()

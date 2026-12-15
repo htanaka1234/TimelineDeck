@@ -229,7 +229,7 @@ export class ViewSessions {
       ses.webRequest.onBeforeRedirect(filter, finish)
       ses.webRequest.onResponseStarted(filter, (details) => {
         this.regions.response(details.webContentsId, details.statusCode, details.responseHeaders)
-        this.previews.response(details.webContentsId, details.statusCode, details.responseHeaders)
+        this.previews.response(details)
         const operation = finish(details)
         if (
           !operation ||
@@ -257,6 +257,7 @@ export class ViewSessions {
       })
       // X also polls independently of our own timers. Leave writes and sign-in alone.
       ses.webRequest.onBeforeRequest(filter, (request, respond) => {
+        if (this.previews.limited(request)) return respond({ cancel: true })
         const path = new URL(request.url).pathname
         const operation = timelineOperation(path)
         const detail = /\/graphql\/[^/]+\/TweetDetail\/?$/i.test(path)
@@ -485,8 +486,8 @@ export class Views {
       }
       return
     }
-    if (type === 'profile-preview' && pane.spec.mode === 'column') {
-      this.sessions.previews.cancel(e.sender)
+    if (['profile-preview', 'profile-follow', 'profile-unfollow'].includes(type) && pane.spec.mode === 'column') {
+      if (type === 'profile-preview') this.sessions.previews.cancel(e.sender)
       if (
         value &&
         this.visible(pane) &&
@@ -495,8 +496,10 @@ export class Views {
         !pane.spec.expanded &&
         !pane.refresh &&
         !pane.initial
-      )
-        this.sessions.previews.show(e.sender, pane.spec.profile, value)
+      ) {
+        if (type === 'profile-preview') this.sessions.previews.show(e.sender, pane.spec.profile, value)
+        else this.sessions.previews.act(e.sender, value, type === 'profile-follow' ? 'follow' : 'unfollow')
+      } else if (value) e.sender.send('profile-preview', value)
       return
     }
     if (
