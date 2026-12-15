@@ -46,7 +46,9 @@ export function timelineHeads(options: Options) {
   let height = 0
   // A jump to an unmounted post may cause X to measure it again.
   let landing: { id: string; y: number; until: number } | undefined
+  let stopSearch: (() => void) | undefined
   const cancel = () => {
+    stopSearch?.()
     landing = undefined
   }
   function button(up: boolean) {
@@ -94,18 +96,61 @@ export function timelineHeads(options: Options) {
     display()
   }
   function jump(action: Jump) {
+    cancel()
     if (action !== 'top' && !options.enabled()) return
-    refresh()
+    const rows = refresh()
     const { up, down } = nearbyHeads(heads, scroller.scrollTop, max())
     const target = action === 'top' ? 0 : action === 'newerHead' ? up : down
     if (target === undefined) return
     const mark = target && heads.slice(1).find((h) => Math.min(h.y, max()) === target)
+    if (mark && action === 'olderHead' && !feed && !rows?.some((row) => row.id === mark.id)) {
+      return search(mark.id, target)
+    }
     landing = mark ? { id: mark.id, y: target, until: performance.now() + 1200 } : undefined
     scroll(target)
   }
+  async function search(id: string, estimate: number) {
+    const style = document.createElement('style')
+    style.textContent = `
+      ::view-transition-old(root) { animation-duration: 2s; animation-timing-function: step-end }
+      ::view-transition-new(root) { display: none }
+    `
+    document.head.append(style)
+    const cover = document.startViewTransition?.()
+    const stop = () => {
+      stopSearch = undefined
+      cover?.skipTransition()
+      style.remove()
+    }
+    stopSearch = stop
+    await cover?.ready.catch(() => {})
+    if (stopSearch !== stop) return
+    const pending = { id, y: estimate, until: performance.now() + 1200 }
+    landing = pending
+    scroll(estimate)
+    while (stopSearch === stop) {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      if (stopSearch !== stop) return
+      refresh()
+      if (stopSearch !== stop) return
+      if (performance.now() >= pending.until) {
+        cancel()
+        return scroll(estimate)
+      }
+      const step = Math.min(scroller.clientHeight, window.innerHeight) * 0.8
+      const next = Math.min(pending.y + step, max())
+      if (next > pending.y + 1) {
+        pending.y = next
+        scroll(next)
+      }
+    }
+  }
   function refresh() {
     enabled = options.enabled()
-    if (!enabled) return display()
+    if (!enabled) {
+      cancel()
+      return display()
+    }
     const en = options.en()
     const zoom = options.zoom?.() ?? 1
     up.style.top = headButton(true, zoom).inset + 'px'
@@ -163,9 +208,10 @@ export function timelineHeads(options: Options) {
     }
     const pending = landing
     if (pending) {
-      if (performance.now() > pending.until || Math.abs(y - pending.y) > 1) cancel()
+      if (!stopSearch && (performance.now() > pending.until || Math.abs(y - pending.y) > 1)) cancel()
       else {
         const target = rows.find((row) => row.id === pending.id)
+        if (target) stopSearch?.()
         if (target && Math.abs(y - Math.min(target.y, max())) > 1) {
           pending.y = Math.min(target.y, max())
           return scroll(pending.y)
@@ -173,6 +219,7 @@ export function timelineHeads(options: Options) {
       }
     }
     display()
+    return rows
   }
   // Scroll handlers only compare the four cached positions. Re-measure rows
   // on content changes, after scrolling, and immediately before a jump.
@@ -191,6 +238,7 @@ export function timelineHeads(options: Options) {
       display()
     },
     dispose() {
+      cancel()
       source.removeEventListener('scroll', display, true)
       source.removeEventListener('scrollend', refresh, true)
       window.removeEventListener('resize', refresh)

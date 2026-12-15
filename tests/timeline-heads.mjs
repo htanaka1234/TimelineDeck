@@ -173,7 +173,67 @@ export async function testTimelineHeads(app, page) {
       )
       await until(async () => (await guest('scrollY')) === expected, 'Head button did not jump ' + direction)
     }
+    await guest(`
+      const list = document.querySelector('main')
+      const old = list.firstElementChild
+      old.style.height = '100vh'
+      list.append(document.createElement('div'))
+    `)
+    await until(async () => (await current())[1]?.y >= (await guest('innerHeight')), 'Short prior batch')
+    await guest(`
+      const initial = list.offsetHeight
+      render(90)
+      list.style.height = initial + innerHeight + 'px'
+      list.style.overflow = 'clip'
+    `)
+    await head(90)
+    assert.equal((await current())[1].id, '109')
+    await guest(`
+      list.style.height = initial + innerHeight * 5 + 'px'
+      list.style.position = 'relative'
+      list.style.background = 'linear-gradient(blue 100vh, red 100vh 500vh, lime 500vh)'
+      document.addEventListener('scroll', () => {
+        if (scrollY >= innerHeight * 4 && !old.isConnected) {
+          old.style.cssText = 'position:absolute;top:500vh;height:160px'
+          list.append(old)
+          window.scrollBy({ top: 32, behavior: 'instant' })
+        }
+      })
+    `)
+    await app.evaluate(({ webContents }, url) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+      globalThis.colors = []
+      wc.beginFrameSubscription(false, (frame) => {
+        const { width, height } = frame.getSize()
+        const pixel = frame.crop({ x: width >> 1, y: height >> 1, width: 1, height: 1 })
+        globalThis.colors.push(pixel.toBitmap().subarray(0, 3).toString('hex'))
+      })
+      globalThis.stopColors = () => wc.endFrameSubscription()
+    }, timeline.url)
+    try {
+      await until(() => app.evaluate(() => globalThis.colors.includes('ff0000')), 'Missing initial frame', 3000)
+      const [x, y] = await guest(`(() => {
+        const b = document.querySelector('.deck-head-down').getBoundingClientRect()
+        return [Math.round(b.x+b.width/2), Math.round(b.y+b.height/2)]
+      })()`)
+      for (const type of ['mouseDown', 'mouseUp']) await input({ type, button: 'left', clickCount: 1, x, y })
+      await until(
+        () => guest('old.isConnected && old.getBoundingClientRect().top===0'),
+        'Missed virtualized start',
+        3000,
+      )
+      await until(() => app.evaluate(() => globalThis.colors.includes('00ff00')), 'Missing final frame', 3000)
+      const colors = await app.evaluate(() => {
+        const frames = globalThis.colors
+        return [...new Set(frames.slice(frames.indexOf('ff0000')))]
+      })
+      assert.deepEqual(colors, ['ff0000', '00ff00'], 'Intermediate scroll was visible')
+    } finally {
+      await app.evaluate(() => globalThis.stopColors())
+    }
+    await jump('Home', 0)
     if (process.platform === 'win32') await checkActivation(app, page, timeline, sibling, guest)
+    console.log('Virtualized start aligned after one click without intermediate frames')
     console.log('Three previous starts, instant Home, centered buttons, reflow and page swaps passed')
   } finally {
     await app.evaluate(() => globalThis.stopWatchingHeads())
