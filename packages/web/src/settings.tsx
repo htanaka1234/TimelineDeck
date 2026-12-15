@@ -22,6 +22,7 @@ import {
   Pencil,
 } from 'lucide-react'
 import {
+  AccountOption,
   Badge,
   BrowserSelect,
   DisplayFields,
@@ -872,19 +873,12 @@ export function Settings({
               </p>
               {state.profiles.map((profile) => (
                 <div className="line" key={profile.id}>
-                  <Badge profile={profile} />
-                  <b className="grow">
-                    {profile.name}
-                    <small>@{profile.handle}</small>
-                  </b>
-                  <button
-                    className={'chip ' + (state.primary === profile.id ? 'on' : '')}
-                    aria-pressed={state.primary === profile.id}
-                    onClick={() => change({ type: 'default-profile', id: profile.id })}
-                  >
-                    {state.primary === profile.id && <Check size={14} />}
-                    {t('既定', 'Default')}
-                  </button>
+                  <AccountOption
+                    profile={profile}
+                    checked={state.primary === profile.id}
+                    select={(id) => change({ type: 'default-profile', id })}
+                    defaultLabel={t('既定', 'Default')}
+                  />
                   <IconButton label={t('編集', 'Edit')} icon={Pencil} onClick={() => setEdit(profile)} />
                 </div>
               ))}

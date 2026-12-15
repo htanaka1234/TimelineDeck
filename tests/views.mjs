@@ -605,10 +605,18 @@ try {
   const field = async () => (await panelWindow(app, 'edit')).locator('#refresh-seconds')
   await click('タイル設定')
   assert.equal(await (await field()).inputValue(), '60')
-  assert.equal(
-    await (await panelWindow(app, 'edit')).locator('.profile-select img.badge').getAttribute('src'),
-    avatarSrc,
-  )
+  const accountButton = (win) =>
+    win.getByRole('button', { name: 'アカウント', exact: true }).and(win.locator('[aria-haspopup="menu"]'))
+  const editTile = await panelWindow(app, 'edit')
+  assert.equal(await accountButton(editTile).locator('img.badge').getAttribute('src'), avatarSrc)
+  await accountButton(editTile).click()
+  assert.equal(await editTile.getByRole('menuitemradio', { checked: true }).count(), 1)
+  await editTile.keyboard.press('End')
+  assert.equal(await editTile.locator(':focus').innerText(), 'アカウントの管理')
+  await editTile.keyboard.press('Enter')
+  const management = await panelWindow(app, 'settings')
+  await management.getByRole('heading', { name: '既定のアカウント' }).waitFor()
+  await closePanel(app, '閉じる', 'settings')
   await (await field()).fill('8')
   await click('適用')
   // The pointer must stay off the captured Home frame when refresh resumes.
@@ -1048,10 +1056,7 @@ try {
   assert.equal(addedAccount.prefs.defaults.refreshSeconds, 81)
   assert.equal(addedAccount.decks[0].columns.length, 1)
   assert.equal(addedAccount.decks[0].columns[0].refreshSeconds, 60)
-  assert.equal(
-    await picker.getByRole('combobox', { name: 'アカウント' }).inputValue(),
-    addedAccount.profiles[1].id,
-  )
+  assert.ok((await accountButton(picker).innerText()).includes(addedAccount.profiles[1].name))
   await closePanel(app, 'ホーム', 'add')
   await until(() => guest('home', '!!document.body', 1), 'No second home timeline')
   assert.equal(await page.locator('.column').count(), 2)
@@ -1118,10 +1123,14 @@ try {
   await page.locator('.searchbox input').fill('')
   await page.getByRole('button', { name: '詳細検索と保存済み検索' }).click()
   const advanced = await panelWindow(app, 'search')
-  const searchAccount = advanced.getByRole('combobox', { name: 'アカウント' })
+  const searchAccount = accountButton(advanced)
   const suggestion = advanced.locator('.suggestions .link').filter({ hasText: '東京タワー' })
   assert.equal(await suggestion.count(), 0)
-  await searchAccount.selectOption(addedAccount.profiles[1].id)
+  await searchAccount.click()
+  const choices = advanced.getByRole('menuitemradio')
+  assert.equal(await choices.count(), 2)
+  assert.ok(await choices.first().isChecked())
+  await choices.filter({ hasText: 'demo_2' }).click()
   await suggestion.click()
   await until(
     () =>
@@ -1131,7 +1140,21 @@ try {
       ),
     'Saved search opened with the wrong account or order',
   )
-  await searchAccount.selectOption(addedAccount.profiles[0].id)
+  await searchAccount.click()
+  assert.ok(await choices.last().isChecked())
+  const searchWindow = await app.browserWindow(advanced)
+  await until(async () => {
+    const top = (await choices.first().boundingBox()).y
+    return searchWindow.evaluate(
+      (win, y) =>
+        win.contentView.children.every((host) => {
+          const bounds = host.getBounds()
+          return !host.getVisible() || bounds.y + bounds.height <= Math.round(y)
+        }),
+      top,
+    )
+  }, 'The X view covers the search account options')
+  await choices.filter({ hasText: 'demo_1' }).click()
   await until(
     () => guest('search', 'document.querySelector("header a").pathname==="/demo_1"'),
     'Search results did not change session',
@@ -1174,7 +1197,10 @@ try {
     switched.decks[0].columns.map((c) => c.profile),
     [one.id, two.id],
   )
-  assert.equal(await composer.locator('select').inputValue(), one.id)
+  assert.ok((await accountButton(composer).innerText()).includes(one.name))
+  await accountButton(composer).click()
+  await composer.keyboard.press('Escape')
+  assert.equal(await accountButton(composer).getAttribute('aria-expanded'), 'false')
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2)
   await composer.keyboard.press('Control+p')
   await until(
@@ -1430,6 +1456,10 @@ try {
   await panelClick(app, 'デッキの管理', 'settings')
   const manager = await panelWindow(app, 'settings')
   assert.equal(await manager.locator('.switch-deck .badge').getAttribute('title'), two.name)
+  await accountButton(manager).click()
+  await manager.getByRole('menuitem', { name: 'アカウントの管理' }).click()
+  await manager.getByRole('heading', { name: '既定のアカウント' }).waitFor()
+  await panelClick(app, 'デッキの管理', 'settings')
   await manager.getByPlaceholder('デッキ名').fill('Work')
   await closePanel(app, '作成', 'settings')
   await until(async () => (await savedState()).decks.length === 2, 'Deck creation failed')
@@ -1441,7 +1471,7 @@ try {
   await click('設定')
   await panelClick(app, 'アカウント', 'settings')
   const defaultsPanel = await panelWindow(app, 'settings')
-  await defaultsPanel.getByRole('button', { name: '既定', exact: true }).nth(1).click()
+  await defaultsPanel.getByRole('button', { name: /demo_2/, pressed: false }).click()
   await closePanel(app, '閉じる', 'settings')
   await until(async () => (await savedState()).primary === two.id, 'Default account not saved')
   assert.deepEqual(
@@ -1472,7 +1502,7 @@ try {
   assert.equal(beforeCreate.profiles.length, 3)
   assert.equal(beforeCreate.decks.length, 2)
   const added = beforeCreate.profiles.at(-1).id
-  assert.equal(await accounts.getByRole('combobox', { name: 'アカウント' }).inputValue(), added)
+  assert.ok((await accountButton(accounts).innerText()).includes(beforeCreate.profiles.at(-1).name))
   await accounts.getByPlaceholder('デッキ名').fill('新しいデッキ')
   await closePanel(app, '作成', 'settings')
   const created = await savedState()

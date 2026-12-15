@@ -1821,15 +1821,16 @@ function App({ boot }: { boot: Boot }) {
       {toast}
     </div>
   )
+  const ui = { en, avatars, browsers, manageAccounts: () => setPanel({ mode: 'settings', page: 2 }) }
   if (panel)
     return (
-      <UiContext.Provider value={{ en, avatars, browsers }}>
+      <UiContext.Provider value={ui}>
         {renderPanel(panel)}
         {message}
       </UiContext.Provider>
     )
   return (
-    <UiContext.Provider value={{ en, avatars, browsers }}>
+    <UiContext.Provider value={ui}>
       <div
         className={[
           'app',
@@ -2266,11 +2267,12 @@ function App({ boot }: { boot: Boot }) {
                 <AccountMenu
                   profiles={state.profiles}
                   current={profile}
-                  narrow={narrow}
-                  expand={() => setPreview(true)}
                   select={selectAccount}
-                  edit={(account) => setPanel({ mode: 'settings', page: 2, edit: account })}
-                  manage={() => setPanel({ mode: 'settings', page: 2 })}
+                  drawer={{
+                    narrow,
+                    expand: () => setPreview(true),
+                    edit: (account) => setPanel({ mode: 'settings', page: 2, edit: account }),
+                  }}
                 />
               )}
               {!offline && (

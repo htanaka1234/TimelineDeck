@@ -197,7 +197,10 @@ aside {
   box-shadow: 0 12px 40px #0004;
   border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
 }
-aside button {
+aside button,
+.profile-trigger,
+.profile-select [role='menuitem'],
+.account-option {
   gap: 10px;
   height: 38px;
   min-width: 0;
@@ -268,10 +271,12 @@ aside .icon {
   justify-content: center;
   padding: 0;
 }
-aside button:hover {
+aside button:hover,
+.profile-select button:hover,
+.account-option:hover {
   background: var(--over);
 }
-aside button > span:not(.badge, .column-kind) {
+:is(aside button, .profile-trigger, .account-option) > span:not(.badge, .column-kind) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -615,10 +620,12 @@ aside.narrow .rail-number {
   height: 24px;
   font-size: 11px;
 }
-.account-menu {
+.account-switcher .account-menu {
   position: absolute;
   z-index: 6;
   inset: auto -4px 100%;
+}
+.account-menu {
   display: flex;
   flex-direction: column;
   padding: 5px;
@@ -643,17 +650,17 @@ aside.narrow .rail-number {
   align-items: center;
   gap: 2px;
 }
-.account-row [role='menuitemradio'] {
+.account-option {
   flex: 1;
   height: 46px;
   padding-right: 6px;
 }
-.account-list small {
+.account-option small {
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.account-list [aria-checked='true'] {
+.account-option:is([aria-checked='true'], [aria-pressed='true']) {
   background: var(--tint);
   color: var(--accent);
 }
@@ -1862,18 +1869,41 @@ input[role='switch']:checked:after {
 .success {
   color: var(--green);
 }
-.profile-select select {
-  max-width: 200px;
+.profile-select {
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 240px;
+  gap: 4px;
+}
+.profile-trigger {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.profile-select .account-menu {
+  width: 220px;
+  max-width: 100%;
+  max-height: min(300px, 45vh);
+}
+.profile-select [role='menuitem'] {
+  white-space: normal;
+  height: auto;
+  min-height: 38px;
+  text-align: left;
+}
+footer .profile-select {
+  flex-direction: column-reverse;
+}
+footer .profile-trigger .lucide-chevron-down,
+.profile-trigger[aria-expanded='true'] .lucide-chevron-down {
+  transform: rotate(180deg);
+}
+footer .profile-trigger[aria-expanded='true'] .lucide-chevron-down {
+  transform: none;
 }
 .profile-select .badge {
   width: 31px;
   height: 31px;
-}
-.profile-select b {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 180px;
 }
 .wide {
   width: 100%;
@@ -2265,12 +2295,6 @@ footer > span {
 }
 .search-modal footer .profile-select {
   max-width: 45%;
-}
-.search-modal footer .profile-select :is(b, select) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
 }
 .suggestions {
   padding: 0 20px 20px;

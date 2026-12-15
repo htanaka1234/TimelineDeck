@@ -5,6 +5,7 @@ import {
   Bookmark,
   CalendarClock,
   Check,
+  ChevronDown,
   ChevronUp,
   Compass,
   Heart,
@@ -48,6 +49,7 @@ export const UiContext = createContext<{
   en: boolean
   avatars?: Record<string, string>
   browsers?: BrowserChoice[]
+  manageAccounts?: () => void
 }>({
   en: false,
 })
@@ -242,30 +244,66 @@ export function RateBars({
   )
 }
 
+export function AccountOption({
+  profile,
+  checked,
+  select,
+  defaultLabel,
+}: {
+  profile: Profile
+  checked: boolean
+  select: (id: string) => void
+  defaultLabel?: string
+}) {
+  return (
+    <button
+      type="button"
+      className="account-option"
+      {...(defaultLabel
+        ? { 'aria-pressed': checked }
+        : { role: 'menuitemradio', 'aria-checked': checked, tabIndex: -1 })}
+      onClick={() => select(profile.id)}
+    >
+      <Badge profile={profile} />
+      <span>
+        {profile.name}
+        {profile.handle && profile.name !== '@' + profile.handle && <small>@{profile.handle}</small>}
+      </span>
+      {checked && <Check size={16} />}
+      {defaultLabel}
+    </button>
+  )
+}
+
 export function AccountMenu({
   profiles,
   current,
-  narrow,
-  expand,
   select,
-  edit,
-  manage,
+  drawer,
 }: {
   profiles: Profile[]
-  current: Profile
-  narrow: boolean
-  expand: () => void
+  current: Profile | undefined
   select: (id: string) => void
-  edit: (profile: Profile) => void
-  manage: () => void
+  drawer?: {
+    narrow: boolean
+    expand: () => void
+    edit: (profile: Profile) => void
+  }
 }) {
   const t = useText()
+  const { manageAccounts } = useContext(UiContext)
+  const narrow = drawer?.narrow
+  const label = drawer ? t('アカウント', 'Accounts') : t('アカウント', 'Account')
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (narrow) setOpen(false)
-    else if (open) menu.current?.querySelector<HTMLButtonElement>('[aria-checked=true]')?.focus()
+    else if (open) {
+      const selector = current ? '[aria-checked=true]' : 'button'
+      menu.current?.querySelector<HTMLButtonElement>(selector)?.focus()
+      menu.current?.scrollIntoView({ block: 'nearest' })
+    }
   }, [open, narrow])
   useEffect(() => {
     if (!open) return
@@ -294,29 +332,31 @@ export function AccountMenu({
   }
   return (
     <div
-      className="account-switcher"
+      className={drawer ? 'account-switcher' : 'profile-select'}
       onKeyDown={keydown}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
       }}
     >
       <button
-        className="drawer-account"
+        type="button"
+        className={drawer ? 'drawer-account' : 'profile-trigger'}
         ref={trigger}
-        aria-label={t('アカウント', 'Accounts')}
+        aria-label={label}
+        aria-description={current?.name}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={current.name}
+        title={current?.name}
         onClick={() => {
-          if (narrow) expand()
+          if (narrow) drawer.expand()
           setOpen(!open)
         }}
       >
-        <Badge profile={current} />
+        {current && <Badge profile={current} />}
         {!narrow && (
           <>
-            <span>{current.name}</span>
-            <ChevronUp size={15} />
+            <span>{current?.name ?? t('アカウントを選択', 'Select account')}</span>
+            {drawer ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </>
         )}
       </button>
@@ -325,43 +365,36 @@ export function AccountMenu({
           className="account-menu"
           ref={menu}
           role="menu"
-          aria-labelledby="deck-account-heading"
+          aria-labelledby={drawer ? 'deck-account-heading' : undefined}
+          aria-label={drawer ? undefined : label}
           tabIndex={-1}
           onClick={(e) => {
             if ((e.target as Element).closest('button')) close()
           }}
         >
-          <small id="deck-account-heading">
-            {t('このデッキのメインアカウント', 'Primary account for this deck')}
-          </small>
+          {drawer && (
+            <small id="deck-account-heading">
+              {t('このデッキのメインアカウント', 'Primary account for this deck')}
+            </small>
+          )}
           <div className="account-list">
             {profiles.map((p) => (
               <div className="account-row" key={p.id}>
-                <button
-                  role="menuitemradio"
-                  aria-checked={p.id === current.id}
-                  tabIndex={-1}
-                  onClick={() => select(p.id)}
-                >
-                  <Badge profile={p} />
-                  <span>
-                    {p.name}
-                    {p.handle && p.name !== '@' + p.handle && <small>@{p.handle}</small>}
-                  </span>
-                  {p.id === current.id && <Check size={16} />}
-                </button>
-                <IconButton
-                  role="menuitem"
-                  icon={Settings}
-                  size={16}
-                  label={t(p.name + ' の設定', 'Settings for ' + p.name)}
-                  tabIndex={-1}
-                  onClick={() => edit(p)}
-                />
+                <AccountOption profile={p} checked={p.id === current?.id} select={select} />
+                {drawer && (
+                  <IconButton
+                    role="menuitem"
+                    icon={Settings}
+                    size={16}
+                    label={t(p.name + ' の設定', 'Settings for ' + p.name)}
+                    tabIndex={-1}
+                    onClick={() => drawer.edit(p)}
+                  />
+                )}
               </div>
             ))}
           </div>
-          <button role="menuitem" tabIndex={-1} onClick={manage}>
+          <button type="button" role="menuitem" tabIndex={-1} onClick={manageAccounts}>
             <Users size={17} />
             {t('アカウントの管理', 'Manage accounts')}
           </button>
@@ -380,23 +413,15 @@ export function Profiles({
   value: string
   change: (id: string) => void
 }) {
-  const p = items.find((p) => p.id === value) || demo
-  const t = useText()
+  const current = items.length ? items.find((p) => p.id === value) : demo
   return (
-    <div className="profile-select">
-      <Badge profile={p} />
-      {items.length > 1 ? (
-        <select value={value} aria-label={t('アカウント', 'Account')} onChange={(e) => change(e.target.value)}>
-          {items.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <b>{p.name}</b>
-      )}
-    </div>
+    <AccountMenu
+      profiles={items.length ? items : [demo]}
+      current={current}
+      select={(id) => {
+        if (id !== current?.id) change(id)
+      }}
+    />
   )
 }
 export function Modal({
