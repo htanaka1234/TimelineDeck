@@ -1,0 +1,1060 @@
+import { useEffect, useState } from 'react'
+import type { SettingsPage } from '@timelinedeck/core/panels'
+import { WordSettings } from './word-settings'
+import { deckOptions, type Change } from '@timelinedeck/core/workspace'
+import {
+  UserRound,
+  Globe,
+  PanelsTopLeft,
+  Layers,
+  ArrowUp,
+  ArrowDown,
+  AppWindow,
+  BringToFront,
+  X,
+  Puzzle,
+  Database,
+  Info as InfoIcon,
+  Plus,
+  Trash2,
+  FolderOpen,
+  Check,
+  Pencil,
+} from 'lucide-react'
+import {
+  Badge,
+  BrowserSelect,
+  DisplayFields,
+  FilterFields,
+  ImageFields,
+  IconButton,
+  Modal,
+  ProfileFields,
+  Profiles,
+  SnoozeTopics,
+  Switch,
+  useText,
+} from './controls'
+import {
+  validDisplay,
+  searchesFor,
+  queryUrl,
+  id,
+  demo,
+  type Addon,
+  type AddonCommand,
+  type State,
+  type Info,
+  type Profile,
+  type Preferences,
+  type Language,
+  type Theme,
+} from '@timelinedeck/core/model'
+
+function Addons({ profiles }: { profiles: Profile[] }) {
+  const t = useText()
+  const [items, setItems] = useState<Addon[]>([])
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function run(cmd: AddonCommand) {
+    setBusy(true)
+    setError('')
+    try {
+      setItems(await window.deck.extensions(cmd))
+    } catch (e) {
+      setError(String(e).split('Error: ').pop() || String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => {
+    void run({ action: 'list' })
+  }, [])
+  return (
+    <>
+      <p className="hint">
+        {t(
+          '展開済みの拡張機能をフォルダーに置くと、次回起動時に読み込みます。X の内容にアクセスできるため、信頼できるものだけを追加してください。',
+          'Unpacked extensions in this folder load on restart. Only install trusted extensions. They can access X pages.',
+        )}
+      </p>
+      <button className="secondary" onClick={() => run({ action: 'folder' })}>
+        <FolderOpen size={16} />
+        {t('拡張機能フォルダー', 'Extensions folder')}
+      </button>
+      <h3>{t('GitHub リリースから追加', 'Install a GitHub release')}</h3>
+      <div className="row">
+        <input placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <button className="primary" disabled={!url || busy} onClick={() => run({ action: 'install', key: url })}>
+          {t('追加', 'Add')}
+        </button>
+      </div>
+      {busy && <p role="status">{t('処理中…', 'Working…')}</p>}
+      {error && <p className="error">{error}</p>}
+      {items.map((i) => (
+        <section key={i.key} className="addon">
+          <div className="line">
+            <strong>
+              {i.name} <small>v{i.version}</small>
+            </strong>
+            <IconButton
+              icon={Trash2}
+              label={t('アンインストール', 'Uninstall')}
+              onClick={() => run({ action: 'remove', key: i.key })}
+            />
+          </div>
+          {i.error && <p className="error">{i.error}</p>}
+          <small>{i.permissions}</small>
+          {profiles.map((p) => (
+            <div className="row" key={p.id}>
+              <Switch
+                label={p.name}
+                checked={i.profiles[p.id] ?? i.defaultOn}
+                change={(value) => run({ action: 'toggle', profile: p.id, value, key: i.key })}
+              />
+              {i.options && (
+                <button
+                  className="secondary"
+                  onClick={() => run({ action: 'options', profile: p.id, key: i.key })}
+                >
+                  {t('設定', 'Options')}
+                </button>
+              )}
+            </div>
+          ))}
+          <Switch
+            label={t('新しいアカウントで有効', 'Enable for new accounts')}
+            checked={i.defaultOn}
+            change={(value) => run({ action: 'default', value, key: i.key })}
+          />
+          <div className="row">
+            {i.homepage && (
+              <button className="link" onClick={() => window.deck.link(i.homepage!)}>
+                {t('ホームページ', 'Homepage')}
+              </button>
+            )}
+            {i.store && (
+              <button className="link" onClick={() => window.deck.link(i.store!)}>
+                Chrome Web Store
+              </button>
+            )}
+            {i.repo && (
+              <>
+                <button className="link" onClick={() => window.deck.link('https://github.com/' + i.repo)}>
+                  {i.repo}
+                </button>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => run({ action: i.available ? 'update' : 'check', key: i.key })}
+                >
+                  {i.available
+                    ? t('更新 ', 'Update ') + i.available
+                    : i.available === ''
+                      ? t('最新版', 'Up to date')
+                      : t('更新を確認', 'Check updates')}
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+      ))}
+    </>
+  )
+}
+interface SettingsProps {
+  state: State
+  frontDeck?: string
+  open: string[]
+  navigate: (deck: string, separate?: boolean) => void
+  change: (action: Change) => Promise<boolean>
+  info: Info
+  close: () => void
+  login: () => void
+  storage: () => void
+  first: SettingsPage
+  notify: (m: string) => void
+}
+
+function Decks({
+  state,
+  frontDeck,
+  change,
+  navigate,
+  open,
+  newDeckProfile,
+}: Pick<SettingsProps, 'state' | 'change' | 'navigate' | 'open' | 'frontDeck'> &
+  Pick<SettingsPage, 'newDeckProfile'>) {
+  const [title, setTitle] = useState('')
+  const [edit, setEdit] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [profile, setProfile] = useState(newDeckProfile)
+  const primary = state.profiles.some((p) => p.id === profile) ? profile : undefined
+  const t = useText()
+  function form() {
+    return (
+      <form
+        className="row deck-entry"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!title.trim()) return
+          const key = edit || id()
+          const name = title.trim()
+          void change(
+            edit
+              ? { type: 'rename-deck', id: key, title: name }
+              : { type: 'create-deck', id: key, title: name, primary },
+          ).then((ok) => {
+            if (!ok) return
+            setTitle('')
+            setEdit('')
+            if (!edit) navigate(key)
+          })
+        }}
+      >
+        <input
+          className="grow"
+          autoFocus={!!edit || !!newDeckProfile}
+          maxLength={40}
+          aria-label={t('デッキ名', 'Deck name')}
+          placeholder={t('デッキ名', 'Deck name')}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+        />
+        <button className="primary" disabled={!title.trim()}>
+          {!edit && <Plus size={16} />}
+          {edit ? t('保存', 'Save') : t('作成', 'Create')}
+        </button>
+        {edit && (
+          <IconButton
+            icon={X}
+            label={t('キャンセル', 'Cancel')}
+            onClick={() => {
+              setEdit('')
+              setTitle('')
+            }}
+          />
+        )}
+      </form>
+    )
+  }
+  return (
+    <>
+      {state.decks.map((d, i) => {
+        const label = d.title || t('メインデッキ', 'Main deck')
+        const account = state.profiles.find((p) => p.id === d.primary) ?? demo
+        const opened = open.includes(d.id)
+        const move = (to: number) => change({ type: 'move-deck', id: d.id, to })
+        return (
+          <div className="line manage-deck" key={d.id}>
+            {edit === d.id ? (
+              form()
+            ) : (
+              <>
+                <div className={'deck-target ' + (frontDeck === d.id ? 'on' : '')}>
+                  <div className="grow">
+                    <div className="row deck-heading">
+                      <button
+                        className="switch-deck"
+                        aria-current={frontDeck === d.id || undefined}
+                        onClick={() => navigate(d.id)}
+                        title={label}
+                        aria-label={label}
+                      >
+                        <Badge profile={account} />
+                        <b>{label}</b>
+                      </button>
+                      {confirm !== d.id && (
+                        <IconButton
+                          className="rename-deck"
+                          icon={Pencil}
+                          size={15}
+                          label={t(label + ' の名前を変更', 'Rename ' + label)}
+                          onClick={() => {
+                            setEdit(d.id)
+                            setTitle(d.title)
+                            setConfirm('')
+                          }}
+                        />
+                      )}
+                    </div>
+                    <small>
+                      {account.name} · {d.columns.length} {t('タイル', 'tiles')}
+                    </small>
+                  </div>
+                  {confirm !== d.id && (
+                    <IconButton
+                      icon={opened ? BringToFront : AppWindow}
+                      label={
+                        opened
+                          ? t(label + ' を前面に表示', 'Bring ' + label + ' to front')
+                          : t(label + ' を別ウィンドウで開く', 'Open ' + label + ' in a new window')
+                      }
+                      onClick={() => navigate(d.id, true)}
+                    />
+                  )}
+                </div>
+                {confirm === d.id ? (
+                  <>
+                    <button
+                      className="danger"
+                      onClick={() => void change({ type: 'remove-deck', id: d.id }).then(() => setConfirm(''))}
+                    >
+                      {t('タイルごと削除', 'Remove with tiles')}
+                    </button>
+                    <IconButton label={t('キャンセル', 'Cancel')} icon={X} onClick={() => setConfirm('')} />
+                  </>
+                ) : (
+                  <>
+                    <IconButton
+                      icon={ArrowUp}
+                      label={t(label + ' を上へ移動', 'Move ' + label + ' up')}
+                      disabled={i === 0}
+                      onClick={() => move(i - 1)}
+                    />
+                    <IconButton
+                      icon={ArrowDown}
+                      label={t(label + ' を下へ移動', 'Move ' + label + ' down')}
+                      disabled={i === state.decks.length - 1}
+                      onClick={() => move(i + 1)}
+                    />
+                    <IconButton
+                      icon={Trash2}
+                      label={t('削除', 'Delete')}
+                      disabled={state.decks.length === 1}
+                      onClick={() => setConfirm(d.id)}
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        )
+      })}
+      {!edit && (
+        <section className="deck-create">
+          <h3>{t('新規デッキを作成', 'Create a deck')}</h3>
+          {state.profiles.length > 0 && (
+            <div className="row">
+              <span>{t('メインアカウント', 'Primary account')}</span>
+              <Profiles items={state.profiles} value={primary ?? state.primary} change={setProfile} />
+            </div>
+          )}
+          {form()}
+        </section>
+      )}
+    </>
+  )
+}
+
+function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' | 'change'> & { profile: string }) {
+  const t = useText()
+  const [previous, edit] = useState('')
+  const searches = searchesFor(state, profile)
+  const current = searches.includes(previous) ? previous : ''
+  const params = current ? new URL(current).searchParams : undefined
+  return (
+    <section className="saved-searches">
+      <h3>{t('保存済み検索', 'Saved searches')}</h3>
+      <small>
+        {t(
+          '検索条件の追加・変更・削除はその場で保存されます。',
+          'Changes to saved searches are saved immediately.',
+        )}
+      </small>
+      <form
+        key={current}
+        className="row"
+        onSubmit={async (e) => {
+          e.preventDefault()
+          const form = e.currentTarget
+          const data = new FormData(form)
+          const query = String(data.get('query')).trim()
+          if (!query) return
+          const url = new URL(current || queryUrl(query))
+          url.searchParams.set('q', query)
+          if (data.get('order') === 'top') url.searchParams.delete('f')
+          else url.searchParams.set('f', String(data.get('order')))
+          if (await change({ type: 'saved-search', profile, previous: current, url: url.href })) {
+            form.reset()
+            edit('')
+          }
+        }}
+      >
+        <input
+          required
+          autoFocus={!!current}
+          name="query"
+          placeholder={t('キーワード', 'Keywords')}
+          aria-label={t('検索条件', 'Search query')}
+          defaultValue={params?.get('q') ?? ''}
+        />
+        <select
+          name="order"
+          aria-label={t('並び順', 'Order')}
+          defaultValue={params?.get('f') ?? (current ? 'top' : 'live')}
+        >
+          <option value="live">{t('最新', 'Latest')}</option>
+          <option value="top">{t('話題', 'Top')}</option>
+          {params?.get('f') && !['top', 'live'].includes(params.get('f')!) && (
+            <option value={params.get('f')!}>{params.get('f')}</option>
+          )}
+        </select>
+        <button className="secondary">{current ? t('更新', 'Update') : t('追加', 'Add')}</button>
+        {current && <IconButton icon={X} label={t('キャンセル', 'Cancel')} onClick={() => edit('')} />}
+      </form>
+      {searches.map((url) => {
+        const p = new URL(url).searchParams
+        return (
+          <div className="line" key={url}>
+            <span className="grow">
+              {p.get('q')}
+              <small>{p.get('f') === 'live' ? t('最新', 'Latest') : p.get('f') || t('話題', 'Top')}</small>
+            </span>
+            <IconButton icon={Pencil} label={t('編集', 'Edit')} onClick={() => edit(url)} />
+            <IconButton
+              icon={Trash2}
+              label={t('削除', 'Delete')}
+              onClick={() => change({ type: 'saved-search', profile, previous: url })}
+            />
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
+export function Settings({
+  state,
+  frontDeck,
+  open,
+  navigate,
+  change,
+  info,
+  close,
+  login,
+  storage,
+  first,
+  notify,
+}: SettingsProps) {
+  const t = useText()
+  const [target, setPage] = useState(first)
+  const { page, newDeckProfile } = target
+  const [edit, setEdit] = useState(first.edit)
+  const [deleting, setDeleting] = useState(false)
+  const [display, setDisplay] = useState(state.prefs.defaults)
+  const [idleMinutes, setIdleMinutes] = useState(String(state.prefs.idleMinutes))
+  const [reserve, setReserve] = useState<string>()
+  const [update, setUpdate] = useState('')
+  const p = state.prefs
+  const pref = (patch: Partial<Preferences>) => change({ type: 'preferences', patch })
+  const tabs = [
+    [Globe, t('全般', 'General')],
+    [PanelsTopLeft, t('表示', 'Appearance')],
+    [UserRound, t('アカウント', 'Accounts')],
+    [Layers, t('デッキの管理', 'Manage decks')],
+    [Puzzle, t('拡張機能', 'Extensions')],
+    [Database, t('データ管理', 'Data')],
+    [InfoIcon, t('バージョン情報', 'About')],
+  ] as const
+  useEffect(
+    () =>
+      window.deck.onSignal((e) => {
+        if (e.type === 'updates') setUpdate(e.value!)
+      }),
+    [],
+  )
+  async function tool(k: string) {
+    try {
+      if (k === 'portable') setUpdate('downloading')
+      if (k === 'updates') setUpdate('checking')
+      const result = await window.deck.tools(k)
+      if (result === 'saved') notify(t('設定を保存しました', 'Settings exported'))
+      else if (result === 'copied') notify(t('環境情報をコピーしました', 'System details copied'))
+      else if (result && (k === 'updates' || k === 'portable')) setUpdate(result)
+      else if (result) notify(result)
+    } catch {
+      notify(t('操作に失敗しました', 'Operation failed'))
+    }
+  }
+  useEffect(() => {
+    setPage(first)
+    setEdit((draft) => (draft?.id === first.edit?.id ? draft : first.edit))
+    setDeleting(false)
+  }, [first])
+  return (
+    <Modal title={t('設定', 'Settings')} close={close} className="settings">
+      <nav>
+        {tabs.map(([Icon, title], i) => (
+          <button
+            key={i}
+            className={page === i ? 'on' : ''}
+            onClick={() => {
+              setPage({ page: i })
+              setEdit(undefined)
+              setDeleting(false)
+            }}
+          >
+            <Icon size={17} />
+            {title}
+          </button>
+        ))}
+      </nav>
+      <div className="settings-body" key={page + '/' + (edit?.id ?? '') + '/' + deleting}>
+        <h2>{tabs[page][1]}</h2>
+        {page === 0 && (
+          <>
+            <Switch
+              label={t('常に手前に表示', 'Always on top')}
+              detail={t('すべてのデッキに適用します', 'Applies to every deck')}
+              checked={deckOptions(p).alwaysOnTop}
+              change={(alwaysOnTop) => change({ type: 'window', patch: { alwaysOnTop } })}
+            />
+            <label className="line">
+              <span>
+                {t(
+                  '無操作で自動更新を一時停止するまでの時間（分）',
+                  'Pause automatic refresh after inactivity (minutes)',
+                )}
+                <small>
+                  {t(
+                    '0 分で無効。PC でマウスやキーボードを操作すると再開します。',
+                    'Set to 0 to disable. Move the mouse or press a key anywhere on this PC to resume.',
+                  )}
+                </small>
+              </span>
+              <input
+                id="idle-minutes"
+                type="number"
+                min={0}
+                step={1}
+                value={idleMinutes}
+                onChange={(e) => {
+                  const { value, valueAsNumber, validity } = e.currentTarget
+                  setIdleMinutes(value)
+                  if (validity.valid && Number.isSafeInteger(valueAsNumber)) pref({ idleMinutes: valueAsNumber })
+                }}
+                onBlur={() => setIdleMinutes(String(p.idleMinutes))}
+              />
+            </label>
+            <label className="line">
+              <span>
+                {t('レート制限で残す割合（%）', 'Rate limit reserve (%)')}
+                <small>
+                  {t(
+                    'X の上限のうち手動操作用に残す割合です。0% で全枠を使い、100% で自動更新を停止します。',
+                    'Keep this share of each X limit for manual use. 0% reserves nothing. 100% pauses automatic refresh.',
+                  )}
+                </small>
+              </span>
+              <input
+                id="rate-reserve"
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                value={reserve ?? p.rateReservePercent}
+                onChange={(e) => {
+                  const { value, valueAsNumber, validity } = e.currentTarget
+                  setReserve(value)
+                  if (validity.valid && Number.isInteger(valueAsNumber))
+                    pref({ rateReservePercent: valueAsNumber })
+                }}
+                onBlur={() => setReserve(undefined)}
+              />
+            </label>
+            <h3>{t('投稿', 'Posting')}</h3>
+            <Switch
+              label={t('投稿画面を事前に読み込む', 'Preload composer')}
+              checked={p.warm}
+              change={(warm) => pref({ warm })}
+            />
+            <Switch
+              label={t(
+                '投稿後はデッキのメインアカウントに戻す',
+                'Return to the deck’s primary account after posting',
+              )}
+              checked={p.reset}
+              change={(reset) => pref({ reset })}
+            />
+            <h3>{t('外部ブラウザー', 'External browser')}</h3>
+            <Switch
+              label={t('新規投稿をブラウザーで開く', 'Open composer externally')}
+              checked={p.outsideCompose}
+              change={(outsideCompose) => pref({ outsideCompose })}
+            />
+            <Switch
+              label={t('投稿時刻のリンクをブラウザーで開く', 'Open timestamps externally')}
+              checked={p.outsideTime}
+              change={(outsideTime) => pref({ outsideTime })}
+            />
+            <BrowserSelect value={p.edge} change={(edge) => pref({ edge })} />
+            <p className="hint">
+              {t(
+                '外部で開くと、ブラウザー側のログインアカウントが使われます。',
+                'External pages use the account signed in to your browser.',
+              )}
+            </p>
+          </>
+        )}
+        {page === 1 && (
+          <>
+            <label className="line">
+              {t('テーマ', 'Theme')}
+              <select value={p.theme} onChange={(e) => pref({ theme: e.target.value as Theme })}>
+                <option value="dark">{t('ダーク', 'Dark')}</option>
+                <option value="light">{t('ライト', 'Light')}</option>
+                <option value="system">{t('システム', 'System')}</option>
+              </select>
+            </label>
+            <label className="line">
+              {t('言語', 'Language')}
+              <select value={p.language} onChange={(e) => pref({ language: e.target.value as Language })}>
+                <option value="ja">日本語</option>
+                <option value="en">English</option>
+                <option value="system">{t('システム', 'System')}</option>
+              </select>
+            </label>
+            <div className="line font-setting">
+              <label htmlFor="page-zoom">
+                {t('ページ倍率', 'Page zoom')}
+                <small>{t('タイルと検索結果の X 画面全体', 'Entire X page in tiles and search results')}</small>
+              </label>
+              <div className="row">
+                <input
+                  id="page-zoom"
+                  type="range"
+                  min={50}
+                  max={200}
+                  step={5}
+                  value={p.pageZoom ?? 100}
+                  onChange={(e) => pref({ pageZoom: Number(e.target.value) })}
+                />
+                <output htmlFor="page-zoom">{p.pageZoom ?? 100}%</output>
+                <button
+                  className="chip"
+                  disabled={(p.pageZoom ?? 100) === 100}
+                  onClick={() => pref({ pageZoom: 100 })}
+                >
+                  {t('標準に戻す', 'Reset zoom')}
+                </button>
+              </div>
+            </div>
+            <div className="line font-setting">
+              <label htmlFor="post-size">
+                {t('文字の大きさ', 'Text size')}
+                <small>{t('タイル名とポスト本文', 'Tile titles and post text')}</small>
+              </label>
+              <div className="row">
+                <span aria-hidden="true" style={{ fontSize: p.fontSize || 15 }}>
+                  Aa
+                </span>
+                <input
+                  id="post-size"
+                  type="range"
+                  min={12}
+                  max={24}
+                  value={p.fontSize ?? 15}
+                  onChange={(e) => pref({ fontSize: Number(e.target.value) })}
+                />
+                <output htmlFor="post-size">{p.fontSize ? p.fontSize + ' px' : t('標準', 'Default')}</output>
+                <button
+                  className="chip"
+                  disabled={p.fontSize === undefined}
+                  onClick={() => pref({ fontSize: undefined })}
+                >
+                  {t('リセット', 'Reset')}
+                </button>
+              </div>
+            </div>
+            <Switch
+              label={t('操作バーを常に表示', 'Always show toolbar')}
+              detail={t(
+                'オフのときは画面上端にポインターを移動するか F10 で表示',
+                'When off, move to the top edge or press F10 to reveal it',
+              )}
+              checked={!!p.pinToolbar}
+              change={(pinToolbar) => pref({ pinToolbar })}
+            />
+            <Switch
+              label={t('サイドバーを固定', 'Pin sidebar')}
+              detail={t(
+                'オフのときは左端にポインターを移動するか F9 で表示',
+                'When off, move to the left edge or press F9 to reveal it',
+              )}
+              checked={deckOptions(p).pinSidebar}
+              change={(pinSidebar) => change({ type: 'window', patch: { pinSidebar } })}
+            />
+            <Switch
+              label={t('サイドバーをアイコン表示', 'Icon-only sidebar')}
+              detail={t('すべてのデッキに適用します', 'Applies to every deck')}
+              checked={deckOptions(p).narrowSidebar}
+              change={(narrowSidebar) => change({ type: 'window', patch: { narrowSidebar } })}
+            />
+            <h3>{t('ポスト', 'Posts')}</h3>
+            <Switch
+              label={t('ポスト本文を広く表示', 'Widen post text')}
+              detail={t(
+                '本文・添付・操作ボタンと通知をアイコンの下まで広げ、自動調整の最小幅を 48 px 縮めます。ツリーでは最後のポストだけを広げます。',
+                'Extend text, attachments, actions and notifications below the icon and reduce the minimum auto width by 48 px. In threads, widen only the last post.',
+              )}
+              checked={p.widePostText}
+              change={(widePostText) => pref({ widePostText })}
+            />
+            <Switch
+              label={t('タイムラインと返信欄の広告を非表示', 'Hide ads in timelines and replies')}
+              detail={t(
+                'X の広告表示を識別できたポストを隠します。X の画面構成や表示言語によっては残ることがあります。',
+                'Hide posts that X labels as ads. Some ads may remain depending on X’s layout and language.',
+              )}
+              checked={p.hideAds}
+              change={(hideAds) => pref({ hideAds })}
+            />
+            <Switch
+              label={t('画像と動画の拡大', 'Enlarge photos and videos')}
+              detail={t(
+                '拡大ボタンを表示し、X で画像や全画面動画を開くとタイルを広げます。',
+                'Show the enlarge button and expand the tile for photos and fullscreen video on X.',
+              )}
+              checked={p.mediaViewer}
+              change={(mediaViewer) => pref({ mediaViewer, download: mediaViewer && p.download })}
+            />
+            {p.mediaViewer && (
+              <Switch
+                label={t('拡大時の保存ボタン（画像、動画、フレーム）', 'Save buttons in the media viewer')}
+                checked={p.download}
+                change={(download) => pref({ download })}
+              />
+            )}
+            <Switch
+              label={t('投稿時刻の横の検索ボタン（直前のポストとリポスト）', 'Earlier posts and reposts button')}
+              checked={p.prior}
+              change={(prior) => pref({ prior })}
+            />
+            {(['blockedWords', 'allowedWords'] as const).map((list) => (
+              <WordSettings
+                key={list}
+                list={list}
+                request={target.addWord === list ? target : undefined}
+                state={state}
+                change={change}
+                notify={notify}
+              />
+            ))}
+            <h3>{t('新しいタイルの初期値', 'New tile initial settings')}</h3>
+            <p className="hint">
+              {t(
+                'タイルを作成するときに使います。既存のタイルは「タイル設定」で変更します。',
+                'Used when a tile is created. Change existing tiles in Tile settings.',
+              )}
+            </p>
+            <DisplayFields
+              defaults
+              value={display}
+              set={(d) => {
+                setDisplay(d)
+                if (validDisplay(d))
+                  pref({ defaults: { ...d, filter: p.defaults.filter, images: p.defaults.images } })
+              }}
+            />
+            {!validDisplay(display) && (
+              <small className="error">
+                {t(
+                  '幅は自動または 300〜1600 px、間隔は 0 または 5〜86400 秒で指定してください。',
+                  'Use auto or 300–1600 px for width and 0 or 5–86400 seconds for the interval.',
+                )}
+              </small>
+            )}
+            <ImageFields
+              level="default"
+              value={p.defaults.images}
+              set={(images) => pref({ defaults: { ...p.defaults, images } })}
+              apply={async (images) => {
+                if (await change({ type: 'apply-images', images }))
+                  notify(t('全タイルに画像設定を適用しました', 'Applied image settings to all tiles'))
+              }}
+            />
+            <FilterFields
+              level="default"
+              value={p.defaults.filter}
+              set={(filter) => pref({ defaults: { ...p.defaults, filter } })}
+              apply={async (filter) => {
+                if (await change({ type: 'apply-filters', filter }))
+                  notify(
+                    t(
+                      '全タイルに国・地域と言語の設定を適用しました',
+                      'Updated regions and languages in all tiles',
+                    ),
+                  )
+              }}
+            />
+          </>
+        )}
+        {page === 2 &&
+          (edit ? (
+            <>
+              {deleting ? (
+                <>
+                  <h3>
+                    {edit.name}
+                    {t(' を削除しますか？', ' — Remove account?')}
+                  </h3>
+                  <p>
+                    {t(
+                      'このアカウントのログイン情報、タイル、保存済み検索をすべて削除します。',
+                      'Removes local sign-in data, saved searches and all tiles for this account.',
+                    )}
+                  </p>
+                  <div className="row">
+                    <button className="secondary" onClick={() => setDeleting(false)}>
+                      {t('キャンセル', 'Cancel')}
+                    </button>
+                    <button
+                      className="danger"
+                      onClick={() => {
+                        void change({ type: 'remove-profile', id: edit.id })
+                        setEdit(undefined)
+                        setDeleting(false)
+                      }}
+                    >
+                      {t('削除', 'Remove')}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <ProfileFields
+                    value={edit}
+                    set={setEdit}
+                    defaults={p.defaults}
+                    topics={p.defaultSnoozedTopics}
+                    applyImages={async (images) => {
+                      if (await change({ type: 'apply-images', profile: edit.id, images, inherit: !edit.images }))
+                        notify(
+                          t(
+                            'このアカウントの全タイルに画像設定を適用しました',
+                            'Applied image settings to this account’s tiles',
+                          ),
+                        )
+                    }}
+                    applyFilter={async (filter) => {
+                      if (await change({ type: 'apply-filters', profile: edit.id, filter, inherit: !edit.filter }))
+                        notify(
+                          t('このアカウントの全タイルに適用しました', 'Applied to all tiles for this account'),
+                        )
+                    }}
+                  />
+                  <SavedSearches key={edit.id} state={state} profile={edit.id} change={change} />
+                  <button className="link danger-text remove-account" onClick={() => setDeleting(true)}>
+                    {t('アカウントを削除', 'Remove account')}
+                  </button>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <h3>{t('既定のアカウント', 'Default account')}</h3>
+              <p className="hint">
+                {t(
+                  '新しく作成するデッキのメインアカウントです。既存のデッキではサイドバーから変更できます。',
+                  'New decks start with this account. Use the sidebar to change the primary account of an existing deck.',
+                )}
+              </p>
+              {state.profiles.map((profile) => (
+                <div className="line" key={profile.id}>
+                  <Badge profile={profile} />
+                  <b className="grow">
+                    {profile.name}
+                    <small>@{profile.handle}</small>
+                  </b>
+                  <button
+                    className={'chip ' + (state.primary === profile.id ? 'on' : '')}
+                    aria-pressed={state.primary === profile.id}
+                    onClick={() => change({ type: 'default-profile', id: profile.id })}
+                  >
+                    {state.primary === profile.id && <Check size={14} />}
+                    {t('既定', 'Default')}
+                  </button>
+                  <IconButton label={t('編集', 'Edit')} icon={Pencil} onClick={() => setEdit(profile)} />
+                </div>
+              ))}
+              <button className="secondary wide" onClick={login}>
+                <Plus size={16} />
+                {t('X アカウントを追加', 'Add X account')}
+              </button>
+              <p className="hint">
+                {t(
+                  'アカウントごとにログイン状態を個別に保存します。',
+                  'Each account has a separate browser session.',
+                )}
+              </p>
+              <h3>{t('スヌーズするトピックの既定値', 'Default snoozed topics')}</h3>
+              <SnoozeTopics
+                value={p.defaultSnoozedTopics}
+                set={(defaultSnoozedTopics) => pref({ defaultSnoozedTopics })}
+              />
+              <div className="line">
+                <small>
+                  {t(
+                    '個別に設定していないアカウントは、変更がすぐに反映されます。全アカウントに適用すると個別設定を解除します。',
+                    'Accounts without their own selection follow changes immediately. Applying to all clears individual selections.',
+                  )}
+                </small>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={!state.profiles.length}
+                  onClick={() => {
+                    void change({ type: 'apply-topics' }).then((ok) => {
+                      if (ok) notify(t('全アカウントに適用しました', 'Applied to all accounts'))
+                    })
+                  }}
+                >
+                  {t('全アカウントに適用', 'Apply to all accounts')}
+                </button>
+              </div>
+              {!state.profiles.length && <SavedSearches state={state} profile={demo.id} change={change} />}
+            </>
+          ))}
+        {page === 3 && (
+          <Decks
+            key={newDeckProfile}
+            newDeckProfile={newDeckProfile}
+            frontDeck={frontDeck}
+            state={state}
+            change={change}
+            navigate={navigate}
+            open={open}
+          />
+        )}
+        {page === 4 && <Addons profiles={state.profiles} />}
+        {page === 5 && (
+          <>
+            <h3>{t('設定ファイル', 'Settings')}</h3>
+            <p className="hint path">{info.settingsFile}</p>
+            <div className="row">
+              <button className="secondary" onClick={() => tool('folder')}>
+                <FolderOpen size={16} />
+                {t('フォルダーを開く', 'Open folder')}
+              </button>
+              <button className="secondary" onClick={() => tool('export')}>
+                {t('エクスポート', 'Export')}
+              </button>
+              <button className="secondary" onClick={storage}>
+                {t('保存先と設定の復元', 'Storage and restore')}
+              </button>
+            </div>
+          </>
+        )}
+        {page === 6 && (
+          <>
+            <div className="row about">
+              <img src="mark-64.png" alt="" width={48} />
+              <div>
+                <strong>TimelineDeck {info.version}</strong>
+                <small>
+                  {info.runtime.name} {info.runtime.version} · {info.arch}
+                </small>
+              </div>
+            </div>
+            <p>
+              {t(
+                'X公式Webサイトのタイムラインをタイルとして縦横に並べて読めます。シンプルな画面構成で情報密度を高め、用途別のデッキを複数のウィンドウで同時に閲覧・管理できます。デッキごとにメインアカウントを選び、同じデッキに複数のアカウントのタイムラインを並べられます。',
+                'Arrange timelines from the official X website in rows and columns. A simple layout leaves more room for posts. Organize tiles into decks and manage several decks in separate windows. Choose a primary account for each deck and mix timelines from different accounts in the same window.',
+              )}
+            </p>
+            <p>
+              {t(
+                '正規表現で指定する禁止・許可ワードと、投稿者の国・地域、ポストの言語を組み合わせて、タイルごとに表示を絞り込めます。Xのレート制限に合わせて更新間隔を自動調整し、手動操作用に残す割合も指定できます。',
+                'Filter each tile by author region, post language, and regular expressions that hide or allow posts. TimelineDeck adjusts refresh intervals to match X’s rate limits. You can reserve a percentage of each limit for manual use.',
+              )}
+            </p>
+            <p className="hint">
+              {t(
+                '本アプリはX Corp.が提供・公認する製品ではありません。',
+                'X Corp. does not provide or endorse this app.',
+              )}
+            </p>
+            {info.feed ? (
+              <button
+                className="secondary"
+                disabled={['checking', 'downloading'].includes(update)}
+                onClick={() =>
+                  tool(update.startsWith('zip ') ? 'portable' : update === 'ready' ? 'restart' : 'updates')
+                }
+              >
+                {update.startsWith('zip ')
+                  ? t('更新して再起動 ', 'Update and restart ') + update.slice(4)
+                  : update === 'downloading'
+                    ? t('ダウンロード中…', 'Downloading…')
+                    : update === 'ready'
+                      ? t('更新して再起動', 'Update and restart')
+                      : update === 'current'
+                        ? t('最新版です', 'Up to date')
+                        : update === 'failed'
+                          ? t('再試行', 'Retry')
+                          : update === 'checking'
+                            ? t('確認中…', 'Checking…')
+                            : t('更新を確認', 'Check updates')}
+              </button>
+            ) : (
+              <small>
+                {t('ローカルビルド • 自動更新の配布先は未設定です。', 'Local build • no update feed configured.')}
+              </small>
+            )}
+            {info.packageManager && (
+              <button className="secondary" onClick={() => tool('package-update')}>
+                {t(info.packageManager + ' で更新', 'Upgrade via ' + info.packageManager)}
+              </button>
+            )}
+            {info.repository && (
+              <button
+                className="link"
+                onClick={() => window.deck.link('https://github.com/' + info.repository + '/releases')}
+              >
+                {t('リリースページを開く', 'Open releases')}
+              </button>
+            )}
+            <div className="line">
+              <button className="link" onClick={() => tool('feedback')}>
+                {info.repository
+                  ? t('フィードバックを書く', 'Report an issue')
+                  : t('不具合報告用に環境情報をコピー', 'Copy system info for feedback')}
+              </button>
+            </div>
+            <button className="link" onClick={() => tool('notices')}>
+              {t('ライセンスと謝辞', 'Licenses and credits')}
+            </button>
+            <small>TimelineDeck · MIT License © 2026 htanaka1234</small>
+            <small>{info.runtime.name} · React · Lucide · RE2JS · Unsplash</small>
+          </>
+        )}
+      </div>
+      {page === 2 && edit && !deleting && (
+        <footer className="account-actions">
+          <Badge profile={edit} />
+          <span className="grow">@{edit.handle}</span>
+          <button
+            className="primary"
+            disabled={!edit.name.trim()}
+            onClick={async () => {
+              const { name, badge, color, edge, snoozedTopics, filter, images } = edit
+              if (
+                await change({
+                  type: 'profile',
+                  id: edit.id,
+                  patch: { name, badge, color, edge, snoozedTopics, filter, images },
+                })
+              )
+                setEdit(undefined)
+            }}
+          >
+            <Check size={16} />
+            {t('保存', 'Save')}
+          </button>
+        </footer>
+      )}
+    </Modal>
+  )
+}

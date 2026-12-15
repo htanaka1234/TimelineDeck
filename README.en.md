@@ -37,6 +37,7 @@ The Personal window in the background shows Haru’s Home and Notifications. The
 - [Sign-in, decks, accounts, tiles and search](docs/usage.en.md)
 - [Updates, portable builds and restoring settings](docs/maintenance.en.md)
 - [Development, tests and CI](docs/development.en.md)
+- [Shared specifications and host support](docs/specs/README.md) / [Update workflow](docs/specs/workflow.md) (Japanese)
 - [Image credits](NOTICE.txt)
 
 ## License

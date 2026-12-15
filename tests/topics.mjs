@@ -5,7 +5,7 @@ import { _electron } from 'playwright-core'
 import path from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
-import { initialState, register, makeColumn, defaults, id } from '../src/model.ts'
+import { initialState, register, makeColumn, defaults, id } from '@timelinedeck/core/model'
 const root = await mkdtemp(path.resolve('.test-topics-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const executablePath = process.argv.includes('--packaged')

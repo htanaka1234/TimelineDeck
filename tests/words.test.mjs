@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compileWord, matchWords, validWord } from '../src/words.ts'
-import { defaults, demo, id, initialState, makeColumn, validState } from '../src/model.ts'
-import { applyChange } from '../src/workspace.ts'
+import { compileWord, matchWords, validWord } from '@timelinedeck/core/words'
+import { defaults, demo, id, initialState, makeColumn, validState } from '@timelinedeck/core/model'
+import { applyChange } from '@timelinedeck/core/workspace'
 
 const word = (pattern, ignoreCase = false) => ({ id: id(), pattern, ignoreCase })
 

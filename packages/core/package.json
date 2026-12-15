@@ -1,0 +1,17 @@
+{
+  "name": "@timelinedeck/core",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit && tsc --noEmit --lib ES2023 --types node"
+  },
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "re2js": "2.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5"
+  }
+}

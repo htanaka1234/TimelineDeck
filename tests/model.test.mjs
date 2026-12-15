@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { archiveData, githubRepo, safeFile, portableAsset, unpackPortable } from '../src/archive.ts'
+import {
+  archiveData,
+  fetchBytes,
+  githubRepo,
+  safeFile,
+  portableAsset,
+  unpackPortable,
+} from '@timelinedeck/platform/archive'
 import {
   atBase,
   columnUrl,
@@ -22,7 +29,7 @@ import {
   snoozedTopicsOf,
   validState,
   xUrl,
-} from '../src/model.ts'
+} from '@timelinedeck/core/model'
 
 test('X links and Windows shortcuts are normalized without accepting deceptive origins', () => {
   assert.equal(
@@ -213,6 +220,27 @@ test('extension archives must remain in their staging folder', () => {
   assert.equal(safeFile('extension/scripts/content.js'), true)
   const crx = Buffer.from('4372323403000000020000000000504b', 'hex')
   assert.equal(archiveData(crx).toString(), 'PK')
+})
+
+test('downloads enforce the byte limit even for a stream with no declared length', async (t) => {
+  const url = 'https://example.invalid/archive.zip'
+  let cancelled = false
+  const responses = [
+    new Response('abc'),
+    new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(1, 2))
+        controller.enqueue(Uint8Array.of(3, 4))
+      },
+      cancel() { cancelled = true },
+    })),
+    new Response('x', { status: 503 }),
+  ]
+  t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  assert.equal((await fetchBytes(url, 3)).toString(), 'abc')
+  await assert.rejects(fetchBytes(url, 3), /File too large/)
+  assert.ok(cancelled)
+  await assert.rejects(fetchBytes(url, 3), /503/)
 })
 
 test('portable updates pin the release repository, version, architecture and checksum', async () => {

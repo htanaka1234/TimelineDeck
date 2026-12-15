@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp } from 'node:fs/promises'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
-import { defaults, id, initialState, makeColumn, register } from '../src/model.ts'
+import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
 import { paintHiddenWindow, until } from './windows.mjs'
 
 if (process.platform !== 'win32') process.exit(0)

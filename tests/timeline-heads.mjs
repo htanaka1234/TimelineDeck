@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { defaults, initialState, id, makeColumn, register } from '../src/model.ts'
+import { defaults, initialState, id, makeColumn, register } from '@timelinedeck/core/model'
 import { checkActivation } from './activation.mjs'
 import { until } from './windows.mjs'
 

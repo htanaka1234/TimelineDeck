@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { PNG } from 'pngjs'
 
 export async function testMedia(app, guest, until) {
   const inspect = (code) => guest('home', code)
@@ -127,7 +130,32 @@ export async function testMedia(app, guest, until) {
   await current(3, 3, '#deck-media > img[alt=third]')
   await input(null, 'Left')
   await current(2, 3, '#deck-media > img[alt=second]')
+  assert.equal(await inspect('!!document.querySelector(\'#deck-media button[title="ダウンロード"]\')'), false)
   await close()
+
+  const output = await app.evaluate(({ app, dialog, shell }) => {
+    const dir = app.getPath('userData')
+    app.setPath('pictures', dir)
+    let cancel = true
+    dialog.showSaveDialog = async (_, options) => {
+      globalThis.framePath = options.defaultPath
+      if (cancel) {
+        cancel = false
+        return { canceled: true }
+      }
+      return { canceled: false, filePath: options.defaultPath }
+    }
+    shell.showItemInFolder = (file) => {
+      globalThis.savedFrame = file
+    }
+    return dir
+  })
+  assert.ok(
+    await page.evaluate(async () => {
+      const { state } = await window.deck.boot()
+      return window.deck.change(state.active, { type: 'preferences', patch: { download: true } })
+    }),
+  )
 
   // X adds a real player after a poster was scanned. A second player is created on demand.
   await inspect(`(() => {
@@ -179,6 +207,28 @@ export async function testMedia(app, guest, until) {
   )
   await input('#second .deck-enlarge')
   await videoFrame(2)
+  const saveFrame = '#deck-media button[title="フレームを保存"]'
+  await input(saveFrame)
+  await until(() => app.evaluate(() => !!globalThis.framePath), 'Missing frame save dialog')
+  const cancelled = await app.evaluate(() => globalThis.framePath)
+  assert.equal(path.dirname(cancelled), path.join(output, 'TimelineDeck'))
+  await assert.rejects(readFile(cancelled), { code: 'ENOENT' })
+  assert.equal(await app.evaluate(() => globalThis.savedFrame), undefined)
+  await until(
+    () => inspect(`!document.querySelector('${saveFrame}').disabled`),
+    'Save stayed disabled after cancel',
+  )
+  await input(saveFrame)
+  await until(() => app.evaluate(() => !!globalThis.savedFrame), 'Video frame was not saved')
+  const saved = await app.evaluate(() => globalThis.savedFrame)
+  assert.equal(path.dirname(saved), path.join(output, 'TimelineDeck'))
+  assert.equal(path.extname(saved), '.png')
+  const png = PNG.sync.read(await readFile(saved))
+  assert.deepEqual([png.width, png.height], await inspect('[fixtureVideo.videoWidth,fixtureVideo.videoHeight]'))
+  const center = 4 * (Math.floor(png.height / 2) * png.width + Math.floor(png.width / 2))
+  const [red, green, blue, alpha] = png.data.subarray(center, center + 4)
+  assert.ok(green > 150 && red < 100 && blue < 130 && alpha === 255, 'Saved frame lost the green video content')
+  console.log('Frame export respected cancellation and saved a PNG at source resolution')
   await hoverDuringMedia()
   assert.equal(await inspect(timeline), 'paused')
   assert.equal(

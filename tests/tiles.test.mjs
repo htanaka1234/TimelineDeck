@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initialState, validState, id, keyAction, register, makeColumn, defaults } from '../src/model.ts'
-import { applyChange } from '../src/workspace.ts'
-import { stacks, dragPair } from '../src/tiles.ts'
+import { initialState, validState, id, keyAction, register, makeColumn, defaults } from '@timelinedeck/core/model'
+import { applyChange } from '@timelinedeck/core/workspace'
+import { stacks, dragPair } from '@timelinedeck/core/tiles'
 
 function fixture() {
   let s = initialState()
@@ -41,6 +41,35 @@ test('legacy decks, stack insertion, shared width and new rightmost tiles keep r
   assert.equal(keyAction({ key: 'Home', ctrlKey: true }, false), 'firstTile')
   assert.equal(keyAction({ key: 'End', ctrlKey: true }, false), 'lastTile')
   assert.equal(keyAction({ key: 'End', ctrlKey: true }, true), '')
+})
+
+test('a late resize cannot undo a new height lock or target a reordered stack', () => {
+  const { move, height, tiles, ids, apply } = fixture()
+  move(1, 0, 'below')
+  const sizes = ids.slice(0, 2).map((id, i) => ({ id, height: { unit: '%', value: [30, 70][i] } }))
+  const resize = () => apply({ type: 'resize-tiles', sizes })
+  resize()
+  assert.deepEqual(
+    tiles()
+      .slice(0, 2)
+      .map((t) => t.height.value),
+    [30, 70],
+  )
+  height(0, 'px', 250)
+  const locked = structuredClone(tiles())
+  resize()
+  assert.deepEqual(tiles(), locked)
+  height(0, '%', 50)
+  apply({ type: 'move-column', id: ids[0], to: 1 })
+  assert.deepEqual(
+    tiles()
+      .slice(0, 2)
+      .map((t) => t.id),
+    [ids[1], ids[0]],
+  )
+  const reordered = structuredClone(tiles())
+  resize()
+  assert.deepEqual(tiles(), reordered)
 })
 
 test('height locks survive equalization, moving between stacks, and adjacent drags', () => {

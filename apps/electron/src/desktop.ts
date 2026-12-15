@@ -1,0 +1,521 @@
+import { isWindows } from '@timelinedeck/platform/native'
+import { resolveLayout } from '@timelinedeck/core/layout'
+import {
+  app,
+  BrowserWindow,
+  screen,
+  nativeTheme,
+  powerMonitor,
+  type BrowserWindowConstructorOptions,
+} from 'electron'
+import path from 'node:path'
+import type { Layout, Signal, Snapshot, State } from '@timelinedeck/core/model'
+import type { Action, Post } from '@timelinedeck/core/sample-posts'
+import { samplePosts } from '@timelinedeck/core/sample-posts'
+import { deckChild, keyOf, scoped, type Panel } from '@timelinedeck/core/panels'
+import { applyChange, deckOptions, minimumWidth, type Change } from '@timelinedeck/core/workspace'
+import { DeckTray, glide } from './tray'
+import { rememberWindow, placeWindow } from './windows'
+import { panelBounds, switchPlacement } from '@timelinedeck/core/geometry'
+import { WindowPositions } from '@timelinedeck/platform/positions'
+import { Views, ViewSessions } from './views'
+import { Extensions } from './extensions'
+
+export const index = path.join(__dirname, 'index.html')
+export interface Surface {
+  win: BrowserWindow
+  deck: string
+  raised?: number
+  placement?: ReturnType<typeof rememberWindow>
+  panel?: Panel
+  views?: Views
+  warm?: boolean
+  closingTogether?: boolean
+  menu?: Electron.Point
+}
+
+export function localWindow(options: BrowserWindowConstructorOptions, setup = false) {
+  const win = new BrowserWindow({
+    title: 'TimelineDeck',
+    icon: path.join(__dirname, 'app.ico'),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1218' : '#f4f6f9',
+    ...options,
+    webPreferences: {
+      ...(setup ? { partition: 'setup' } : {}),
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      navigateOnDragDrop: false,
+    },
+  })
+  const wc = win.webContents
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+  wc.on('will-navigate', (e) => e.preventDefault())
+  wc.session.setPermissionRequestHandler((_wc, _p, callback) => callback(false))
+  return win
+}
+
+// Settings belongs to the app. Search and composition follow their deck.
+export class Desktop {
+  private positions: WindowPositions
+  private raiseOrder = 0
+  private quitting = false
+  private parked: string[] = []
+  private tray?: DeckTray
+  private readonly windows = new Map<Electron.WebContents, Surface>()
+  private readonly decks = new Map<string, Surface>()
+  private readonly panels = new Map<string, Surface>()
+  private readonly extensions: Extensions
+  readonly sessions: ViewSessions
+  readonly avatars: Record<string, string> = {}
+  posts = samplePosts
+  private revision = 0
+
+  constructor(
+    profile: string,
+    private test: boolean,
+    private read: () => State,
+    private persist: (next: State) => void,
+    private open: (url: string, profile?: string) => Promise<boolean>,
+    private saveMedia: (win: BrowserWindow, format: string, data: unknown) => Promise<string>,
+    private clear: (op: Promise<void>) => void,
+  ) {
+    this.positions = new WindowPositions(path.join(profile, 'window.json'), this.state)
+    this.extensions = new Extensions(path.join(profile, 'extensions'), () => this.settings)
+    this.sessions = new ViewSessions(
+      this.extensions,
+      (profile, value) => {
+        const [handle, src] = value.split(' ')
+        const key = profile + '/' + handle
+        if (this.avatars[key] === src) return
+        this.avatars[key] = src
+        this.signal({ type: 'avatar', key: '', profile, value })
+      },
+      () => {
+        const value = JSON.stringify(this.sessions.limits.readings(Date.now()))
+        for (const { win } of this.decks.values()) {
+          if (!win.isDestroyed())
+            win.webContents.send('signal', { type: 'limits', key: '', value } satisfies Signal)
+        }
+      },
+    )
+    this.sessions.limits.setReservePercent(this.state.prefs.rateReservePercent)
+    // A suspended machine can sleep past a closed column's deadline.
+    powerMonitor.on('resume', () => this.sessions.prune(this.state))
+    app.on('before-quit', () => this.beforeQuit())
+  }
+  private get state() {
+    return this.read()
+  }
+  private get settings() {
+    const owner = this.panels.get('storage') ?? this.panels.get('settings') ?? this.decks.values().next().value
+    if (!owner) throw Error('Window closed')
+    return owner.win
+  }
+  forSender(wc: Electron.WebContents) {
+    return this.windows.get(wc)
+  }
+  get resident() {
+    return !!this.tray
+  }
+  async start() {
+    if (!this.test || process.argv.includes('--test-tray')) {
+      try {
+        this.tray = new DeckTray(
+          (id) => void this.navigate(undefined, id, true),
+          () => {
+            const settings = this.panels.get('settings')
+            if (settings) this.raise(settings.win)
+            else void this.panel(this.current(), { mode: 'settings', page: 0 })
+          },
+          () => this.activate(true),
+        )
+        this.tray.update(this.state)
+      } catch (error) {
+        // Never leave an unreachable background process without a tray icon.
+        console.warn('Could not create tray icon', error)
+        this.tray = undefined
+      }
+    }
+    const initial = this.positions.open
+    await Promise.all(initial.map((id) => this.createDeck(id)))
+    this.warmComposer()
+  }
+  async addons(cmd: import('@timelinedeck/core/model').AddonCommand, en: boolean) {
+    await Promise.all(this.state.profiles.map((p) => this.sessions.prepare(p.id)))
+    return this.extensions.run(cmd, en)
+  }
+  private manage(surface: Surface) {
+    const { win, panel } = surface
+    const wc = win.webContents
+    this.windows.set(wc, surface)
+    if (this.test) wc.setBackgroundThrottling(false)
+    if (!panel || ['login', 'search', 'compose', 'detail'].includes(panel.mode)) {
+      surface.views = new Views(
+        win,
+        this.sessions,
+        this.open,
+        (format, data) => this.saveMedia(win, format, data),
+        this.test,
+        !panel,
+      )
+    }
+    wc.on('render-process-gone', () => surface.views?.clear())
+    win.once('close', () => this.detach(surface, wc))
+    win.once('closed', () => this.detach(surface, wc))
+    win.on('query-session-end', () => this.beforeQuit())
+    return win.loadFile(index)
+  }
+  private record() {
+    for (const [deck, { placement }] of this.decks) this.positions.remember(deck, placement!.position())
+    this.positions.save(this.decks.size ? [...this.decks.keys()] : this.parked, this.state)
+  }
+  private beforeQuit() {
+    if (this.quitting) return
+    this.quitting = true
+    this.sessions.prune()
+    this.record()
+  }
+  private detach(surface: Surface, wc: Electron.WebContents) {
+    if (!this.windows.delete(wc)) return
+    const { panel, win, deck, placement } = surface
+    if (panel) {
+      this.panels.delete(this.panelId(panel, deck))
+      if (panel.mode === 'settings' && !win.isDestroyed()) {
+        for (const child of win.getChildWindows()) if (!child.isDestroyed()) child.setParentWindow(null)
+      }
+      if (keyOf(panel) === 'login') this.clear(this.sessions.cancelLogin(this.state.profiles.map((p) => p.id)))
+    } else {
+      if (!this.quitting) {
+        if (!win.isDestroyed()) this.positions.remember(deck, placement!.position())
+        // A minimize or native close replaces the previous single restore
+        // target. Never restore a deleted deck or overwrite a group close.
+        if (!surface.closingTogether && this.state.decks.some((d) => d.id === deck)) this.parked = [deck]
+      }
+      this.decks.delete(deck)
+      if (!this.quitting) {
+        this.record()
+        this.releaseChildren(deck)
+      }
+    }
+    const keep = !panel && !this.quitting && this.state.decks.some((d) => d.id === deck)
+    surface.views?.clear(keep ? deck : undefined)
+    if (this.quitting) return
+    this.publish()
+    if (panel?.mode === 'compose' && !surface.warm) setImmediate(() => this.warmComposer())
+  }
+  private minimum(id: string) {
+    return minimumWidth(
+      this.state.decks.find((d) => d.id === id)!,
+      this.state.prefs,
+    )
+  }
+  private async createDeck(deck: string, origin?: BrowserWindow) {
+    const minimum = this.minimum(deck)
+    const { bounds, maximized } = placeWindow(minimum, this.positions.get(deck), origin)
+    const win = localWindow({
+      ...bounds,
+      minWidth: Math.min(minimum, bounds.width),
+      minHeight: Math.min(560, bounds.height),
+      show: !this.test,
+      transparent: isWindows,
+      frame: !isWindows,
+      ...(isWindows ? { backgroundColor: '#00000000' } : {}),
+      alwaysOnTop: this.onTop(deck),
+    })
+    const surface = { win, deck, placement: rememberWindow(win), raised: ++this.raiseOrder }
+    this.decks.set(deck, surface)
+    win.on('focus', () => this.markFront(surface))
+    win.on('restore', () => this.markFront(surface))
+    win.on('minimize', () => this.updateDeckList())
+    if (maximized) win.maximize()
+    await this.manage(surface)
+  }
+  private onTop(id: string) {
+    const deck = this.state.decks.find((d) => d.id === id)
+    return !!deck && deckOptions(this.state.prefs).alwaysOnTop
+  }
+  private raise(win: BrowserWindow) {
+    if (win.isMinimized()) win.restore()
+    if (!this.test) win.show()
+    win.focus()
+  }
+  private markFront(surface: Surface) {
+    surface.raised = ++this.raiseOrder
+    this.updateDeckList()
+  }
+  private updateDeckList() {
+    const settings = this.panels.get('settings')
+    if (!this.quitting && settings && !settings.win.isDestroyed())
+      settings.win.webContents.send('snapshot', this.snapshot(settings))
+  }
+  // The settings window keeps its original editing target. Only the deck
+  // highlight follows focus, even when a dialog is above all deck windows.
+  private frontDeck() {
+    return [...this.decks.values()]
+      .filter(({ win }) => !win.isDestroyed() && !win.isMinimized() && (this.test || win.isVisible()))
+      .sort(
+        (a, b) => Number(this.onTop(b.deck)) - Number(this.onTop(a.deck)) || (b.raised ?? 0) - (a.raised ?? 0),
+      )[0]?.deck
+  }
+  private current() {
+    return this.decks.get(this.state.active) ?? this.decks.values().next().value
+  }
+  activate(fromTray = false) {
+    if (this.quitting) return
+    if (!this.parked.length || (this.decks.size && !fromTray)) {
+      const target = this.current()
+      if (target) this.raise(target.win)
+      return
+    }
+    const ids = this.decks.size ? this.parked.slice(-1) : this.parked
+    this.parked = []
+    for (const id of ids) void this.navigate(undefined, id, true)
+  }
+  closeDecks() {
+    const all = [...this.decks.values()]
+    this.parked = all
+      .filter(({ win }) => !win.isMinimized() && (this.test || win.isVisible()))
+      .map(({ deck }) => deck)
+    for (const surface of all) {
+      surface.closingTogether = true
+      surface.win.close()
+    }
+  }
+  minimize(surface: Surface) {
+    const other = [...this.decks.values()].find(
+      ({ win }) => win !== surface.win && win.isVisible() && !win.isMinimized(),
+    )
+    if (isWindows && this.tray && surface.win.isVisible()) {
+      try {
+        const target = other?.win.getContentBounds()
+        const to = target
+          ? { x: target.x + (other?.menu?.x ?? 8), y: target.y + (other?.menu?.y ?? 110) }
+          : this.tray.target()
+        glide(surface.win.getBounds(), to)
+      } catch (error) {
+        console.warn('Could not animate deck', error)
+      }
+    }
+    surface.win.close()
+  }
+  private panelId(panel: Panel, deck: string) {
+    return (scoped(panel) ? deck + '/' : '') + keyOf(panel)
+  }
+  private releaseChildren(deck: string) {
+    for (const child of [...this.panels.values()]) {
+      if (child.deck !== deck || !scoped(child.panel!) || child.win.isDestroyed()) continue
+      // Preserve an open draft when its deck is parked or switches away.
+      if (child.panel?.mode === 'compose' && !child.warm) child.win.setParentWindow(null)
+      else child.win.close()
+    }
+  }
+  private panelsOnTop() {
+    return [...this.decks.keys()].some((id) => this.onTop(id))
+  }
+  snapshot(surface: Surface): Snapshot {
+    const active = surface.deck
+    return {
+      state: { ...this.state, active },
+      open: [...this.decks.keys()],
+      frontDeck: surface.panel?.mode === 'settings' ? this.frontDeck() : undefined,
+      revision: ++this.revision,
+    }
+  }
+  signal(event: Signal) {
+    for (const wc of this.windows.keys()) if (!wc.isDestroyed()) wc.send('signal', event)
+  }
+  private publish() {
+    this.tray?.update(this.state)
+    const top = this.panelsOnTop()
+    for (const [wc, surface] of this.windows) {
+      const { win, panel, deck } = surface
+      // Closing a deleted deck can synchronously close its editors. Do not
+      // publish an intermediate snapshot with a missing active deck.
+      if (win.isDestroyed() || wc.isDestroyed() || !this.state.decks.some((d) => d.id === deck)) continue
+      if (!panel) surface.placement!.setMinimum(this.minimum(deck))
+      const owner = panel && deckChild(panel) ? this.decks.get(deck)?.win : undefined
+      if (owner && win.getParentWindow() !== owner) win.setParentWindow(owner)
+      const pinned = !panel || owner ? this.onTop(deck) : top
+      if (win.isAlwaysOnTop() !== pinned) win.setAlwaysOnTop(pinned)
+      wc.send('snapshot', this.snapshot(surface))
+    }
+  }
+  private bind(surface: Surface, id: string) {
+    this.parked = this.parked.filter((key) => key !== id)
+    const current = surface.placement!.position()
+    this.positions.remember(surface.deck, current)
+    this.decks.delete(surface.deck)
+    this.releaseChildren(surface.deck)
+    surface.views?.clear()
+    surface.deck = id
+    const minimum = this.minimum(id)
+    surface.placement!.switchTo(
+      switchPlacement(current, minimum, screen.getDisplayMatching(current).workArea, this.positions.get(id)),
+      minimum,
+    )
+    this.decks.set(id, surface)
+  }
+  async navigate(sender: Surface | undefined, id: string, separate: boolean) {
+    if (this.quitting || !this.state.decks.some((d) => d.id === id)) return
+    const existing = this.decks.get(id)
+    if (existing) {
+      this.markFront(existing)
+      return this.raise(existing.win)
+    }
+    const current = sender && this.decks.get(sender.deck)
+    if (separate || !current) {
+      this.parked = this.parked.filter((key) => key !== id)
+      const loading = this.createDeck(id, sender?.win)
+      this.publish()
+      await loading
+    } else {
+      this.persist({ ...this.state, active: id })
+      this.bind(current, id)
+      this.markFront(current)
+      this.publish()
+      this.raise(current.win)
+    }
+    this.record()
+    this.warmComposer()
+  }
+  private warmComposer() {
+    if (this.quitting) return
+    const { prefs, profiles, decks } = this.state
+    for (const deck of decks) {
+      const current = this.decks.get(deck.id)
+      const draft = this.panels.get(deck.id + '/compose')
+      if (!current || (draft && !draft.warm)) continue
+      if (!prefs.warm || prefs.outsideCompose || !profiles.length) {
+        draft?.win.close()
+        continue
+      }
+      const profile = (!prefs.reset && deck.lastPoster) || deck.primary
+      if (draft?.panel?.mode === 'compose' && draft.panel.profile === profile) continue
+      void this.panel(current, { mode: 'compose', profile, primary: deck.primary, deck: deck.id }, true)
+    }
+  }
+  async panel(sender: Surface | undefined, panel: Panel, warm = false) {
+    if (this.quitting) return
+    const deck = sender?.deck ?? this.parked[0] ?? this.state.active
+    const id = this.panelId(panel, deck)
+    const existing = this.panels.get(id)
+    if (existing) {
+      // Reopening a composer or login brings the current draft/flow forward.
+      if (
+        existing === sender ||
+        existing.warm ||
+        ['settings', 'detail', 'picture', 'search'].includes(panel.mode)
+      ) {
+        existing.panel = panel
+        existing.deck = deck
+        existing.warm = warm
+        existing.win.webContents.send('snapshot', this.snapshot(existing))
+        existing.win.webContents.send('panel', panel)
+      }
+      if (!warm && existing !== sender) this.raise(existing.win)
+      return
+    }
+    const parent = deckChild(panel)
+      ? this.decks.get(deck)?.win
+      : panel.mode === 'login'
+        ? this.panels.get('settings')?.win
+        : undefined
+    const bounds =
+      (parent ?? sender?.win)?.getBounds() ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    const win = localWindow({
+      ...panelBounds(panel.mode, bounds, screen.getDisplayMatching(bounds).workArea, this.panels.size),
+      frame: false,
+      modal: false,
+      parent,
+      show: false,
+      alwaysOnTop: deckChild(panel) && parent ? this.onTop(deck) : this.panelsOnTop(),
+    })
+    const surface: Surface = { win, deck, panel, warm }
+    this.panels.set(id, surface)
+    if (panel.mode === 'settings') this.panels.get('login')?.win.setParentWindow(win)
+    await this.manage(surface)
+    if (panel.mode === 'search') this.publish()
+    if (!win.isDestroyed() && !warm) {
+      this.raise(win)
+      if (panel.mode === 'settings') {
+        const login = this.panels.get('login')
+        if (login) this.raise(login.win)
+      }
+    }
+  }
+  async sync(sender: Surface, layout: Layout) {
+    if (!sender.views || sender.deck !== layout.deck) return
+    sender.menu = layout.menu
+    const next = resolveLayout(
+      this.state,
+      layout,
+      sender.panel,
+      this.decks,
+      this.panels.has(layout.deck + '/search'),
+    )
+    if (next) await sender.views.sync(next)
+  }
+  private save(next: State) {
+    const before = this.state
+    this.persist(next)
+    this.sessions.prune(next)
+    this.sessions.limits.setReservePercent(next.prefs.rateReservePercent)
+    this.parked = this.parked.filter((id) => next.decks.some((d) => d.id === id))
+    if (before.prefs.theme !== next.prefs.theme) nativeTheme.themeSource = next.prefs.theme
+    for (const p of before.profiles)
+      if (!next.profiles.some((a) => a.id === p.id)) {
+        this.clear(this.sessions.forget(p.id))
+        for (const key of Object.keys(this.avatars)) if (key.startsWith(p.id + '/')) delete this.avatars[key]
+      }
+    for (const [id, surface] of this.decks) {
+      if (next.decks.some((d) => d.id === id)) continue
+      if (this.decks.size === 1) this.bind(surface, next.active)
+      else surface.win.close()
+    }
+    for (const child of this.panels.values()) {
+      if (next.decks.some((d) => d.id === child.deck)) continue
+      if (scoped(child.panel!)) child.win.close()
+      else child.deck = next.active
+    }
+  }
+  // Reply with the sender's committed snapshot. The broadcast copy can arrive
+  // after this reply, which would briefly show the previous value.
+  change(sender: Surface, deck: string, change: Change): Snapshot | boolean {
+    if (this.quitting || sender.deck !== deck) return false
+    this.save(applyChange(this.state, deck, change))
+    this.publish()
+    if (change.type === 'remove-deck') this.record()
+    this.warmComposer()
+    const column =
+      change.type === 'add-column'
+        ? change.column.id
+        : change.type === 'move-column' ||
+            change.type === 'place-tile' ||
+            (change.type === 'edit-column' && sender.panel)
+          ? change.id
+          : ''
+    if (column) this.decks.get(deck)?.win.webContents.send('signal', { type: 'reveal-column', key: column })
+    // A removed deck can close or rebind its own windows. Publish has already
+    // skipped any surface without an active deck.
+    if (sender.win.isDestroyed() || !this.state.decks.some((d) => d.id === sender.deck)) return true
+    return this.snapshot(sender)
+  }
+  seed(next: State) {
+    if (!this.test || this.decks.size !== 1) return false
+    this.save(next)
+    const surface = this.decks.values().next().value!
+    if (surface.deck !== next.active) this.bind(surface, next.active)
+    return true
+  }
+  demo(sender: Surface, post: Post, action?: Action) {
+    if (this.state.profiles.length) return
+    this.posts = action
+      ? this.posts.map((p) => (p.id === post.id ? { ...p, [action]: !p[action] } : p))
+      : [post, ...this.posts]
+    for (const wc of this.windows.keys()) wc.send('posts', this.posts)
+    if (!action) this.decks.get(sender.deck)?.win.webContents.send('signal', { type: 'demo-post', key: '' })
+  }
+}

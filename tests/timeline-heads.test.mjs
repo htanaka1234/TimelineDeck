@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { nearbyHeads, updateHeads } from '../src/timeline-heads.ts'
+import { nearbyHeads, updateHeads } from '@timelinedeck/core/timeline-heads'
 
 test('a virtualized start follows a measured neighbour and snaps to its own row on remount', () => {
   const original = [
@@ -45,6 +45,35 @@ test('a full viewport of new posts shifts unmounted starts once, without consumi
   ])
   assert.deepEqual(updateHeads(changed, batch, true, 930, 280), changed)
   assert.deepEqual(updateHeads(changed, [], true, 0, 280), changed)
+})
+
+test('unmounted starts ignore height changes while reading or when new posts shrink the page', () => {
+  const heads = [
+    { id: 'B', y: 0 },
+    { id: 'A', y: 480 },
+  ]
+  const older = [{ id: 'Z', y: 1200 }]
+  const scrolled = updateHeads(heads, older, false, 150, 400)
+  assert.deepEqual(updateHeads(scrolled, older, false, 150, 400), heads)
+  assert.deepEqual(updateHeads(heads, [], true, 150, 400), heads)
+  const newest = [{ id: 'C', y: 0 }]
+  assert.deepEqual(updateHeads(heads, newest, true, -200, 400), [...newest, ...heads])
+})
+
+test('a measured row shifts only older unmounted starts and can return to the top without a duplicate', () => {
+  const heads = [
+    { id: 'C', y: 0 },
+    { id: 'B', y: 290 },
+    { id: 'A', y: 490 },
+  ]
+  const moved = updateHeads(heads, [{ id: 'B', y: 305 }], false, 0, 400)
+  assert.deepEqual(moved, [heads[0], { id: 'B', y: 305 }, { id: 'A', y: 505 }])
+  const rows = [
+    { id: 'B', y: 0 },
+    { id: 'C', y: 180 },
+    { id: 'A', y: 460 },
+  ]
+  assert.deepEqual(updateHeads(moved, rows, true, 180, 400), [rows[0], rows[2]])
 })
 
 test('keep the first saved start, accumulate short batches, and evict only after a full tile', () => {

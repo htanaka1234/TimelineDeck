@@ -11,8 +11,56 @@ import {
   register,
   searchesFor,
   validState,
-} from '../src/model.ts'
-import { applyChange, deckOptions, minimumWidth } from '../src/workspace.ts'
+} from '@timelinedeck/core/model'
+import { applyChange, deckOptions, minimumWidth } from '@timelinedeck/core/workspace'
+
+test('renaming and moving a deck keep its identity, deleting it selects a survivor and protects the last deck', () => {
+  let state = initialState()
+  const first = state.active
+  const second = id()
+  const edit = (change) => {
+    state = applyChange(state, state.active, change)
+    assert.ok(validState(state))
+  }
+  edit({ type: 'create-deck', id: second, title: 'second' })
+  edit({ type: 'rename-deck', id: second, title: '仕事' })
+  edit({ type: 'move-deck', id: second, to: 0 })
+  assert.equal(state.active, first)
+  assert.deepEqual(
+    state.decks.map((d) => [d.id, d.title]),
+    [
+      [second, '仕事'],
+      [first, ''],
+    ],
+  )
+  edit({ type: 'remove-deck', id: first })
+  assert.equal(state.active, second)
+  assert.throws(() => edit({ type: 'remove-deck', id: second }), /last deck/)
+})
+
+test('posting in another window remembers its author on the originating deck unless reset is enabled', () => {
+  const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
+  const b = { ...a, id: id(), handle: 'two' }
+  let state = register(register(initialState(), a), b)
+  const deck = id()
+  state = applyChange(state, state.active, { type: 'create-deck', id: deck, title: 'second' })
+  const posted = { type: 'posted', deck, primary: a.id, profile: b.id }
+  state = applyChange(state, state.active, posted)
+  assert.deepEqual(
+    state.decks.map((d) => d.lastPoster),
+    [undefined, b.id],
+  )
+  state = applyChange(state, state.active, { type: 'preferences', patch: { reset: true } })
+  state = applyChange(state, state.active, posted)
+  assert.deepEqual(
+    state.decks.map((d) => d.lastPoster),
+    [undefined, undefined],
+  )
+  assert.deepEqual(
+    state.decks.map((d) => d.primary),
+    [a.id, a.id],
+  )
+})
 
 test('account browser overrides take precedence, including an explicit system default', () => {
   const p = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }

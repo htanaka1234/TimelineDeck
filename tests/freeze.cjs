@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 const { app, BrowserWindow, session, webContents } = require('electron')
-const { initialState, register, makeColumn, defaults, id, queryUrl } = require('../src/model.ts')
+const { initialState, register, makeColumn, defaults, id, queryUrl } = require('@timelinedeck/core/model')
 
 // Playwright emulates page focus, which keeps Chromium timers running even after a successful freeze command.
 const dir = fs.mkdtempSync(path.resolve('.test-freeze-'))

@@ -14,7 +14,13 @@ for (const pkg of ['electron', 'react', 'react-dom', 'scheduler', 'lucide-react'
 await writeFile('dist/notices.txt', notices.join('\n\n'))
 await Promise.all([
   build({
-    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/guest.ts', 'src/snooze.ts', 'src/about.ts'],
+    entryPoints: [
+      'apps/electron/src/main.ts',
+      'apps/electron/src/preload.ts',
+      'apps/electron/src/guest.ts',
+      'apps/electron/src/snooze.ts',
+      'apps/electron/src/about.ts',
+    ],
     outdir: 'dist',
     bundle: true,
     platform: 'node',
@@ -23,7 +29,7 @@ await Promise.all([
     outExtension: { '.js': '.cjs' },
   }),
   build({
-    entryPoints: ['src/ui.tsx'],
+    entryPoints: ['@timelinedeck/web/ui'],
     bundle: true,
     outfile: 'dist/ui.js',
     minify: true,
@@ -32,8 +38,8 @@ await Promise.all([
     define: { 'process.env.NODE_ENV': '"production"' },
   }),
   cp('assets', 'dist/assets', { recursive: true }),
-  cp('src/index.html', 'dist/index.html'),
-  cp('src/style.css', 'dist/style.css'),
+  cp(new URL(import.meta.resolve('@timelinedeck/web/index.html')), 'dist/index.html'),
+  cp(new URL(import.meta.resolve('@timelinedeck/web/style.css')), 'dist/style.css'),
 ])
 
 // Render the three slanted columns at each native icon size.

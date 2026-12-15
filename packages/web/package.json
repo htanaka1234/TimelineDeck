@@ -1,0 +1,26 @@
+{
+  "name": "@timelinedeck/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "exports": {
+    "./about": "./src/about.ts",
+    "./guest": "./src/guest.ts",
+    "./snooze": "./src/snooze.ts",
+    "./ui": "./src/ui.tsx",
+    "./index.html": "./src/index.html",
+    "./style.css": "./src/style.css"
+  },
+  "dependencies": {
+    "@timelinedeck/core": "*",
+    "lucide-react": "1.90.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0"
+  }
+}

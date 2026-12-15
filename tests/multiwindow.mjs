@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
-import { defaults, id, initialState, makeColumn, queryUrl, register } from '../src/model.ts'
+import { defaults, id, initialState, makeColumn, queryUrl, register } from '@timelinedeck/core/model'
 import { paintHiddenWindow, panelWindow, until, setIdleSeconds } from './windows.mjs'
 
 const executablePath = process.argv.includes('--packaged')

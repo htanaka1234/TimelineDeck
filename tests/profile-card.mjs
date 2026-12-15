@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { defaults, id, initialState, makeColumn, register } from '../src/model.ts'
+import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
 import { until } from './windows.mjs'
 
 export async function testProfileCard(app, page) {
@@ -49,6 +49,8 @@ export async function testProfileCard(app, page) {
       () => guest("innerWidth===262 && !!document.querySelector('.deck-head-up')"),
       'Missing minimum-width column',
     )
+    // The viewport width can change before the resize event that dismisses hover cards.
+    await guest('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
     await guest('true', [30, 80])
     await until(
       () => guest("document.querySelector('.deck-profile')?.innerText.includes('123 フォロワー')"),

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import koffi from 'koffi'
+import { displayOff } from '@timelinedeck/platform/display'
 import {
-  displayOff,
   fitWindow,
   moveBetweenDisplays,
   restoreWindow,
   subtractRect,
   tileVisible,
-} from '../src/visibility.ts'
+} from '@timelinedeck/core/geometry'
 
 test('coverage stops at the tile boundary on a scaled display left of the primary monitor', () => {
   const origin = { x: -1200, y: 60 }

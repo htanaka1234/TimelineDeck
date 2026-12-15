@@ -8,8 +8,16 @@ import {
   regionCode,
   updateFilter,
   validFilter,
-} from '../src/filters.ts'
-import { columnDisplay, defaults, filtersPosts, id, initialState, makeColumn, register } from '../src/model.ts'
+} from '@timelinedeck/core/filters'
+import {
+  columnDisplay,
+  defaults,
+  filtersPosts,
+  id,
+  initialState,
+  makeColumn,
+  register,
+} from '@timelinedeck/core/model'
 
 test('region and language limits apply independently to quotes and replies', () => {
   for (const [field, other, selected, excluded, free] of [

@@ -3,7 +3,7 @@ import { paintHiddenWindow, panelClick, panelWindow } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
-import { initialState } from '../src/model.ts'
+import { initialState } from '@timelinedeck/core/model'
 
 const root = await mkdtemp(path.resolve('.test-storage-'))
 const config = path.join(root, '固定')
@@ -59,17 +59,35 @@ await run(true, async ({ app, page, click, snapshot }) => {
   assert.equal(await readFile(file, 'utf8'), original)
   const invalid = path.join(root, 'invalid.json')
   await writeFile(invalid, '{}')
+  const tooLarge = path.join(root, 'large.json')
+  await writeFile(tooLarge, original.padEnd(16 * 1024 * 1024 + 1))
   await app.evaluate(
     ({ dialog }, files) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [files.shift()] })
+      dialog.showOpenDialog = async () => {
+        const file = files.shift()
+        return file ? { canceled: false, filePaths: [file] } : { canceled: true, filePaths: [] }
+      }
     },
-    [invalid, source],
+    [source, null, tooLarge, source, invalid, file, source],
   )
+  const pick = () => page.evaluate(() => window.deck.pickSettings())
+  const first = await pick()
+  assert.equal(first.file, 'backup.json')
+  assert.equal(await pick(), null)
+  assert.equal(await pick(), 'invalid')
+  const apply = (restore) => page.evaluate(({ storage, id }) => window.deck.applyStorage(storage, id), restore)
+  assert.equal(await apply(first), false)
+  const previous = await pick()
+  assert.notEqual(previous.id, first.id)
   await click('JSON を選択')
   await page.getByText(/復元できません/).waitFor()
+  assert.equal(await apply(previous), false)
   assert.equal(await readFile(file, 'utf8'), original)
+  const replaced = await pick()
+  assert.equal(replaced.file, 'deck.json')
   await click('JSON を選択')
   await page.getByText('backup.json').waitFor()
+  assert.equal(await apply(replaced), false)
   assert.equal(await page.locator('#profile').inputValue(), profile)
   assert.equal(await page.locator('#session').inputValue(), sessionDir)
   await snapshot('restore')
@@ -99,16 +117,63 @@ await run(false, async ({ app, page, click, snapshot }) => {
   assert.equal(paths[0], profile)
   assert.equal(paths[1], sessionDir)
   assert.equal(path.dirname(path.dirname(paths[2])), sessionDir)
+  await page.evaluate(async () => {
+    const { demoPosts } = await window.deck.boot()
+    const post = { ...demoPosts[0], id: 'local-only', body: '一時デモ投稿', bookmark: false }
+    await window.deck.demo(post)
+    await window.deck.demo(post, 'bookmark')
+  })
+  await page.getByText('一時デモ投稿', { exact: true }).first().waitFor()
+  assert.equal(await page.evaluate(async () => (await window.deck.boot()).demoPosts[0].bookmark), true)
   await page.keyboard.press('F9')
   await click('設定')
   const settings = await panelWindow(app, 'settings')
   await panelClick(app, 'データ管理', 'settings')
   assert.equal(await settings.locator('.settings .path').textContent(), file)
+  await app.evaluate(({ dialog, clipboard, shell }) => {
+    dialog.showSaveDialog = async () => ({ canceled: true })
+    dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
+    globalThis.paths = []
+    shell.openPath = async (file) => {
+      globalThis.paths.push(file)
+      return ''
+    }
+    shell.openExternal = async (url) => {
+      globalThis.opened = url
+    }
+    clipboard.writeText = (text) => {
+      globalThis.feedback = text
+    }
+  })
+  const info = await page.evaluate(async () => {
+    await window.deck.tools('notices')
+    await window.deck.tools('folder')
+    return (await window.deck.boot()).info
+  })
+  const notices = path.join(profile, 'notices.txt')
+  assert.deepEqual(await app.evaluate(() => globalThis.paths), [notices, config])
+  assert.match(await readFile(notices, 'utf8'), /TimelineDeck/)
+  assert.equal(await page.evaluate(() => window.deck.tools('feedback')), 'copied')
+  const details = await app.evaluate(() => globalThis.feedback)
+  assert.equal(
+    details,
+    `TimelineDeck ${info.version} • Electron ${info.runtime.version} • ${process.platform} ${info.arch}`,
+  )
+  if (info.repository) {
+    const opened = new URL(await app.evaluate(() => globalThis.opened))
+    assert.equal(opened.origin + opened.pathname, 'https://github.com/' + info.repository + '/issues/new')
+    assert.equal(opened.searchParams.get('body'), details + '\n\n')
+  } else assert.equal(await app.evaluate(() => globalThis.opened), undefined)
+  assert.equal(await page.evaluate(() => window.deck.pickDirectory()), null)
+  assert.equal(await page.evaluate(() => window.deck.tools('export')), '')
+  assert.equal((await readdir(root)).includes(path.basename(exported)), false)
   await app.evaluate(({ dialog }, output) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: output })
   }, exported)
   await panelClick(app, 'エクスポート')
   await settings.getByText('設定を保存しました').waitFor()
+  assert.deepEqual(await load(exported), await load(file))
+  assert.equal((await readFile(exported, 'utf8')).includes('一時デモ投稿'), false)
   await panelClick(app, '保存先と設定の復元')
   await (await panelWindow(app, 'storage')).locator('#profile').waitFor()
   await snapshot('storage')
@@ -128,5 +193,22 @@ await run(false, async ({ app, page }) => {
     return item?.value
   }, partition)
   assert.equal(value, 'isolated')
+  assert.equal(
+    await page.evaluate(async () => (await window.deck.boot()).demoPosts.some((p) => p.id === 'local-only')),
+    false,
+  )
 })
 console.log('Fixed settings, custom profile and session directories, export and session persistence passed')
+
+const damaged = '{"decks":'
+await writeFile(file, damaged)
+await run(false, async ({ page }) => {
+  await page.waitForSelector('.app')
+  const { warning, state } = await page.evaluate(() => window.deck.boot())
+  assert.match(warning, /^deck\.json\.\d+\.bak$/)
+  await page.getByText(warning).waitFor()
+  assert.equal(await readFile(path.join(config, warning), 'utf8'), damaged)
+  assert.equal(state.profiles.length, 0)
+  assert.ok(state.decks[0].columns.length && state.decks[0].columns.every((column) => column.profile === 'demo'))
+})
+console.log('Unreadable settings were backed up before starting in demo mode')

@@ -2,8 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import path from 'node:path'
 import fs from 'node:fs'
-import { id, initialState, register } from '../src/model.ts'
-import { importPreviousSettings, prepareStorage, readSettings, writeSettings } from '../src/storage.ts'
+import { id, initialState, register } from '@timelinedeck/core/model'
+import {
+  importPreviousSettings,
+  prepareStorage,
+  readSettings,
+  writeSettings,
+} from '@timelinedeck/platform/storage'
 
 test('renaming imports settings once, retaining both legacy and custom session paths', () => {
   for (const custom of [false, true]) {

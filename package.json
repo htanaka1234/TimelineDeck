@@ -8,13 +8,18 @@
   "private": true,
   "type": "module",
   "main": "dist/main.cjs",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "start": "npm run build && electron .",
-    "check": "tsc --noEmit",
+    "build": "npm run build -w @timelinedeck/electron",
+    "start": "npm start -w @timelinedeck/electron --",
+    "specs": "node scripts/specs.mjs",
+    "check": "npm run specs && npm run check --workspaces",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:freeze": "electron tests/freeze.cjs --test-deck --test-tray",
-    "test:ui": "npm run build && npm run test:freeze && node tests/desktop.mjs && node tests/tiles.mjs && node tests/scaling.mjs && node tests/multiwindow.mjs && node tests/views.mjs && node tests/topics.mjs && node tests/filters.mjs && node tests/home-words.mjs && node tests/incremental.mjs",
+    "test:ui": "npm run build && npm run test:freeze && node tests/desktop.mjs && node tests/tiles.mjs && node tests/scaling.mjs && node tests/multiwindow.mjs && node tests/views.mjs && node tests/accounts.mjs && node tests/topics.mjs && node tests/filters.mjs && node tests/home-words.mjs && node tests/incremental.mjs",
     "test:login": "npm run build && node tests/login.mjs",
     "test:storage": "npm run build && node tests/storage.mjs",
     "test:installer": "pwsh -NoProfile -File tests/installer.ps1",
@@ -24,22 +29,16 @@
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
-    "@types/node": "24.19.5",
-    "@types/react": "19.3.3",
-    "@types/react-dom": "19.3.0",
-    "@types/yauzl": "3.4.0",
+    "@timelinedeck/core": "*",
+    "@timelinedeck/platform": "*",
+    "@timelinedeck/web": "*",
     "electron": "45.7.0",
     "esbuild": "0.28.2",
     "koffi": "3.5.0",
-    "lucide-react": "1.90.0",
     "playwright-core": "1.66.0",
     "png-to-ico": "3.0.2",
     "pngjs": "7.0.0",
     "prettier": "3.10.2",
-    "re2js": "2.11.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "typescript": "6.0.3",
-    "yauzl": "3.4.0"
+    "typescript": "6.0.3"
   }
 }

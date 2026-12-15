@@ -4,8 +4,15 @@ import { execFileSync } from 'node:child_process'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { buildWindowHelper } from './windows.mjs'
-const { name, version, description, license, productName, devDependencies, repository, updateFeed, wingetId } =
-  JSON.parse(await readFile('package.json'))
+const { name, version, description, license, productName, repository, updateFeed, wingetId } = JSON.parse(
+  await readFile('package.json'),
+)
+const {
+  devDependencies: { electron },
+} = JSON.parse(await readFile('apps/electron/package.json'))
+const {
+  dependencies: { koffi },
+} = JSON.parse(await readFile('packages/platform/package.json'))
 // Windows executable resources only accept four integers. Keep the full SemVer in the app and installer.
 const release = /^(\d+\.\d+\.\d+)(?:-alpha\.([1-9]\d*)(?:\.(\d)(?:\.?(\d))?)?)?$/.exec(version)
 if (!release) throw Error('Expected a release or alpha version.')
@@ -34,7 +41,7 @@ const binary = path.join('node_modules', binding, 'win32_' + arch, 'koffi.node')
 let native = binary
 if (!existsSync(native)) {
   // npm only installs the host binding by default. Keep cross-builds outside the main dependency tree.
-  const cache = path.resolve('node_modules/.cache/koffi-' + arch + '-' + devDependencies.koffi)
+  const cache = path.resolve('node_modules/.cache/koffi-' + arch + '-' + koffi)
   native = path.join(cache, binary)
   if (!existsSync(native))
     execFileSync(
@@ -48,7 +55,7 @@ if (!existsSync(native)) {
         '--os=win32',
         '--ignore-scripts',
         '--no-save',
-        binding + '@' + devDependencies.koffi,
+        binding + '@' + koffi,
       ],
       { stdio: 'inherit' },
     )
@@ -66,7 +73,7 @@ const dirs = await packager({
   extraResource: [native, buildWindowHelper(arch)],
   asar: true,
   prune: false,
-  electronVersion: devDependencies.electron,
+  electronVersion: electron,
   overwrite: true,
   win32metadata: { CompanyName: 'htanaka1234', ProductName: productName, FileDescription: description },
 })

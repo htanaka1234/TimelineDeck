@@ -1,0 +1,19 @@
+{
+  "name": "@timelinedeck/electron",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "cd ../.. && node scripts/build.mjs",
+    "start": "npm run build && electron ../..",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@timelinedeck/core": "*",
+    "@timelinedeck/platform": "*",
+    "@timelinedeck/web": "*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "electron": "45.7.0"
+  }
+}

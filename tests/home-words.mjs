@@ -2,7 +2,7 @@ import { _electron } from 'playwright-core'
 import { mkdtemp } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { id, initialState, register, makeColumn, defaults } from '../src/model.ts'
+import { id, initialState, register, makeColumn, defaults } from '@timelinedeck/core/model'
 import { paintHiddenWindow, panelWindow, closePanel, setIdleSeconds, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-filter-'))

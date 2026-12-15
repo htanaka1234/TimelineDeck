@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -39,6 +40,8 @@ jobs:
         run: npm run test:freeze
 
       - name: Type-check, package Electron and build the installer
+        env:
+          SPEC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: npm run installer
 
       # Keep Electron sessions sequential. The installer test includes settings and session restore.
@@ -59,6 +62,9 @@ jobs:
 
       - name: Test the packaged X views with local fixtures
         run: node tests/views.mjs --packaged
+
+      - name: Test extension settings and removal of one account across restarts
+        run: node tests/accounts.mjs --packaged
 
       - name: Test topic snoozing and notification tiles
         run: node tests/topics.mjs --packaged

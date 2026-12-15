@@ -544,6 +544,20 @@ try {
     await closePanel(app, '閉じる')
     assert.equal(await home.locator('.demo-prior').first().isVisible(), on)
     assert.equal(await home.locator('.demo-enlarge').first().isVisible(), on)
+    if (on) {
+      const post = home.locator('article.post').first()
+      const author = (await post.locator('.handle').textContent()).slice(1)
+      const searches = () => page.evaluate(async () => (await window.deck.boot()).state.searches)
+      const before = await searches()
+      await post.locator('.demo-prior').click()
+      const prior = await panelWindow(app, 'search')
+      const query = await prior.locator('.search-form input').inputValue()
+      assert.equal(query.split(' ')[0], 'from:' + author)
+      assert.match(query, / include:nativeretweets until_time:\d{10}$/)
+      assert.equal(await prior.locator('.search-form select').inputValue(), 'live')
+      await closePanel(app, '閉じる', 'search')
+      assert.deepEqual(await searches(), before)
+    }
     await home.locator('.post-picture').first().click()
     assert.equal(
       await (await panelWindow(app, 'picture')).getByRole('link', { name: '画像を保存' }).isVisible(),

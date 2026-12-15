@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { columnDisplay, id, initialState, register, makeColumn, defaults } from '../src/model.ts'
+import { columnDisplay, id, initialState, register, makeColumn, defaults } from '@timelinedeck/core/model'
 import { paintHiddenWindow, panelWindow, closePanel, setIdleSeconds, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-filter-'))

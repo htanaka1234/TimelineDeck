@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { RateLimits, RefreshClock, timelineOperation, defaultOperation, rateBudget } from '../src/refresh.ts'
+import {
+  RateLimits,
+  RefreshClock,
+  timelineOperation,
+  defaultOperation,
+  rateBudget,
+} from '@timelinedeck/core/refresh'
 const start = 1_797_079_200_000
 function headers(remaining, seconds = 120, limit = 50) {
   return {

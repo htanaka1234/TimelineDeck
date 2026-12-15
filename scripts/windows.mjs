@@ -6,7 +6,7 @@ export function buildWindowHelper(arch) {
   if (!['x64', 'arm64'].includes(arch)) throw Error('Unsupported Windows architecture')
   const out = path.resolve('node_modules/.cache/timelinedeck', arch)
   const dll = path.join(out, 'window.dll')
-  const input = path.resolve('src/window.c')
+  const input = path.resolve('packages/platform/src/window.c')
   if (statSync(dll, { throwIfNoEntry: false })?.mtimeMs >= statSync(input).mtimeMs) return dll
   mkdirSync(out, { recursive: true })
   const setup = path.join(process.env['ProgramFiles(x86)'], 'Microsoft Visual Studio/Installer/vswhere.exe')

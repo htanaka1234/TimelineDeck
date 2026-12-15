@@ -5,7 +5,7 @@ import { closePanel, paintHiddenWindow, panelWindow, setIdleSeconds, until } fro
 import path from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
-import { initialState, register, makeColumn, defaults, id, queryUrl, composeUrl } from '../src/model.ts'
+import { initialState, register, makeColumn, defaults, id, queryUrl, composeUrl } from '@timelinedeck/core/model'
 import { testProfileCard } from './profile-card.mjs'
 const root = await mkdtemp(path.resolve('.test-wheel-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
