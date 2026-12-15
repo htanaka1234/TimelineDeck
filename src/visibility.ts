@@ -5,19 +5,18 @@ import path from 'node:path'
 // Keep independent causes: restoring the window cannot undo a screen lock or a sleeping display.
 export function watchVisibility(
   win: BrowserWindow,
-  change: (paused: boolean, coveredOnly: boolean) => void,
+  change: (paused: boolean, exposed: (box: Box) => boolean) => void,
   test: boolean,
 ) {
   const { app, powerMonitor, screen }: typeof import('electron') = require('electron')
   const reasons = new Set<string>()
-  const coveredOnly = () => reasons.size === 1 && reasons.has('covered')
+  let exposed: (box: Box) => boolean = () => true
   function set(reason: string, blocked: boolean) {
     const before = reasons.size > 0
-    const wasCovered = coveredOnly()
     if (blocked) reasons.add(reason)
     else reasons.delete(reason)
     const paused = reasons.size > 0
-    if (before !== paused || wasCovered !== coveredOnly()) change(paused, coveredOnly())
+    if (before !== paused || (!paused && reason === 'covered')) change(paused, exposed)
   }
   const lock = () => set('lock', true)
   const unlock = () => set('lock', false)
@@ -25,9 +24,15 @@ export function watchVisibility(
   const resume = () => set('sleep', false)
   powerMonitor.on('lock-screen', lock).on('unlock-screen', unlock).on('suspend', suspend).on('resume', resume)
   win.on('minimize', () => set('minimized', true))
-  win.on('restore', () => set('minimized', false))
+  win.on('restore', () => {
+    check()
+    set('minimized', false)
+  })
   win.on('hide', () => set('hidden', true))
-  win.on('show', () => set('hidden', false))
+  win.on('show', () => {
+    check()
+    set('hidden', false)
+  })
   if (!test) {
     set('hidden', !win.isVisible())
     set('minimized', win.isMinimized())
@@ -37,21 +42,17 @@ export function watchVisibility(
     process.platform === 'win32' ? watchDisplay(win, app.isPackaged, (off) => set('display', off)) : null
   function check() {
     if (test || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
-    const bounds = win.getBounds()
-    const onScreen = screen
-      .getAllDisplays()
-      .some(
-        ({ bounds: b }) =>
-          bounds.x < b.x + b.width &&
-          bounds.y < b.y + b.height &&
-          bounds.x + bounds.width > b.x &&
-          bounds.y + bounds.height > b.y,
-      )
-    set('covered', !onScreen || (!win.isFocused() && !!windows?.covered()))
+    const displays = screen.getAllDisplays()
+    const { content, scale, remaining } = windows?.scan(
+      displays.map(({ bounds }) => rectOf(screen.dipToScreenRect(null, bounds))),
+    ) ?? { content: win.getContentBounds(), scale: 1, remaining: displays.map(({ bounds }) => rectOf(bounds)) }
+    exposed = (box) => tileVisible(box, content, scale, remaining)
+    const [width, height] = win.getContentSize()
+    set('covered', !exposed({ x: 0, y: 0, width, height }))
   }
-  win.on('focus', check).on('blur', check).on('restore', check).on('show', check)
+  win.on('focus', check).on('blur', check).on('moved', check).on('resized', check)
   check()
-  const timer = setInterval(check, 1200)
+  const timer = setInterval(check, 300)
   win.once('closed', () => {
     clearInterval(timer)
     powerMonitor
@@ -65,6 +66,18 @@ export function watchVisibility(
 type Rect = { left: number; top: number; right: number; bottom: number }
 
 const rectOf = ({ x, y, width, height }: Box) => ({ left: x, top: y, right: x + width, bottom: y + height })
+
+// Round shared tile edges together. DWM reports physical pixels, even when
+// a deck spans monitors with different scales or a negative screen origin.
+export function tileVisible(box: Box, content: { x: number; y: number }, scale: number, exposed: Rect[]) {
+  const left = content.x + Math.round(box.x * scale)
+  const top = content.y + Math.round(box.y * scale)
+  const right = content.x + Math.round((box.x + box.width) * scale)
+  const bottom = content.y + Math.round((box.y + box.height) * scale)
+  return exposed.some(
+    (r) => Math.max(left, r.left) < Math.min(right, r.right) && Math.max(top, r.top) < Math.min(bottom, r.bottom),
+  )
+}
 
 export type DisplayArea = { id: number; workArea: Box }
 
@@ -199,11 +212,24 @@ function watchDisplay(win: BrowserWindow, packaged: boolean, display: (off: bool
           bottom: buffer.readInt32LE(12),
         }
       : null
-  function covered() {
-    if (cloaked(hwnd)) return true
+  const clientToScreen = user.func('int ClientToScreen(void *hwnd, void *point)')
+  const dpi = user.func('uint32_t GetDpiForWindow(void *hwnd)')
+  function scan(displays: Rect[]) {
+    buffer.fill(0)
+    if (!clientToScreen(hwnd, buffer)) return
+    const content = { x: buffer.readInt32LE(), y: buffer.readInt32LE(4) }
+    const scale = (dpi(hwnd) || 96) / 96
+    if (cloaked(hwnd)) return { content, scale, remaining: [] }
     const own = rect(hwnd)
-    if (!own) return false
-    let remaining = [own]
+    if (!own) return { content, scale, remaining: displays }
+    let remaining = displays
+      .map((d) => ({
+        left: Math.max(own.left, d.left),
+        top: Math.max(own.top, d.top),
+        right: Math.min(own.right, d.right),
+        bottom: Math.min(own.bottom, d.bottom),
+      }))
+      .filter((r) => r.right > r.left && r.bottom > r.top)
     const seen = new Set<bigint>()
     for (let h = previous(hwnd, 3); h && !seen.has(h); h = previous(h, 3)) {
       seen.add(h)
@@ -211,9 +237,9 @@ function watchDisplay(win: BrowserWindow, packaged: boolean, display: (off: bool
       if (!visible(h) || iconic(h) || style(h, -20) & 0x80020 || cloaked(h)) continue
       const b = rect(h)
       if (b) remaining = remaining.flatMap((a) => subtractRect(a, b))
-      if (!remaining.length) return true
+      if (!remaining.length) break
     }
-    return false
+    return { content, scale, remaining }
   }
-  return { covered }
+  return { scan }
 }

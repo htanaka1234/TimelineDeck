@@ -1,7 +1,26 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import koffi from 'koffi'
-import { displayOff, fitWindow, moveBetweenDisplays, restoreWindow, subtractRect } from '../src/visibility.ts'
+import {
+  displayOff,
+  fitWindow,
+  moveBetweenDisplays,
+  restoreWindow,
+  subtractRect,
+  tileVisible,
+} from '../src/visibility.ts'
+
+test('coverage stops at the tile boundary on a scaled display left of the primary monitor', () => {
+  const origin = { x: -1200, y: 60 }
+  const left = { x: 40, y: 20, width: 320, height: 400 }
+  const right = { ...left, x: 360 }
+  const deck = { left: -1200, top: 60, right: 0, bottom: 800 }
+  const above = { left: -1140, top: 90, right: -660, bottom: 690 }
+  const exposed = subtractRect(deck, above)
+  assert.equal(tileVisible(left, origin, 1.5, exposed), false)
+  assert.equal(tileVisible(right, origin, 1.5, exposed), true)
+  assert.equal(tileVisible(left, origin, 1.5, subtractRect(deck, { ...above, bottom: 689 })), true)
+})
 
 test('a deck follows its monitor when displays swap sides or Windows changes scale', () => {
   const before = { id: 20, workArea: { x: -1600, y: 0, width: 1600, height: 1000 } }

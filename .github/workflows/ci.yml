@@ -35,6 +35,9 @@ jobs:
       - name: Build and run unit tests
         run: npm test
 
+      - name: Test native tile freeze and resume without focus emulation
+        run: npm run test:freeze
+
       - name: Type-check, package Electron and build the installer
         run: npm run installer
 
