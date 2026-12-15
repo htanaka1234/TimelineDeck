@@ -880,9 +880,12 @@ aside.narrow .rail-number {
 }
 .topbar button,
 .topbar .searchbox {
-  -webkit-app-region: no-drag;
   height: 32px;
   min-height: 0;
+}
+.topbar button:enabled,
+.searchbox input {
+  -webkit-app-region: no-drag;
 }
 .tool-group {
   justify-content: space-between;

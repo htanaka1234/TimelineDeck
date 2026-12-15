@@ -434,6 +434,25 @@ try {
   await page.keyboard.press('Control+k')
   await page.waitForSelector('.searchbox input:focus')
   await quick.fill('富士山')
+  if (process.platform === 'win32') {
+    const input = await quick.boundingBox()
+    const midline = input.y + input.height / 2
+    const dragAcrossSearch = async (from, to) => {
+      await page.mouse.move(input.x + from, midline)
+      await page.mouse.down()
+      await page.mouse.move(input.x + to, midline, { steps: 6 })
+      await page.mouse.up()
+      return quick.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd))
+    }
+    const submit = await page.locator('.quick-submit').boundingBox()
+    await page.mouse.move(submit.x + 8, midline)
+    await page.mouse.down()
+    await page.mouse.move(submit.x + submit.width - 8, midline, { steps: 5 })
+    await page.mouse.up()
+    assert.equal(await page.locator('.quick-results').count(), 0)
+    assert.equal(await dragAcrossSearch(input.width / 2, 1), '')
+    assert.equal(await dragAcrossSearch(1, input.width / 2), '富士山')
+  }
   await page.mouse.move(380, 15)
   await page.mouse.move(470, 200)
   await page.waitForTimeout(350)

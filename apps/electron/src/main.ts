@@ -330,6 +330,7 @@ async function launch() {
     if (action === 'quit') return app.quit()
     if (action === 'minimize') return placement ? manager.minimize(sender) : win.minimize()
     if (action === 'maximize') return placement?.toggle()
+    if (action === 'drag-window') return placement?.drag?.()
     if (action === 'close-window') return placement ? manager.closeDecks() : win.close()
     if (action === 'notices') {
       const dest = path.join(storage.profile, 'notices.txt')

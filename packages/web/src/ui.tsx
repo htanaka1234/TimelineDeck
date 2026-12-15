@@ -122,6 +122,13 @@ function pointerOver(e: React.PointerEvent, selector: string) {
   return document.elementFromPoint(e.clientX, e.clientY)?.closest(selector)
 }
 
+function overSearchText(input: HTMLInputElement, x: number) {
+  if (!input.value) return false
+  const context = document.createElement('canvas').getContext('2d')!
+  context.font = getComputedStyle(input).font
+  return x - input.getBoundingClientRect().left + input.scrollLeft < context.measureText(input.value).width
+}
+
 function useWebViews(
   state: State,
   panel: Panel | undefined,
@@ -382,6 +389,7 @@ function App({ boot }: { boot: Boot }) {
   const composeButton = useRef<HTMLButtonElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const composing = useRef(false)
+  const caption = useRef<{ id: number; x: number; y: number } | 'dragged' | null>(null)
   const [quickText, setQuickText] = useState('')
   const [results, setResults] = useState<Column | null>(null)
   const [query, setQuery] = useState(panel?.mode === 'search' ? (panel.query ?? '') : '')
@@ -1844,7 +1852,41 @@ function App({ boot }: { boot: Boot }) {
           role="toolbar"
           aria-label={t('操作バー', 'Toolbar')}
           onPointerEnter={hoverToolbar}
-          onPointerMove={hoverToolbar}
+          onPointerDown={(e) => {
+            if (!info.clientCaption || e.button !== 0 || !e.isPrimary) return
+            caption.current = null
+            if (e.pointerType !== 'mouse') return
+            const control = (e.target as Element).closest('button, input')
+            if (!control) return
+            if (control instanceof HTMLInputElement) {
+              if (composing.current || e.shiftKey || overSearchText(control, e.clientX)) return
+              e.preventDefault()
+              control.focus()
+              const end = control.value.length
+              control.setSelectionRange(end, end)
+            }
+            control.setPointerCapture(e.pointerId)
+            caption.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
+          }}
+          onPointerMove={(e) => {
+            hoverToolbar()
+            const start = caption.current
+            if (!start || start === 'dragged' || start.id !== e.pointerId || !(e.buttons & 1)) return
+            if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return
+            caption.current = 'dragged'
+            const control = e.target as Element
+            control.releasePointerCapture(e.pointerId)
+            void window.deck.tools('drag-window')
+          }}
+          onLostPointerCapture={(e) => {
+            const start = caption.current
+            if (start && start !== 'dragged' && start.id === e.pointerId) caption.current = null
+          }}
+          onClickCapture={(e) => {
+            if (caption.current !== 'dragged' || !e.detail) return
+            e.preventDefault()
+            e.stopPropagation()
+          }}
           onPointerLeave={(e) => {
             if (!pointerOver(e, '.topbar')) hideLater()
           }}

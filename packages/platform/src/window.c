@@ -57,6 +57,14 @@ static LRESULT CALLBACK standardWindow(HWND hwnd, UINT message, WPARAM w, LPARAM
     return DefSubclassProc(hwnd, message, w, l);
 }
 
+__declspec(dllexport) void DragCaption(HWND hwnd) {
+    POINT pt;
+    int button = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+    if (!(GetAsyncKeyState(button) & 0x8000) || !GetCursorPos(&pt)) return;
+    ReleaseCapture();
+    PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(pt.x, pt.y));
+}
+
 __declspec(dllexport) BOOL WatchStandardWindow(HWND hwnd) {
     if (!SetWindowSubclass(hwnd, standardWindow, 1, 0)) return FALSE;
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);

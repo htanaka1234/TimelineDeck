@@ -212,6 +212,7 @@ export function rememberWindow(win: BrowserWindow) {
   }
   return {
     position,
+    drag: metrics?.drag,
     maximize() {
       maximize(true)
       changed()

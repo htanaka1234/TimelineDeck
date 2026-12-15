@@ -9,6 +9,7 @@ function loadWindowHelpers(resources: NativeLibraries) {
     beginMove: dll.func('void BeginCaptionMove(void *hwnd, uint32_t width, uint32_t height)'),
     endMove: dll.func('void EndCaptionMove(void *hwnd)'),
     standard: dll.func('int WatchStandardWindow(void *hwnd)'),
+    drag: dll.func('void DragCaption(void *hwnd)'),
     watch: dll.func('unsigned int WatchActivation(void *hwnd)'),
     behind: dll.func('int BehindWindow(void *hwnd)'),
     consume: dll.func('void ConsumeActivation(void *hwnd)'),
@@ -30,6 +31,7 @@ export function windowMetrics(hwnd: bigint, resources: NativeLibraries) {
   const rect = Buffer.alloc(16)
   return {
     standard: () => !!helpers.standard(hwnd),
+    drag: () => helpers.drag(hwnd),
     setMaximized: (zoom: boolean) => showWindow(hwnd, zoom ? 3 : 9),
     zoomed: () => !!isZoomed(hwnd),
     size() {
