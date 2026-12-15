@@ -193,6 +193,8 @@ try {
     'Fluid height did not follow resize',
   )
   const lock = (i) => tiles.nth(i).locator('.height-lock')
+  assert.equal(await lock(3).count(), 0)
+  assert.equal(await rows.nth(3).locator('.height-lock').count(), 0)
   await showTitleBar(tiles.first())
   await lock(0).click()
   await tiles.first().locator('.locked').waitFor()
@@ -222,6 +224,7 @@ try {
   await drag(tiles.last().locator('.col-head'), dest.x + dest.width / 2, dest.y + dest.height * 0.75)
   await until(async () => (await groups.count()) === 1, 'Title bar did not stack below')
   assert.deepEqual(await layout(), [['#写真部', 'ホーム', 'ブックマーク', '通知']])
+  assert.equal(await lock(2).count(), 1)
   await page.reload()
   await page.waitForSelector('.column .height-lock.locked')
   assert.deepEqual(await layout(), [['#写真部', 'ホーム', 'ブックマーク', '通知']])
@@ -263,6 +266,7 @@ try {
     makeColumn(account, 'lists', { ...defaults, refreshSeconds: 0 }, 'https://x.com/i/lists/32' + n),
   )
   const [a, b] = native.decks[0].columns
+  native.decks[0].columns[2].height = { unit: 'px', value: 140 }
   a.stack = b.stack = a.id
   await app.evaluate(({ session }, profile) => {
     session.fromPartition('persist:deck-' + profile).protocol.handle(
@@ -300,6 +304,8 @@ try {
   const [top, bottom, right] = (await frames()).sort((a, b) => a.url.localeCompare(b.url)).map((f) => f.bounds)
   assert.ok(top.x + top.width <= right.x)
   assert.ok(top.y + top.height + 5 <= bottom.y)
+  assert.ok(right.height > 300)
+  assert.equal(await lock(2).count(), 0)
   const ctrl = (type) =>
     app.evaluate((_, type) => {
       const host = globalThis.testDeck.contentView.children.find((h) =>

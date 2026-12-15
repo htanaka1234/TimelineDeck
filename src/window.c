@@ -75,9 +75,38 @@ static BOOL pageClick(HWND root) {
     return RemovePropW(root, consume) != NULL;
 }
 
+// Extend the invisible resize band without changing the client layout.
+static int resizeEdge(HWND root, LPARAM point) {
+    RECT r;
+    if (IsZoomed(root) || !GetWindowRect(root, &r)) return 0;
+    POINT pt = { (short)LOWORD(point), (short)HIWORD(point) };
+    if (!PtInRect(&r, pt)) return 0;
+    int edge = MulDiv(7, GetDpiForWindow(root), 96);
+    BOOL left = pt.x < r.left + edge, right = pt.x >= r.right - edge;
+    int hit = 0;
+    if (pt.y < r.top + edge) hit = left ? HTTOPLEFT : right ? HTTOPRIGHT : HTTOP;
+    else if (pt.y >= r.bottom - edge) hit = left ? HTBOTTOMLEFT : right ? HTBOTTOMRIGHT : HTBOTTOM;
+    else if (left || right) hit = left ? HTLEFT : HTRIGHT;
+    if (!hit) return 0;
+    // A transparent maximized window may fill the work area without IsZoomed.
+    MONITORINFO info = { .cbSize = sizeof(info) };
+    if (GetMonitorInfoW(MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST), &info)) {
+        RECT area = info.rcWork;
+        int gap = MulDiv(2, GetDpiForWindow(root), 96);
+        if (abs(r.left - area.left) <= gap && abs(r.right - area.right) <= gap &&
+            abs(r.top - area.top) <= gap && abs(r.bottom - area.bottom) <= gap) return 0;
+    }
+    return hit;
+}
+
 static LRESULT CALLBACK activation(HWND hwnd, UINT message, WPARAM w, LPARAM l,
                                    UINT_PTR id, DWORD_PTR data) {
     (void)data;
+    if (message == WM_NCHITTEST) {
+        HWND root = GetAncestor(hwnd, GA_ROOT);
+        int hit = resizeEdge(root, l);
+        if (hit) return hwnd == root ? hit : HTTRANSPARENT;
+    }
     if (message == WM_MOUSEACTIVATE) {
         UINT button = HIWORD(l);
         HWND root = GetAncestor(hwnd, GA_ROOT);

@@ -437,6 +437,7 @@ export type Layout = {
   deck: string
   menu?: { x: number; y: number }
   mounts: Mount[]
+  numbers: boolean
   top: number
   left: number
   en: boolean

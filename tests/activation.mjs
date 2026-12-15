@@ -88,6 +88,27 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
   try {
     assert.ok(external && transparent(external, 0, 0, 2))
     top(target, true)
+    const rect = Buffer.alloc(16)
+    assert.ok(user.func('int GetWindowRect(void *hwnd, _Out_ int32_t *rect)')(target, rect))
+    const [x, y, right, bottom] = [0, 4, 8, 12].map((offset) => rect.readInt32LE(offset))
+    const inset = Math.floor((6 * dpi(target)) / 96)
+    const hit = (px, py) => Number(msg(target, 0x84, 0, (py << 16) | (px & 0xffff)))
+    assert.equal(hit(x + inset, y + 100), 10) // HTLEFT
+    assert.equal(hit(right - 1 - inset, bottom - 1 - inset), 17) // HTBOTTOMRIGHT
+    assert.equal(hit(x + 30, y + 100), 1) // HTCLIENT
+    // Simulate a Control press whose release never reached the guest.
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('.tile-number')) {
+          window.sawNumbers = true
+          observer.disconnect()
+        }
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control' }))
+    })
+    await page.waitForFunction(() => window.sawNumbers)
+    await page.waitForSelector('.tile-number', { state: 'detached' })
     aim(mid, box.y + 120)
     const renderer = child(target, null, 'Chrome_RenderWidgetHostHWND', null)
     assert.ok(renderer, 'Missing Chromium window')

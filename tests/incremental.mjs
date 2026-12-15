@@ -200,6 +200,10 @@ try {
         'Start',
       )
       await waitDown(col, 80000)
+      if (col === list) {
+        await page.keyboard.down('Control')
+        await page.waitForSelector('.tile-number')
+      }
       const during = await native(col)
       assert.ok(during.visible && during.x < 0)
       assert.equal(await guest(col, 'document.visibilityState'), 'visible')
@@ -233,6 +237,10 @@ try {
     )
   }
   assert.deepEqual(await app.evaluate(() => requests.sort()), ['ListLatestTweetsTimeline', 'SearchTimeline'])
+  await page.keyboard.up('Control')
+  await page.waitForSelector('.tile-number, .rail-number', { state: 'detached' })
+  for (const col of [list, live])
+    await until(() => guest(col, '!document.querySelector(".deck-tile-number")'), 'Ctrl survived refresh')
   assert.deepEqual(await app.evaluate(() => loads.sort()), [list.url, live.url].sort())
   assert.equal(await app.evaluate(() => globalThis.wheelFocus), 0, 'Automatic pulls tried to activate the deck')
   console.log('List and latest search used trusted wheels under the original image, without reloading')

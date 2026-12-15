@@ -230,6 +230,7 @@ function useWebViews(
         deck: state.active,
         menu: menu && { x: menu.left + 19, y: menu.top + 19 },
         mounts,
+        numbers,
         top: Math.round(node.getBoundingClientRect().top),
         left: Math.ceil(boundary?.getBoundingClientRect().right || 0),
         en,
@@ -1098,7 +1099,7 @@ function App({ boot }: { boot: Boot }) {
   }
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
-      if (!panel && e.key === 'Control') setNumbers(e.type === 'keydown')
+      if (e.key === 'Control' && (!panel || e.type === 'keyup')) setNumbers(e.type === 'keydown')
       if (e.type === 'keydown') onKey(e, panel)
     }
     window.addEventListener('keydown', listener)
@@ -1571,7 +1572,7 @@ function App({ boot }: { boot: Boot }) {
     )
     const buttons = (
       <div className="head-actions">
-        {!enlarged && (
+        {!enlarged && groupOf(c.id).length > 1 && (
           <IconButton
             icon={fixed(c) ? PinOff : Pin}
             size={15}
@@ -1649,7 +1650,7 @@ function App({ boot }: { boot: Boot }) {
   function columnView(c: Column, i: number, group: Column[], row: number, stackIndex: number) {
     const shown = columnDisplay(state, c)
     const active = current?.id === c.id
-    const height = (resized?.find((t) => t.id === c.id) ?? c).height
+    const height = group.length > 1 ? (resized?.find((t) => t.id === c.id) ?? c).height : undefined
     const wholeGroup = insertion?.edge || insertion?.side === 'before' || insertion?.side === 'after'
     const marker =
       insertion && (wholeGroup ? group === insertionGroup : insertion.target === c.id)
@@ -2025,6 +2026,12 @@ function App({ boot }: { boot: Boot }) {
                 {!narrow && (
                   <>
                     <IconButton
+                      icon={Keyboard}
+                      label={t('ショートカット', 'Shortcuts')}
+                      onClick={() => setPanel({ mode: 'help' })}
+                    />
+                    <span className="drawer-divider" aria-hidden="true" />
+                    <IconButton
                       icon={Pin}
                       aria-pressed={pinned}
                       aria-keyshortcuts="F9"
@@ -2264,18 +2271,11 @@ function App({ boot }: { boot: Boot }) {
                   {!narrow && settingsTitle}
                 </button>
                 {!narrow && (
-                  <>
-                    <IconButton
-                      icon={Keyboard}
-                      label={t('ショートカット', 'Shortcuts')}
-                      onClick={() => setPanel({ mode: 'help' })}
-                    />
-                    <IconButton
-                      icon={Power}
-                      label={t('TimelineDeck を終了', 'Quit TimelineDeck')}
-                      onClick={() => window.deck.tools('quit')}
-                    />
-                  </>
+                  <IconButton
+                    icon={Power}
+                    label={t('TimelineDeck を終了', 'Quit TimelineDeck')}
+                    onClick={() => window.deck.tools('quit')}
+                  />
                 )}
               </div>
             </aside>

@@ -155,6 +155,7 @@ Tiles in a column share its width. Under **Tile settings**, the default **%** un
 - Double-click a divider to give the two adjoining unlocked tiles equal heights.
 - The button to the right of **Reload all tiles** in the sidebar distributes space equally among unlocked tiles in each column of the deck.
 - Choose **px** or click the pin in a tile’s title bar to lock its height. Only a direct divider drag or an explicit setting can change a locked height. Click the pin again to unlock it.
+- A single tile fills its column and hides the pin. Stacking tiles again restores the saved height setting.
 - Each tile needs at least 96 px. If a stack is taller than the window, use the scrollbar on its right edge or navigate by keyboard.
 
 ### Tile controls
@@ -363,6 +364,8 @@ The app estimates one request per automatic refresh. Only when there are too few
 When the automatic allowance runs out, refresh pauses until reset and then resumes tile by tile. Hover over the status icon in the tile title or sidebar for the wait time. X’s own requests and manual reloads also use capacity, so you can still reach a limit.
 
 ### Keyboard shortcuts
+
+Click the keyboard icon at the top right of the expanded sidebar to open the shortcut list.
 
 | Keys | Action |
 | --- | --- |

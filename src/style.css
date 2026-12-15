@@ -220,6 +220,11 @@ aside button {
 .drawer-brand img {
   margin-inline: 7px auto;
 }
+.drawer-divider {
+  height: 18px;
+  margin-inline: 3px;
+  border-left: 1px solid var(--line);
+}
 .drawer-brand .icon[aria-pressed='true'] {
   color: var(--accent);
   background: var(--tint);

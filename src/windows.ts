@@ -358,11 +358,17 @@ export function panelBounds(kind: string, origin: BrowserWindow | undefined, cou
 
 // Drag regions don't reliably deliver DOM or non-client move/leave events.
 // Check the actual window under the cursor, including when a dialog covers the bar.
-export function watchCaption(win: BrowserWindow, height: () => number) {
+export function watchCaption(
+  win: BrowserWindow,
+  height: () => number,
+  showingNumbers: () => boolean,
+  clearNumbers: () => void,
+) {
   if (process.platform !== 'win32') return
   const koffi = loadKoffi(app.isPackaged)
   const user = koffi.load('user32.dll')
   const point = koffi.struct({ x: 'int32_t', y: 'int32_t' })
+  const keyState = user.func('int16_t GetAsyncKeyState(int key)')
   const windowAt = user.func('WindowFromPoint', 'void *', [point])
   const ancestor = user.func('void *GetAncestor(void *hwnd, uint32_t flags)')
   const hwnd = win.getNativeWindowHandle().readBigUInt64LE()
@@ -376,6 +382,8 @@ export function watchCaption(win: BrowserWindow, height: () => number) {
   const timer = setInterval(() => {
     const bar = height()
     if (!bar || moving || !win.isVisible() || win.isMinimized()) return send('leave')
+    // A guest can lose the key-up event while parked or replaced during refresh.
+    if (showingNumbers() && !(keyState(0x11) & 0x8000)) clearNumbers() // VK_CONTROL
     const cursor = screen.getCursorScreenPoint()
     const bounds = win.getContentBounds()
     const x = cursor.x - bounds.x,

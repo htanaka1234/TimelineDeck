@@ -336,10 +336,11 @@ export class Views {
       this.clear()
     })
     if (!isDeck) return
-    win.on('blur', () => {
+    const clearNumbers = () => {
       if (!win.isDestroyed() && !win.webContents.isDestroyed())
         win.webContents.send('signal', { type: 'tile-numbers', key: '', value: '0' } satisfies Signal)
-    })
+    }
+    win.on('blur', clearNumbers)
     activateOnFirstClick(win, (x, y) => this.pageClick(x, y))
     win.webContents.on('dom-ready', () => {
       this.guarded = undefined
@@ -366,7 +367,12 @@ export class Views {
           this.refreshTick(pane, 'paused')
     }, 1000)
     win.once('closed', () => clearInterval(idleTimer))
-    watchCaption(win, () => (this.paused ? 0 : (this.layout?.top ?? 0)))
+    watchCaption(
+      win,
+      () => (this.paused ? 0 : (this.layout?.top ?? 0)),
+      () => !!this.layout?.numbers,
+      clearNumbers,
+    )
     watchVisibility(
       win,
       (paused) => {
