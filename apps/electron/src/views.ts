@@ -581,7 +581,8 @@ export class Views {
       this.report(pane, type, value)
     } else if (type === 'prior' || type === 'drop') {
       if (xUrl(value)) this.report(pane, type, xUrl(value))
-    } else if (type === 'key' && value === 'reload') this.command(pane.spec.key, value)
+    } else if (type === 'key' && value === 'reload' && pane.spec.mode !== 'column')
+      this.command(pane.spec.key, value)
     else if (['key', 'focus', 'wheel', 'auto'].includes(type)) {
       if (type === 'key' && (value === 'search' || value === 'toolbar')) this.win.webContents.focus()
       this.report(pane, type, value)

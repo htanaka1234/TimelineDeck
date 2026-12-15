@@ -232,6 +232,18 @@ export async function testTimelineHeads(app, page) {
       await app.evaluate(() => globalThis.stopColors())
     }
     await jump('Home', 0)
+    const original = await guest('performance.timeOrigin')
+    const before = await guest('performance.timeOrigin', sibling.url)
+    assert.ok(original && before)
+    await page.keyboard.press('Control+2')
+    await page.waitForSelector('#col-' + sibling.id + '.active')
+    for (const type of ['keyDown', 'keyUp']) await input({ type, keyCode: 'F5' })
+    await until(
+      async () => (await guest('performance.timeOrigin', sibling.url)) > before,
+      'F5 did not reload the selected column',
+    )
+    assert.equal(await guest('performance.timeOrigin'), original, 'F5 replaced the unselected column')
+    console.log('F5 reloaded only the selected column')
     if (process.platform === 'win32') await checkActivation(app, page, timeline, sibling, guest)
     console.log('Virtualized start aligned after one click without intermediate frames')
     console.log('Three previous starts, instant Home, centered buttons, reflow and page swaps passed')

@@ -1031,7 +1031,7 @@ function App({ boot }: { boot: Boot }) {
     } else if (type === 'key')
       keyboard(
         value,
-        ['top', 'newerHead', 'olderHead', 'left', 'right', 'moveLeft', 'moveRight'].includes(value)
+        ['top', 'reload', 'newerHead', 'olderHead', 'left', 'right', 'moveLeft', 'moveRight'].includes(value)
           ? undefined
           : key,
         target,
