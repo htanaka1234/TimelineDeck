@@ -1,9 +1,18 @@
 import { type BrowserWindow, screen } from 'electron'
 import { isWindows } from '@timelinedeck/platform/native'
-import { captionInput, fillsArea, normalBounds, windowHelpers, windowMetrics } from '@timelinedeck/platform/window'
+import {
+  captionInput,
+  enterSizeMove,
+  exitSizeMove,
+  fillsArea,
+  normalBounds,
+  windowHelpers,
+  windowMetrics,
+} from '@timelinedeck/platform/window'
 import { nativeResources } from './environment'
 import {
   fitWindow,
+  minimumDeckHeight,
   moveBetweenDisplays,
   windowPlacement,
   type Position,
@@ -46,23 +55,85 @@ export function placeWindow(minimum: number, saved?: Position, origin?: BrowserW
       maximized: false,
     }
   }
-  return windowPlacement(minimum, screen.getPrimaryDisplay().workArea, screen.getAllDisplays(), saved)
+  const placement = windowPlacement(minimum, screen.getPrimaryDisplay().workArea, screen.getAllDisplays(), saved)
+  const bounds = restoreBounds(placement.bounds, minimum)
+  return bounds === placement.bounds ? placement : { bounds, maximized: true }
 }
 
 function restoreBounds(bounds: Electron.Rectangle, minimum: number) {
   return isWindows ? normalBounds(bounds, screen.getDisplayMatching(bounds).workArea, minimum) : bounds
 }
 
+const moving = new WeakSet<BrowserWindow>()
+
+export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
+  if (!isWindows) return
+  const metrics = windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
+  const [initialWidth, initialHeight] = win.getMinimumSize()
+  let fit: NodeJS.Timeout | undefined
+
+  function adjust() {
+    if (win.isDestroyed() || moving.has(win) || win.isMinimized() || metrics.zoomed() || win.isSnapped()) return
+    const bounds = win.getBounds()
+    const { id, workArea, scaleFactor } = screen.getDisplayMatching(bounds)
+    const width = Math.min(deckMinimum?.() ?? initialWidth, workArea.width)
+    const height = Math.min(deckMinimum ? minimumDeckHeight : initialHeight, workArea.height)
+    const [minWidth, minHeight] = win.getMinimumSize()
+    if (minWidth !== width || minHeight !== height) win.setMinimumSize(width, height)
+
+    const across = fitWindow(
+      bounds,
+      screen.getAllDisplays().map((d) => d.workArea),
+    )
+    if (across === bounds) return
+    const fixed = screen.getDisplayMatching(across).id === id ? across : fitWindow(bounds, [workArea])
+    const size = scaleFactor > 1 ? metrics.size() : undefined
+    if (!size) return win.setBounds(fixed)
+    const exact = {
+      width: fixed.width === bounds.width ? size.width : Math.round(fixed.width * scaleFactor),
+      height: fixed.height === bounds.height ? size.height : Math.round(fixed.height * scaleFactor),
+    }
+    metrics.move(exact, () => win.setBounds(fixed))
+  }
+
+  function schedule() {
+    clearTimeout(fit)
+    // Windows may commit a snap after WM_EXITSIZEMOVE.
+    fit = setTimeout(adjust, 100)
+  }
+  function displayChanged(_event: Electron.Event, _display: Electron.Display, changes: string[]) {
+    if (changes.some((key) => key === 'workArea' || key === 'bounds' || key === 'scaleFactor')) schedule()
+  }
+  win.hookWindowMessage(enterSizeMove, () => moving.add(win))
+  win.hookWindowMessage(exitSizeMove, () => {
+    moving.delete(win)
+    schedule()
+  })
+  win.on('unmaximize', schedule).on('restore', schedule)
+  screen.on('display-metrics-changed', displayChanged).on('display-removed', schedule)
+  win.once('closed', () => {
+    clearTimeout(fit)
+    screen.off('display-metrics-changed', displayChanged).off('display-removed', schedule)
+  })
+  return metrics
+}
+
 export function rememberWindow(win: BrowserWindow) {
-  const metrics = isWindows
-    ? windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
-    : undefined
-  let normal = restoreBounds(win.getBounds(), win.getMinimumSize()[0])
+  let minimumWidth = win.getMinimumSize()[0]
+  const metrics = watchWorkArea(win, () => minimumWidth)
+  const standard = metrics?.standard() ? metrics : undefined
+  let normal = win.getBounds()
   let pixels: (Electron.Size & { scale: number }) | undefined
   let display = displayOf(normal)
   let maximized = current()
   let settle: NodeJS.Timeout | undefined
+  function maximize(zoom: boolean) {
+    if (standard && win.isVisible()) standard.setMaximized(zoom)
+    else if (zoom) win.maximize()
+    else win.unmaximize()
+  }
   function current() {
+    if (standard && win.isVisible()) return standard.zoomed()
     const bounds = win.getBounds()
     return (
       win.isMaximized() ||
@@ -123,16 +194,23 @@ export function rememberWindow(win: BrowserWindow) {
   }
   function restore(bounds: Electron.Rectangle) {
     const size = pixels
-    win.unmaximize()
-    if (metrics && size && size.scale === screen.getDisplayMatching(bounds).scaleFactor)
-      metrics.move(size, () => win.setBounds(bounds))
-    else if (metrics) win.setBounds(bounds)
+    if (standard && win.isVisible()) standard.setMaximized(false)
+    else {
+      win.unmaximize()
+      if (metrics && size && size.scale === screen.getDisplayMatching(bounds).scaleFactor)
+        metrics.move(size, () => win.setBounds(bounds))
+      else if (metrics) win.setBounds(bounds)
+    }
     changed()
   }
   return {
     position,
-    doubleClickTime: metrics?.doubleClickTime,
+    maximize() {
+      maximize(true)
+      changed()
+    },
     setMinimum(minimum: number) {
+      minimumWidth = minimum
       const [width, height] = win.getMinimumSize()
       const area = screen.getDisplayMatching(win.getBounds()).workArea
       const required = Math.min(minimum, area.width)
@@ -140,20 +218,20 @@ export function rememberWindow(win: BrowserWindow) {
       const before = position()
       win.setMinimumSize(required, height)
       if (before.width < required) {
-        const placed = placeWindow(required, before)
-        normal = placed.bounds
+        normal = windowPlacement(required, area, screen.getAllDisplays(), before).bounds
         pixels = undefined
         if (!before.maximized) win.setBounds(normal)
       }
     },
     switchTo({ bounds, maximized: zoom }: ReturnType<typeof windowPlacement>, minimum: number) {
-      if (current()) win.unmaximize()
-      win.setMinimumSize(Math.min(minimum, bounds.width), Math.min(560, bounds.height))
+      if (current()) maximize(false)
+      minimumWidth = minimum
+      win.setMinimumSize(Math.min(minimum, bounds.width), Math.min(minimumDeckHeight, bounds.height))
       win.setBounds(bounds)
       normal = restoreBounds(bounds, minimum)
       pixels = undefined
       display = displayOf(normal)
-      if (zoom) win.maximize()
+      if (zoom) maximize(true)
       changed()
     },
     isMaximized: () => (win.isMinimized() ? maximized : current()),
@@ -161,27 +239,9 @@ export function rememberWindow(win: BrowserWindow) {
       sync()
       if (maximized) restore(normal)
       else {
-        win.maximize()
+        maximize(true)
         changed()
       }
-    },
-    drag(x: number, y: number, fraction: number, offset: number) {
-      if (
-        !metrics ||
-        ![x, y, fraction, offset].every(Number.isFinite) ||
-        fraction < 0 ||
-        fraction > 1 ||
-        offset < 0 ||
-        offset > 60
-      )
-        return
-      const left = Math.round(x - normal.width * fraction)
-      const top = Math.round(y - offset)
-      const bounds = { ...normal, x: left, y: top }
-      if (maximized) return restore(bounds)
-      // Electron's setPosition round-trips the size through integer DIPs.
-      // At fractional scale that can add pixels on every pointer move.
-      metrics.move(undefined, () => win.setBounds(bounds))
     },
   }
 }
@@ -196,7 +256,6 @@ export function watchCaption(
 ) {
   if (!isWindows) return
   const input = captionInput(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
-  let moving = false
   let previous = 'leave'
   function send(value: string) {
     if (value === previous) return
@@ -205,7 +264,7 @@ export function watchCaption(
   }
   const timer = setInterval(() => {
     const bar = height()
-    if (!bar || moving || !win.isVisible() || win.isMinimized()) return send('leave')
+    if (!bar || moving.has(win) || !win.isVisible() || win.isMinimized()) return send('leave')
     // A guest can lose the key-up event while parked or replaced during refresh.
     if (showingNumbers() && !input.controlDown()) clearNumbers()
     const cursor = screen.getCursorScreenPoint()
@@ -216,11 +275,4 @@ export function watchCaption(
     send(input.contains(screen.dipToScreenPoint(cursor)) ? String(x) : 'leave')
   }, 50)
   win.once('closed', () => clearInterval(timer))
-  win.hookWindowMessage(input.enterSizeMove, () => {
-    moving = true
-    send('leave')
-  })
-  win.hookWindowMessage(input.exitSizeMove, () => {
-    moving = false
-  })
 }

@@ -219,7 +219,6 @@ async function launch() {
     warning,
     info: {
       clientCaption: isWindows,
-      doubleClickTime: sender.placement?.doubleClickTime,
       dark: dark(),
       english: !app.getLocale().startsWith('ja'),
       data: configDir,
@@ -311,7 +310,6 @@ async function launch() {
       void clearSession(op).catch(() => manager.signal({ type: 'clearFailed', key: '' }))
     },
   ))
-  ipcMain.on('caption-drag', (e, x, y, fraction, offset) => local(e)?.placement?.drag(x, y, fraction, offset))
   ipcMain.on('sync', (e, layout) => {
     const sender = local(e)
     if (sender) void manager.sync(sender, layout).catch((err) => console.error('Layout:', err.message))

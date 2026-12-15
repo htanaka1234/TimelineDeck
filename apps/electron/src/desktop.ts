@@ -15,8 +15,8 @@ import { samplePosts } from '@timelinedeck/core/sample-posts'
 import { deckChild, keyOf, scoped, type Panel } from '@timelinedeck/core/panels'
 import { applyChange, deckOptions, minimumWidth, type Change } from '@timelinedeck/core/workspace'
 import { DeckTray, glide } from './tray'
-import { rememberWindow, placeWindow } from './windows'
-import { panelBounds, switchPlacement } from '@timelinedeck/core/geometry'
+import { rememberWindow, placeWindow, watchWorkArea } from './windows'
+import { minimumDeckHeight, panelBounds, switchPlacement } from '@timelinedeck/core/geometry'
 import { WindowPositions } from '@timelinedeck/platform/positions'
 import { Views, ViewSessions } from './views'
 import { Extensions } from './extensions'
@@ -218,7 +218,7 @@ export class Desktop {
     const win = localWindow({
       ...bounds,
       minWidth: Math.min(minimum, bounds.width),
-      minHeight: Math.min(560, bounds.height),
+      minHeight: Math.min(minimumDeckHeight, bounds.height),
       show: !this.test,
       transparent: isWindows,
       frame: !isWindows,
@@ -230,7 +230,7 @@ export class Desktop {
     win.on('focus', () => this.markFront(surface))
     win.on('restore', () => this.markFront(surface))
     win.on('minimize', () => this.updateDeckList())
-    if (maximized) win.maximize()
+    if (maximized) surface.placement.maximize()
     await this.manage(surface)
   }
   private onTop(id: string) {
@@ -434,6 +434,7 @@ export class Desktop {
       alwaysOnTop: deckChild(panel) && parent ? this.onTop(deck) : this.panelsOnTop(),
     })
     const surface: Surface = { win, deck, panel, warm }
+    watchWorkArea(win)
     this.panels.set(id, surface)
     if (panel.mode === 'settings') this.panels.get('login')?.win.setParentWindow(win)
     await this.manage(surface)

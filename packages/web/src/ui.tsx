@@ -453,42 +453,6 @@ function App({ boot }: { boot: Boot }) {
     if (e.buttons || e.pointerType === 'touch' || drag || scrollX.current?.dragging) return
     hoverToolbar()
   }
-  // The hidden reveal strip can disappear between two clicks. Use one
-  // persistent capture target in both window states, including during drag.
-  const lastCaptionClick = useRef<{ time: number; x: number; y: number } | undefined>(undefined)
-  function captionPress(e: React.PointerEvent<HTMLDivElement>) {
-    const last = lastCaptionClick.current
-    lastCaptionClick.current = undefined
-    if (!info.clientCaption || e.button !== 0 || !e.isPrimary) return
-    const target = e.target as Element
-    if (!target.closest('.topbar, .reveal-tools') || target.closest('button, .searchbox')) return
-    e.preventDefault()
-    const shell = e.currentTarget
-    const fraction = e.clientX / window.innerWidth
-    const offset = e.clientY
-    let moved = false
-    function move(event: PointerEvent) {
-      if (event.pointerId !== e.pointerId) return
-      if (!moved && Math.hypot(event.screenX - e.screenX, event.screenY - e.screenY) < 4) return
-      moved = true
-      window.deck.dragCaption(event.screenX, event.screenY, fraction, offset)
-    }
-    function release(event: PointerEvent) {
-      if (moved || event.pointerId !== e.pointerId || event.button !== 0) return
-      const { timeStamp: time, screenX: x, screenY: y } = e
-      if (last && time - last.time <= (info.doubleClickTime ?? 500) && Math.hypot(x - last.x, y - last.y) < 4)
-        void window.deck.tools('maximize')
-      else lastCaptionClick.current = { time, x, y }
-    }
-    function end() {
-      shell.removeEventListener('pointermove', move)
-      shell.removeEventListener('pointerup', release)
-    }
-    shell.setPointerCapture(e.pointerId)
-    shell.addEventListener('pointermove', move)
-    shell.addEventListener('pointerup', release)
-    shell.addEventListener('lostpointercapture', end, { once: true })
-  }
   const reveal = useCallback(() => {
     holdToolbar()
     if (!overToolbar.current) hideLater(3200)
@@ -1852,8 +1816,6 @@ function App({ boot }: { boot: Boot }) {
           toolbar ? 'tools-open' : 'quiet',
         ].join(' ')}
         data-scroll-x={scrolling || undefined}
-        data-client-caption={info.clientCaption || undefined}
-        onPointerDown={captionPress}
         onPointerMoveCapture={(e) => {
           // The edge trigger disappears on reveal and may never receive a leave.
           if (overToolbar.current && !(e.target as Element).closest('.topbar, .reveal-tools')) hideLater()

@@ -97,6 +97,8 @@ export function subtractRect(a: Rect, b: Rect): Rect[] {
   return parts
 }
 
+export const minimumDeckHeight = 320
+
 export type Position = Box & { maximized: boolean; display?: DisplayArea }
 
 function validPosition(saved?: Position): saved is Position {
@@ -121,7 +123,7 @@ export function windowPlacement(minimum: number, primary: Box, displays: Display
   if (validPosition(saved)) {
     const { x, y, width, height } = saved
     bounds = restoreWindow(
-      { x, y, width: Math.max(minimum, width), height: Math.max(560, height) },
+      { x, y, width: Math.max(minimum, width), height: Math.max(minimumDeckHeight, height) },
       saved.display,
       displays,
     )
@@ -135,7 +137,7 @@ export function switchPlacement(current: Position, minimum: number, area: Box, s
   // to the work area can move it and accidentally turn it into a maximized one.
   const target = validPosition(saved) ? saved : current
   const width = Math.min(Math.max(minimum, target.width), Math.max(current.width, area.width))
-  const height = Math.min(Math.max(560, target.height), Math.max(current.height, area.height))
+  const height = Math.min(Math.max(minimumDeckHeight, target.height), Math.max(current.height, area.height))
   return { bounds: { x: current.x, y: current.y, width, height }, maximized: target.maximized === true }
 }
 

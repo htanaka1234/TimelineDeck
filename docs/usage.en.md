@@ -69,6 +69,8 @@ You can narrow the window to the width of its first column plus the visible port
 
 **Window controls.** Double-click a blank area of the deck’s title bar to maximize or restore the window, even with the toolbar hidden. The search field and buttons retain their usual actions.
 
+With **Snap windows** enabled in Windows, drag a blank part of the title bar to the top of the screen to maximize the deck. Drag it to either side or a corner to tile it. If the deck extends offscreen or overlaps the taskbar after a move or resize, it moves back into the work area and shrinks only if needed.
+
 When a deck loses focus, it keeps the selected tile but hides the outline and the sidebar highlight. This also applies when **Always on top** keeps the deck visible.
 
 Scroll vertically over a tile with the mouse wheel to focus the deck and select the tile. Once the outline returns, you can open a post or link with one click. Automatic refreshes leave the deck in the background.

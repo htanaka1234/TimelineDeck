@@ -1,7 +1,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <commctrl.h>
+#include <dwmapi.h>
 #include <imm.h>
+#pragma comment(lib, "dwmapi.lib")
 
 // Let Electron move the window on its own UI stack. Only override the
 // requested size for this move, leaving any later DPI change to Windows.
@@ -10,13 +12,9 @@ static LRESULT CALLBACK captionMove(HWND hwnd, UINT message, WPARAM w, LPARAM l,
     if (message == WM_WINDOWPOSCHANGING) {
         RemoveWindowSubclass(hwnd, captionMove, id);
         WINDOWPOS *pos = (WINDOWPOS *)l;
-        if (!size) {
-            pos->flags |= SWP_NOSIZE;
-        } else {
-            pos->cx = (int)(size >> 32);
-            pos->cy = (int)(size & 0xffffffff);
-            pos->flags &= ~SWP_NOSIZE;
-        }
+        pos->cx = (int)(size >> 32);
+        pos->cy = (int)(size & 0xffffffff);
+        pos->flags &= ~SWP_NOSIZE;
     }
     return DefSubclassProc(hwnd, message, w, l);
 }
@@ -28,6 +26,46 @@ __declspec(dllexport) void BeginCaptionMove(HWND hwnd, UINT width, UINT height) 
 __declspec(dllexport) void EndCaptionMove(HWND hwnd) {
     // No message is sent if the destination already matches.
     RemoveWindowSubclass(hwnd, captionMove, 1);
+}
+
+// Electron consumes some non-client actions for transparent windows. Let
+// Windows own the move/resize loop so shell Snap can participate.
+static LRESULT CALLBACK standardWindow(HWND hwnd, UINT message, WPARAM w, LPARAM l,
+                                       UINT_PTR id, DWORD_PTR data) {
+    (void)data;
+    switch (message) {
+    case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONDBLCLK:
+        if (w == HTCAPTION || (w >= HTLEFT && w <= HTBOTTOMRIGHT))
+            return DefWindowProcW(hwnd, message, w, l);
+        break;
+    case WM_SYSCOMMAND:
+        switch (w & 0xfff0) {
+        case SC_SIZE:
+        case SC_MOVE:
+        case SC_MAXIMIZE:
+        case SC_RESTORE:
+            return DefWindowProcW(hwnd, message, w, l);
+        }
+        break;
+    case WM_INITMENU:
+        return DefWindowProcW(hwnd, message, w, l);
+    case WM_NCDESTROY:
+        RemoveWindowSubclass(hwnd, standardWindow, id);
+        break;
+    }
+    return DefSubclassProc(hwnd, message, w, l);
+}
+
+__declspec(dllexport) BOOL WatchStandardWindow(HWND hwnd) {
+    if (!SetWindowSubclass(hwnd, standardWindow, 1, 0)) return FALSE;
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+    enum DWMNCRENDERINGPOLICY policy = DWMNCRP_DISABLED;
+    DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY, &policy, sizeof(policy));
+    SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    return TRUE;
 }
 
 // Electron activates its hidden notification host before showing a menu.
@@ -87,15 +125,6 @@ static int resizeEdge(HWND root, LPARAM point) {
     if (pt.y < r.top + edge) hit = left ? HTTOPLEFT : right ? HTTOPRIGHT : HTTOP;
     else if (pt.y >= r.bottom - edge) hit = left ? HTBOTTOMLEFT : right ? HTBOTTOMRIGHT : HTBOTTOM;
     else if (left || right) hit = left ? HTLEFT : HTRIGHT;
-    if (!hit) return 0;
-    // A transparent maximized window may fill the work area without IsZoomed.
-    MONITORINFO info = { .cbSize = sizeof(info) };
-    if (GetMonitorInfoW(MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST), &info)) {
-        RECT area = info.rcWork;
-        int gap = MulDiv(2, GetDpiForWindow(root), 96);
-        if (abs(r.left - area.left) <= gap && abs(r.right - area.right) <= gap &&
-            abs(r.top - area.top) <= gap && abs(r.bottom - area.bottom) <= gap) return 0;
-    }
     return hit;
 }
 

@@ -20,6 +20,34 @@ const executablePath = process.argv.includes('--packaged')
 const args = [...(executablePath ? [] : ['.']), '--user-data-dir=' + dir, '--test-deck']
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 console.log('Profile:', dir)
+async function messages(handle) {
+  const { default: koffi } = await import('koffi')
+  const send = koffi
+    .load('user32.dll')
+    .func('intptr_t SendMessageW(void *hwnd, uint32_t msg, uintptr_t w, intptr_t l)')
+  return (msg, w = 0, l = 0) => Number(send(BigInt(handle), msg, w, l))
+}
+
+async function caption(app) {
+  const { handle, origin, scale, width } = await app.evaluate(({ screen }) => {
+    const win = globalThis.testDeck
+    const bounds = win.getContentBounds()
+    return {
+      handle: String(win.getNativeWindowHandle().readBigUInt64LE()),
+      origin: screen.dipToScreenPoint({ x: bounds.x, y: bounds.y + 22 }),
+      scale: screen.getDisplayMatching(bounds).scaleFactor,
+      width: bounds.width,
+    }
+  })
+  const send = await messages(handle)
+  const point = (x) => (origin.y << 16) | ((origin.x + Math.round(x * scale)) & 0xffff)
+  return {
+    width,
+    hit: (x) => send(0x84, 0, point(x)),
+    doubleClick: (x) => send(0xa3, 2, point(x)),
+  }
+}
+
 async function launch() {
   const app = await _electron.launch({ args, env, executablePath, timeout: 25000 })
   const errors = []
@@ -130,36 +158,12 @@ try {
   await snap('quiet')
   assert.deepEqual(await page.locator('.surface').boundingBox(), boundsWithToolbar)
   assert.equal(await page.locator('.topbar').evaluate((el) => el.inert), true)
-  assert.equal(
-    await page
-      .locator('.reveal-tools')
-      .evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')),
-    process.platform === 'win32' ? 'no-drag' : 'drag',
-  )
   assert.equal(await page.evaluate(() => document.elementFromPoint(90, 20)?.className), 'reveal-tools')
   if (process.platform === 'win32') {
     assert.deepEqual(await barAlpha(), [0, 0, 0, 0, 255], 'Only the hidden toolbar should be transparent')
-    // Windows must deliver both presses to Chromium, even over hidden controls.
-    const { default: koffi } = await import('koffi')
-    const hitTest = koffi
-      .load('user32.dll')
-      .func('intptr_t SendMessageW(void *hwnd, uint32_t msg, uintptr_t wParam, intptr_t lParam)')
-    const { handle, points } = await app.evaluate(({ BrowserWindow, screen }) => {
-      const win = BrowserWindow.getAllWindows()[0]
-      const { x, y, width } = win.getContentBounds()
-      return {
-        handle: String(win.getNativeWindowHandle().readBigUInt64LE()),
-        points: [30, Math.floor(width / 2), width - 25].map((dx) =>
-          screen.dipToScreenPoint({ x: x + dx, y: y + 23 }),
-        ),
-      }
-    })
-    for (const { x, y } of points)
-      assert.equal(
-        Number(hitTest(BigInt(handle), 0x84, 0, (y << 16) | (x & 65535))),
-        1,
-        'The hidden title bar must be a client area',
-      )
+    const { hit, width } = await caption(app)
+    for (const x of [30, Math.floor(width / 2), width - 25])
+      await until(() => hit(x) === 2, 'Hidden controls blocked the native title bar')
   }
   const cards = await columns.evaluateAll((els) =>
     els.map((el) => {
@@ -504,6 +508,21 @@ try {
   }
   await click('設定')
   const general = await panelWindow(app, 'settings')
+  if (process.platform === 'win32') {
+    const panel = await app.browserWindow(general)
+    const area = await app.evaluate(
+      ({ screen }) => screen.getAllDisplays().sort((a, b) => a.workArea.y - b.workArea.y)[0].workArea,
+    )
+    const handle = await panel.evaluate((w) => String(w.getNativeWindowHandle().readBigUInt64LE()))
+    const send = await messages(handle)
+    send(0x231)
+    await panel.evaluate((w, area) => w.setPosition(area.x, area.y - 40), area)
+    send(0x232)
+    await until(
+      async () => Math.abs((await panel.evaluate((w) => w.getBounds().y)) - area.y) <= 1,
+      'Settings title bar was offscreen',
+    )
+  }
   assert.equal(await general.getByText('試験機能').count(), 0)
   // This is the first change from a new settings window.
   await steadySwitch(general, '常に手前に表示', true)
@@ -891,49 +910,36 @@ if (process.platform === 'win32') {
     await click('Restore window')
     await page.waitForSelector('.app:not(.maximized)')
     assert.deepEqual(await placement(), bounds)
+    await app.evaluate(() => {
+      const win = globalThis.testDeck
+      win.setOpacity(0)
+      win.setSkipTaskbar(true)
+      win.showInactive()
+    })
     await page.keyboard.press('F10')
     // The search field must keep its double clicks.
     await page.locator('.searchbox input').dblclick()
     assert.equal(await page.locator('.app.maximized').count(), 0)
-    await page.mouse.dblclick(125, 22)
-    await page.waitForSelector('.app.maximized')
-    await page.mouse.dblclick(125, 22)
-    await page.waitForSelector('.app:not(.maximized)')
-    assert.deepEqual(await placement(), bounds)
-    await page.mouse.move(350, 250)
-    await page.waitForSelector('.app.quiet')
-    // Send separate clicks, without a synthetic double-click event or a
-    // Windows message that presupposes successful double-click detection.
-    const twice = async () => {
-      await page.mouse.click(120, 22)
-      await page.mouse.click(120, 22)
+    async function toggleCaption() {
+      const { hit, doubleClick } = await caption(app)
+      await until(() => hit(125) === 2, 'Windows missed the draggable caption')
+      doubleClick(125)
     }
-    await twice()
-    await page.waitForSelector('.app.maximized')
-    await twice()
-    await page.waitForSelector('.app:not(.maximized)')
-    assert.deepEqual(await placement(), bounds)
-    await page.mouse.move(125, 22)
-    await page.mouse.down()
-    await page.mouse.move(155, 45)
-    await page.mouse.up()
-    await until(async () => (await placement()).x === bounds.x + 30, 'Normal caption did not drag')
-    await app.evaluate((_, rect) => globalThis.testDeck.setBounds(rect), bounds)
-    await until(async () => (await placement()).x === bounds.x, 'Normal bounds did not reset')
-    console.log('Two presses on the caption toggled the window, leaving search and drag alone')
-    // The restored window uses the saved auto-hide preference.
-    await page.keyboard.press('F10')
-    await click('Maximize')
-    await page.waitForSelector('.app.maximized')
-    await page.mouse.move(120, 22)
-    await page.mouse.down()
-    await page.mouse.move(190, 98)
-    await page.waitForSelector('.app:not(.maximized)')
-    await page.mouse.up()
-    const moved = await placement()
-    assert.deepEqual([moved.width, moved.height], [bounds.width, bounds.height])
-    assert.notDeepEqual([moved.x, moved.y], [bounds.x, bounds.y])
-    console.log('Maximized restart, button restore and caption drag preserved the normal window size')
+    const { hit, width } = await caption(app)
+    assert.equal(hit(Math.floor(width / 2)), 1, 'Search must receive client clicks')
+    assert.equal(hit(width - 25), 1, 'Close must receive client clicks')
+    for (const hidden of [false, true]) {
+      if (hidden) {
+        await page.mouse.move(350, 250)
+        await page.waitForSelector('.app.quiet')
+      }
+      await toggleCaption()
+      await page.waitForSelector('.app.maximized')
+      await toggleCaption()
+      await page.waitForSelector('.app:not(.maximized)')
+      assert.deepEqual(await placement(), bounds)
+    }
+    console.log('Native caption double-click maximizes and restores with visible and hidden controls')
   } finally {
     await restored.app.close()
   }

@@ -129,10 +129,6 @@ strong {
 .app.maximized {
   background: var(--bg);
 }
-.app[data-client-caption] :is(.topbar, .reveal-tools) {
-  -webkit-app-region: no-drag;
-  user-select: none;
-}
 .app.drawer-open {
   --rail: var(--drawer);
 }

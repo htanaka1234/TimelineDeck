@@ -51,7 +51,7 @@ test('startup discards invalid bounds while an in-place deck switch preserves th
   const startup = (saved) => windowPlacement(640, work, [{ id: 1, workArea: work }], saved)
   assert.deepEqual(startup({ ...normal, width: 0, maximized: true }), startup())
   assert.deepEqual(startup({ ...normal, width: 500, height: 400, maximized: true }), {
-    bounds: { x: normal.x, y: normal.y, width: 640, height: 560 },
+    bounds: { x: normal.x, y: normal.y, width: 640, height: 400 },
     maximized: true,
   })
   const saved = { x: 100, y: 100, width: 500, height: 720, maximized: true }
@@ -59,6 +59,13 @@ test('startup discards invalid bounds while an in-place deck switch preserves th
     bounds: { x: normal.x, y: normal.y, width: 640, height: 720 },
     maximized: true,
   })
+})
+
+test('a quarter-screen deck keeps its height after restart and deck switching', () => {
+  const quarter = { x: -800, y: 500, width: 800, height: 500 }
+  const saved = { ...quarter, maximized: false }
+  assert.deepEqual(windowPlacement(320, work, [{ id: 1, workArea: work }], saved).bounds, quarter)
+  assert.deepEqual(switchPlacement(normal, 320, work, saved).bounds, { ...quarter, x: normal.x, y: normal.y })
 })
 
 test('settings fit a small secondary work area even when the owner is partly offscreen', () => {

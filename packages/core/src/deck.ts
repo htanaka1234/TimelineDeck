@@ -30,7 +30,6 @@ export interface DeckHost {
   pickBrowser(): Promise<string | null>
   applyStorage(paths: StoragePaths, restore?: string): Promise<boolean>
   sync(layout: Layout): void
-  dragCaption(x: number, y: number, fraction: number, offset: number): void
   command(key: string, action: string): void
   postMenu(selection: string, body: string, author: string): void
   onSignal: Subscribe<Signal>
@@ -93,7 +92,6 @@ export function createDeckClient(host: DeckHost): DeckClient {
     pickBrowser: () => host.pickBrowser(),
     applyStorage: (paths, restore) => host.applyStorage(paths, restore),
     sync: (layout) => host.sync(layout),
-    dragCaption: (x, y, fraction, offset) => host.dragCaption(x, y, fraction, offset),
     command: (key, action) => host.command(key, action),
     postMenu: (selection, body, author) => host.postMenu(selection, body, author),
     onSignal: (listener) => host.onSignal(listener),

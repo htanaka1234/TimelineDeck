@@ -17,7 +17,6 @@ const api = createDeckClient({
   pickBrowser: () => ipcRenderer.invoke('pick-browser'),
   applyStorage: (paths, restore) => ipcRenderer.invoke('apply-storage', paths, restore),
   sync: (layout) => ipcRenderer.send('sync', layout),
-  dragCaption: (x, y, fraction, offset) => ipcRenderer.send('caption-drag', x, y, fraction, offset),
   command: (key, action) => ipcRenderer.send('command', key, action),
   postMenu: (selection, body, author) => ipcRenderer.send('post-menu', selection, body, author),
   onSignal: (listener) => subscribe('signal', listener),
