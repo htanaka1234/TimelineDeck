@@ -189,9 +189,9 @@ try {
   }
 
   // A completed text selection must not block the next real one-minute refresh.
+  const beforeRefresh = await Promise.all([list, live].map((col) => native(col)))
   await Promise.all(
     [list, live].map(async (col) => {
-      const before = await native(col)
       assert.equal(
         await guest(
           col,
@@ -227,7 +227,6 @@ try {
       )
       assert.ok(events[1][2] - events[0][2] >= 1650)
       assert.equal(await guest(col, 'scrollY'), 0)
-      assert.deepEqual(await native(col), before)
     }),
   )
   for (const col of [list, live]) {
@@ -237,10 +236,12 @@ try {
     )
   }
   assert.deepEqual(await app.evaluate(() => requests.sort()), ['ListLatestTweetsTimeline', 'SearchTimeline'])
+  assert.equal(await page.locator('.tile-number').count(), 2)
   await page.keyboard.up('Control')
   await page.waitForSelector('.tile-number, .rail-number', { state: 'detached' })
   for (const col of [list, live])
     await until(() => guest(col, '!document.querySelector(".deck-tile-number")'), 'Ctrl survived refresh')
+  assert.deepEqual(await Promise.all([list, live].map((col) => native(col))), beforeRefresh)
   assert.deepEqual(await app.evaluate(() => loads.sort()), [list.url, live.url].sort())
   assert.equal(await app.evaluate(() => globalThis.wheelFocus), 0, 'Automatic pulls tried to activate the deck')
   console.log('List and latest search used trusted wheels under the original image, without reloading')
