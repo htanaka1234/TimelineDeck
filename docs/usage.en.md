@@ -190,7 +190,7 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 - **Page zoom** scales the entire X page, including names, text, images and buttons in every deck and in search results. Choose 50–200% in steps of 5%. **Reset zoom** restores 100%.
 - **Text size** sets tile titles and post text to 12–24 px. Page zoom also affects post text. Use **Reset** for the default.
 
-**Widen post text** is on by default. Post text, quotes, link cards, images, videos, action rows and notification text extend under the avatar. Automatic columns can be 48 px narrower. The last post in a thread uses the full width. Posts with a thread line continuing below them keep their indent. Turning this off restores the original indent and minimum width. Fixed widths stay unchanged.
+**Widen post text** is on by default. Post text, quotes, link cards, images, videos, action rows and notification text extend under the avatar. Automatic columns can be 48 px narrower. The last post in a thread uses the full width. Earlier posts use half the usual indent, and the line connecting posts moves left. Turning this off restores the original indent and minimum width. Fixed widths stay unchanged.
 
 **Hide ads in timelines and replies** is off by default. When enabled, it hides posts identified by X’s ad labels. Some ads may remain depending on X’s layout and language.
 

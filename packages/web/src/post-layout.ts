@@ -2,23 +2,22 @@
 export const postScope =
   'article,[data-testid=quoteTweet],[data-testid=quoteTweetContainer],div[role=link]:has([data-testid=User-Name])'
 
-// The incoming stem ends above the avatar. Only a continuation below
-// the avatar needs the left margin for the rest of this post.
-function continuesThread(post: Element, avatarNode: Element, avatar: DOMRect) {
-  if (avatarNode.nextElementSibling) return true
+function threadStems(post: Element, avatar: DOMRect) {
   const center = avatar.left + avatar.width / 2
-  for (const line of post.querySelectorAll('div:empty')) {
+  const stems = new Map<HTMLElement, number>()
+  let continues = false
+  for (const line of post.querySelectorAll<HTMLElement>('div:empty')) {
     const box = line.getBoundingClientRect()
-    if (
-      box.width > 0 &&
-      box.width <= 4 &&
-      box.height >= 4 &&
-      Math.abs(box.left + box.width / 2 - center) < 3 &&
-      box.top >= avatar.bottom - 1
-    )
-      return true
+    if (!box.width || box.width > 4 || box.height < 4) continue
+    const below = box.top >= avatar.bottom - 1
+    if (!below && box.bottom > avatar.top + 1) continue
+    const shift = parseFloat(line.style.getPropertyValue('--deck-stem-shift')) || 0
+    const original = box.left + box.width / 2 - shift
+    if (Math.abs(original - center) >= 3) continue
+    stems.set(line, original - avatar.left)
+    if (below) continues = true
   }
-  return false
+  return { stems, continues }
 }
 
 // The first row (author and timestamp) stays beside the avatar. Move
@@ -26,6 +25,8 @@ function continuesThread(post: Element, avatarNode: Element, avatar: DOMRect) {
 // quoted posts and media keep their internal layouts.
 export function layoutPostText(enabled: boolean) {
   const old = new Set(document.querySelectorAll<HTMLElement>('[data-deck-wide]'))
+  const oldStems = new Set(document.querySelectorAll<HTMLElement>('[data-deck-stem]'))
+  const shifts = new Map<HTMLElement, number>()
   const next = new Map<HTMLElement, { indent: number; gap: number }>()
   if (enabled) {
     for (const post of document.querySelectorAll('main article[data-testid=tweet]')) {
@@ -43,9 +44,14 @@ export function layoutPostText(enabled: boolean) {
       )
         continue
       const box = avatar.getBoundingClientRect()
-      const indent = content.getBoundingClientRect().left - box.left
-      if (!box.width || indent < box.width || indent > box.width * 2 || continuesThread(post, avatar, box))
-        continue
+      const offset = content.getBoundingClientRect().left - box.left
+      if (!box.width || offset < box.width || offset > box.width * 2) continue
+      const { stems, continues } = threadStems(post, box)
+      for (const [line, x] of stems) {
+        shifts.set(line, offset / 4 - x)
+        oldStems.delete(line)
+      }
+      const indent = continues || avatar.nextElementSibling ? offset / 2 : offset
       let first = true
       for (let row = header.nextElementSibling; row; row = row.nextElementSibling) {
         if (!(row instanceof HTMLElement) || !row.getClientRects().length) continue
@@ -82,6 +88,15 @@ export function layoutPostText(enabled: boolean) {
         old.delete(line)
       }
     }
+  }
+  for (const line of oldStems) {
+    line.removeAttribute('data-deck-stem')
+    line.style.removeProperty('--deck-stem-shift')
+  }
+  for (const [line, shift] of shifts) {
+    if (!line.hasAttribute('data-deck-stem')) line.setAttribute('data-deck-stem', '')
+    if (line.style.getPropertyValue('--deck-stem-shift') !== shift + 'px')
+      line.style.setProperty('--deck-stem-shift', shift + 'px')
   }
   for (const el of old) {
     el.removeAttribute('data-deck-wide')

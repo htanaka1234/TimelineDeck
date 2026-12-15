@@ -518,6 +518,7 @@ function applyDisplay() {
     [data-deck-filter=pending]>*{display:none!important}
     [data-deck-filter=pending]::before{content:"${config.en ? 'Checking region…' : '国・地域を確認中…'}";font:13px/36px system-ui;opacity:.65}
     [data-deck-region]::after{content:" · " attr(data-deck-region);font-size:.9em;opacity:.88}`,
+    '[data-deck-stem]{translate:var(--deck-stem-shift) 0!important}',
     '[data-deck-wide]{margin-left:calc(-1 * var(--deck-indent))!important;width:calc(100% + var(--deck-indent))!important;max-width:calc(100% + var(--deck-indent))!important;padding-top:var(--deck-gap)!important}',
     '[data-deck-notice]{clip-path:inset(100%)!important;pointer-events:none!important}[data-deck-notice=row]{position:absolute!important}',
     '[data-deck-active]{outline:2px solid #1d9bf0!important;outline-offset:-2px}',

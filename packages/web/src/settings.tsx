@@ -705,8 +705,8 @@ export function Settings({
             <Switch
               label={t('ポスト本文を広く表示', 'Widen post text')}
               detail={t(
-                '本文・添付・操作ボタンと通知をアイコンの下まで広げ、自動調整の最小幅を 48 px 縮めます。ツリーでは最後のポストだけを広げます。',
-                'Extend text, attachments, actions and notifications below the icon and reduce the minimum auto width by 48 px. In threads, widen only the last post.',
+                '本文・添付・操作ボタンと通知をアイコンの下まで広げ、自動調整の最小幅を 48 px 縮めます。ツリーでは最後のポストを全幅にし、それ以外の字下げを半分にします。',
+                'Extend text, attachments, actions and notifications below the icon and reduce the minimum auto width by 48 px. In threads, use the full width for the last post and halve the indent for earlier posts.',
               )}
               checked={p.widePostText}
               change={(widePostText) => pref({ widePostText })}

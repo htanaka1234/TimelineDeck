@@ -664,7 +664,7 @@ try {
     for (const kind of ['single','parent','middle','reply']) {
       const post = document.createElement('article')
       post.dataset.testid = 'tweet'
-      const stem = '<div style="width:2px;height:8px;margin-left:19px"></div>'
+      const stem = '<div class="stem" style="width:2px;height:8px;margin-left:19px"></div>'
       post.innerHTML = (kind === 'reply' || kind === 'middle' ? stem : '') +
         '<div style="display:flex;width:300px;gap:8px">' +
         '<div><div data-testid="Tweet-User-Avatar" style="width:40px;height:40px"></div>' +
@@ -683,16 +683,22 @@ try {
     const avatar = post.querySelector('[data-testid=Tweet-User-Avatar]').getBoundingClientRect()
     const [body, quote] = Array.from(post.querySelectorAll('[data-testid=tweetText]'), el => el.getBoundingClientRect())
     const attachments=Array.from(post.querySelectorAll('[data-testid="card.wrapper"],[data-testid=tweetPhoto],[data-testid=videoPlayer],[role=group]'),el=>el.getBoundingClientRect().left-avatar.left)
-    return [body.left-avatar.left,body.width,body.top-avatar.bottom,quote.left-avatar.left,...attachments]
+    const stems = Array.from(post.querySelectorAll('.stem'), el => {
+      const line = el.getBoundingClientRect()
+      return line.left + line.width / 2 - avatar.left
+    })
+    return [body.left-avatar.left,body.width,body.top-avatar.bottom,quote.left-avatar.left,...attachments,...stems]
   })`
   const indented = [48, 252, -19, 48, 48, 48, 48, 48]
   const wide = [0, 300, 5, 0, 0, 0, 0, 0]
+  const half = [24, 276, 5, 24, 24, 24, 24, 24]
+  const threadRows = [[...half, 12], [...half, 12, 12], [...wide, 12]]
   const checkLayout = (expected) =>
     until(
       async () => JSON.stringify(await guest('home', measurements)) === JSON.stringify(expected),
       'Incorrect indent or avatar overlap',
     )
-  await checkLayout([wide, indented, indented, wide])
+  await checkLayout([wide, ...threadRows])
   // desktop.mjs checks pointer activation of this switch. Exercise its
   // keyboard path while the embedded timeline is changing geometry.
   const wideSwitch = (await panelWindow(app, 'settings')).getByRole('switch', { name: 'ポスト本文を広く表示' })
@@ -700,15 +706,15 @@ try {
   assert.ok(await wideSwitch.isChecked())
   await wideSwitch.press('Space')
   await until(async () => !(await wideSwitch.isChecked()), 'Could not turn off wide posts from keyboard')
-  await checkLayout([indented, indented, indented, indented])
+  await checkLayout([indented, [...indented, 20], [...indented, 20, 20], [...indented, 20]])
   await wideSwitch.press('Space')
   await until(() => wideSwitch.isChecked(), 'Could not turn on wide posts from keyboard')
-  await checkLayout([wide, indented, indented, wide])
+  await checkLayout([wide, ...threadRows])
   await guest(
     'home',
     'document.querySelector("#layout-probe [data-testid=Tweet-User-Avatar]").after(document.createElement("div"))',
   )
-  await checkLayout([indented, indented, indented, wide])
+  await checkLayout([half, ...threadRows])
   await guest(
     'home',
     `(()=>{
@@ -764,7 +770,7 @@ try {
   await visible('home', 'article', true)
   console.log('Ad hiding is opt-in, reversible and ignores regular posts and recycled reply rows')
   console.log(
-    'Standalone posts and final replies use the full width. Parent and middle posts keep the thread indent.',
+    'Standalone posts and final replies use full width. Earlier posts halve the indent and align the stems.',
   )
   await click('閉じる')
   await until(
