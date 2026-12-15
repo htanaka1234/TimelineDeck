@@ -53,11 +53,10 @@ function pointerChanged() {
   if (interacting()) {
     changed('pointed', '1')
     if (!held) rememberPost()
-  } else
-    leaveTimer = window.setTimeout(() => {
-      held = undefined
-      changed('pointed', '0')
-    }, 120)
+  } else {
+    held = undefined
+    leaveTimer = window.setTimeout(() => changed('pointed', '0'), 120)
+  }
 }
 let sheet: HTMLStyleElement
 let scheduled = false
@@ -79,11 +78,17 @@ function readingPosition(target?: Element) {
 let position: ReturnType<typeof readingPosition> | undefined
 let clicked: typeof position
 let held: typeof position
-let refreshOrigin: typeof position
+let pendingWheel = 0
+let wheelFrame = 0
+let refreshOrigin: (ReturnType<typeof readingPosition> & { wheel?: number }) | undefined
 let anchoredTop = 0
 let lastShift: { y: number; by: number; until: number } | undefined
 function clearShift() {
   lastShift = undefined
+}
+// After scrolling a captured frame, the live view may not have received mouseenter yet.
+function trackingPost() {
+  return interacting() || (readingOlder && !!held)
 }
 // X can apply the same offset one task after we have already anchored
 // the post. Undo only that exact second move, never a reader's input.
@@ -92,7 +97,7 @@ function undoRepeatedShift() {
   if (!shift || scrollY === shift.y) return
   clearShift()
   if (
-    !interacting() ||
+    !trackingPost() ||
     position ||
     refreshOrigin ||
     config?.expanded ||
@@ -109,7 +114,7 @@ function undoRepeatedShift() {
 // X can finish an earlier request after the pointer enters. Anchor the
 // visible post, not the page's scroll offset, across insertions and reflow.
 function rememberPost(target?: Element) {
-  if (!interacting() || position || refreshOrigin || config?.mode !== 'column' || config.expanded) return
+  if (!trackingPost() || position || refreshOrigin || config?.mode !== 'column' || config.expanded) return
   held = readingPosition(target)
 }
 function postFor(saved: NonNullable<typeof held>) {
@@ -123,13 +128,20 @@ function keepPostInPlace() {
     if (scrollY > 0) alignNotifications()
     return
   }
-  if (refreshOrigin || position || config?.expanded || !interacting()) return
+  if (refreshOrigin || position || config?.expanded || !trackingPost()) return
   if (held?.top === undefined || held.url !== location.href) return rememberPost()
   const el = postFor(held)
   if (!el) return
-  const delta = el.getBoundingClientRect().top - held.top
-  // A change in scrollY alone is intentional scrolling. Do not undo it.
-  if (Math.abs(delta + scrollY - held.y) < 1) return
+  const viewportDelta = el.getBoundingClientRect().top - held.top
+  const layoutDelta = viewportDelta + scrollY - held.y
+  if (Math.abs(layoutDelta) < 1) return
+  // X may have applied part or all of its own offset in the wheel's frame.
+  // Preserve the requested movement relative to the post, counting it only once.
+  let delta = scrollbar?.dragging ? layoutDelta : viewportDelta
+  if (pendingWheel && scrollY !== held.y && Math.abs(viewportDelta) >= 1) {
+    delta = viewportDelta + pendingWheel
+    pendingWheel = 0
+  }
   if (Math.abs(delta) >= 1) {
     const before = scrollY
     window.scrollTo({ top: before + delta, behavior: 'instant' })
@@ -894,6 +906,17 @@ function timelineReady() {
 function wheelReady() {
   return timelineReady() && document.documentElement.scrollHeight > innerHeight && !!get('article')
 }
+function scrollFromCover(delta: number) {
+  if (config?.mode !== 'column' || config.expanded || position || !Number.isFinite(delta) || !delta) return
+  if (refreshOrigin) {
+    refreshOrigin.wheel = (refreshOrigin.wheel ?? 0) + delta
+    return
+  }
+  clearShift()
+  if (delta > 0) readOlder()
+  window.scrollBy({ top: delta / ((config.prefs.pageZoom ?? 100) / 100), behavior: 'instant' })
+  held = readingPosition()
+}
 // Keep the deck's captured frame in place while X commits its response.
 // Virtualized rows can change height and move the scroll origin repeatedly.
 let finishVersion = 0
@@ -927,6 +950,7 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
       showTop()
       followBatch()
     }
+    if (saved.wheel && atBase(location.href, saved.url)) scrollFromCover(saved.wheel)
     heads?.refresh()
     rememberPost()
     send('incremental', 'done')
@@ -1132,6 +1156,10 @@ function postMenu(e: MouseEvent) {
   host.send('post-menu', target)
 }
 function action(key: string) {
+  if (key.startsWith('still-wheel:')) {
+    scrollFromCover(Number(key.slice('still-wheel:'.length)))
+    return true
+  }
   if (key === 'refresh-timeline' || key === 'retry-timeline') {
     refreshTimeline(key === 'retry-timeline')
     return true
@@ -1251,6 +1279,10 @@ function start() {
     'scroll',
     () => {
       undoRepeatedShift()
+      // A late image resize can move the page before ResizeObserver runs.
+      // Compare with the last post the reader saw before replacing its anchor.
+      if (readingOlder && held) keepPostInPlace()
+      pendingWheel = 0
       if (scrollY !== anchoredTop) anchoredTop = 0
       rememberPost()
       if (scrollY <= 5) {
@@ -1433,6 +1465,14 @@ export function startGuest(bridge: GuestHost) {
         return
       }
       if (e.deltaY > 0 && !e.shiftKey && !e.ctrlKey && !position) readOlder()
+      if (held && e.deltaY && !e.ctrlKey && !position && e.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
+        pendingWheel += e.deltaY
+        if (!wheelFrame)
+          wheelFrame = requestAnimationFrame(() => {
+            pendingWheel = 0
+            wheelFrame = 0
+          })
+      }
       if (
         e.isTrusted &&
         e.deltaY &&

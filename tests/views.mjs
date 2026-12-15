@@ -345,6 +345,43 @@ try {
   await guest('home', 'window.scrollBy(0,25)')
   await wait(180)
   assert.equal(await guest('home', 'scrollY'), 155)
+  // Change the layout after the wheel moves the page but before its scroll event.
+  for (const [height, reset] of [
+    [170, false],
+    [130, false],
+    [205, true],
+  ]) {
+    const movement = await guest(
+      'home',
+      `(async () => {
+        const post = document.querySelector('article')
+        const before = post.getBoundingClientRect().top
+        const row = document.getElementById('incoming')
+        const next = row.cloneNode()
+        next.style.height = '${height}px'
+        window.dispatchEvent(new WheelEvent('wheel', { deltaY: 25 }))
+        window.scrollBy(0, 25)
+        row.replaceWith(next)
+        if (${reset}) window.scrollTo(0, 75)
+        await new Promise(requestAnimationFrame)
+        return before - post.getBoundingClientRect().top
+      })()`,
+    )
+    assert.equal(movement, 25, `Wheel movement lost when the incoming row changed to ${height}px`)
+  }
+  // A late media layout can also reset the offset after the reader has scrolled.
+  const lateShift = await guest(
+    'home',
+    `(async () => {
+      const post = document.querySelector('article')
+      const before = post.getBoundingClientRect().top
+      document.getElementById('incoming').style.height = '265px'
+      window.scrollTo(0, 60)
+      await new Promise(requestAnimationFrame)
+      return post.getBoundingClientRect().top - before
+    })()`,
+  )
+  assert.equal(lateShift, 0, 'A delayed reflow scrolled back above the reading position')
   await guest(
     'home',
     `document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))

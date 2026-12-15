@@ -295,6 +295,32 @@ try {
   await guest(live, 'document.querySelector("textarea").remove()')
   await until(async () => (await pauses()) === 'false,false', 'Editing did not resume both columns')
 
+  // Scroll the captured frame before the pointer enters the live timeline.
+  const beforeWheel = await guest(list, 'document.querySelector("article").getBoundingClientRect().top')
+  await fire(list)
+  await waitDown(list)
+  await guest(list, 'document.querySelector("article").style.marginTop="200px"')
+  await app.evaluate(
+    (_, box) => {
+      deckWin.webContents.sendInputEvent({
+        type: 'mouseWheel',
+        x: Math.round(box.x + 50),
+        y: Math.round(box.y + 120),
+        deltaX: 0,
+        deltaY: -120,
+        canScroll: true,
+        hasPreciseScrollingDeltas: true,
+      })
+    },
+    await mask(list).boundingBox(),
+  )
+  await restored(list)
+  await guest(list, 'document.querySelector("article").style.marginTop="275px";window.scrollTo(0,75)')
+  await wait(1300)
+  const afterWheel = await guest(list, 'document.querySelector("article").getBoundingClientRect().top')
+  assert.equal(beforeWheel - afterWheel, 120, 'Refresh lost the wheel input on the captured frame')
+  await guest(list, 'window.scrollTo(0,0)')
+
   const old = await native(live)
   await page.evaluate((key) => window.deck.command(key, 'reload'), live.id)
   await until(

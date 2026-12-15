@@ -1097,7 +1097,6 @@ function App({ boot }: { boot: Boot }) {
             onError={() => command(key, 'still-cancel')}
             onPointerEnter={() => command(key, 'still-cancel')}
             onPointerDown={() => command(key, 'still-cancel')}
-            onWheel={() => command(key, 'still-cancel')}
           />
         ) : p.error ? (
           <div className="empty">
@@ -1651,6 +1650,9 @@ function App({ boot }: { boot: Boot }) {
             return
           setFocus(c.id)
           if (!document.hasFocus() || guarded) command(c.id, 'wheel-focus')
+          // The wheel can hit the captured frame or its container during the handoff.
+          if ((e.target as Element).matches('.refresh-still,.web') && Math.abs(e.deltaY) >= Math.abs(e.deltaX))
+            command(c.id, 'still-wheel:' + e.deltaY)
         }}
         onPointerMove={(e) => {
           if (e.buttons || drag || e.pointerType === 'touch' || (e.target as Element).closest('.tile-divider'))
