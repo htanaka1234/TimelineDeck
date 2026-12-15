@@ -28,8 +28,8 @@ __declspec(dllexport) void EndCaptionMove(HWND hwnd) {
     RemoveWindowSubclass(hwnd, captionMove, 1);
 }
 
-// Electron consumes some non-client actions for transparent windows. Let
-// Windows own the move/resize loop so shell Snap can participate.
+// Keep native caption moves for Snap. Electron needs SC_SIZE
+// to keep rendering during the Windows resize loop.
 static LRESULT CALLBACK standardWindow(HWND hwnd, UINT message, WPARAM w, LPARAM l,
                                        UINT_PTR id, DWORD_PTR data) {
     (void)data;
@@ -41,7 +41,6 @@ static LRESULT CALLBACK standardWindow(HWND hwnd, UINT message, WPARAM w, LPARAM
         break;
     case WM_SYSCOMMAND:
         switch (w & 0xfff0) {
-        case SC_SIZE:
         case SC_MOVE:
         case SC_MAXIMIZE:
         case SC_RESTORE:
