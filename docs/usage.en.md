@@ -48,7 +48,7 @@ Each entry shows the primary account’s picture and name and the tile count. Us
 
 For example, put away Hobbies with **−**, then press **×** in Work. If Work and Personal were open together, double-clicking the tray icon restores those two. If you put away the last remaining deck with **−**, only that deck returns.
 
-Closing a deck with **−** or **×** stops automatic fetching. Tile settings stay saved.
+Closing a deck with **−** or **×** stops automatic fetching. Pages kept in memory freeze after three seconds out of view. The countdown continues while the page is frozen. Tile settings stay saved.
 
 | When you close the deck | When you reopen it |
 | --- | --- |
@@ -320,7 +320,9 @@ When the first notification becomes visible, TimelineDeck marks notifications as
 
 When the PC has received no mouse or keyboard input for that long, all tiles pause. Moving the mouse or pressing a key, even in another app, clears this pause within about a second. Other reasons to pause, such as a locked screen or reading older posts, remain in effect until resolved.
 
-**Hidden windows.** While a window is out of view, its tiles stop automatic updates and TimelineDeck blocks new timeline requests to the relevant X URLs. This covers minimize, hiding a window, locking the screen, turning off the display and sleep. On Windows, an opaque window completely covering a deck also pauses it. A partly visible deck can still refresh. Updates resume when all pause conditions clear. Requests already underway and posts being sent can finish.
+**Hidden tiles.** Automatic updates pause when a tile scrolls completely out of view or opaque windows cover the entire tile on Windows. After three seconds out of view, the page freezes even if a video is playing. Tiles stay awake while you edit a post. As soon as any part becomes visible, the page resumes without reloading.
+
+Minimizing or hiding a window, locking the screen, turning off the display, and sleep also suspend tiles. While the whole deck is out of view, TimelineDeck blocks new timeline requests to the relevant X URLs. Requests already underway and posts being sent can finish. Automatic updates resume when all pause conditions clear.
 
 All windows share each account’s sign-in session. When adjusting intervals for a rate limit, TimelineDeck groups tiles sharing that limit across windows. Minimized decks leave the calculation.
 

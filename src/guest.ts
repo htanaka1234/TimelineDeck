@@ -184,10 +184,10 @@ function expandMedia(open: boolean, target: HTMLElement) {
   if (!open && !config?.expanded) restorePosition()
 }
 const editing = () => !!get('textarea:focus,input:focus,[contenteditable="true"]:focus,[role="textbox"]:focus')
-const drafting = () =>
-  editing() ||
-  !!get('[aria-modal="true"],[role="dialog"]') ||
-  !!get('[data-testid^="tweetTextarea_"][contenteditable="true"]')?.innerText.trim()
+function drafting() {
+  if (editing() || get('[data-testid^="tweetTextarea_"][contenteditable="true"]')?.innerText.trim()) return 'draft'
+  if (get('[aria-modal="true"],[role="dialog"]')) return 'dialog'
+}
 
 // Home can render the add-timeline control next to the tabs, outside the nav.
 const homeHeader = '[data-deck-home-header]'
@@ -995,22 +995,20 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
   check()
 }
 function tick() {
+  if (!config || config.mode !== 'column' || config.staging || !document.body) return
+  const editor = drafting()
+  changed('editing', editor ?? '')
   if (
-    !config ||
-    config.mode !== 'column' ||
     config.paused ||
     config.initial ||
-    config.staging ||
     refreshOrigin ||
     performance.now() < resumeAfter ||
     config.expanded ||
-    position ||
-    !document.body
+    position
   )
     return
   const { busy, display, url } = config
-  const input = drafting()
-  changed('editing', input ? '1' : '0')
+  const input = !!editor
   const base = atBase(location.href, url)
   const notifications = base && notificationsPage()
   let scroll = scrollY
@@ -1257,6 +1255,9 @@ function start() {
   const reflow = new ResizeObserver(keepPostInPlace)
   reflow.observe(document.body)
   document.addEventListener('load', keepPostInPlace, true)
+  document.addEventListener('focusin', () => {
+    if (config?.mode === 'column' && !config.staging && editing()) changed('editing', 'draft')
+  })
   setInterval(tick, 1000)
   window.addEventListener(
     'scroll',
@@ -1342,11 +1343,12 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
     if (c.expanded || c.paused || !c.visible) stopFollowing()
     // The shell can be reloaded while paused. Re-send Home's status on resume.
     if (c.paused) last.delete('auto')
+    if (config?.paused && !c.paused) last.delete('editing')
     if (c.paused && !c.visible) {
       clearTimeout(leaveTimer)
       held = undefined
       last.delete('listName')
-      last.delete('pointed')
+      if (last.get('pointed') === '1') changed('pointed', '0')
       hovering = overHeader = menuOpen = false
     }
     if (!c.watchNotifications) {

@@ -24,6 +24,7 @@ import {
   validId,
   webUrl,
   xUrl,
+  type Box,
   type Layout,
   type Preferences,
   type Mount,
@@ -38,6 +39,7 @@ import { Snoozes } from './snooze-scheduler'
 import { Regions } from './regions'
 import { ProfilePreviews } from './account-pages'
 import { watchVisibility } from './visibility'
+import { TileLifecycle } from './tile-lifecycle'
 import { activateOnFirstClick, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from './timeline-heads'
 
@@ -49,10 +51,12 @@ type Pane = {
   heads?: Head[]
   headButtons?: string
   spec: Mount
+  clip?: Box
   host: View
   view: WebContentsView
+  lifecycle?: TileLifecycle
   ready: boolean
-  editing: boolean
+  editing?: 'draft' | 'dialog'
   failed: boolean
   previous?: string
   tileNumber?: number
@@ -135,6 +139,7 @@ export class ViewSessions {
     const muted = wc.isAudioMuted()
     wc.setAudioMuted(true)
     pane.owner = undefined
+    pane.lifecycle?.setHidden(pane.editing !== 'draft')
     // Rate-limit pacing can stretch a long interval beyond Node's timer limit.
     const schedule = (): NodeJS.Timeout =>
       setTimeout(
@@ -319,6 +324,7 @@ export class Views {
   private layout?: ViewLayout
   private sequence = 0
   private paused = false
+  private exposed: (box: Box) => boolean = () => true
   private idle = false
   private guarded: boolean | undefined = false
 
@@ -363,8 +369,7 @@ export class Views {
       // Suspended/covered guests do not send renderer ticks. Advance only
       // their paused clocks, without asking X for data or waking the page.
       for (const pane of this.panes.values())
-        if (this.updatesPaused || pane.viewer || pane.spec.expanded || !pane.host.getVisible())
-          this.refreshTick(pane, 'paused')
+        if (this.idle || pane.viewer || pane.spec.expanded || !this.visible(pane)) this.refreshTick(pane, 'paused')
     }, 1000)
     win.once('closed', () => clearInterval(idleTimer))
     watchCaption(
@@ -375,7 +380,18 @@ export class Views {
     )
     watchVisibility(
       win,
-      (paused) => {
+      (paused, exposed) => {
+        const previous = this.exposed
+        this.exposed = exposed
+        if (paused === this.paused) {
+          for (const { clip } of this.panes.values()) {
+            if (clip && exposed(clip) !== previous(clip)) {
+              this.configure()
+              break
+            }
+          }
+          return
+        }
         this.paused = paused
         if (paused) {
           this.sequence++
@@ -487,8 +503,8 @@ export class Views {
       this.sessions.previews.cancel(e.sender)
       if (
         value &&
-        pane.host.getVisible() &&
-        !this.updatesPaused &&
+        this.visible(pane) &&
+        !this.idle &&
         !pane.viewer &&
         !pane.spec.expanded &&
         !pane.refresh &&
@@ -549,7 +565,7 @@ export class Views {
         this.finishReload(pane.spec.key)
       }
     } else if (type === 'editing') {
-      pane.editing = value === '1'
+      pane.editing = value === 'draft' || value === 'dialog' ? value : undefined
       if (pane.editing) this.cancelReload(pane.spec.key)
       this.configure()
     } else if (type === 'auth-options' && pane.spec.mode === 'login') this.report(pane, type, value)
@@ -766,12 +782,12 @@ export class Views {
       if (spec.mode !== 'column' || !spec.snoozedTopics?.length || new URL(spec.url).pathname !== '/home') continue
       topics.set(spec.profile, spec.snoozedTopics)
       if (
-        !this.updatesPaused &&
+        !this.idle &&
         p.ready &&
         !p.failed &&
         !p.viewer &&
         !spec.expanded &&
-        p.host.getVisible() &&
+        this.visible(p) &&
         atBase(p.view.webContents.getURL(), spec.url)
       )
         visible.add(spec.profile)
@@ -811,7 +827,7 @@ export class Views {
       spec,
       host,
       view,
-      editing: false,
+      lifecycle: spec.mode === 'column' ? new TileLifecycle(wc) : undefined,
       failed: false,
       ready: false,
       composerSeen: false,
@@ -863,7 +879,7 @@ export class Views {
       if (owner.panes.get(spec.key) !== pane) return
       pane.failed = true
       owner.uncover(pane)
-      pane.editing = false
+      pane.editing = undefined
       host.setVisible(false)
       owner.report(pane, 'error', msg)
       owner.configure()
@@ -945,7 +961,7 @@ export class Views {
         pane.viewer = false
         pane.rendered = false
         pane.ready = false
-        pane.editing = false
+        pane.editing = undefined
         pane.owner?.configure()
       }
     })
@@ -1000,8 +1016,8 @@ export class Views {
     })
     return fail
   }
-  private get updatesPaused() {
-    return this.paused || this.idle
+  private visible(p: Pane) {
+    return !this.paused && !!p.clip && p.host.getVisible() && this.exposed(p.clip)
   }
   private checkIdle() {
     if (!this.layout || this.win.isDestroyed()) return
@@ -1019,8 +1035,8 @@ export class Views {
     const now = Date.now()
     const wc = p.view.webContents
     const active =
-      !this.updatesPaused &&
-      p.host.getVisible() &&
+      !this.idle &&
+      this.visible(p) &&
       this.layout.prefs.rateReservePercent !== 100 &&
       (state === 'ready' || state === 'notice') &&
       !this.busy() &&
@@ -1072,14 +1088,14 @@ export class Views {
       !this.sessions.limits.exhausted(spec.profile + '/' + p.operation, Date.now()) &&
       this.panes.get(spec.key) === p &&
       !this.pending.has(spec.key) &&
-      !this.updatesPaused &&
+      !this.idle &&
       !this.busy() &&
       !p.pointed &&
       !p.viewer &&
       !spec.expanded &&
       !p.failed &&
       p.ready &&
-      p.host.getVisible() &&
+      this.visible(p) &&
       !wc.isDestroyed() &&
       !wc.isLoadingMainFrame() &&
       atBase(wc.getURL(), spec.url)
@@ -1261,8 +1277,9 @@ export class Views {
     return (
       mode === 'column' &&
       (showsRegions(display.filter) || filtersBy(display.filter, 'regions')) &&
-      !this.updatesPaused &&
-      !!visible?.host.getVisible() &&
+      !this.idle &&
+      !!visible &&
+      this.visible(visible) &&
       !visible.viewer &&
       !p.viewer &&
       !expanded &&
@@ -1277,16 +1294,13 @@ export class Views {
     this.sessions.updateSnoozes()
 
     for (const p of [...this.panes.values(), ...this.pending.values()]) {
-      if (!p.ready || p.view.webContents.isDestroyed()) continue
+      if (p.view.webContents.isDestroyed()) continue
+      const staging = this.pending.get(p.spec.key) === p
+      const visible = this.visible(p)
+      p.lifecycle?.setHidden(!visible && !staging && p.ready && !p.failed && !p.initial && p.editing !== 'draft')
+      if (!p.ready) continue
       if (p.refresh && !this.canRefresh(p)) this.stopRefresh(p)
-      if (
-        this.updatesPaused ||
-        p.viewer ||
-        p.spec.expanded ||
-        !p.host.getVisible() ||
-        !p.spec.display.refreshSeconds
-      )
-        p.clock.pause()
+      if (this.idle || p.viewer || p.spec.expanded || !visible || !p.spec.display.refreshSeconds) p.clock.pause()
       const { box, tileNumber, ...spec } = p.spec
       // Ctrl must not reapply page styles or reset timeline observers.
       if (tileNumber !== p.tileNumber || (!p.previous && tileNumber)) {
@@ -1294,8 +1308,7 @@ export class Views {
         p.view.webContents.send('tile-number', tileNumber)
       }
       const lookupRegions = this.canLookupRegions(p)
-      if (this.updatesPaused || !p.host.getVisible() || p.viewer || spec.expanded)
-        this.sessions.previews.cancel(p.view.webContents)
+      if (this.idle || !visible || p.viewer || spec.expanded) this.sessions.previews.cancel(p.view.webContents)
       if (!lookupRegions) this.sessions.regions.unwatch(p.view.webContents)
       const selected =
         spec.mode === 'column' && spec.display.wordIds?.length ? new Set(spec.display.wordIds) : undefined
@@ -1309,10 +1322,10 @@ export class Views {
         },
         en,
         busy: paused || this.pending.has(spec.key),
-        paused: this.updatesPaused,
-        visible: p.host.getVisible(),
+        paused: this.idle || this.paused || (spec.mode === 'column' && !staging && !visible),
+        visible,
         initial: !!p.initial,
-        staging: this.pending.get(spec.key) === p,
+        staging,
         watchNotifications: spec.mode === 'column' && this.layout.watched.has(spec.profile),
       }
       const encoded = JSON.stringify(config)
@@ -1327,6 +1340,7 @@ export class Views {
     }
   }
   private position(p: Pane) {
+    p.clip = undefined
     const b = p.spec.box
     if (!b || !this.layout || p.failed || this.win.isDestroyed()) {
       p.host.setVisible(false)
@@ -1345,7 +1359,8 @@ export class Views {
     }
     // Preserve X's viewport and visibility while the shell shows the captured frame.
     const parked = p.initial || (p.refresh && !['capture', 'check'].includes(p.refresh.phase))
-    p.host.setBounds({ x: parked ? -visible : left, y: top, width: visible, height: bottom - top })
+    p.clip = { x: left, y: top, width: visible, height: bottom - top }
+    p.host.setBounds(parked ? { ...p.clip, x: -visible } : p.clip)
     p.view.setBounds({ x: b.x - left, y: b.y - top, width: b.width, height: b.height })
     p.host.setVisible(this.panes.get(p.spec.key) === p)
   }
@@ -1460,6 +1475,7 @@ export class Views {
         const expires = p.clock.park(spec.display.refreshSeconds, now)
         if (expires <= now) continue
         p.host.setVisible(false)
+        p.clip = undefined
         p.spec = { ...spec, box: null, expanded: false }
         p.pointed = p.nativeHover = p.viewer = p.quoteVideo = false
         keep.set(p, expires)
