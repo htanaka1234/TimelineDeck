@@ -90,7 +90,7 @@ button:focus-visible,
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
-button:hover:not(:disabled) {
+button:hover:not(:disabled, .col-title) {
   color: var(--accent);
 }
 svg {
@@ -1315,7 +1315,7 @@ kbd {
     transition: width 0.45s linear;
   }
 }
-.active .kind-icon {
+.column.active .col-head :is(.kind-icon, .col-title, .icon, .auto-status) {
   color: var(--accent);
 }
 .col-head .column-kind:has(.badge) {
@@ -1328,6 +1328,10 @@ kbd {
   font-weight: 680;
   cursor: inherit;
   color: var(--text);
+}
+.col-title[data-away]:hover {
+  cursor: pointer;
+  text-decoration: underline;
 }
 .head-actions {
   margin-left: auto;

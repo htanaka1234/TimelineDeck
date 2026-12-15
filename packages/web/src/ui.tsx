@@ -1737,6 +1737,7 @@ function App({ boot }: { boot: Boot }) {
           {kindIcon}
           <button
             className="col-title"
+            data-away={away || undefined}
             title={title(c) + ' · Ctrl+' + (i + 1)}
             onClick={() => {
               if (away) command(c.id, 'base')

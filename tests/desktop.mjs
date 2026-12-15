@@ -694,6 +694,26 @@ try {
     'Active outline did not move',
   )
   assert.equal(await page.locator('.column.active').count(), 1)
+  await showTitleBar(columns.nth(1))
+  const titleColor = (column) => column.locator('.col-title').evaluate((el) => getComputedStyle(el).color)
+  const accent = await columns
+    .nth(1)
+    .locator('.col-head .kind-icon')
+    .evaluate((el) => getComputedStyle(el).color)
+  assert.equal(await titleColor(columns.nth(1)), accent)
+  await until(
+    () =>
+      columns
+        .nth(1)
+        .locator('.head-actions button')
+        .evaluateAll(
+          (buttons, color) => buttons.length >= 2 && buttons.every((el) => getComputedStyle(el).color === color),
+          accent,
+        ),
+    'Selected tile actions did not match its icon',
+  )
+  await home.locator('.col-title').hover()
+  assert.notEqual(await titleColor(home), accent)
   await page.keyboard.press('Control+1')
   await page.keyboard.press('Control+k')
   await page.waitForSelector('.searchbox input:focus')
