@@ -85,6 +85,7 @@ async function launch() {
   return { app, page, snap, resize, click, titles, errors }
 }
 const { app, page, snap, resize, click, titles, errors } = await launch()
+let savedFonts
 try {
   await resize(1472, 910)
   await page.mouse.move(420, 10)
@@ -798,6 +799,28 @@ try {
   await settings.locator('#post-size').fill('22')
   await panelClick(app, 'リセット')
   await settings.locator('#post-size').fill('18')
+  for (const name of ['操作バーを常に表示', 'サイドバーを固定', 'サイドバーをアイコン表示']) {
+    assert.equal(await settings.getByRole('switch', { name }).count(), 0)
+  }
+  const family = (locator) => locator.first().evaluate((el) => getComputedStyle(el).fontFamily)
+  const shellFonts = () => Promise.all([family(home.locator('.col-title')), family(settings.locator('label'))])
+  const originalFonts = await shellFonts()
+  await settings.locator('#site-font').selectOption('mincho')
+  await until(async () => (await family(home.locator('.text'))).includes('Mincho'), 'Demo font did not change')
+  const installed = settings.locator('#site-font-family')
+  await installed.locator('option').nth(2).waitFor({ state: 'attached' })
+  const [mincho, gothic] = await installed
+    .locator('option')
+    .evaluateAll((options) => options.slice(1, 3).map((option) => option.value))
+  await installed.selectOption(mincho)
+  await settings.locator('#site-font').selectOption('gothic')
+  await installed.selectOption(gothic)
+  await until(async () => (await family(home.locator('.text'))).includes(gothic), 'Gothic font did not apply')
+  await settings.locator('#site-font').selectOption('mincho')
+  await until(async () => (await family(home.locator('.text'))).includes(mincho), 'Mincho font did not return')
+  assert.equal(await installed.inputValue(), mincho)
+  savedFonts = { mincho, gothic }
+  assert.deepEqual(await shellFonts(), originalFonts)
   await panelClick(app, '全般')
   assert.equal(await settings.locator('#refresh-seconds').inputValue(), '60')
   await settings.locator('#refresh-seconds').fill('47')
@@ -805,7 +828,7 @@ try {
   await snap('settings')
   await toggle('X のサイドバー', true)
   await toggle('X のページヘッダー', false)
-  await settings.locator('dialog select').last().selectOption('en')
+  await settings.getByRole('combobox', { name: '言語' }).selectOption('en')
   assert.deepEqual(await states(['X sidebar', 'Inline home composer', 'X page header']), [true, false, false])
   await closePanel(app, 'Close')
   assert.equal(
@@ -876,6 +899,8 @@ assert.equal(saved.prefs.pinToolbar, true)
 assert.equal(saved.prefs.alwaysOnTop, true)
 assert.equal(saved.prefs.activateOnScroll, false)
 assert.equal(saved.prefs.fontSize, 18)
+assert.equal(saved.prefs.siteFont, 'mincho')
+assert.deepEqual(saved.prefs.siteFontFamilies, savedFonts)
 assert.equal(saved.prefs.defaults.refreshSeconds, 47)
 assert.equal(saved.decks[0].columns[0].refreshSeconds, 60)
 const again = await launch()

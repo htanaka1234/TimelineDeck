@@ -75,6 +75,7 @@ import {
 import { AddColumn, AuthMethods, DemoCompose, EditColumn, Setup } from './dialogs'
 import { DemoDetail, DemoFeed, Lightbox, type Interact, type Post } from './demo'
 import { Settings } from './settings'
+import { siteFontFamily } from './site-font'
 import { StorageForm } from './storage-form'
 import { overlayScrollbar } from './scrollbar'
 import { nearHeadButton } from '@timelinedeck/core/timeline-heads'
@@ -424,6 +425,7 @@ function App({ boot }: { boot: Boot }) {
   const current = columns[index]
   const offline = !state.profiles.length
   const { prefs } = state
+  const siteStyle = { fontFamily: siteFontFamily(prefs) }
   const profile = account(state, deck.primary)
   const postingAccount = prefs.reset ? profile.id : deck.lastPoster || profile.id
   const toolbar = maximized || !!prefs.pinToolbar || postMenuOpen || revealed || !columns.length
@@ -1390,7 +1392,7 @@ function App({ boot }: { boot: Boot }) {
             </form>
             {url ? (
               offline ? (
-                <div className="demo-results">
+                <div className="demo-results" style={siteStyle}>
                   <DemoFeed
                     column={makeColumn(demo, 'url', defaults, url)}
                     posts={posts}
@@ -1757,7 +1759,7 @@ function App({ boot }: { boot: Boot }) {
           {buttons}
         </header>
         {offline ? (
-          <div className="demo-column">
+          <div className="demo-column" style={siteStyle}>
             {c.sidebar && (
               <nav className="demo-sidebar" aria-label={t('X のサイドバー', 'X sidebar')}>
                 {(['home', 'notifications', 'bookmarks'] as const).map((kind) => (
@@ -2354,7 +2356,7 @@ function App({ boot }: { boot: Boot }) {
               />
             </header>
             {offline ? (
-              <div className="demo-results" key={results.id} ref={feedScrollbar}>
+              <div className="demo-results" style={siteStyle} key={results.id} ref={feedScrollbar}>
                 <DemoFeed column={results} actions={actions} posts={posts} login={login} />
               </div>
             ) : (

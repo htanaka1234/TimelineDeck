@@ -5,6 +5,11 @@ import { defaultRateReservePercent, type RateReading } from './refresh.ts'
 
 export type Theme = 'dark' | 'light' | 'system'
 export type Language = 'ja' | 'en' | 'system'
+export const siteFonts = {
+  gothic: { ja: 'ゴシック体', en: 'Gothic', family: '"Yu Gothic", "Hiragino Sans", sans-serif' },
+  mincho: { ja: '明朝体', en: 'Mincho', family: '"Yu Mincho", "Hiragino Mincho ProN", serif' },
+  monospace: { ja: '等幅', en: 'Monospace', family: 'Consolas, "MS Gothic", monospace' },
+}
 export const snoozeTopics = {
   politics: ['政治', 'Politics'],
   sports: ['スポーツ', 'Sports'],
@@ -115,6 +120,8 @@ export interface Preferences {
   blockedWords?: WordRule[]
   allowedWords?: WordRule[]
   fontSize?: number
+  siteFont?: keyof typeof siteFonts
+  siteFontFamilies?: Partial<Record<keyof typeof siteFonts, string>>
   pageZoom?: number
   language: Language
   defaults: Display
@@ -403,6 +410,15 @@ export function validState(s: State) {
       (pref.narrowSidebar === undefined || typeof pref.narrowSidebar === 'boolean') &&
       (pref.fontSize === undefined ||
         (Number.isInteger(pref.fontSize) && pref.fontSize >= 12 && pref.fontSize <= 24)) &&
+      (pref.siteFont === undefined ||
+        (typeof pref.siteFont === 'string' && Object.hasOwn(siteFonts, pref.siteFont))) &&
+      (pref.siteFontFamilies === undefined ||
+        (pref.siteFontFamilies !== null &&
+          typeof pref.siteFontFamilies === 'object' &&
+          !Array.isArray(pref.siteFontFamilies) &&
+          Object.entries(pref.siteFontFamilies).every(
+            ([key, value]) => Object.hasOwn(siteFonts, key) && typeof value === 'string' && value.length <= 256,
+          ))) &&
       (pref.pageZoom === undefined ||
         (Number.isInteger(pref.pageZoom) && pref.pageZoom >= 50 && pref.pageZoom <= 200)) &&
       Object.keys(initialPrefs).every(

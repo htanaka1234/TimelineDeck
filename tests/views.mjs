@@ -661,7 +661,16 @@ try {
   await guest('home', 'localStorage.setItem("fixture","1")')
   await click('設定')
   await click('表示')
-  await (await panelWindow(app, 'settings')).locator('#post-size').fill('19')
+  const appearance = await panelWindow(app, 'settings')
+  await appearance.locator('#post-size').fill('19')
+  const siteFont = appearance.locator('#site-font')
+  const postFont = () =>
+    guest('home', 'getComputedStyle(document.querySelector("[data-testid=tweetText] span")).fontFamily')
+  const originalFont = await postFont()
+  await siteFont.selectOption('monospace')
+  await until(async () => (await postFont()).includes('monospace'), 'Site font did not change')
+  await siteFont.selectOption('')
+  await until(async () => (await postFont()) === originalFont, 'Site font did not reset')
   // The first and last rows of a thread have stems in different places.
   // Check actual geometry, including recycled rows and a nested quote.
   await guest(

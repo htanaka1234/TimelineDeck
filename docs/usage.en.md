@@ -96,7 +96,7 @@ Turn on **Settings → General → Always on top** to keep every deck above othe
 
 ### Change the sidebar width
 
-Use the double arrow at the top to switch between wide and icon-only modes. Width and pinning are independent. Both apply across decks and persist between launches. You can also change **Pin sidebar** and **Icon-only sidebar** under **Settings → Appearance**.
+Use the double arrow at the top to switch between wide and icon-only modes. Width and pinning are independent. Both apply across decks and persist between launches.
 
 - **Icons only.** Icons stay visible along the left edge regardless of the pin. Hover to expand over the tiles without moving them. Move away to collapse.
 - **Wide.** Pin the sidebar at the top to keep it open. Unpin to hide it automatically. Hover over the thick left edge to reopen it. Clicking empty space inside leaves it open. Move back within about 0.32 seconds to keep using it.
@@ -189,6 +189,7 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 - **Page zoom** scales the entire X page, including names, text, images and buttons in every deck and in search results. Choose 50–200% in steps of 5%. **Reset zoom** restores 100%.
 - **Text size** sets tile titles and post text to 12–24 px. Page zoom also affects post text. Use **Reset** for the default.
+- **Font** changes the typeface on X pages in tiles and search results. Tile titles, the toolbar and settings keep their original font. Choose **Gothic**, **Mincho** or **Monospace**, then pick an installed font. TimelineDeck remembers your choice for each style. Choose **Site default** to restore the site's font.
 
 **Widen post text** is on by default. Post text, quotes, link cards, images, videos, action rows and notification text extend under the avatar. Automatic columns can be 48 px narrower. The last post in a thread uses the full width. Earlier posts use half the usual indent, and the line connecting posts moves left. Turning this off restores the original indent and minimum width. Fixed widths stay unchanged.
 

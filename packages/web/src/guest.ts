@@ -20,6 +20,7 @@ import {
 import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos } from './media'
 import { overlayScrollbar } from './scrollbar'
 import { selectedPostText } from './selection'
+import { siteFontFamily } from './site-font'
 import { timelineHeads } from './timeline-heads'
 import { timelineCover } from './timeline-cover'
 import { type Head } from '@timelinedeck/core/timeline-heads'
@@ -526,6 +527,9 @@ function applyDisplay() {
     column
       ? 'html{scrollbar-width:none!important;scrollbar-gutter:auto!important} [data-testid=primaryColumn]{border-inline-width:0!important}'
       : 'html{scrollbar-width:thin}',
+    prefs.siteFont && (column || mode === 'search')
+      ? `body :is(div, span, a, p, strong, b, small, time, label, button, input, textarea, select, h1, h2, h3):not([class^="deck-"], [class^="deck-"] *, #deck-media, #deck-media *) {font-family:${siteFontFamily(prefs)}!important}`
+      : '',
     prefs.fontSize && (column || mode === 'search')
       ? `[data-testid=tweetText], [data-testid=tweetText] :is(span, a) {
           font-size:${prefs.fontSize}px!important; line-height:1.55!important

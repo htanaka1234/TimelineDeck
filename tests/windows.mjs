@@ -68,7 +68,13 @@ export const panelClick = async (app, name, kind) =>
 export async function closePanel(app, name, kind) {
   const panel = await panelWindow(app, kind)
   const button = panel.getByRole('button', { name, exact: true }).first()
-  await Promise.all([panel.waitForEvent('close'), button.click()])
+  await Promise.all([
+    panel.waitForEvent('close'),
+    button.click().catch((error) => {
+      if (!panel.isClosed() || !error.message.includes('Target page, context or browser has been closed'))
+        throw error
+    }),
+  ])
 }
 
 export const panelSwitch = async (app, name, on) =>

@@ -9,6 +9,7 @@ import {
   type BrowserWindowConstructorOptions,
 } from 'electron'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { Layout, Signal, Snapshot, State } from '@timelinedeck/core/model'
 import type { Action, Post } from '@timelinedeck/core/sample-posts'
 import { samplePosts } from '@timelinedeck/core/sample-posts'
@@ -53,7 +54,14 @@ export function localWindow(options: BrowserWindowConstructorOptions, setup = fa
   const wc = win.webContents
   wc.setWindowOpenHandler(() => ({ action: 'deny' }))
   wc.on('will-navigate', (e) => e.preventDefault())
-  wc.session.setPermissionRequestHandler((_wc, _p, callback) => callback(false))
+  wc.session.setPermissionRequestHandler((sender, permission, callback, details) => {
+    callback(
+      permission === 'local-fonts' &&
+        details.isMainFrame &&
+        sender.mainFrame.name === 'deck-settings' &&
+        sender.getURL() === pathToFileURL(index).href,
+    )
+  })
   return win
 }
 

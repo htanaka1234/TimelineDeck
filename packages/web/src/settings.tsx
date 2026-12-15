@@ -38,6 +38,7 @@ import {
   useText,
 } from './controls'
 import {
+  siteFonts,
   validDisplay,
   searchesFor,
   queryUrl,
@@ -452,6 +453,18 @@ export function Settings({
   const [reserve, setReserve] = useState<string>()
   const [update, setUpdate] = useState('')
   const p = state.prefs
+  const [families, setFamilies] = useState<string[]>()
+  const kind = p.siteFont
+  const chosen = kind && p.siteFontFamilies?.[kind]
+  useEffect(() => {
+    if (page !== 1 || !kind || families) return
+    const local = window as Window & { queryLocalFonts?: () => Promise<{ family: string }[]> }
+    if (!local.queryLocalFonts) return setFamilies([])
+    local.queryLocalFonts().then(
+      (fonts) => setFamilies([...new Set(fonts.map((font) => font.family))].sort((a, b) => a.localeCompare(b))),
+      () => setFamilies([]),
+    )
+  }, [page, kind, families])
   const display = { ...p.defaults, width: width ?? p.defaults.width }
   const refreshSeconds = interval ?? p.defaults.refreshSeconds
   const pref = (patch: Partial<Preferences>) => change({ type: 'preferences', patch })
@@ -710,30 +723,50 @@ export function Settings({
                 </button>
               </div>
             </div>
-            <Switch
-              label={t('操作バーを常に表示', 'Always show toolbar')}
-              detail={t(
-                'オフのときは画面上端にポインターを移動するか F10 で表示',
-                'When off, move to the top edge or press F10 to reveal it',
-              )}
-              checked={!!p.pinToolbar}
-              change={(pinToolbar) => pref({ pinToolbar })}
-            />
-            <Switch
-              label={t('サイドバーを固定', 'Pin sidebar')}
-              detail={t(
-                'オフのときは左端にポインターを移動するか F9 で表示',
-                'When off, move to the left edge or press F9 to reveal it',
-              )}
-              checked={deckOptions(p).pinSidebar}
-              change={(pinSidebar) => change({ type: 'window', patch: { pinSidebar } })}
-            />
-            <Switch
-              label={t('サイドバーをアイコン表示', 'Icon-only sidebar')}
-              detail={t('すべてのデッキに適用します', 'Applies to every deck')}
-              checked={deckOptions(p).narrowSidebar}
-              change={(narrowSidebar) => change({ type: 'window', patch: { narrowSidebar } })}
-            />
+            <div className="line">
+              <label htmlFor="site-font">
+                {t('フォント', 'Font')}
+                <small>{t('タイルと検索結果の X 画面のみ', 'X pages in tiles and search results only')}</small>
+              </label>
+              <select
+                id="site-font"
+                value={p.siteFont ?? ''}
+                onChange={(e) => pref({ siteFont: (e.target.value || undefined) as Preferences['siteFont'] })}
+              >
+                <option value="">{t('サイトの標準', 'Site default')}</option>
+                {Object.entries(siteFonts).map(([key, font]) => (
+                  <option key={key} value={key}>
+                    {t(font.ja, font.en)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {kind && (
+              <label className="line">
+                <span>
+                  {t(siteFonts[kind].ja, siteFonts[kind].en)}
+                  <small>
+                    {families?.length === 0
+                      ? t('フォント一覧を取得できませんでした', 'Could not load installed fonts')
+                      : t('インストール済みのフォント', 'Installed fonts')}
+                  </small>
+                </span>
+                <select
+                  id="site-font-family"
+                  style={{ maxWidth: '55%' }}
+                  value={chosen ?? ''}
+                  onChange={(e) => pref({ siteFontFamilies: { ...p.siteFontFamilies, [kind]: e.target.value } })}
+                >
+                  <option value="">{t('標準', 'Default')}</option>
+                  {chosen && !families?.includes(chosen) && <option value={chosen}>{chosen}</option>}
+                  {families?.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <h3>{t('ポスト', 'Posts')}</h3>
             <Switch
               label={t('ポスト本文を広く表示', 'Widen post text')}
