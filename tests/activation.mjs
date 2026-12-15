@@ -256,6 +256,11 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     // A fully transparent window is excluded from Windows hit testing.
     await app.evaluate(() => globalThis.testDeck.setOpacity(0.01))
     top(target, true)
+    const edge = aim(0, box.y + 120)
+    assert.equal(hit(edge.readInt32LE(), edge.readInt32LE(4)), 10)
+    await page.locator('#navigation').waitFor({ timeout: 3000 })
+    aim(-20, box.y + 120)
+    await page.locator('#navigation').waitFor({ state: 'detached', timeout: 3000 })
     await scrollTile()
     await outline(false)
     assert.notEqual(BigInt(foreground()), target)

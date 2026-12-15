@@ -283,11 +283,13 @@ function App({ boot }: { boot: Boot }) {
   const sidebar = pinned || preferNarrow
   const [preview, setPreview] = useState(false)
   const drawerTimer = useRef(0)
+  const overDrawerEdge = useRef(false)
   function keepDrawer() {
     window.clearTimeout(drawerTimer.current)
   }
   function hideDrawerLater() {
     keepDrawer()
+    if (overDrawerEdge.current) return
     drawerTimer.current = window.setTimeout(() => setPreview(false), 320)
   }
   useEffect(() => keepDrawer, [state.active])
@@ -972,6 +974,14 @@ function App({ boot }: { boot: Boot }) {
         feed(home.id)?.scrollTo({ top: 0, behavior: 'instant' })
       } else void add(makeColumn(demo, 'home', prefs.defaults))
       notify(t('デモのホームに追加しました', 'Added to demo home'))
+      return
+    }
+    if (type === 'drawer-edge') {
+      overDrawerEdge.current = value === 'enter'
+      if (overDrawerEdge.current) {
+        keepDrawer()
+        if ((!sidebar || narrow) && !grab && !drag && !scrollX.current?.dragging) setPreview(true)
+      } else if (!grab?.fromRail && !document.querySelector('.drawer-zone:hover')) hideDrawerLater()
       return
     }
     if (type === 'caption') {

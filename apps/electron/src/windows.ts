@@ -264,7 +264,12 @@ export function watchCaption(
   if (!isWindows) return
   const input = captionInput(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
   let previous = 'leave'
-  function send(value: string) {
+  let overEdge = false
+  function send(value: string, edge = false) {
+    if (edge !== overEdge) {
+      overEdge = edge
+      win.webContents.send('signal', { type: 'drawer-edge', key: '', value: edge ? 'enter' : 'leave' })
+    }
     if (value === previous) return
     previous = value
     win.webContents.send('signal', { type: 'caption', key: '', value })
@@ -278,7 +283,12 @@ export function watchCaption(
     const bounds = win.getContentBounds()
     const x = cursor.x - bounds.x,
       y = cursor.y - bounds.y
-    if (x < 0 || x >= bounds.width || y < 0 || y >= bar) return send('leave')
+    if (x < 0 || x >= bounds.width || y < 0) return send('leave')
+    if (y >= bar) {
+      const resizeBand = 7
+      const atLeft = x < resizeBand && y < bounds.height - resizeBand
+      return send('leave', atLeft && !!input.contains(screen.dipToScreenPoint(cursor)))
+    }
     send(input.contains(screen.dipToScreenPoint(cursor)) ? String(x) : 'leave')
   }, 50)
   win.once('closed', () => clearInterval(timer))
