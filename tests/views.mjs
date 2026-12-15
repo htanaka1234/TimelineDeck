@@ -208,6 +208,7 @@ try {
       return { width: box.width, height: box.height, clip: -box.y, top: host.getBounds().y + box.y }
     })
   await page.waitForSelector('.app.quiet')
+  assert.deepEqual(await page.evaluate(() => ({ width: innerWidth, height: innerHeight })), size)
   await until(async () => (await viewport())?.clip === 3, 'Countdown should only cover 3 px')
   const normal = await viewport()
   const moveInView = (...positions) =>

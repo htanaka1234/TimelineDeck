@@ -109,7 +109,10 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
     moving.delete(win)
     schedule()
   })
-  win.on('unmaximize', schedule).on('restore', schedule)
+  function restored() {
+    if (win.isVisible()) schedule()
+  }
+  win.on('unmaximize', restored).on('restore', restored)
   screen.on('display-metrics-changed', displayChanged).on('display-removed', schedule)
   win.once('closed', () => {
     clearTimeout(fit)
