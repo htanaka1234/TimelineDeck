@@ -773,6 +773,14 @@ export function FilterFields({
           </button>
         ))}
       </div>
+      {general && (
+        <p className="hint">
+          {t(
+            'タイムライン全体での国・地域の表示や絞り込みは推奨しません。通信量が増え、X の利用制限を受ける可能性があります。国・地域の表示に時間がかかり、絞り込み時はポストの表示も遅れることがあります。',
+            'We don’t recommend showing or filtering by region across the entire timeline. This increases data usage and may trigger X’s rate limits. Region labels may appear late, and filtering can also delay posts.',
+          )}
+        </p>
+      )}
       <Switch
         label={t('投稿者の国・地域を表示', 'Show author country or region')}
         checked={selected?.showRegion ?? value.showRegion}
