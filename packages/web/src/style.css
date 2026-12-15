@@ -1115,6 +1115,7 @@ kbd {
   inset: 0;
   z-index: 5;
   pointer-events: none;
+  clip-path: inset(var(--selection-top-clip, var(--progress)) 0 0);
   box-shadow: inset 0 0 0 var(--active-edge)
     var(--edge-color, color-mix(in srgb, var(--tile-selection) var(--edge-tint, 58%), var(--panel)));
 }
@@ -1175,6 +1176,7 @@ kbd {
 }
 .surface:is(.show-head, .reordering, :has(.col-head :focus-visible)) .column {
   --cover: 44px;
+  --selection-top-clip: 0px;
 }
 .column.drag-source {
   --marker-left: 3px;
