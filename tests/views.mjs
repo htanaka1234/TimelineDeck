@@ -641,6 +641,25 @@ try {
   assert.equal(await fetchTimeline(), 'paused')
   await event('resume')
   assert.equal(await fetchTimeline(), 'ok')
+  if (process.platform === 'win32') {
+    // Send only to this deck, with the setting buffer in its own process.
+    const display = (on) =>
+      app.evaluate(({ app }, on) => {
+        const k = process.mainModule.require(
+          app.isPackaged ? process.resourcesPath + '/koffi.node' : app.getAppPath() + '/node_modules/koffi',
+        )
+        const send = k.load('user32.dll').func('intptr_t SendMessageW(void *, uint32_t, uintptr_t, const void *)')
+        const hwnd = globalThis.testDeck.getNativeWindowHandle().readBigUInt64LE()
+        const setting = Buffer.from('0ec2842b23addf4d93db05ffbd7efca50400000000000000', 'hex')
+        setting.writeUInt32LE(Number(on), 20)
+        send(hwnd, 0x218, 0x8013, setting)
+      }, on)
+    await display(false)
+    assert.equal(await fetchTimeline(), 'paused')
+    await display(true)
+    assert.equal(await fetchTimeline(), 'ok')
+    console.log('Windows display off and on paused and resumed timeline reads')
+  }
   await event('hide')
   assert.equal(await fetchTimeline(), 'paused')
   assert.equal(

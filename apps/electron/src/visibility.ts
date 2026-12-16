@@ -53,7 +53,9 @@ export function watchVisibility(
       const off = display.powerChange(wParam, lParam)
       if (off !== undefined) set('display', off)
     })
-    win.once('closed', display.subscribe())
+    // Registration immediately reports the physical display state. Hidden
+    // fixtures send their own WM_POWERBROADCAST to the same window hook.
+    if (!test) win.once('closed', display.subscribe())
   }
   function check() {
     if (!observe || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
