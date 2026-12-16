@@ -89,7 +89,9 @@ async function run() {
   const reloaded = once(shell, 'did-finish-load')
   shell.reload()
   await reloaded
+  process.env.TIMELINEDECK_DEBUG_MAC_GEOMETRY = '1'
   console.log('Seeded two fixture columns; Quartz snapshot:', native.scan(deck.getNativeWindowHandle()))
+  delete process.env.TIMELINEDECK_DEBUG_MAC_GEOMETRY
 
   const guest = (i) => webContents.getAllWebContents().find((w) => w.getURL() === columns[i].url && !w.isLoading())
   await until(() => guest(0) && guest(1), 'Guests did not load').catch(async (error) => {

@@ -2,6 +2,8 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <node_api.h>
 #include <cstring>
+#include <cstdio>
+#include <cstdlib>
 #include <unistd.h>
 
 static napi_value jsRect(napi_env env, CGRect box) {
@@ -79,6 +81,7 @@ static napi_value scan(napi_env env, napi_callback_info info) {
     }
     const auto menuLevel = CGWindowLevelForKey(kCGMainMenuWindowLevelKey);
     const auto pid = getpid();
+    const bool debug = std::getenv("TIMELINEDECK_DEBUG_MAC_GEOMETRY") != nullptr;
 
     napi_value result;
     napi_create_array(env, &result);
@@ -88,15 +91,25 @@ static napi_value scan(napi_env env, napi_callback_info info) {
       NSDictionary *entry = list[i];
       NSNumber *alpha = entry[(__bridge NSString *)kCGWindowAlpha];
       NSNumber *layer = entry[(__bridge NSString *)kCGWindowLayer];
-      if (!alpha || alpha.doubleValue < 1 || !layer || layer.integerValue < 0 ||
-          layer.integerValue >= menuLevel) continue; // Exclude system overlays above normal app windows.
-      // Use the owner key only for same-process filtering, never return it.
-      if ([entry[(__bridge NSString *)kCGWindowOwnerPID] intValue] == pid &&
-          ![ownOccluders containsObject:entry[(__bridge NSString *)kCGWindowNumber]]) continue;
       CGRect rect;
       if (!bounds(entry, &rect)) continue;
       CGRect overlap = CGRectIntersection(own, rect);
-      if (!CGRectIsEmpty(overlap)) napi_set_element(env, result, index++, jsRect(env, overlap));
+      if (CGRectIsEmpty(overlap)) continue;
+      // Use the owner key only in-process, never return it.
+      const auto owner = [entry[(__bridge NSString *)kCGWindowOwnerPID] intValue];
+      const bool peer = [ownOccluders containsObject:entry[(__bridge NSString *)kCGWindowNumber]];
+      if (debug) {
+        NSRunningApplication *application = [NSRunningApplication runningApplicationWithProcessIdentifier:owner];
+        std::fprintf(stderr, "Quartz candidate rect=[%.0f,%.0f,%.0f,%.0f] alpha=%.2f layer=%ld sharing=%ld self=%d peer=%d policy=%ld menu=%d\\n",
+          CGRectGetMinX(rect), CGRectGetMinY(rect), CGRectGetMaxX(rect), CGRectGetMaxY(rect),
+          alpha.doubleValue, static_cast<long>(layer.integerValue),
+          static_cast<long>([entry[(__bridge NSString *)kCGWindowSharingState] integerValue]),
+          owner == pid, peer, application ? static_cast<long>(application.activationPolicy) : -1L, static_cast<int>(menuLevel));
+      }
+      // Exclude system overlays above normal app windows.
+      if (!alpha || alpha.doubleValue < 1 || !layer || layer.integerValue < 0 || layer.integerValue >= menuLevel) continue;
+      if (owner == pid && !peer) continue;
+      napi_set_element(env, result, index++, jsRect(env, overlap));
     }
     return result;
   }
