@@ -151,9 +151,28 @@ async function run() {
   const leftLoads = loads.left
   try {
     await overlay.loadURL('data:text/html,<body style="background:%23303030">Occluder</body>')
+    overlay.setAlwaysOnTop(true, 'modal-panel')
     overlay.show()
     overlay.focus()
-    console.log('Native occluder', overlay.getBounds(), 'guest clips', a, b)
+    overlay.moveTop()
+    const nativeCover = () => native.scan(deck.getNativeWindowHandle(), [overlay.getNativeWindowHandle()])
+    await until(
+      () =>
+        nativeCover()
+          ?.slice(1)
+          .some(
+            ([x, y, right, bottom]) =>
+              x <= content.x + a.x &&
+              y <= content.y + a.y &&
+              right >= content.x + a.x + a.width &&
+              bottom >= content.y + a.y + a.height,
+          ),
+      'The native foreground rectangle did not fully cover the left clip',
+    ).catch((error) => {
+      console.error('Opening cover', { cover: overlay.getBounds(), a, b, content, scan: nativeCover() })
+      throw error
+    })
+    console.log('Native occluder', overlay.getBounds(), 'guest clips', a, b, 'snapshot', nativeCover())
     await until(() => config.left.at(-1)?.visible === false, 'Quartz did not report the left tile covered')
     const hiddenAt = config.left.at(-1).at
     assert.notEqual(config.right.at(-1)?.visible, false, 'The exposed right tile stopped')

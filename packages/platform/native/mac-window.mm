@@ -74,7 +74,10 @@ static napi_value scan(napi_env env, napi_callback_info info) {
       napi_value arg;
       if (napi_get_element(env, args[1], i, &arg) != napi_ok) continue;
       NSWindow *window = windowFromHandle(env, arg);
-      if (window != ownWindow && window.isOpaque && window.windowNumber > 0)
+      // AppKit can report isOpaque=false for a normal Electron window even
+      // with a solid background (e.g. its shaped frame). Apply Quartz's
+      // whole-window alpha check below, just as for other applications.
+      if (window != ownWindow && window.windowNumber > 0)
         [ownOccluders addObject:@(window.windowNumber)];
     }
     // Dock/Spaces retain full-screen helper surfaces that are not opaque
