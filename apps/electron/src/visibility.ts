@@ -4,6 +4,7 @@ import { tileVisible, rectOf } from '@timelinedeck/core/geometry'
 import { watchDisplay } from '@timelinedeck/platform/display'
 import { isWindows } from '@timelinedeck/platform/native'
 import { nativeResources } from './environment'
+import { macExposed } from '@timelinedeck/platform/mac-window'
 
 // Keep independent causes: restoring the window cannot undo a screen lock or a sleeping display.
 export function watchVisibility(
@@ -35,7 +36,11 @@ export function watchVisibility(
     check()
     set('hidden', false)
   })
-  if (!test) {
+  const mac = process.platform === 'darwin' ? nativeResources.loadMacWindow() : undefined
+  // The rest of the test suite uses hidden/emulated windows. Opt in only from
+  // the native test, which uses real front-to-back NSWindow geometry.
+  const observe = !test || (!!mac && process.argv.includes('--test-native-visibility'))
+  if (observe) {
     set('hidden', !win.isVisible())
     set('minimized', win.isMinimized())
     set('lock', powerMonitor.getSystemIdleState(1) === 'locked')
@@ -49,11 +54,18 @@ export function watchVisibility(
     win.once('closed', display.subscribe())
   }
   function check() {
-    if (test || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
+    if (!observe || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
     const displays = screen.getAllDisplays()
     const { content, scale, remaining } = display?.scan(
       displays.map(({ bounds }) => rectOf(screen.dipToScreenRect(null, bounds))),
-    ) ?? { content: win.getContentBounds(), scale: 1, remaining: displays.map(({ bounds }) => rectOf(bounds)) }
+    ) ?? {
+      content: win.getContentBounds(),
+      scale: 1, // Cocoa and Electron both report points, including on Retina.
+      remaining: macExposed(
+        mac?.scan(win.getNativeWindowHandle()),
+        displays.map(({ bounds }) => rectOf(bounds)),
+      ),
+    }
     exposed = (box) => tileVisible(box, content, scale, remaining)
     const [width, height] = win.getContentSize()
     set('covered', !exposed({ x: 0, y: 0, width, height }))

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
 import { id, initialState, register } from '@timelinedeck/core/model'
 import {
   importPreviousSettings,
   prepareStorage,
+  storageInstallRoot,
   readSettings,
   writeSettings,
 } from '@timelinedeck/platform/storage'
@@ -280,5 +282,39 @@ test('per-deck sidebar and on-top options become app-wide, keeping what the acti
   } finally {
     fs.unlinkSync(file)
     fs.rmdirSync(dir)
+  }
+})
+
+test('packaged macOS refuses every bundle directory, aliases and new descendants', () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-storage-'))
+  try {
+    const bundle = path.join(parent, 'TimelineDeck.app')
+    const bin = path.join(bundle, 'Contents', 'MacOS')
+    const resources = path.join(bundle, 'Contents', 'Resources')
+    const alternate = path.join(parent, 'alias')
+    const external = path.join(parent, 'external')
+    fs.mkdirSync(bin, { recursive: true })
+    fs.mkdirSync(resources)
+    const installDir = storageInstallRoot(path.join(bin, 'TimelineDeck'), 'darwin')
+    assert.equal(installDir, bundle)
+    const verify = (profile, session = external) => prepareStorage({ profile, session }, installDir, 'darwin')
+    for (const inside of [
+      bundle,
+      path.join(bundle, 'data'),
+      path.join(resources, 'new', 'data'),
+      path.join(parent, 'tImElInEdEcK.ApP', 'data'),
+    ]) {
+      assert.throws(() => verify(inside), /outside the installation/)
+      assert.throws(() => verify(external, inside), /outside the installation/)
+    }
+    if (process.platform !== 'win32') {
+      fs.symlinkSync(resources, alternate, 'dir')
+      assert.throws(() => verify(path.join(alternate, 'new', 'data')), /outside the installation/)
+    }
+    assert.equal(fs.existsSync(external), false)
+    assert.deepEqual(fs.readdirSync(resources), [])
+    assert.deepEqual(verify(external), { profile: external, session: external })
+  } finally {
+    fs.rmSync(parent, { recursive: true, force: true })
   }
 })

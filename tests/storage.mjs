@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { paintHiddenWindow, panelClick, panelWindow } from './windows.mjs'
 import path from 'node:path'
-import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, readdir, lstat } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
 import { initialState } from '@timelinedeck/core/model'
 
@@ -54,10 +54,42 @@ async function run(setup, test) {
   }
 }
 
+if (installation) {
+  const bundle = path.resolve(executablePath, '../../..')
+  const rootData = path.join(bundle, 'data')
+  const resourceData = path.join(bundle, 'Contents', 'Resources', 'data')
+  const invalidSaved = JSON.stringify({ ...imported, storage: { profile: rootData, session: resourceData } })
+  await writeFile(file, invalidSaved)
+  await run(false, async ({ app, page }) => {
+    await page.waitForSelector('.setup-window')
+    assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), config)
+    assert.equal(await readFile(file, 'utf8'), invalidSaved)
+    await assert.rejects(lstat(rootData), { code: 'ENOENT' })
+    await assert.rejects(lstat(resourceData), { code: 'ENOENT' })
+  })
+  await writeFile(file, original)
+}
+
 await run(true, async ({ app, page, click, snapshot }) => {
   await page.waitForSelector('.setup-window')
   assert.equal(await page.locator('#profile').inputValue(), config)
   assert.equal(await page.locator('#session').inputValue(), config)
+  if (installation) {
+    const bundle = path.resolve(executablePath, '../../..')
+    for (const [profileInput, sessionInput] of [
+      [path.join(bundle, 'data'), sessionDir],
+      [profile, path.join(bundle, 'Contents', 'Resources', 'data')],
+    ]) {
+      const result = await page.evaluate((paths) => window.deck.applyStorage(paths).catch(() => false), {
+        profile: profileInput,
+        session: sessionInput,
+      })
+      assert.equal(result, false)
+      assert.equal(await readFile(file, 'utf8'), original)
+    }
+    await assert.rejects(lstat(profile), { code: 'ENOENT' })
+    await assert.rejects(lstat(sessionDir), { code: 'ENOENT' })
+  }
   await page.locator('#profile').fill('relative')
   await click('保存して完了')
   await page.getByRole('alert').waitFor()

@@ -1,0 +1,167 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { setTimeout: wait } = require('node:timers/promises')
+const { app, BrowserWindow, screen, session, webContents } = require('electron')
+const { initialState, register, makeColumn, defaults, id, queryUrl } = require('@timelinedeck/core/model')
+
+// No Playwright focus emulation: measure the page lifecycle in real guest renderers.
+const dir = fs.mkdtempSync(path.resolve('.test-mac-occlusion-'))
+const profile = { id: id(), handle: 'occlusion', name: 'Test', badge: 'T', color: '#3388cc' }
+const state = register(initialState(), profile)
+const sides = ['left', 'right']
+const columns = sides.map((side) =>
+  makeColumn(profile, 'url', { ...defaults, width: 290, refreshSeconds: 5 }, queryUrl(side, true)),
+)
+state.decks[0].columns = columns
+state.prefs.idleMinutes = 0
+fs.writeFileSync(path.join(dir, 'deck.json'), JSON.stringify(state))
+app.setPath('userData', dir)
+app.getAppPath = () => process.cwd()
+const requests = { left: 0, right: 0 }
+const loads = { left: 0, right: 0 }
+app.whenReady().then(() => {
+  session.fromPartition('persist:deck-' + profile.id).protocol.handle('https', (request) => {
+    const url = new URL(request.url)
+    if (url.hostname !== 'x.com') return new Response('', { status: 403 })
+    const side = url.searchParams.get('q')
+    if (!sides.includes(side)) return new Response('', { status: 404 })
+    if (url.pathname === '/fixture/refresh') {
+      requests[side]++
+      return new Response('refreshed')
+    }
+    loads[side]++
+    return new Response(
+      '<!doctype html><main data-testid="primaryColumn" style="height:3000px">' +
+        '<article data-testid="tweet"><a href="/fixture/status/123"><time>Starting post</time></a></article></main>',
+      { headers: { 'Content-Type': 'text/html' } },
+    )
+  })
+})
+require('../dist/main.cjs')
+
+const offer = (guest) =>
+  guest.executeJavaScript(
+    '(() => {' +
+      "const button = document.querySelector('main').appendChild(document.createElement('button'));" +
+      "button.textContent = 'Show new posts';" +
+      "button.onclick = () => { button.remove(); fetch('/fixture/refresh' + location.search) };" +
+      '})()',
+  )
+
+async function run() {
+  const { until } = await import('./windows.mjs')
+  const deckFor = () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html'))
+  await until(deckFor, 'No test deck')
+  const deck = deckFor()
+  const { workArea: area } = screen.getPrimaryDisplay()
+  deck.unmaximize()
+  deck.setBounds({
+    x: area.x + 40,
+    y: area.y + 45,
+    width: Math.min(790, area.width - 80),
+    height: Math.min(560, area.height - 90),
+  })
+  deck.show()
+  deck.focus()
+
+  const guest = (i) => webContents.getAllWebContents().find((w) => w.getURL() === columns[i].url && !w.isLoading())
+  await until(() => guest(0) && guest(1), 'Guests did not load')
+  const [left, right] = [guest(0), guest(1)]
+  const events = []
+  const config = { left: [], right: [] }
+  for (const [i, wc] of [left, right].entries()) {
+    // Observe, never replace, the actual config sent to the guests.
+    const send = wc.send.bind(wc)
+    wc.send = (channel, ...args) => {
+      if (channel === 'config') config[sides[i]].push({ visible: args[0].visible, at: performance.now() })
+      send(channel, ...args)
+    }
+    wc.on('console-message', ({ message }) => {
+      if (message === 'freeze' || message === 'resume')
+        events.push({ side: sides[i], type: message, at: performance.now() })
+    })
+    await wc.executeJavaScript(
+      'for (const type of ["freeze", "resume"]) document.addEventListener(type, () => console.log(type))',
+    )
+  }
+  const clip = (wc) => deck.contentView.children.find((host) => host.children.some((v) => v.webContents === wc))
+  await until(() => [left, right].every((wc) => clip(wc)?.getVisible()), 'Guests did not become visible')
+  // Establish that both fixtures can be updated automatically when unobscured.
+  await offer(left)
+  await offer(right)
+  await until(() => requests.left >= 1 && requests.right >= 1, 'Visible guests did not request new posts', 16000)
+  assert.deepEqual(events, [], 'An unobscured guest froze')
+  await left.executeJavaScript('window.retainedAcrossCover = "same page"')
+
+  const content = deck.getContentBounds()
+  const a = clip(left).getBounds()
+  const b = clip(right).getBounds()
+  assert.ok(a.x < b.x && a.x + a.width <= b.x + 2, 'Expected side-by-side tile clips')
+  const overlay = new BrowserWindow({
+    x: content.x + a.x - 10,
+    y: content.y + a.y - 10,
+    width: a.width + 20,
+    height: a.height + 20,
+    show: false,
+    frame: false,
+    alwaysOnTop: true,
+    backgroundColor: '#303030',
+  })
+  const before = { ...requests }
+  const leftLoads = loads.left
+  try {
+    overlay.show()
+    overlay.focus()
+    await until(() => config.left.at(-1)?.visible === false, 'Quartz did not report the left tile covered')
+    const hiddenAt = config.left.at(-1).at
+    assert.notEqual(config.right.at(-1)?.visible, false, 'The exposed right tile stopped')
+    await offer(left)
+    await offer(right)
+    await wait(1200)
+    assert.deepEqual(events, [], 'The covered left tile froze before the grace period')
+    await until(
+      () => events.some((e) => e.side === 'left' && e.type === 'freeze'),
+      'Covered left tile did not freeze',
+    )
+    assert.ok(events.find((e) => e.side === 'left').at - hiddenAt >= 2850, 'Left tile froze before three seconds')
+    await until(() => requests.right > before.right, 'Exposed right tile did not continue fetching', 16000)
+    assert.equal(requests.left, before.left, 'Covered left tile still fetched')
+    assert.equal(loads.left, leftLoads, 'Covered left tile navigated')
+    assert.deepEqual(
+      events.map(({ side, type }) => [side, type]),
+      [['left', 'freeze']],
+    )
+
+    // Keep part of the cover over the left tile, exposing only a strip.
+    // The native renderer must wake without replacing/reloading its document.
+    overlay.setPosition(content.x + a.x + 55, overlay.getBounds().y)
+    await until(() => config.left.at(-1)?.visible === true, 'Left tile did not see the exposed strip')
+    await until(() => events.some((e) => e.side === 'left' && e.type === 'resume'), 'Left tile did not resume')
+    assert.equal(await left.executeJavaScript('window.retainedAcrossCover'), 'same page')
+    await until(() => requests.left > before.left, 'Uncovered left tile did not resume fetching', 16000)
+    assert.equal(loads.left, leftLoads, 'Exposing the left tile reloaded its document')
+    assert.deepEqual(
+      events.map(({ side, type }) => [side, type]),
+      [
+        ['left', 'freeze'],
+        ['left', 'resume'],
+      ],
+    )
+    console.log(
+      'Quartz foreground NSWindow: left fetch stopped, froze after 3s and resumed without navigation; right kept fetching',
+    )
+  } finally {
+    overlay.destroy()
+  }
+}
+
+setTimeout(() => app.exit(2), 70000)
+app
+  .whenReady()
+  .then(run)
+  .then(() => app.exit(0))
+  .catch((error) => {
+    console.error(error, { requests, loads })
+    app.exit(1)
+  })

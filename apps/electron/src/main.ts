@@ -20,6 +20,7 @@ import {
   importPreviousSettings,
   readSettings,
   prepareStorage,
+  storageInstallRoot,
   writeSettings,
 } from '@timelinedeck/platform/storage'
 import { isSystemIdle } from './views'
@@ -38,7 +39,7 @@ const file = path.join(configDir, 'deck.json')
 let storage: StoragePaths = { profile: configDir, session: configDir }
 let hasStorage = false
 const installer = process.argv.includes('--setup-storage')
-const installDir = app.isPackaged ? path.dirname(process.execPath) : __dirname
+const installDir = app.isPackaged ? storageInstallRoot(process.execPath) : __dirname
 let storageError = false
 let closing = false
 // A user can close the last window while a cancelled login is still clearing Chromium storage.
@@ -431,6 +432,11 @@ if (!app.requestSingleInstanceLock()) {
     }
   }
   app.on('second-instance', () => desktop?.activate())
+  if (process.platform === 'darwin') {
+    app.on('activate', (_event, hasVisibleWindows) => {
+      if (!hasVisibleWindows) desktop?.activate()
+    })
+  }
   app
     .whenReady()
     .then(launch)

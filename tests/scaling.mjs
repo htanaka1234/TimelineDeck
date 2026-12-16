@@ -67,8 +67,8 @@ try {
       await app.evaluate((_, target) => {
         const win = globalThis.testDeck
         win.setBounds(target)
-        // Programmatic placement need not synthesize AppKit's end-of-drag event.
-        win.emit('moved')
+        // Programmatic placement need not send AppKit's move notification.
+        win.emit('move')
       }, target)
       await until(async () => {
         const { actual, area } = await geometry()

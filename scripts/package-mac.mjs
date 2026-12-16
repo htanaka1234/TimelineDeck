@@ -1,6 +1,7 @@
 import { packager } from '@electron/packager'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { buildMacWindow } from './mac-window.mjs'
 
 const { name, productName, version, description, license } = JSON.parse(await readFile('package.json', 'utf8'))
 const {
@@ -53,6 +54,7 @@ const dirs = await packager({
         },
       }
     : {}),
+  extraResource: [buildMacWindow(arch)],
   platform: 'darwin',
   arch,
   icon: 'dist/app.icns',

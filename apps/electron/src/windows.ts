@@ -10,6 +10,7 @@ import {
   windowMetrics,
 } from '@timelinedeck/platform/window'
 import { nativeResources } from './environment'
+import { workAreaFit } from '@timelinedeck/platform/mac-window'
 import {
   fitWindow,
   minimumDeckHeight,
@@ -76,7 +77,10 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
     ? windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
     : undefined
   const [initialWidth, initialHeight] = win.getMinimumSize()
-  let fit: NodeJS.Timeout | undefined
+  const { schedule, stop } = workAreaFit(
+    adjust,
+    process.platform === 'darwin' ? nativeResources.loadMacWindow().primaryButtonDown : undefined,
+  )
 
   function adjust() {
     if (win.isDestroyed() || moving.has(win) || win.isMinimized()) return
@@ -106,11 +110,6 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
     metrics.move(exact, () => win.setBounds(fixed))
   }
 
-  function schedule() {
-    clearTimeout(fit)
-    // Windows may commit a snap after WM_EXITSIZEMOVE.
-    fit = setTimeout(adjust, 100)
-  }
   function displayChanged(_event: Electron.Event, _display: Electron.Display, changes: string[]) {
     if (changes.some((key) => key === 'workArea' || key === 'bounds' || key === 'scaleFactor')) schedule()
   }
@@ -121,8 +120,7 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
       schedule()
     })
   } else {
-    // AppKit's completed interactions, not intermediate drag coordinates.
-    win.on('moved', schedule).on('resized', schedule).on('leave-full-screen', schedule)
+    win.on('move', schedule).on('resize', schedule).on('leave-full-screen', schedule)
   }
   function restored() {
     if (win.isVisible()) schedule()
@@ -130,7 +128,7 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
   win.on('unmaximize', restored).on('restore', restored)
   screen.on('display-metrics-changed', displayChanged).on('display-removed', schedule)
   win.once('closed', () => {
-    clearTimeout(fit)
+    stop()
     screen.off('display-metrics-changed', displayChanged).off('display-removed', schedule)
   })
   return metrics
