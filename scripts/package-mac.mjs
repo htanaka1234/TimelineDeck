@@ -40,7 +40,19 @@ const dirs = await packager({
   buildVersion: core,
   beforeAsar: [({ buildPath }) => copyFile('dist/package.json', path.join(buildPath, 'package.json'))],
   // Only the native preview build is ad-hoc signed; no distribution identity.
-  ...(process.platform === 'darwin' ? { osxSign: { identity: '-', continueOnError: false } } : {}),
+  ...(process.platform === 'darwin'
+    ? {
+        osxSign: {
+          identity: '-',
+          identityValidation: false,
+          timestamp: 'none',
+          hardenedRuntime: false,
+          preAutoEntitlements: false,
+          preEmbedProvisioningProfile: false,
+          continueOnError: false,
+        },
+      }
+    : {}),
   platform: 'darwin',
   arch,
   icon: 'dist/app.icns',
