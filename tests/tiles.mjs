@@ -20,6 +20,7 @@ const app = await _electron.launch({
 try {
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
+  await page.waitForSelector('.app')
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir)
   const resize = (h) => app.evaluate((_, h) => globalThis.testDeck.setContentSize(1390, h), h)
   await resize(840)

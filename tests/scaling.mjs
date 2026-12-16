@@ -279,9 +279,20 @@ try {
     await checkEdges(Number.isInteger(scale) ? 1 : 2)
     // Exercise the same fractional CSS-pixel path in addition to native scale.
     // Renderer zoom is not a claim about the Mac's physical monitor DPI.
-    await app.evaluate(() => {
+    await app.evaluate(({ screen }) => {
       const win = globalThis.testDeck
-      win.setContentSize(1200, 720)
+      const bounds = win.getBounds()
+      const { workArea } = screen.getDisplayMatching(bounds)
+      const [width, height] = win.getContentSize()
+      // The native work-area test above deliberately oversizes the window.
+      // This zoom test instead starts settled inside the display, including
+      // the frame. Otherwise the async fit can change its baseline widths.
+      win.setBounds({
+        x: workArea.x + 4,
+        y: workArea.y + 4,
+        width: Math.min(1200 + bounds.width - width, workArea.width - 8),
+        height: Math.min(720 + bounds.height - height, workArea.height - 8),
+      })
       win.webContents.setZoomFactor(1.25)
     })
     await page.waitForFunction((before) => Math.abs(window.devicePixelRatio - before * 1.25) < 0.001, scale)
