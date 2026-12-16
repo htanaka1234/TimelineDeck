@@ -63,7 +63,10 @@ try {
       const handle = 'demo_' + ++i
       ses.protocol.handle('https', async (req) => {
         const url = new URL(req.url)
-        if (url.href === 'https://pbs.twimg.com/profile_images/1/avatar.png')
+        if (
+          url.href === 'https://pbs.twimg.com/profile_images/1/avatar.png' ||
+          url.href === 'https://pbs.twimg.com/ext_tw_video_thumb/9900/preview.jpg'
+        )
           return new Response(
             Buffer.from(
               'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
@@ -710,7 +713,11 @@ try {
   const indented = [48, 252, -19, 48, 48, 48, 48, 48]
   const wide = [0, 300, 5, 0, 0, 0, 0, 0]
   const half = [24, 276, 5, 24, 24, 24, 24, 24]
-  const threadRows = [[...half, 12], [...half, 12, 12], [...wide, 12]]
+  const threadRows = [
+    [...half, 12],
+    [...half, 12, 12],
+    [...wide, 12],
+  ]
   const checkLayout = (expected) =>
     until(
       async () => JSON.stringify(await guest('home', measurements)) === JSON.stringify(expected),

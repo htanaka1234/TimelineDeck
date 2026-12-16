@@ -101,7 +101,18 @@ async function another(page, deck, opened = false) {
 }
 // Playwright page.close() destroys the WebContents directly, skipping the
 // BrowserWindow close event where the app saves the last normal bounds.
-const closeBy = (w, label) => Promise.all([w.waitForEvent('close'), button(w, label).click()])
+const closeBy = (w, label) =>
+  Promise.all([
+    w.waitForEvent('close'),
+    button(w, label)
+      .click()
+      .catch((error) => {
+        // As in closePanel, only the intended window closing during the click
+        // can win the race with Playwright's click acknowledgement.
+        if (!w.isClosed() || !error.message.includes('Target page, context or browser has been closed'))
+          throw error
+      }),
+  ])
 const minimize = (w) => closeBy(w, 'このデッキを最小化')
 const all = (w) => closeBy(w, 'すべてのデッキを閉じる')
 const closePanel = (w) => closeBy(w, '閉じる')

@@ -49,25 +49,41 @@ try {
       await page.waitForSelector('.app:not(.maximized)')
       assert.deepEqual(await bounds(), target)
     }
-    const { x, y, height } = display.area
-    for (const [offset, h, wantedY, wantedH] of [
-      [-25, 421, y, 421],
-      [height - 421 + 25, 421, y + height - 421, 421],
-      [-15, height + 50, y, height],
-    ]) {
-      await app.evaluate(
-        (_, rect) => {
-          const win = globalThis.testDeck
-          win.setBounds(rect)
-          // Programmatic placement need not synthesize AppKit's end-of-drag event.
-          win.emit('moved')
-        },
-        { x: x + 45, y: y + offset, width: 709, height: h },
-      )
+    // The Dock may change size when the app joins it. Test the actual work
+    // area at the end of each drag, not a stale rectangle from app startup.
+    const geometry = () =>
+      app.evaluate(({ screen }) => {
+        const actual = globalThis.testDeck.getBounds()
+        return { actual, area: screen.getDisplayMatching(actual).workArea }
+      })
+    for (const edge of ['top', 'bottom', 'oversize']) {
+      const { area } = await geometry()
+      const target = {
+        x: area.x + 45,
+        y: edge === 'bottom' ? area.y + area.height - 421 + 25 : area.y - 25,
+        width: 709,
+        height: edge === 'oversize' ? area.height + 50 : 421,
+      }
+      await app.evaluate((_, target) => {
+        const win = globalThis.testDeck
+        win.setBounds(target)
+        // Programmatic placement need not synthesize AppKit's end-of-drag event.
+        win.emit('moved')
+      }, target)
       await until(async () => {
-        const actual = await bounds()
-        return actual.x === x + 45 && actual.y === wantedY && actual.width === 709 && actual.height === wantedH
-      }, 'Deck did not fit the macOS work area')
+        const { actual, area } = await geometry()
+        const expectedY = edge === 'bottom' ? area.y + area.height - 421 : area.y
+        const expectedHeight = edge === 'oversize' ? area.height : 421
+        return (
+          actual.x === target.x &&
+          actual.y === expectedY &&
+          actual.width === target.width &&
+          actual.height === expectedHeight
+        )
+      }, 'Deck did not fit the macOS work area: ' + edge).catch(async (error) => {
+        console.error('Work-area diagnostics', { edge, target, ...(await geometry()) })
+        throw error
+      })
     }
     console.log('Native moves, work-area corrections and restores passed at macOS display scale', display.scale)
   } else {
