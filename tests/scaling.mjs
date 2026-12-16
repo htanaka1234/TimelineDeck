@@ -32,7 +32,7 @@ try {
       const display = screen.getDisplayMatching(win.getBounds())
       win.unmaximize()
       win.setBounds({ x: display.workArea.x + 35, y: display.workArea.y + 31, width: 709, height: 421 })
-      win.showInactive()
+      win.show()
       return { scale: display.scaleFactor, area: display.workArea }
     })
     await page.waitForSelector('.app:not(.maximized)')
@@ -49,7 +49,27 @@ try {
       await page.waitForSelector('.app:not(.maximized)')
       assert.deepEqual(await bounds(), target)
     }
-    console.log('Native macOS moves and restores preserved the window at display scale', display.scale)
+    const { x, y, height } = display.area
+    for (const [offset, h, wantedY, wantedH] of [
+      [-25, 421, y, 421],
+      [height - 421 + 25, 421, y + height - 421, 421],
+      [-15, height + 50, y, height],
+    ]) {
+      await app.evaluate(
+        (_, rect) => {
+          const win = globalThis.testDeck
+          win.setBounds(rect)
+          // Programmatic placement need not synthesize AppKit's end-of-drag event.
+          win.emit('moved')
+        },
+        { x: x + 45, y: y + offset, width: 709, height: h },
+      )
+      await until(async () => {
+        const actual = await bounds()
+        return actual.x === x + 45 && actual.y === wantedY && actual.width === 709 && actual.height === wantedH
+      }, 'Deck did not fit the macOS work area')
+    }
+    console.log('Native moves, work-area corrections and restores passed at macOS display scale', display.scale)
   } else {
     assert.equal(await page.evaluate(() => window.devicePixelRatio), 1.25)
 
@@ -76,7 +96,9 @@ try {
     await page.waitForSelector('.app:not(.maximized)')
     const original = size()
     const zoomed = user.func('int IsZoomed(void *hwnd)')
-    const setPos = user.func('int SetWindowPos(void *hwnd, void *after, int x, int y, int w, int h, uint32_t flags)')
+    const setPos = user.func(
+      'int SetWindowPos(void *hwnd, void *after, int x, int y, int w, int h, uint32_t flags)',
+    )
     const send = user.func('intptr_t SendMessageW(void *hwnd, uint32_t msg, uintptr_t w, intptr_t l)')
     const monitor = user.func('void *MonitorFromWindow(void *hwnd, uint32_t flags)')(hwnd, 2)
     const info = Buffer.alloc(40)
@@ -134,7 +156,13 @@ try {
           headers: { 'content-type': 'text/html' },
         }),
     )
-    globalThis.testDeck.setBounds({ x: 10, y: 10, width: 956, height: 580 })
+    const win = globalThis.testDeck
+    if (process.platform === 'darwin') {
+      if (win.isMaximized()) win.unmaximize()
+      win.setPosition(10, 60)
+      win.setContentSize(956, 580)
+      win.focus()
+    } else win.setBounds({ x: 10, y: 10, width: 956, height: 580 })
   }, account.id)
   assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
   await page.reload()
@@ -152,23 +180,70 @@ try {
           return [view.width, -view.x, available - host.width]
         }),
     )
-  await until(async () => (await widths()).length === 3, 'Missing native columns')
-  const initial = (await widths()).map(([width]) => width)
-  for (const index of [1, 0, 2, 1]) {
-    await page.keyboard.press('Control+' + (index + 1))
-    await until(async () => {
-      const views = await widths()
-      // Test both internal boundaries and the window's right edge.
-      return (
-        views.length === 3 &&
-        views.every(
-          ([width, left, right], i) =>
-            width === initial[i] && (i === index ? left >= 2 && right >= 2 : !left && !right),
+  const checkEdges = async (minimum) => {
+    await until(async () => (await widths()).length === 3, 'Missing native columns')
+    const initial = (await widths()).map(([width]) => width)
+    for (const index of [1, 0, 2, 1]) {
+      await page.keyboard.press('Control+' + (index + 1))
+      await until(async () => {
+        const views = await widths()
+        // Test both internal boundaries and the window's right edge.
+        return (
+          views.length === 3 &&
+          views.every(
+            ([width, left, right], i) =>
+              width === initial[i] && (i === index ? left >= minimum && right >= minimum : !left && !right),
+          )
         )
-      )
-    }, 'Native pages covered the active outline or changed width')
+      }, 'Native pages covered the active outline or changed width').catch(async (error) => {
+        console.error('Edge diagnostics', { index, minimum, initial, actual: await widths() })
+        throw error
+      })
+    }
+    console.log('Both edges of the active column stayed exposed without resizing pages')
   }
-  console.log('Both edges of the active column stayed exposed without resizing pages')
+  const scale = await page.evaluate(() => window.devicePixelRatio)
+  await page.waitForSelector('.surface:not([data-guarded])')
+  await checkEdges(Number.isInteger(scale) ? 1 : 2)
+  if (process.platform === 'darwin') {
+    // Use a second real, test-owned AppKit window. A background deck must
+    // suppress its active outline and tile numbers, then recover on focus.
+    await page.keyboard.down('Control')
+    await page.locator('.tile-number').first().waitFor()
+    try {
+      await app.evaluate(({ BrowserWindow }) => {
+        const peer = new BrowserWindow({ width: 300, height: 220, show: false })
+        globalThis.focusPeer = peer
+        peer.show()
+        peer.focus()
+      })
+      await page.waitForSelector('.surface[data-guarded]')
+      await page.locator('.tile-number').first().waitFor({ state: 'detached' })
+      await until(async () => {
+        const views = await widths()
+        return views.length === 3 && views.every(([, left, right]) => !left && !right)
+      }, 'Background deck still outlined a tile')
+    } finally {
+      await app.evaluate(() => {
+        globalThis.focusPeer?.destroy()
+        globalThis.testDeck.focus()
+      })
+      await page.keyboard.up('Control')
+    }
+    await page.waitForSelector('.surface:not([data-guarded])')
+    await checkEdges(Number.isInteger(scale) ? 1 : 2)
+    // Exercise the same fractional CSS-pixel path in addition to native scale.
+    // Renderer zoom is not a claim about the Mac's physical monitor DPI.
+    await app.evaluate(() => {
+      const win = globalThis.testDeck
+      win.setContentSize(1200, 720)
+      win.webContents.setZoomFactor(1.25)
+    })
+    await page.waitForFunction((before) => Math.abs(window.devicePixelRatio - before * 1.25) < 0.001, scale)
+    await page.waitForSelector('.surface[data-fractional-scale]:not([data-guarded])')
+    await checkEdges(2)
+    console.log('Fractional active edges passed at 125% renderer zoom')
+  }
 } finally {
   await app.close()
 }

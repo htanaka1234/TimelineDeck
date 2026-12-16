@@ -1407,6 +1407,9 @@ export function startGuest(bridge: GuestHost) {
     if (c.expanded && !wasExpanded && !position)
       position = clicked && Date.now() - clicked.time < 2000 ? clicked : readingPosition()
     config = c
+    // The guest's next timer can be throttled past the freeze deadline once
+    // it goes off-screen. Report even a newly inserted, unfocused draft now.
+    if (c.mode === 'column' && !c.staging && !c.visible && document.body) changed('editing', drafting() ?? '')
     applyDisplay()
     alignNotifications()
     if (wasExpanded && !c.expanded) {

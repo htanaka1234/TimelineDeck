@@ -570,7 +570,9 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const clickTray = (label) =>
       app.evaluate((_, label) => {
         if (process.platform === 'win32') globalThis.deckTray.emit('right-click')
-        if (!label) globalThis.deckTray.emit('double-click')
+        // macOS opens an installed menu on mouse-down instead of emitting a double click.
+        if (!label && process.platform === 'darwin') globalThis.trayMenu.items[0].click()
+        else if (!label) globalThis.deckTray.emit('double-click')
         else globalThis.trayMenu.items.find((i) => i.label === label).click()
       }, label)
     const select = async (w, d) => {
@@ -633,10 +635,10 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const workSize = { ...compact, x: 50, y: top + 28, width: 640, height: 590 }
     await setBounds(app, page, workSize)
     await select(page, a)
-    assert.deepEqual(await position(app, page), { ...compact, x: 50, y: 28 })
+    assert.deepEqual(await position(app, page), { ...compact, x: workSize.x, y: workSize.y })
     await setBounds(app, page, compact)
     await select(page, b)
-    assert.deepEqual(await position(app, page), { ...workSize, x: 35, y: 20 })
+    assert.deepEqual(await position(app, page), { ...workSize, x: compact.x, y: compact.y })
     await button(page, '最大化').click()
     await page.waitForSelector('.app.maximized')
     await select(page, a)
@@ -646,7 +648,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await page.waitForSelector('.app.maximized')
     await button(page, '元に戻す').click()
     await page.waitForSelector('.app:not(.maximized)')
-    assert.deepEqual(await position(app, page), { ...workSize, x: 35, y: 20 })
+    assert.deepEqual(await position(app, page), { ...workSize, x: compact.x, y: compact.y })
     console.log('Deck switching kept the current position and restored each size, minimum and maximized state')
     await clickTray(a.title)
     const daily = await deckPage(app, a)

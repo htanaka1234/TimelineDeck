@@ -37,12 +37,29 @@ ARM64 版は `npm run package -- arm64` で作成します。配布時にはル�
 
 ### macOS プレビュー
 
-Node.js 24 を用意し、対象の Mac で `npm ci`、`npm run package:mac`、
-`npm run test:mac` を実行します。成果物は
-`out/TimelineDeck-darwin-arm64/TimelineDeck.app` または
-`out/TimelineDeck-darwin-x64/TimelineDeck.app` です。
-[macOS CI](../.github/workflows/macos.yml) は Apple Silicon と Intel それぞれで
-ZIP を展開し直し、架空データでパッケージの起動とデッキ表示を確認します。
+Apple Silicon または Intel の対象 Mac で、Node.js 24 を使い以下を順に実行します。
 
-プレビューは配布用の Developer ID 署名・公証、実際の X ログイン、
-Windows 固有機能との同等性を保証しません。Windows 版のインストーラーと更新手順は変更しません。
+```sh
+npm ci
+npm test
+npm run package:mac
+npm run test:mac
+```
+
+`npm run test:mac` は ZIP の作成・再展開、起動確認、ネイティブの休止と復帰、一時フォルダーへのインストール・差し替え、パッケージ版の画面テストを順番に実行します。起動確認だけなら `npm run test:mac:smoke` です。実際の X へのログインは要りません。実行中はテスト用ウィンドウが表示されることがあります。
+
+[macOS CI](../.github/workflows/macos.yml) は `macos-15`（arm64）と `macos-15-intel`（x64）で各 CPU 用の ZIP を検証し、全ステップが成功したジョブだけが `TimelineDeck-macos-<arch>-preview` を 7 日間保存します。配布用 Developer ID 署名や公証は行いません。
+
+| Windows との対応 | Mac での検証と範囲 |
+| --- | --- |
+| `npm test`・`test:freeze` | 共通の単体テスト、フォーカスを模擬しない Electron での動画再生中・下書き中の休止条件と復帰。Windows のブラウザー登録は Mac では対象外。 |
+| `installer.ps1`・`portable.mjs` | ZIP の SHA-256、全ファイル・実行権限・リンク、アーキテクチャ、Info.plist、アドホック署名、展開後の起動。日本語と空白を含む一時パスで同一ビルドを差し替え、`storage.mjs` で設定・バックアップ・Cookie の保持と復元を確認。異なるバージョン間の更新、Inno Setup、レジストリやショートカットを検証したことにはなりません。 |
+| `desktop`・`multiwindow`・`tiles` | DECK-01/03/06、TILE-01/03/05 など。macOS の赤・黄・緑ボタンとは別にアプリの操作バーで個別退避と一括閉じを行い、メニューバーの復元コマンドを使います。OS のマウス入力ではなく実際の Electron メニュー項目を呼び出します。 |
+| `scaling` | ネイティブ表示倍率での移動・最大化・復元、作業領域への補正（DECK-08）、選択枠の左右と非選択タイルの幅、小数倍率での枠。125% のレンダラー拡大は Windows の DPI 設定や Retina 実機の代替ではありません。 |
+| `views`・`accounts`・`topics`・`filters`・`home-words`・`incremental` | 共通のローカル X ページを使い、認証画面、権限分離、閲覧、メディア、アカウント削除、拡張機能、通知、フィルター、差分更新、スクロール復元などを検証します。ロック・スリープは模擬イベントです。 |
+
+[共通仕様の手動確認](specs/manual.md) は引き続き別です。特に実際の認証・投稿・ロック/復帰と更新手順は CI 成功から推定しません。Mac 実機では以下も確認してください。
+
+1. 背面のデッキをクリックし、最初のクリックで X のリンクや投稿操作を誤発火しないこと、ホイールでのアクティブ化と IME 変換中のキー動作を確認します。Win32 の HWND、IME、透明なキャプション、スナップのテストは Windows 専用です。
+2. Retina と外部画面の間で移動・ズーム・タイル表示・復元を試し、メニューバーや Dock と重ならず、意図した画面またぎは維持されることを確認します。
+3. システムの最小化・復元と、アプリの個別退避・一括復元をそれぞれ試します。Finder からの初回起動と Gatekeeper の扱いは、このプレビューの自動検証外です。

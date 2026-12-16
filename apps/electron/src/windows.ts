@@ -71,13 +71,19 @@ function restoreBounds(bounds: Electron.Rectangle, minimum: number) {
 const moving = new WeakSet<BrowserWindow>()
 
 export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
-  if (!isWindows) return
-  const metrics = windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
+  if (!isWindows && process.platform !== 'darwin') return
+  const metrics = isWindows
+    ? windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
+    : undefined
   const [initialWidth, initialHeight] = win.getMinimumSize()
   let fit: NodeJS.Timeout | undefined
 
   function adjust() {
-    if (win.isDestroyed() || moving.has(win) || win.isMinimized() || metrics.zoomed() || win.isSnapped()) return
+    if (win.isDestroyed() || moving.has(win) || win.isMinimized()) return
+    if (
+      metrics ? metrics.zoomed() || win.isSnapped() : !win.isVisible() || win.isFullScreen() || win.isMaximized()
+    )
+      return
     const bounds = win.getBounds()
     const { id, workArea, scaleFactor } = screen.getDisplayMatching(bounds)
     const width = Math.min(deckMinimum?.() ?? initialWidth, workArea.width)
@@ -91,8 +97,8 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
     )
     if (across === bounds) return
     const fixed = screen.getDisplayMatching(across).id === id ? across : fitWindow(bounds, [workArea])
-    const size = scaleFactor > 1 ? metrics.size() : undefined
-    if (!size) return win.setBounds(fixed)
+    const size = scaleFactor > 1 ? metrics?.size() : undefined
+    if (!metrics || !size) return win.setBounds(fixed)
     const exact = {
       width: fixed.width === bounds.width ? size.width : Math.round(fixed.width * scaleFactor),
       height: fixed.height === bounds.height ? size.height : Math.round(fixed.height * scaleFactor),
@@ -108,11 +114,16 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
   function displayChanged(_event: Electron.Event, _display: Electron.Display, changes: string[]) {
     if (changes.some((key) => key === 'workArea' || key === 'bounds' || key === 'scaleFactor')) schedule()
   }
-  win.hookWindowMessage(enterSizeMove, () => moving.add(win))
-  win.hookWindowMessage(exitSizeMove, () => {
-    moving.delete(win)
-    schedule()
-  })
+  if (isWindows) {
+    win.hookWindowMessage(enterSizeMove, () => moving.add(win))
+    win.hookWindowMessage(exitSizeMove, () => {
+      moving.delete(win)
+      schedule()
+    })
+  } else {
+    // AppKit's completed interactions, not intermediate drag coordinates.
+    win.on('moved', schedule).on('resized', schedule).on('leave-full-screen', schedule)
+  }
   function restored() {
     if (win.isVisible()) schedule()
   }

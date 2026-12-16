@@ -12,7 +12,12 @@ const profile = path.join(root, 'My プロファイル')
 const sessionDir = path.join(root, 'セッション')
 const source = path.join(root, 'backup.json')
 const exported = path.join(root, 'export.json')
-const executablePath = process.argv[2] ? path.resolve(process.argv[2]) : undefined
+const installation =
+  process.argv[2] === '--mac-install'
+    ? await (await import('./mac-install.mjs')).installMacPreview(root)
+    : undefined
+const executablePath =
+  installation?.executablePath ?? (process.argv[2] ? path.resolve(process.argv[2]) : undefined)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 console.log('Profile:', root)
 await mkdir(config)
@@ -186,8 +191,10 @@ assert.deepEqual((await load(exported)).storage, { profile, session: sessionDir 
 assert.equal((await load(file)).prefs.theme, 'light')
 assert.deepEqual((await load(file)).storage, { profile, session: sessionDir })
 assert.equal((await readdir(profile)).includes('deck.json'), false)
+await installation?.replace()
 await run(false, async ({ app, page }) => {
   await page.waitForSelector('.app')
+  assert.equal(await page.evaluate(async () => (await window.deck.boot()).state.prefs.theme), 'light')
   const value = await app.evaluate(async ({ session }, partition) => {
     const [item] = await session.fromPartition(partition).cookies.get({ name: 'test-deck' })
     return item?.value
@@ -212,3 +219,12 @@ await run(false, async ({ page }) => {
   assert.ok(state.decks[0].columns.length && state.decks[0].columns.every((column) => column.profile === 'demo'))
 })
 console.log('Unreadable settings were backed up before starting in demo mode')
+
+if (installation) {
+  const before = await readFile(file, 'utf8')
+  await installation.remove()
+  assert.equal(await readFile(file, 'utf8'), before)
+  assert.equal(await readFile(path.join(config, bak), 'utf8'), original)
+  assert.deepEqual((await load(exported)).storage, { profile, session: sessionDir })
+  console.log('Removing the temporary macOS installation preserved external settings and backups')
+}

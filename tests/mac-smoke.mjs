@@ -28,7 +28,34 @@ try {
     arch: process.arch,
   }))
   assert.deepEqual(boot, { packaged: true, version, profile, arch: process.arch })
-  console.log('Packaged TimelineDeck opened and rendered a test deck on macOS ' + boot.arch)
+  // No registry or .exe picker on macOS. Intercept only the final handoff:
+  // a web link reaches the default browser once, a file path never does.
+  await electron.evaluate(({ shell, dialog }) => {
+    globalThis.external = []
+    shell.openExternal = async (url) => {
+      globalThis.external.push(url)
+    }
+    dialog.showOpenDialog = async () => {
+      throw Error('Windows browser picker should not run on macOS')
+    }
+  })
+  const web = 'https://example.invalid/test?x=1'
+  assert.deepEqual(
+    await page.evaluate(async (url) => {
+      const { info } = await window.deck.boot()
+      return [
+        info.clientCaption,
+        info.deckControls,
+        info.browsers ?? null,
+        await window.deck.pickBrowser(),
+        await window.deck.link('file:///tmp/example'),
+        await window.deck.link(url),
+      ]
+    }, web),
+    [false, true, null, null, false, true],
+  )
+  assert.deepEqual(await electron.evaluate(() => globalThis.external), [web])
+  console.log('Packaged TimelineDeck opened a test deck and validated link handling on macOS ' + boot.arch)
 } finally {
   try {
     await electron?.close()

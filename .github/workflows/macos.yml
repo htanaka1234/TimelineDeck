@@ -39,7 +39,7 @@ jobs:
         id: bundle
         run: node tests/mac-archive.mjs
       - name: Launch the extracted application
-        run: npm run test:mac
+        run: npm run test:mac:smoke
 
       # Record independent errors without overlapping Electron sessions. A failure
       # still fails the job and prevents uploading a partially verified preview.
@@ -50,7 +50,7 @@ jobs:
       - name: Restore settings, export, restart, cookies and damaged settings
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         timeout-minutes: 6
-        run: node tests/storage.mjs "out/TimelineDeck-darwin-${{ matrix.arch }}/TimelineDeck.app/Contents/MacOS/TimelineDeck"
+        run: node tests/storage.mjs --mac-install
       - name: Desktop UI
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         timeout-minutes: 6
