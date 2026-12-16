@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
@@ -14,9 +15,6 @@ import {
 import { showTitleBar } from './titlebar.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-desktop-'))
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const args = [...(executablePath ? [] : ['.']), '--user-data-dir=' + dir, '--test-deck']
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 console.log('Profile:', dir)
@@ -61,7 +59,6 @@ async function launch() {
   })
   const current = await app.evaluate(({ app }) => app.getPath('userData'))
   assert.equal(current, dir)
-  await page.waitForSelector('.app')
   await paintHiddenWindow(app, page)
   const snap = async (name) => {
     await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => {}))))
@@ -435,7 +432,7 @@ try {
   await page.keyboard.press('Control+k')
   await page.waitForSelector('.searchbox input:focus')
   await quick.fill('富士山')
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'darwin') {
     const input = await quick.boundingBox()
     const midline = input.y + input.height / 2
     const dragAcrossSearch = async (from, to) => {
@@ -445,13 +442,22 @@ try {
       await page.mouse.up()
       return quick.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd))
     }
-    const submit = await page.locator('.quick-submit').boundingBox()
-    await page.mouse.move(submit.x + 8, midline)
-    await page.mouse.down()
-    await page.mouse.move(submit.x + submit.width - 8, midline, { steps: 5 })
-    await page.mouse.up()
-    assert.equal(await page.locator('.quick-results').count(), 0)
-    assert.equal(await dragAcrossSearch(input.width / 2, 1), '')
+    if (process.platform === 'win32') {
+      const submit = await page.locator('.quick-submit').boundingBox()
+      await page.mouse.move(submit.x + 8, midline)
+      await page.mouse.down()
+      await page.mouse.move(submit.x + submit.width - 8, midline, { steps: 5 })
+      await page.mouse.up()
+      assert.equal(await page.locator('.quick-results').count(), 0)
+      assert.equal(await dragAcrossSearch(input.width / 2, 1), '')
+    } else {
+      // The Mac toolbar is not a draggable Windows caption. An ordinary
+      // reverse text selection must work even when started on empty text.
+      assert.equal(await dragAcrossSearch(input.width / 2, 1), '富士山')
+      // Start a new selection, not a drag of the previously selected text.
+      await quick.press('ArrowRight')
+      assert.equal(await quick.evaluate((el) => el.selectionStart === el.selectionEnd), true)
+    }
     assert.equal(await dragAcrossSearch(1, input.width / 2), '富士山')
   }
   await page.mouse.move(380, 15)
@@ -927,7 +933,7 @@ try {
   assert.equal(await again.page.locator('.column').last().locator('.demo-page-header').isVisible(), false)
   assert.equal(await again.page.locator('.column').nth(2).locator('.demo-page-header').isVisible(), true)
   console.log('Restored settings and deck')
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'darwin') {
     const checkTitle = async (maximized) => {
       const name = maximized ? 'Restore window' : 'Maximize'
       await again.page.locator('.window-buttons').getByRole('button', { name, exact: true }).waitFor()
@@ -939,7 +945,8 @@ try {
         const corner = await win.webContents.capturePage({ x: 0, y: 0, width: 8, height: 8 })
         return [win.isMaximized(), corner.toBitmap()[3]]
       })
-      assert.deepEqual(actual, [maximized, maximized ? 255 : 0])
+      // macOS keeps an opaque content surface under the native title bar.
+      assert.deepEqual(actual, [maximized, maximized || process.platform === 'darwin' ? 255 : 0])
     }
     await again.click('Auto-hide toolbar')
     await again.click('Maximize')
@@ -969,7 +976,7 @@ try {
   await again.app.close()
 }
 
-if (process.platform === 'win32') {
+if (process.platform === 'win32' || process.platform === 'darwin') {
   assert.deepEqual(await savedPosition(), { ...bounds, maximized: true })
   const restored = await launch()
   try {
@@ -981,34 +988,48 @@ if (process.platform === 'win32') {
     assert.deepEqual(await placement(), bounds)
     await app.evaluate(() => {
       const win = globalThis.testDeck
-      win.setOpacity(0)
-      win.setSkipTaskbar(true)
-      win.showInactive()
+      if (process.platform === 'darwin') win.show()
+      else {
+        win.setOpacity(0)
+        win.setSkipTaskbar(true)
+        win.showInactive()
+      }
     })
     await page.keyboard.press('F10')
     // The search field must keep its double clicks.
     await page.locator('.searchbox input').dblclick()
     assert.equal(await page.locator('.app.maximized').count(), 0)
-    async function toggleCaption() {
-      const { hit, doubleClick } = await caption(app)
-      await until(() => hit(125) === 2, 'Windows missed the draggable caption')
-      doubleClick(125)
-    }
-    const { hit, width } = await caption(app)
-    assert.equal(hit(Math.floor(width / 2)), 1, 'Search must receive client clicks')
-    assert.equal(hit(width - 25), 1, 'Close must receive client clicks')
-    for (const hidden of [false, true]) {
-      if (hidden) {
-        await page.mouse.move(350, 250)
-        await page.waitForSelector('.app.quiet')
-      }
-      await toggleCaption()
+    if (process.platform === 'darwin') {
+      // NSWindow's green button is not a Win32 caption. Drive the native
+      // maximize API and require the renderer to track both state changes.
+      await app.evaluate(() => globalThis.testDeck.maximize())
       await page.waitForSelector('.app.maximized')
-      await toggleCaption()
+      await app.evaluate(() => globalThis.testDeck.unmaximize())
       await page.waitForSelector('.app:not(.maximized)')
       assert.deepEqual(await placement(), bounds)
+      console.log('Native macOS zoom and restore keep the toolbar in sync')
+    } else {
+      async function toggleCaption() {
+        const { hit, doubleClick } = await caption(app)
+        await until(() => hit(125) === 2, 'Windows missed the draggable caption')
+        doubleClick(125)
+      }
+      const { hit, width } = await caption(app)
+      assert.equal(hit(Math.floor(width / 2)), 1, 'Search must receive client clicks')
+      assert.equal(hit(width - 25), 1, 'Close must receive client clicks')
+      for (const hidden of [false, true]) {
+        if (hidden) {
+          await page.mouse.move(350, 250)
+          await page.waitForSelector('.app.quiet')
+        }
+        await toggleCaption()
+        await page.waitForSelector('.app.maximized')
+        await toggleCaption()
+        await page.waitForSelector('.app:not(.maximized)')
+        assert.deepEqual(await placement(), bounds)
+      }
+      console.log('Native caption double-click maximizes and restores with visible and hidden controls')
     }
-    console.log('Native caption double-click maximizes and restores with visible and hidden controls')
   } finally {
     await restored.app.close()
   }

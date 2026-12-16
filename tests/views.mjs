@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 // Real Electron views and isolated sessions, with all X traffic served by a local fixture.
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -19,9 +20,6 @@ import { setTimeout as wait } from 'node:timers/promises'
 const dir = await mkdtemp(path.resolve('.test-views-'))
 console.log('Profile:', dir)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const app = await _electron.launch({
   executablePath,
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
@@ -65,7 +63,10 @@ try {
       const handle = 'demo_' + ++i
       ses.protocol.handle('https', async (req) => {
         const url = new URL(req.url)
-        if (url.href === 'https://pbs.twimg.com/profile_images/1/avatar.png')
+        if (
+          url.href === 'https://pbs.twimg.com/profile_images/1/avatar.png' ||
+          url.href === 'https://pbs.twimg.com/ext_tw_video_thumb/9900/preview.jpg'
+        )
           return new Response(
             Buffer.from(
               'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
@@ -143,7 +144,6 @@ try {
       [part, code, n],
     )
   }
-  await page.waitForSelector('.app')
   // On a small runner display the default window fills the work area.
   // Maximized windows intentionally keep their toolbar visible (desktop.mjs).
   // Give the auto-hide tests a normal window and wait for the renderer resize.
@@ -153,7 +153,10 @@ try {
     const area = screen.getPrimaryDisplay().workArea
     const bounds = win.getBounds()
     if (win.isMaximized()) win.unmaximize()
-    win.setBounds({ x: area.x + 16, y: area.y + 16, ...size })
+    if (process.platform === 'darwin') {
+      win.setPosition(area.x + 16, area.y + 16)
+      win.setContentSize(size.width, size.height)
+    } else win.setBounds({ x: area.x + 16, y: area.y + 16, ...size })
     return { bounds, area }
   }, size)
   console.log('Initial window and work area', initialWindow)
@@ -638,6 +641,25 @@ try {
   assert.equal(await fetchTimeline(), 'paused')
   await event('resume')
   assert.equal(await fetchTimeline(), 'ok')
+  if (process.platform === 'win32') {
+    // Send only to this deck, with the setting buffer in its own process.
+    const display = (on) =>
+      app.evaluate(({ app }, on) => {
+        const k = process.mainModule.require(
+          app.isPackaged ? process.resourcesPath + '/koffi.node' : app.getAppPath() + '/node_modules/koffi',
+        )
+        const send = k.load('user32.dll').func('intptr_t SendMessageW(void *, uint32_t, uintptr_t, const void *)')
+        const hwnd = globalThis.testDeck.getNativeWindowHandle().readBigUInt64LE()
+        const setting = Buffer.from('0ec2842b23addf4d93db05ffbd7efca50400000000000000', 'hex')
+        setting.writeUInt32LE(Number(on), 20)
+        send(hwnd, 0x218, 0x8013, setting)
+      }, on)
+    await display(false)
+    assert.equal(await fetchTimeline(), 'paused')
+    await display(true)
+    assert.equal(await fetchTimeline(), 'ok')
+    console.log('Windows display off and on paused and resumed timeline reads')
+  }
   await event('hide')
   assert.equal(await fetchTimeline(), 'paused')
   assert.equal(
@@ -709,7 +731,11 @@ try {
   const indented = [48, 252, -19, 48, 48, 48, 48, 48]
   const wide = [0, 300, 5, 0, 0, 0, 0, 0]
   const half = [24, 276, 5, 24, 24, 24, 24, 24]
-  const threadRows = [[...half, 12], [...half, 12, 12], [...wide, 12]]
+  const threadRows = [
+    [...half, 12],
+    [...half, 12, 12],
+    [...wide, 12],
+  ]
   const checkLayout = (expected) =>
     until(
       async () => JSON.stringify(await guest('home', measurements)) === JSON.stringify(expected),
@@ -884,6 +910,7 @@ try {
     document.getElementById("new-posts").style.display="block"
     window.scrollTo(0,54)`,
   )
+  assert.equal(await guest('home', 'scrollY'), 54, 'Hover fixture did not reach its initial offset')
   await page.waitForSelector('.col-head .auto-status[data-state=hover] svg')
   assert.equal(await auto.getAttribute('title'), '自動更新を一時停止中 · ポインターを外すと新着を表示')
   assert.equal(await progress.evaluate((el) => el.max), 5)

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { paintHiddenWindow, panelClick, panelWindow } from './windows.mjs'
 import path from 'node:path'
-import { mkdtemp, mkdir, writeFile, readFile, readdir } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, readdir, lstat } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
 import { initialState } from '@timelinedeck/core/model'
 
@@ -12,7 +13,12 @@ const profile = path.join(root, 'My プロファイル')
 const sessionDir = path.join(root, 'セッション')
 const source = path.join(root, 'backup.json')
 const exported = path.join(root, 'export.json')
-const executablePath = process.argv[2] ? path.resolve(process.argv[2]) : undefined
+const installation =
+  process.argv[2] === '--mac-install'
+    ? await (await import('./mac-install.mjs')).installMacPreview(root)
+    : undefined
+const executablePath =
+  installation?.executablePath ?? (process.argv[2] ? path.resolve(process.argv[2]) : undefined)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 console.log('Profile:', root)
 await mkdir(config)
@@ -30,7 +36,7 @@ async function run(setup, test) {
   try {
     assert.equal(await app.evaluate(({ app }) => app.getVersion()), (await load('package.json')).version)
     const page = await app.firstWindow({ timeout: 15000 })
-    await paintHiddenWindow(app, page)
+    await paintHiddenWindow(app, page, '.app, .setup-window')
     const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
     const snapshot = async (name) => {
       const image = await app.evaluate(async ({ BrowserWindow }) => {
@@ -49,10 +55,56 @@ async function run(setup, test) {
   }
 }
 
+if (installation) {
+  const bundle = path.resolve(executablePath, '../../..')
+  const rootData = path.join(bundle, 'data')
+  const resourceData = path.join(bundle, 'Contents', 'Resources', 'data')
+  const cliData = path.join(bundle, 'denied-cli-storage')
+  const rejected = spawnSync(executablePath, ['--test-deck', '--user-data-dir=' + cliData], {
+    env,
+    encoding: 'utf8',
+    timeout: 15000,
+  })
+  assert.ifError(rejected.error)
+  assert.equal(rejected.status, 1, rejected.stderr)
+  assert.match(rejected.stderr, /Choose a data directory outside the application bundle/)
+  // Electron can create the CLI directory before any app JavaScript runs.
+  // TimelineDeck must exit before writing configuration or opening a session there.
+  for (const entry of ['deck.json', 'Partitions', 'Cookies', 'Network', 'Preferences', 'SingletonLock']) {
+    await assert.rejects(lstat(path.join(cliData, entry)), { code: 'ENOENT' })
+  }
+  const invalidSaved = JSON.stringify({ ...imported, storage: { profile: rootData, session: resourceData } })
+  await writeFile(file, invalidSaved)
+  await run(false, async ({ app, page }) => {
+    await page.waitForSelector('.setup-window')
+    assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), config)
+    assert.equal(await readFile(file, 'utf8'), invalidSaved)
+    await assert.rejects(lstat(rootData), { code: 'ENOENT' })
+    await assert.rejects(lstat(resourceData), { code: 'ENOENT' })
+  })
+  await writeFile(file, original)
+}
+
 await run(true, async ({ app, page, click, snapshot }) => {
   await page.waitForSelector('.setup-window')
   assert.equal(await page.locator('#profile').inputValue(), config)
   assert.equal(await page.locator('#session').inputValue(), config)
+  if (installation) {
+    const bundle = path.resolve(executablePath, '../../..')
+    for (const [profileInput, sessionInput] of [
+      [path.join(bundle, 'data'), sessionDir],
+      [profile, path.join(bundle, 'Contents', 'Resources', 'data')],
+    ]) {
+      const result = await page.evaluate((paths) => window.deck.applyStorage(paths).catch(() => false), {
+        profile: profileInput,
+        session: sessionInput,
+      })
+      assert.equal(result, false)
+      assert.equal(await readFile(file, 'utf8'), original)
+    }
+    await assert.rejects(lstat(profile), { code: 'ENOENT' })
+    await assert.rejects(lstat(sessionDir), { code: 'ENOENT' })
+  }
   await page.locator('#profile').fill('relative')
   await click('保存して完了')
   await page.getByRole('alert').waitFor()
@@ -186,8 +238,10 @@ assert.deepEqual((await load(exported)).storage, { profile, session: sessionDir 
 assert.equal((await load(file)).prefs.theme, 'light')
 assert.deepEqual((await load(file)).storage, { profile, session: sessionDir })
 assert.equal((await readdir(profile)).includes('deck.json'), false)
+await installation?.replace()
 await run(false, async ({ app, page }) => {
   await page.waitForSelector('.app')
+  assert.equal(await page.evaluate(async () => (await window.deck.boot()).state.prefs.theme), 'light')
   const value = await app.evaluate(async ({ session }, partition) => {
     const [item] = await session.fromPartition(partition).cookies.get({ name: 'test-deck' })
     return item?.value
@@ -212,3 +266,12 @@ await run(false, async ({ page }) => {
   assert.ok(state.decks[0].columns.length && state.decks[0].columns.every((column) => column.profile === 'demo'))
 })
 console.log('Unreadable settings were backed up before starting in demo mode')
+
+if (installation) {
+  const before = await readFile(file, 'utf8')
+  await installation.remove()
+  assert.equal(await readFile(file, 'utf8'), before)
+  assert.equal(await readFile(path.join(config, bak), 'utf8'), original)
+  assert.deepEqual((await load(exported)).storage, { profile, session: sessionDir })
+  console.log('Removing the temporary macOS installation preserved external settings and backups')
+}

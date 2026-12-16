@@ -282,6 +282,11 @@ export class Desktop {
     this.parked = []
     for (const id of ids) void this.navigate(undefined, id, true)
   }
+  activateFromDock() {
+    // Keep AppKit's default behavior for already open/minimized deck windows.
+    // A visible settings/draft window must not hide an entirely parked group.
+    if (!this.decks.size) this.activate()
+  }
   closeDecks() {
     const all = [...this.decks.values()]
     this.parked = all

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import koffi from 'koffi'
 import { displayOff } from '@timelinedeck/platform/display'
+import { macExposed, workAreaFit } from '@timelinedeck/platform/mac-window'
 import {
   fitWindow,
   moveBetweenDisplays,
@@ -20,6 +21,45 @@ test('coverage stops at the tile boundary on a scaled display left of the primar
   assert.equal(tileVisible(left, origin, 1.5, exposed), false)
   assert.equal(tileVisible(right, origin, 1.5, exposed), true)
   assert.equal(tileVisible(left, origin, 1.5, subtractRect(deck, { ...above, bottom: 689 })), true)
+})
+
+test('macOS points support negative origins and a one-point strip without Retina conversion', () => {
+  const displays = [{ left: -1400, top: -300, right: 0, bottom: 800 }]
+  const frame = [-1000, -100, -100, 400]
+  const content = { x: -1000, y: -80 }
+  const left = { x: 10, y: 10, width: 400, height: 300 }
+  const right = { ...left, x: 420 }
+  const full = macExposed([frame, [-1010, -120, -583, 400]], displays)
+  assert.equal(tileVisible(left, content, 1, full), false)
+  assert.equal(tileVisible(right, content, 1, full), true)
+  const strip = macExposed([frame, [-1010, -120, -591, 400]], displays)
+  assert.equal(tileVisible(left, content, 1, strip), true)
+  assert.deepEqual(macExposed(undefined, displays), displays)
+})
+
+test('a stationary macOS pointer delays fit until release; closing cancels a pending fit', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let count = 0
+  let down = true
+  const fit = workAreaFit(
+    () => count++,
+    () => down,
+  )
+  fit.schedule()
+  for (let i = 0; i < 20; i++) {
+    t.mock.timers.tick(40)
+    assert.equal(count, 0)
+  }
+  down = false
+  for (let i = 0; i < 6; i++) t.mock.timers.tick(40)
+  assert.equal(count, 1)
+  down = true
+  fit.schedule()
+  t.mock.timers.tick(120)
+  fit.stop()
+  down = false
+  t.mock.timers.tick(1000)
+  assert.equal(count, 1)
 })
 
 test('a deck follows its monitor when displays swap sides or Windows changes scale', () => {

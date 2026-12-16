@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -6,9 +7,6 @@ import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/
 import { paintHiddenWindow, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-accounts-'))
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const [a, b, c] = ['alice', 'bob', 'carol'].map((handle) => ({
   id: id(),

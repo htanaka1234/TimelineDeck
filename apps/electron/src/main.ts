@@ -20,6 +20,8 @@ import {
   importPreviousSettings,
   readSettings,
   prepareStorage,
+  storageInstallRoot,
+  validateStorage,
   writeSettings,
 } from '@timelinedeck/platform/storage'
 import { isSystemIdle } from './views'
@@ -32,13 +34,32 @@ import {
   unpackPortable,
 } from '@timelinedeck/platform/archive'
 
-// Capture the original path before applying the user's Electron directory choices.
-const configDir = app.getPath('userData')
+const installDir = app.isPackaged ? storageInstallRoot(process.execPath) : __dirname
+// Protect the fixed config directory (including Electron's --user-data-dir)
+// before the single instance lock, migration, backups or setup can write there.
+const configDir = (() => {
+  if (!app.isPackaged || process.platform !== 'darwin') return app.getPath('userData')
+  try {
+    // Check the flag itself before asking Electron for its derived paths.
+    const override = app.commandLine.getSwitchValue('user-data-dir')
+    if (override) validateStorage({ profile: override, session: override }, installDir)
+    const profile = app.getPath('userData')
+    validateStorage({ profile, session: app.getPath('sessionData') }, installDir)
+    return profile
+  } catch (error) {
+    // Unlike console.error, this cannot leave the diagnostic buffered on early exit.
+    try {
+      fs.writeSync(2, 'TimelineDeck: Choose a data directory outside the application bundle.\n')
+    } finally {
+      app.exit(1)
+    }
+    throw error // Do not proceed even if Electron is still shutting down.
+  }
+})()
 const file = path.join(configDir, 'deck.json')
 let storage: StoragePaths = { profile: configDir, session: configDir }
 let hasStorage = false
 const installer = process.argv.includes('--setup-storage')
-const installDir = app.isPackaged ? path.dirname(process.execPath) : __dirname
 let storageError = false
 let closing = false
 // A user can close the last window while a cancelled login is still clearing Chromium storage.
@@ -219,6 +240,8 @@ async function launch() {
     warning,
     info: {
       clientCaption: isWindows,
+      // App commands park a deck or close all of them; native traffic lights do neither.
+      deckControls: process.platform === 'darwin',
       dark: dark(),
       english: !app.getLocale().startsWith('ja'),
       data: configDir,
@@ -429,6 +452,9 @@ if (!app.requestSingleInstanceLock()) {
     }
   }
   app.on('second-instance', () => desktop?.activate())
+  if (process.platform === 'darwin') {
+    app.on('activate', () => desktop?.activateFromDock())
+  }
   app
     .whenReady()
     .then(launch)

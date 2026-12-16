@@ -53,6 +53,7 @@ async function run() {
   const scroll = (x) => deck.webContents.executeJavaScript(`document.querySelector('.surface').scrollLeft=${x}`)
   await wc.executeJavaScript(`document.body.insertAdjacentHTML('beforeend',
     '<div data-testid="tweetTextarea_0" contenteditable="true">draft</div>')`)
+  assert.deepEqual(events, [], 'The visible tile froze before the draft was hidden')
   await scroll(5000)
   await wait(4200)
   assert.deepEqual(events, [], 'Tile froze with an unfinished post')

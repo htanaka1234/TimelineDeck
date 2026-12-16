@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 // The real Electron views run against two local timelines in an isolated account.
 import assert from 'node:assert/strict'
 import { _electron } from 'playwright-core'
@@ -9,9 +10,6 @@ import { initialState, register, makeColumn, defaults, id, queryUrl, composeUrl 
 import { testProfileCard } from './profile-card.mjs'
 const root = await mkdtemp(path.resolve('.test-wheel-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const app = await _electron.launch({
   executablePath,
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + root],
@@ -22,7 +20,6 @@ try {
   await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
-  await page.waitForSelector('.app')
   await testProfileCard(app, page)
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
   const state = register(initialState(), profile)

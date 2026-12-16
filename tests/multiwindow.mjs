@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -5,9 +6,6 @@ import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, queryUrl, register } from '@timelinedeck/core/model'
 import { paintHiddenWindow, panelWindow, until, setIdleSeconds } from './windows.mjs'
 
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const dir = await mkdtemp(path.resolve('.test-windows-'))
 
@@ -72,7 +70,6 @@ const launch = async (tray = false) => {
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir)
   await setIdleSeconds(app, 0)
   await paintHiddenWindow(app, page)
-  await page.waitForSelector('.app')
   return { app, page }
 }
 const button = (page, name) => page.getByRole('button', { name, exact: true })
@@ -103,12 +100,25 @@ async function another(page, deck, opened = false) {
 }
 // Playwright page.close() destroys the WebContents directly, skipping the
 // BrowserWindow close event where the app saves the last normal bounds.
-const closeBy = (w, label) => Promise.all([w.waitForEvent('close'), button(w, label).click()])
+const closeBy = (w, label) =>
+  Promise.all([
+    w.waitForEvent('close'),
+    button(w, label)
+      .click()
+      .catch((error) => {
+        // As in closePanel, only the intended window closing during the click
+        // can win the race with Playwright's click acknowledgement.
+        if (!w.isClosed() || !error.message.includes('Target page, context or browser has been closed'))
+          throw error
+      }),
+  ])
 const minimize = (w) => closeBy(w, 'このデッキを最小化')
 const all = (w) => closeBy(w, 'すべてのデッキを閉じる')
 const closePanel = (w) => closeBy(w, '閉じる')
-const boundsA = { x: 18, y: 12, width: 822, height: 592 }
-const boundsB = { x: 54, y: 39, width: 794, height: 570 }
+// Keep exact saved coordinates clear of the macOS menu bar.
+const top = process.platform === 'darwin' ? 48 : 0
+const boundsA = { x: 18, y: top + 12, width: 822, height: 592 }
+const boundsB = { x: 54, y: top + 39, width: 794, height: 570 }
 const setBounds = async (app, page, box) =>
   (await app.browserWindow(page)).evaluate((win, box) => {
     if (win.isMaximized()) win.unmaximize()
@@ -570,7 +580,9 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const clickTray = (label) =>
       app.evaluate((_, label) => {
         if (process.platform === 'win32') globalThis.deckTray.emit('right-click')
-        if (!label) globalThis.deckTray.emit('double-click')
+        // macOS opens an installed menu on mouse-down instead of emitting a double click.
+        if (!label && process.platform === 'darwin') globalThis.trayMenu.items[0].click()
+        else if (!label) globalThis.deckTray.emit('double-click')
         else globalThis.trayMenu.items.find((i) => i.label === label).click()
       }, label)
     const select = async (w, d) => {
@@ -610,7 +622,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     ])
     await closePanel(setup)
     const min = async (w) => (await app.browserWindow(w)).evaluate((win) => win.getMinimumSize()[0])
-    const compact = { x: 35, y: 20, width: 274, height: 580 }
+    const compact = { x: 35, y: top + 20, width: 274, height: 580 }
     assert.equal(await min(page), compact.width)
     await setBounds(app, page, compact)
     await page.waitForFunction(() => innerWidth === 274)
@@ -630,13 +642,13 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await select(page, b)
     assert.equal(await min(page), 362)
     assert.deepEqual(await position(app, page), { ...compact, width: 362 })
-    const workSize = { ...compact, x: 50, y: 28, width: 640, height: 590 }
+    const workSize = { ...compact, x: 50, y: top + 28, width: 640, height: 590 }
     await setBounds(app, page, workSize)
     await select(page, a)
-    assert.deepEqual(await position(app, page), { ...compact, x: 50, y: 28 })
+    assert.deepEqual(await position(app, page), { ...compact, x: workSize.x, y: workSize.y })
     await setBounds(app, page, compact)
     await select(page, b)
-    assert.deepEqual(await position(app, page), { ...workSize, x: 35, y: 20 })
+    assert.deepEqual(await position(app, page), { ...workSize, x: compact.x, y: compact.y })
     await button(page, '最大化').click()
     await page.waitForSelector('.app.maximized')
     await select(page, a)
@@ -646,7 +658,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await page.waitForSelector('.app.maximized')
     await button(page, '元に戻す').click()
     await page.waitForSelector('.app:not(.maximized)')
-    assert.deepEqual(await position(app, page), { ...workSize, x: 35, y: 20 })
+    assert.deepEqual(await position(app, page), { ...workSize, x: compact.x, y: compact.y })
     console.log('Deck switching kept the current position and restored each size, minimum and maximized state')
     await clickTray(a.title)
     const daily = await deckPage(app, a)
@@ -667,9 +679,26 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     assert.deepEqual((await boot(settings)).open, [])
     await closePanel(settings)
     await clickTray()
-    const restored = await deckPage(app, b)
-    const other = await deckPage(app, a)
+    let restored = await deckPage(app, b)
+    let other = await deckPage(app, a)
     assert.deepEqual(new Set((await boot(other)).open), new Set([a.id, b.id]))
+    if (process.platform === 'darwin') {
+      await Promise.all([restored.waitForEvent('close'), other.waitForEvent('close'), all(other)])
+      await clickTray('設定')
+      const dockSettings = await panelWindow(app, 'settings')
+      assert.deepEqual((await boot(dockSettings)).open, [])
+      // Exercise the packaged event handler, not a physical Dock click. Even
+      // if a utility window is visible, restore the closed deck group itself.
+      await (await app.browserWindow(dockSettings)).evaluate((win) => win.show())
+      await app.evaluate(({ app }) => app.emit('activate', {}, true))
+      restored = await deckPage(app, b)
+      other = await deckPage(app, a)
+      assert.deepEqual(new Set((await boot(other)).open), new Set([a.id, b.id]))
+      await closePanel(dockSettings)
+      await app.evaluate(({ app }) => app.emit('activate', {}, false))
+      assert.deepEqual(new Set((await boot(other)).open), new Set([a.id, b.id]))
+      console.log('macOS activate restored exactly the group, without the individually parked deck')
+    }
     await minimize(restored)
     await all(other)
     await clickTray()

@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 import { _electron } from 'playwright-core'
 import { mkdtemp } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -7,9 +8,6 @@ import { columnDisplay, id, initialState, register, makeColumn, defaults } from 
 import { paintHiddenWindow, panelWindow, closePanel, setIdleSeconds, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-filter-'))
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const app = await _electron.launch({
   env,
@@ -20,7 +18,6 @@ try {
   const page = await app.firstWindow()
   await setIdleSeconds(app, 0)
   await paintHiddenWindow(app, page)
-  await page.waitForSelector('.app')
   const account = { id: id(), name: 'Sample', handle: 'fixture', badge: 'F', color: '#0055ff' }
   const other = { ...account, id: id(), handle: 'other', name: 'Other' }
   const state = register(register(initialState(), account), other)

@@ -4,7 +4,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 // A hidden Windows compositor can drop to one frame per second after
 // pointer input, even with JS throttling disabled. Keep requesting changed
 // frames for Playwright's hit tests without displaying or recording them.
-export async function paintHiddenWindow(app, page) {
+export async function paintHiddenWindow(app, page, ready = '.app') {
   const win = await app.browserWindow(page)
   await app.evaluate(
     ({ app, BrowserWindow }, id) => {
@@ -19,6 +19,8 @@ export async function paintHiddenWindow(app, page) {
     },
     await win.evaluate((win) => win.id),
   )
+  // firstWindow() can resolve before the initial navigation commits.
+  await page.waitForSelector(ready)
 }
 
 // Measure elapsed time including IPC. Counting polls gives very different

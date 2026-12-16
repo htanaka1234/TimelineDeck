@@ -1974,7 +1974,7 @@ function App({ boot }: { boot: Boot }) {
                 }
                 onClick={() => change({ type: 'preferences', patch: { pinToolbar: !prefs.pinToolbar } })}
               />
-              {info.clientCaption && (
+              {(info.clientCaption || info.deckControls) && (
                 <div className="window-buttons">
                   <IconButton
                     icon={Minus}

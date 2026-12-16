@@ -1166,6 +1166,12 @@ function postMenu(e: MouseEvent) {
   host.send('post-menu', target)
 }
 function action(key: string) {
+  if (key === 'refresh-pulse') {
+    // The host inspects native exposure. An otherwise throttled guest runs
+    // its regular timer logic, with the same editing, hover and rate guards.
+    if (config?.visible && document.visibilityState === 'hidden') tick()
+    return true
+  }
   if (key.startsWith('still-wheel:')) {
     scrollFromCover(Number(key.slice('still-wheel:'.length)))
     return true
@@ -1407,6 +1413,9 @@ export function startGuest(bridge: GuestHost) {
     if (c.expanded && !wasExpanded && !position)
       position = clicked && Date.now() - clicked.time < 2000 ? clicked : readingPosition()
     config = c
+    // The guest's next timer can be throttled past the freeze deadline once
+    // it goes off-screen. Report even a newly inserted, unfocused draft now.
+    if (c.mode === 'column' && !c.staging && !c.visible && document.body) changed('editing', drafting() ?? '')
     applyDisplay()
     alignNotifications()
     if (wasExpanded && !c.expanded) {

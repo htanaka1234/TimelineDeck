@@ -10,6 +10,7 @@ import {
   windowMetrics,
 } from '@timelinedeck/platform/window'
 import { nativeResources } from './environment'
+import { workAreaFit } from '@timelinedeck/platform/mac-window'
 import {
   fitWindow,
   minimumDeckHeight,
@@ -71,13 +72,29 @@ function restoreBounds(bounds: Electron.Rectangle, minimum: number) {
 const moving = new WeakSet<BrowserWindow>()
 
 export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
-  if (!isWindows) return
-  const metrics = windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
+  if (!isWindows && process.platform !== 'darwin') return
+  const metrics = isWindows
+    ? windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
+    : undefined
   const [initialWidth, initialHeight] = win.getMinimumSize()
+  const macFit =
+    process.platform === 'darwin'
+      ? workAreaFit(adjust, nativeResources.loadMacWindow().primaryButtonDown)
+      : undefined
   let fit: NodeJS.Timeout | undefined
+  function schedule() {
+    if (macFit) return macFit.schedule()
+    clearTimeout(fit)
+    // Windows may commit a snap after WM_EXITSIZEMOVE.
+    fit = setTimeout(adjust, 100)
+  }
 
   function adjust() {
-    if (win.isDestroyed() || moving.has(win) || win.isMinimized() || metrics.zoomed() || win.isSnapped()) return
+    if (win.isDestroyed() || moving.has(win) || win.isMinimized()) return
+    if (
+      metrics ? metrics.zoomed() || win.isSnapped() : !win.isVisible() || win.isFullScreen() || win.isMaximized()
+    )
+      return
     const bounds = win.getBounds()
     const { id, workArea, scaleFactor } = screen.getDisplayMatching(bounds)
     const width = Math.min(deckMinimum?.() ?? initialWidth, workArea.width)
@@ -91,8 +108,8 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
     )
     if (across === bounds) return
     const fixed = screen.getDisplayMatching(across).id === id ? across : fitWindow(bounds, [workArea])
-    const size = scaleFactor > 1 ? metrics.size() : undefined
-    if (!size) return win.setBounds(fixed)
+    const size = scaleFactor > 1 ? metrics?.size() : undefined
+    if (!metrics || !size) return win.setBounds(fixed)
     const exact = {
       width: fixed.width === bounds.width ? size.width : Math.round(fixed.width * scaleFactor),
       height: fixed.height === bounds.height ? size.height : Math.round(fixed.height * scaleFactor),
@@ -100,25 +117,25 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
     metrics.move(exact, () => win.setBounds(fixed))
   }
 
-  function schedule() {
-    clearTimeout(fit)
-    // Windows may commit a snap after WM_EXITSIZEMOVE.
-    fit = setTimeout(adjust, 100)
-  }
   function displayChanged(_event: Electron.Event, _display: Electron.Display, changes: string[]) {
     if (changes.some((key) => key === 'workArea' || key === 'bounds' || key === 'scaleFactor')) schedule()
   }
-  win.hookWindowMessage(enterSizeMove, () => moving.add(win))
-  win.hookWindowMessage(exitSizeMove, () => {
-    moving.delete(win)
-    schedule()
-  })
+  if (isWindows) {
+    win.hookWindowMessage(enterSizeMove, () => moving.add(win))
+    win.hookWindowMessage(exitSizeMove, () => {
+      moving.delete(win)
+      schedule()
+    })
+  } else {
+    win.on('move', schedule).on('resize', schedule).on('leave-full-screen', schedule)
+  }
   function restored() {
     if (win.isVisible()) schedule()
   }
   win.on('unmaximize', restored).on('restore', restored)
   screen.on('display-metrics-changed', displayChanged).on('display-removed', schedule)
   win.once('closed', () => {
+    macFit?.stop()
     clearTimeout(fit)
     screen.off('display-metrics-changed', displayChanged).off('display-removed', schedule)
   })

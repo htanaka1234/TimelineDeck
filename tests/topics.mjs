@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 // The real Electron views run against a local snooze menu and notifications in an isolated account.
 import { closePanel, paintHiddenWindow, panelWindow, panelClick, setIdleSeconds, until } from './windows.mjs'
 import assert from 'node:assert/strict'
@@ -8,9 +9,6 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { initialState, register, makeColumn, defaults, id } from '@timelinedeck/core/model'
 const root = await mkdtemp(path.resolve('.test-topics-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const app = await _electron.launch({
   executablePath,
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + root],
@@ -21,7 +19,6 @@ try {
   await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
-  await page.waitForSelector('.app')
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
   const other = { ...profile, id: id(), name: 'Secondary', handle: 'other', snoozedTopics: ['gaming'] }
   const state = register(register(initialState(), profile), other)
@@ -62,7 +59,9 @@ try {
       }
       </script>`
           : `
-      <a href="/notifications" data-testid="AppTabBar_Notifications_Link"><span></span></a>
+      <!-- Start with unread items. Raising the badge after the first observation
+           requests a reload, which is tested separately below. -->
+      <a href="/notifications" data-testid="AppTabBar_Notifications_Link"><span>2</span></a>
       <main style="min-height:2400px"></main>
       <script>
       window.read=0
@@ -75,7 +74,6 @@ try {
         }
       }
       window.insert=()=>{
-        link.firstElementChild.textContent='2'
         document.querySelector('main').innerHTML='<article><div data-testid="notification"><div style="display:flex;gap:8px">'+
           '<div style="width:40px"><svg width="30" height="30"></svg></div><div style="flex:1"><div>'+
           '<div style="height:32px"><div data-testid="UserAvatar-Container"></div></div>'+
@@ -104,6 +102,7 @@ try {
       [col.url, expr],
     )
   await until(() => guest(notices, '!!window.insert'), 'Missing notification fixture')
+  assert.equal(await guest(notices, 'link.textContent'), '2', 'Unread badge must precede the first row')
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0].emit('hide')
   })
@@ -115,6 +114,7 @@ try {
     BrowserWindow.getAllWindows()[0].emit('show')
   })
   await until(() => guest(notices, 'read===1'), 'Displayed notifications were not acknowledged')
+  assert.equal(await guest(notices, 'link.textContent'), '')
   // X can restore a saved offset long after the first notification was rendered.
   await wait(5000)
   await guest(notices, 'scrollTo(0,145)')

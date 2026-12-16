@@ -296,14 +296,24 @@ export async function testMedia(app, guest, until) {
   await close()
   // A quoted poster has no timestamp link. Its own player arrives beside
   // the poster in a new quote node, while the outer post has two videos.
-  await inspect(`(() => {
+  // Let the previous gallery's deferred restore finish before positioning
+  // the next poster. A layout that is correct for one frame is not settled.
+  await inspect(`(async () => {
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
     const quote = document.querySelector('[data-testid=quoteTweet]')
     const poster = document.querySelector('#quoted img')
     poster.src = 'https://pbs.twimg.com/ext_tw_video_thumb/9900/preview.jpg'
+    await poster.decode()
+    window.dispatchEvent(new WheelEvent('wheel', {deltaY: 100}))
     // The quote's position depends on line wrapping, text size and viewport height.
     poster.closest('#quoted').scrollIntoView({block:'center',behavior:'instant'})
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
     window.originalTop = document.querySelector('article').getBoundingClientRect().top
-    quote.addEventListener('pointerover', () => {
+    // Native hover may precede a click as the viewport moves. Require the
+    // gallery to activate this specific quote before mounting its own player.
+    quote.addEventListener('pointerover', function mount() {
+      if (!document.querySelector('#deck-media')) return
+      quote.removeEventListener('pointerover', mount)
       setTimeout(() => {
         const next = quote.cloneNode(true)
         next.querySelector('.deck-enlarge')?.remove()
@@ -314,7 +324,7 @@ export async function testMedia(app, guest, until) {
         next.append(v)
         quote.replaceWith(next)
       }, 150)
-    }, {once:true})
+    })
   })()`)
   const openQuote = async () => {
     await until(
@@ -330,6 +340,7 @@ export async function testMedia(app, guest, until) {
     await input('#quoted .deck-enlarge')
   }
   await openQuote()
+  await until(() => inspect('!!document.querySelector("#deck-media")'), 'Quote click missed the gallery')
   await until(
     () =>
       inspect(

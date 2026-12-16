@@ -355,8 +355,22 @@ export class Views {
       this.checkIdle()
       // Suspended/covered guests do not send renderer ticks. Advance only
       // their paused clocks, without asking X for data or waking the page.
-      for (const pane of this.panes.values())
-        if (this.idle || pane.viewer || pane.spec.expanded || !this.visible(pane)) this.refreshTick(pane, 'paused')
+      for (const pane of this.panes.values()) {
+        if (this.idle || pane.viewer || pane.spec.expanded || !this.visible(pane)) {
+          this.refreshTick(pane, 'paused')
+        } else if (
+          process.platform === 'darwin' &&
+          this.win.isVisible() &&
+          pane.lifecycle &&
+          pane.ready &&
+          !pane.view.webContents.isDestroyed()
+        ) {
+          // WindowServer can expose part of a tile while Chromium still
+          // throttles that guest's own timer. Only pulse logically exposed
+          // columns; the guest uses its regular refresh checks and budget.
+          pane.view.webContents.send('command', 'refresh-pulse')
+        }
+      }
     }, 1000)
     win.once('closed', () => clearInterval(idleTimer))
     watchCaption(
@@ -1098,8 +1112,13 @@ export class Views {
       return this.finishClock(p)
     }
     p.refresh = { method, cover, phase: 'check', timer: setTimeout(() => this.stopRefresh(p), 5000) }
+    const wc = p.view.webContents
+    // Quartz can expose a strip while Chromium still considers the guest
+    // backgrounded. Its pre-refresh paint must finish before beginRefresh;
+    // suspend throttling for this approved refresh, not for covered tiles.
+    if (process.platform === 'darwin') wc.setBackgroundThrottling(false)
     if (cover === 'image') void this.captureImage(p, p.refresh)
-    else p.view.webContents.send('command', method === 'capture' ? 'dom-wheel-check' : 'dom-refresh-check')
+    else wc.send('command', method === 'capture' ? 'dom-wheel-check' : 'dom-refresh-check')
   }
   private async captureImage(p: Pane, refresh: NonNullable<Pane['refresh']>) {
     refresh.cover = 'image'
@@ -1177,7 +1196,9 @@ export class Views {
   }
   private uncover(p: Pane) {
     if (!p.refresh) return this.finishClock(p)
-    if (p.refresh.cover === 'dom' && !p.view.webContents.isDestroyed())
+    // A macOS guest may have switched from DOM to image cover just as it
+    // became occluded. Clear its refresh origin even on the watchdog path.
+    if ((p.refresh.cover === 'dom' || process.platform === 'darwin') && !p.view.webContents.isDestroyed())
       p.view.webContents.send('command', 'refresh-uncover')
     clearTimeout(p.refresh.timer)
     p.refresh = undefined
