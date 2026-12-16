@@ -59,7 +59,8 @@ if (installation) {
   const bundle = path.resolve(executablePath, '../../..')
   const rootData = path.join(bundle, 'data')
   const resourceData = path.join(bundle, 'Contents', 'Resources', 'data')
-  const rejected = spawnSync(executablePath, ['--test-deck', '--user-data-dir=' + rootData], {
+  const cliData = path.join(bundle, 'denied-cli-storage')
+  const rejected = spawnSync(executablePath, ['--test-deck', '--user-data-dir=' + cliData], {
     env,
     encoding: 'utf8',
     timeout: 15000,
@@ -67,7 +68,11 @@ if (installation) {
   assert.ifError(rejected.error)
   assert.equal(rejected.status, 1, rejected.stderr)
   assert.match(rejected.stderr, /Choose a data directory outside the application bundle/)
-  await assert.rejects(lstat(rootData), { code: 'ENOENT' })
+  // Electron can create the CLI directory before any app JavaScript runs.
+  // TimelineDeck must exit before writing configuration or opening a session there.
+  for (const entry of ['deck.json', 'Partitions', 'Cookies', 'Network', 'Preferences', 'SingletonLock']) {
+    await assert.rejects(lstat(path.join(cliData, entry)), { code: 'ENOENT' })
+  }
   const invalidSaved = JSON.stringify({ ...imported, storage: { profile: rootData, session: resourceData } })
   await writeFile(file, invalidSaved)
   await run(false, async ({ app, page }) => {

@@ -1,4 +1,4 @@
-import { powerMonitor, screen, type BrowserWindow } from 'electron'
+import { BrowserWindow, powerMonitor, screen } from 'electron'
 import type { Box } from '@timelinedeck/core/model'
 import { tileVisible, rectOf } from '@timelinedeck/core/geometry'
 import { watchDisplay } from '@timelinedeck/platform/display'
@@ -58,13 +58,18 @@ export function watchVisibility(
   function check() {
     if (!observe || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
     const displays = screen.getAllDisplays()
+    const peers = mac
+      ? BrowserWindow.getAllWindows()
+          .filter((other) => other !== win && !other.isDestroyed() && other.isVisible() && !other.isMinimized())
+          .map((other) => other.getNativeWindowHandle())
+      : undefined
     const { content, scale, remaining } = display?.scan(
       displays.map(({ bounds }) => rectOf(screen.dipToScreenRect(null, bounds))),
     ) ?? {
       content: win.getContentBounds(),
       scale: 1, // Cocoa and Electron both report points, including on Retina.
       remaining: macExposed(
-        mac?.scan(win.getNativeWindowHandle()),
+        mac?.scan(win.getNativeWindowHandle(), peers),
         displays.map(({ bounds }) => rectOf(bounds)),
       ),
     }

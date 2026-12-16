@@ -2,7 +2,7 @@ import { subtractRect, type Rect } from '@timelinedeck/core/geometry'
 
 export type MacWindow = {
   // The window's frame first, then opaque foreground rectangles in Quartz points.
-  scan: (handle: Buffer) => [number, number, number, number][] | undefined
+  scan: (handle: Buffer, peers?: Buffer[]) => [number, number, number, number][] | undefined
   primaryButtonDown: () => boolean
 }
 
