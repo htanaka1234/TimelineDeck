@@ -19,6 +19,7 @@ test('Windows, both macOS runners and the local Mac command run the same package
   for (const source of [mac, scripts['test:mac']]) {
     assert.match(source, /node tests\/storage\.mjs --mac-install/)
     assert.match(source, /node tests\/mac-archive\.mjs/)
+    assert.match(source, /npm run test:mac:occlusion\b/)
   }
   assert.match(mac, /arch: x64\b/)
   assert.match(mac, /arch: arm64\b/)

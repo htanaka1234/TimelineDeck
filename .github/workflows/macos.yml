@@ -67,6 +67,8 @@ jobs:
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/scaling.mjs --packaged
+        env:
+          TIMELINEDECK_TEST_NATIVE_POINTER: '1'
       - name: Deck windows, shared sessions, menu bar and restart
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         timeout-minutes: 6

@@ -21,6 +21,7 @@ import {
   readSettings,
   prepareStorage,
   storageInstallRoot,
+  validateStorage,
   writeSettings,
 } from '@timelinedeck/platform/storage'
 import { isSystemIdle } from './views'
@@ -33,13 +34,23 @@ import {
   unpackPortable,
 } from '@timelinedeck/platform/archive'
 
-// Capture the original path before applying the user's Electron directory choices.
+const installDir = app.isPackaged ? storageInstallRoot(process.execPath) : __dirname
+// Protect the fixed config directory (including Electron's --user-data-dir)
+// before the single instance lock, migration, backups or setup can write there.
 const configDir = app.getPath('userData')
+if (app.isPackaged && process.platform === 'darwin') {
+  try {
+    validateStorage({ profile: configDir, session: app.getPath('sessionData') }, installDir)
+  } catch (error) {
+    console.error('TimelineDeck: Choose a data directory outside the application bundle.', error)
+    app.exit(1)
+    throw error // Do not proceed even if Electron is still shutting down.
+  }
+}
 const file = path.join(configDir, 'deck.json')
 let storage: StoragePaths = { profile: configDir, session: configDir }
 let hasStorage = false
 const installer = process.argv.includes('--setup-storage')
-const installDir = app.isPackaged ? storageInstallRoot(process.execPath) : __dirname
 let storageError = false
 let closing = false
 // A user can close the last window while a cancelled login is still clearing Chromium storage.
@@ -433,9 +444,7 @@ if (!app.requestSingleInstanceLock()) {
   }
   app.on('second-instance', () => desktop?.activate())
   if (process.platform === 'darwin') {
-    app.on('activate', (_event, hasVisibleWindows) => {
-      if (!hasVisibleWindows) desktop?.activate()
-    })
+    app.on('activate', () => desktop?.activateFromDock())
   }
   app
     .whenReady()

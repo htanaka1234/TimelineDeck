@@ -3,7 +3,15 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 const { app, BrowserWindow, screen, session, webContents } = require('electron')
-const { initialState, register, makeColumn, defaults, id, queryUrl } = require('@timelinedeck/core/model')
+const {
+  initialState,
+  register,
+  makeColumn,
+  defaults,
+  id,
+  queryUrl,
+  validState,
+} = require('@timelinedeck/core/model')
 
 // No Playwright focus emulation: measure the page lifecycle in real guest renderers.
 const dir = fs.mkdtempSync(path.resolve('.test-mac-occlusion-'))
@@ -11,10 +19,11 @@ const profile = { id: id(), handle: 'occlusion', name: 'Test', badge: 'T', color
 const state = register(initialState(), profile)
 const sides = ['left', 'right']
 const columns = sides.map((side) =>
-  makeColumn(profile, 'url', { ...defaults, width: 290, refreshSeconds: 5 }, queryUrl(side, true)),
+  makeColumn(profile, 'url', { ...defaults, width: 320, refreshSeconds: 5 }, queryUrl(side, true)),
 )
 state.decks[0].columns = columns
 state.prefs.idleMinutes = 0
+assert.ok(validState(state), 'The native visibility fixture must be valid persisted settings')
 fs.writeFileSync(path.join(dir, 'deck.json'), JSON.stringify(state))
 app.setPath('userData', dir)
 app.getAppPath = () => process.cwd()
@@ -163,5 +172,7 @@ app
   .then(() => app.exit(0))
   .catch((error) => {
     console.error(error, { requests, loads })
+    if (process.env.GITHUB_ACTIONS)
+      console.error('::error::' + error.message.replaceAll('%', '%25').replaceAll('\n', '%0A'))
     app.exit(1)
   })

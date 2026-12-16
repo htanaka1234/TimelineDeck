@@ -47,7 +47,7 @@ function canonicalDirectory(dir: string): string {
   return fs.realpathSync.native(dir)
 }
 
-export function prepareStorage(
+export function validateStorage(
   paths: StoragePaths,
   installDir: string,
   platform = process.platform,
@@ -72,7 +72,15 @@ export function prepareStorage(
     if (isWindows && !/^[a-z]:\\[^:*?"<>|]+$/i.test(dir)) throw Error('Expected a local Windows directory')
     return dir
   }
-  const storage = { profile: resolve(paths.profile), session: resolve(paths.session) }
+  return { profile: resolve(paths.profile), session: resolve(paths.session) }
+}
+
+export function prepareStorage(
+  paths: StoragePaths,
+  installDir: string,
+  platform = process.platform,
+): StoragePaths {
+  const storage = validateStorage(paths, installDir, platform)
   for (const dir of new Set(Object.values(storage))) {
     fs.mkdirSync(dir, { recursive: true })
     const probe = path.join(dir, '.deck-write-' + randomUUID())

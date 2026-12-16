@@ -685,10 +685,18 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     assert.deepEqual(new Set((await boot(other)).open), new Set([a.id, b.id]))
     if (process.platform === 'darwin') {
       await Promise.all([restored.waitForEvent('close'), other.waitForEvent('close'), all(other)])
-      // Exercise the packaged app's Electron event handler, not a physical Dock click.
-      await app.evaluate(({ app }) => app.emit('activate', {}, false))
+      await clickTray('設定')
+      const dockSettings = await panelWindow(app, 'settings')
+      assert.deepEqual((await boot(dockSettings)).open, [])
+      // Exercise the packaged event handler, not a physical Dock click. Even
+      // if a utility window is visible, restore the closed deck group itself.
+      await (await app.browserWindow(dockSettings)).evaluate((win) => win.show())
+      await app.evaluate(({ app }) => app.emit('activate', {}, true))
       restored = await deckPage(app, b)
       other = await deckPage(app, a)
+      assert.deepEqual(new Set((await boot(other)).open), new Set([a.id, b.id]))
+      await closePanel(dockSettings)
+      await app.evaluate(({ app }) => app.emit('activate', {}, false))
       assert.deepEqual(new Set((await boot(other)).open), new Set([a.id, b.id]))
       console.log('macOS activate restored exactly the group, without the individually parked deck')
     }

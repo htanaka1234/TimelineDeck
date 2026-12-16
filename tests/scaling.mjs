@@ -4,7 +4,8 @@ import { mkdtemp } from 'node:fs/promises'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
-import { paintHiddenWindow, until } from './windows.mjs'
+import { paintHiddenWindow, panelWindow, until } from './windows.mjs'
+import { macPointer, nativeDrag } from './mac-pointer.mjs'
 
 if (!['win32', 'darwin'].includes(process.platform)) process.exit(0)
 
@@ -85,7 +86,35 @@ try {
         throw error
       })
     }
-    console.log('Native moves, work-area corrections and restores passed at macOS display scale', display.scale)
+    const pointer = macPointer(dir)
+    if (pointer) await nativeDrag(pointer, app, await app.browserWindow(page), 'Deck')
+    await page.evaluate(() => window.deck.panel({ mode: 'settings', page: 0 }))
+    const settings = await panelWindow(app, 'settings')
+    const panel = await app.browserWindow(settings)
+    await panel.evaluate((win) => win.show())
+    const panelBounds = await app.evaluate(
+      ({ screen, BrowserWindow }, id) => {
+        const win = BrowserWindow.fromId(id)
+        const before = win.getBounds()
+        const { workArea } = screen.getDisplayMatching(before)
+        const y = workArea.y + workArea.height - before.height
+        win.setPosition(before.x, y + 25)
+        win.emit('move')
+        return { target: { ...before, y }, displaced: win.getBounds() }
+      },
+      await panel.evaluate((win) => win.id),
+    )
+    assert.equal(panelBounds.displaced.y - panelBounds.target.y, 25)
+    await until(
+      async () => (await panel.evaluate((win) => win.getBounds())).y === panelBounds.target.y,
+      'Settings window did not fit the macOS work area',
+    )
+    if (pointer) await nativeDrag(pointer, app, panel, 'Settings')
+    await Promise.all([settings.waitForEvent('close'), panel.evaluate((win) => win.close())])
+    console.log(
+      'Native moves, deck/settings work-area corrections and restores passed at macOS display scale',
+      display.scale,
+    )
   } else {
     assert.equal(await page.evaluate(() => window.devicePixelRatio), 1.25)
 

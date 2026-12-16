@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { paintHiddenWindow, panelClick, panelWindow } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp, mkdir, writeFile, readFile, readdir, lstat } from 'node:fs/promises'
@@ -58,6 +59,15 @@ if (installation) {
   const bundle = path.resolve(executablePath, '../../..')
   const rootData = path.join(bundle, 'data')
   const resourceData = path.join(bundle, 'Contents', 'Resources', 'data')
+  const rejected = spawnSync(executablePath, ['--test-deck', '--user-data-dir=' + rootData], {
+    env,
+    encoding: 'utf8',
+    timeout: 15000,
+  })
+  assert.ifError(rejected.error)
+  assert.equal(rejected.status, 1, rejected.stderr)
+  assert.match(rejected.stderr, /Choose a data directory outside the application bundle/)
+  await assert.rejects(lstat(rootData), { code: 'ENOENT' })
   const invalidSaved = JSON.stringify({ ...imported, storage: { profile: rootData, session: resourceData } })
   await writeFile(file, invalidSaved)
   await run(false, async ({ app, page }) => {
