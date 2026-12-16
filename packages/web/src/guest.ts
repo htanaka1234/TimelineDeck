@@ -1166,6 +1166,12 @@ function postMenu(e: MouseEvent) {
   host.send('post-menu', target)
 }
 function action(key: string) {
+  if (key === 'refresh-pulse') {
+    // The host inspects native exposure. An otherwise throttled guest runs
+    // its regular timer logic, with the same editing, hover and rate guards.
+    if (config?.visible && document.visibilityState === 'hidden') tick()
+    return true
+  }
   if (key.startsWith('still-wheel:')) {
     scrollFromCover(Number(key.slice('still-wheel:'.length)))
     return true

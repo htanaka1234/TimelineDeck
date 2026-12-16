@@ -355,8 +355,22 @@ export class Views {
       this.checkIdle()
       // Suspended/covered guests do not send renderer ticks. Advance only
       // their paused clocks, without asking X for data or waking the page.
-      for (const pane of this.panes.values())
-        if (this.idle || pane.viewer || pane.spec.expanded || !this.visible(pane)) this.refreshTick(pane, 'paused')
+      for (const pane of this.panes.values()) {
+        if (this.idle || pane.viewer || pane.spec.expanded || !this.visible(pane)) {
+          this.refreshTick(pane, 'paused')
+        } else if (
+          process.platform === 'darwin' &&
+          this.win.isVisible() &&
+          pane.lifecycle &&
+          pane.ready &&
+          !pane.view.webContents.isDestroyed()
+        ) {
+          // WindowServer can expose part of a tile while Chromium still
+          // throttles that guest's own timer. Only pulse logically exposed
+          // columns; the guest uses its regular refresh checks and budget.
+          pane.view.webContents.send('command', 'refresh-pulse')
+        }
+      }
     }, 1000)
     win.once('closed', () => clearInterval(idleTimer))
     watchCaption(
