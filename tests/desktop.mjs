@@ -455,6 +455,9 @@ try {
       // The Mac toolbar is not a draggable Windows caption. An ordinary
       // reverse text selection must work even when started on empty text.
       assert.equal(await dragAcrossSearch(input.width / 2, 1), '富士山')
+      // Start a new selection, not a drag of the previously selected text.
+      await quick.press('ArrowRight')
+      assert.equal(await quick.evaluate((el) => el.selectionStart === el.selectionEnd), true)
     }
     assert.equal(await dragAcrossSearch(1, input.width / 2), '富士山')
   }
@@ -986,9 +989,12 @@ if (process.platform === 'win32' || process.platform === 'darwin') {
     assert.deepEqual(await placement(), bounds)
     await app.evaluate(() => {
       const win = globalThis.testDeck
-      win.setOpacity(0)
-      win.setSkipTaskbar(true)
-      win.showInactive()
+      if (process.platform === 'darwin') win.show()
+      else {
+        win.setOpacity(0)
+        win.setSkipTaskbar(true)
+        win.showInactive()
+      }
     })
     await page.keyboard.press('F10')
     // The search field must keep its double clicks.
