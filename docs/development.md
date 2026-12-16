@@ -34,3 +34,15 @@ Electron 版で先に試作します。利用者から見た動作や権限が�
 インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup](https://jrsoftware.org/inno-setup/downloads/verify) を取得し、SHA-256 と発行元の署名を確認してから展開します。サイレントインストールでは設定の復元と自動起動を省略します。インストールテストは既存の登録や同名のショートカットがあると中止します。
 
 ARM64 版は `npm run package -- arm64` で作成します。配布時にはルートの `package.json` でリリース番号、`repository.url`（フィードバック先と ZIP 更新元）、`wingetId`（登録済みパッケージ）、`updateFeed`（[Electron の更新先](https://www.electronjs.org/docs/latest/api/auto-updater)）を管理します。ZIP 版は承認と照合を経てダウンロードフォルダーに展開し、旧版を残します。更新条件は [UPDATE-01 と UPDATE-02](specs/README.md#拡張機能と配布版) を参照してください。[CI の成果物](https://github.com/htanaka1234/TimelineDeck/actions/workflows/ci.yml) は 1 日間だけ保存されます。GitHub Releases への公開は手動です。
+
+### macOS プレビュー
+
+Node.js 24 を用意し、対象の Mac で `npm ci`、`npm run package:mac`、
+`npm run test:mac` を実行します。成果物は
+`out/TimelineDeck-darwin-arm64/TimelineDeck.app` または
+`out/TimelineDeck-darwin-x64/TimelineDeck.app` です。
+[macOS CI](../.github/workflows/macos.yml) は Apple Silicon と Intel それぞれで
+ZIP を展開し直し、架空データでパッケージの起動とデッキ表示を確認します。
+
+プレビューは配布用の Developer ID 署名・公証、実際の X ログイン、
+Windows 固有機能との同等性を保証しません。Windows 版のインストーラーと更新手順は変更しません。

@@ -1,0 +1,57 @@
+name: macOS preview
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.23.0'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run package:mac -- ${{ matrix.arch }}
+        env:
+          SPEC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Zip and smoke-test the exact bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "out/TimelineDeck-darwin-${{ matrix.arch }}"
+          zip="../TimelineDeck-macos-${{ matrix.arch }}.zip"
+          ditto -c -k --keepParent TimelineDeck.app "$zip"
+          rm -rf TimelineDeck.app
+          ditto -x -k "$zip" .
+          cd ../..
+          npm run test:mac
+          cd out
+          shasum -a 256 "TimelineDeck-macos-${{ matrix.arch }}.zip" > "TimelineDeck-macos-${{ matrix.arch }}.zip.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: TimelineDeck-macos-${{ matrix.arch }}-preview
+          path: out/TimelineDeck-macos-${{ matrix.arch }}.zip*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

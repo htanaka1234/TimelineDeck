@@ -6,7 +6,7 @@ import { isWindows } from '@timelinedeck/platform/native'
 import { nativeResources } from './environment'
 
 export class DeckTray {
-  private readonly icon = new Tray(path.join(__dirname, 'app.ico'))
+  private readonly icon = new Tray(path.join(__dirname, isWindows ? 'app.ico' : 'mark-16.png'))
   private signature = ''
   private menu?: Menu
   constructor(
