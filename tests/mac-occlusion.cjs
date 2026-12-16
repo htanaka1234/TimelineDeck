@@ -167,23 +167,27 @@ async function run() {
     overlay.focus()
     overlay.moveTop()
     const nativeCover = () => native.scan(deck.getNativeWindowHandle(), [overlay.getNativeWindowHandle()])
+    const coversLeft = ([x, y, right, bottom]) =>
+      x <= content.x + a.x &&
+      y <= content.y + a.y &&
+      right >= content.x + a.x + a.width &&
+      bottom >= content.y + a.y + a.height
     await until(
-      () =>
-        nativeCover()
-          ?.slice(1)
-          .some(
-            ([x, y, right, bottom]) =>
-              x <= content.x + a.x &&
-              y <= content.y + a.y &&
-              right >= content.x + a.x + a.width &&
-              bottom >= content.y + a.y + a.height,
-          ),
+      () => nativeCover()?.slice(1).some(coversLeft),
       'The native foreground rectangle did not fully cover the left clip',
     ).catch((error) => {
       console.error('Opening cover', { cover: overlay.getBounds(), a, b, content, scan: nativeCover() })
       throw error
     })
     console.log('Native occluder', overlay.getBounds(), 'guest clips', a, b, 'snapshot', nativeCover())
+    // The same surface must not obscure the tile when it is an unidentified
+    // Chromium helper instead of a registered peer window.
+    const helpersOnly = native.scan(deck.getNativeWindowHandle())
+    assert.ok(helpersOnly?.length, 'Lost the deck while checking helper surfaces')
+    assert.ok(
+      !helpersOnly.slice(1).some(coversLeft),
+      'An unregistered surface from the deck process hid the left tile',
+    )
     await until(() => config.left.at(-1)?.visible === false, 'Quartz did not report the left tile covered')
     const hiddenAt = config.left.at(-1).at
     assert.notEqual(config.right.at(-1)?.visible, false, 'The exposed right tile stopped')

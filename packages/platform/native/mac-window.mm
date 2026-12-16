@@ -3,6 +3,7 @@
 #include <node_api.h>
 #include <cstring>
 #include <unistd.h>
+#include "mac-occlusion.h"
 
 static napi_value jsRect(napi_env env, CGRect box) {
   napi_value array;
@@ -83,7 +84,7 @@ static napi_value scan(napi_env env, napi_callback_info info) {
     // Dock/Spaces retain full-screen helper surfaces that are not opaque
     // application windows even when Quartz reports alpha=1. Count normal,
     // floating and modal application levels; ignore Dock and higher layers.
-    const auto systemLevel = CGWindowLevelForKey(kCGDockWindowLevelKey);
+    const auto dockLevel = CGWindowLevelForKey(kCGDockWindowLevelKey);
     const auto pid = getpid();
 
     napi_value result;
@@ -94,11 +95,11 @@ static napi_value scan(napi_env env, napi_callback_info info) {
       NSDictionary *entry = list[i];
       NSNumber *alpha = entry[(__bridge NSString *)kCGWindowAlpha];
       NSNumber *layer = entry[(__bridge NSString *)kCGWindowLayer];
-      if (!alpha || alpha.doubleValue < 1 || !layer || layer.integerValue < 0 ||
-          layer.integerValue >= systemLevel) continue;
-      // Use the owner key only for same-process filtering, never return it.
-      if ([entry[(__bridge NSString *)kCGWindowOwnerPID] intValue] == pid &&
-          ![ownOccluders containsObject:entry[(__bridge NSString *)kCGWindowNumber]]) continue;
+      if (!alpha || !layer) continue;
+      const bool sameProcess = [entry[(__bridge NSString *)kCGWindowOwnerPID] intValue] == pid;
+      const bool peer = sameProcess && [ownOccluders containsObject:entry[(__bridge NSString *)kCGWindowNumber]];
+      const QuartzWindow candidate{alpha.doubleValue, layer.integerValue, sameProcess, peer};
+      if (!candidate.coversTile(dockLevel)) continue;
       CGRect rect;
       if (!bounds(entry, &rect)) continue;
       CGRect overlap = CGRectIntersection(own, rect);
