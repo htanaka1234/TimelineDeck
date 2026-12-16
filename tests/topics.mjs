@@ -19,7 +19,6 @@ try {
   await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
-  await page.waitForSelector('.app')
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
   const other = { ...profile, id: id(), name: 'Secondary', handle: 'other', snoozedTopics: ['gaming'] }
   const state = register(register(initialState(), profile), other)

@@ -17,7 +17,6 @@ try {
   const page = await app.firstWindow()
   await setIdleSeconds(app, 0)
   await paintHiddenWindow(app, page)
-  await page.waitForSelector('.app')
   const account = { id: id(), name: 'Sample', handle: 'sample', badge: 'S', color: '#0055ff' }
   const state = register(initialState(), account)
   state.prefs = { ...state.prefs, pinSidebar: true, pinToolbar: true, widePostText: false, mediaViewer: true }

@@ -70,7 +70,6 @@ const launch = async (tray = false) => {
   assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), dir)
   await setIdleSeconds(app, 0)
   await paintHiddenWindow(app, page)
-  await page.waitForSelector('.app')
   return { app, page }
 }
 const button = (page, name) => page.getByRole('button', { name, exact: true })

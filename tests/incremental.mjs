@@ -20,7 +20,6 @@ try {
   await setIdleSeconds(app, 0)
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
-  await page.waitForSelector('.app')
   await testProfileCard(app, page)
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
   const state = register(initialState(), profile)

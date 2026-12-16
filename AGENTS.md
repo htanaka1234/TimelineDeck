@@ -3,3 +3,4 @@
 | 守る動作 | 自動で確認する場所 |
 | --- | --- |
 | macOS では Dock や内部描画用のウィンドウを除外し、手前の別デッキや他アプリの不透明なウィンドウを遮蔽として扱う。 | `npm test` の Mac ビルドで `packages/platform/native/mac-occlusion.h` の静的検査を実行。`npm run test:mac:occlusion` で実ウィンドウの扱いと左右の取得を確認。 |
+| 画面の初期化が終わってから操作し、拡大後のタイル幅は描画とネイティブ表示が一致してから比較する。 | `tests/windows.mjs` の `paintHiddenWindow` が初期画面を待機。`tests/scaling.mjs` が選択変更の前後で各列の幅を検証。 |

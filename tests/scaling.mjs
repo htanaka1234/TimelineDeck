@@ -23,7 +23,6 @@ const app = await _electron.launch({
 })
 try {
   const page = await app.firstWindow()
-  await page.waitForSelector('.app')
   await paintHiddenWindow(app, page)
   if (process.platform === 'darwin') {
     // AppKit owns the display scale. Measure it rather than claiming macOS
@@ -207,7 +206,13 @@ try {
       win.setPosition(10, 60)
       win.setContentSize(956, 580)
       win.focus()
-    } else win.setBounds({ x: 10, y: 10, width: 956, height: 580 })
+    } else {
+      // Restore the hidden, unpaused --test-deck state after measuring the HWND.
+      // Layout checks must not depend on Windows granting foreground activation.
+      win.hide()
+      win.setBounds({ x: 10, y: 10, width: 956, height: 580 })
+      win.emit('show')
+    }
   }, account.id)
   assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
   await page.reload()
@@ -226,8 +231,19 @@ try {
         }),
     )
   const checkEdges = async (minimum) => {
-    await until(async () => (await widths()).length === 3, 'Missing native columns')
-    const initial = (await widths()).map(([width]) => width)
+    // Zoom updates the DOM before the new layout reaches the native views.
+    // Keep this baseline fixed across every selection change.
+    const initial = await page.locator('.column .web').evaluateAll((tiles) =>
+      tiles.map((tile) => {
+        const { left, right } = tile.getBoundingClientRect()
+        return Math.round(right) - Math.round(left)
+      }),
+    )
+    assert.equal(initial.length, 3)
+    await until(async () => {
+      const views = await widths()
+      return views.length === initial.length && views.every(([width], i) => width === initial[i])
+    }, 'Native column widths did not reach the rendered layout')
     for (const index of [1, 0, 2, 1]) {
       await page.keyboard.press('Control+' + (index + 1))
       await until(async () => {
@@ -279,7 +295,7 @@ try {
     await checkEdges(Number.isInteger(scale) ? 1 : 2)
     // Exercise the same fractional CSS-pixel path in addition to native scale.
     // Renderer zoom is not a claim about the Mac's physical monitor DPI.
-    await app.evaluate(({ screen }) => {
+    const targetWidth = await app.evaluate(({ screen }) => {
       const win = globalThis.testDeck
       const bounds = win.getBounds()
       const { workArea } = screen.getDisplayMatching(bounds)
@@ -294,8 +310,13 @@ try {
         height: Math.min(720 + bounds.height - height, workArea.height - 8),
       })
       win.webContents.setZoomFactor(1.25)
+      return win.getContentSize()[0] / 1.25
     })
-    await page.waitForFunction((before) => Math.abs(window.devicePixelRatio - before * 1.25) < 0.001, scale)
+    await page.waitForFunction(
+      ({ scale, targetWidth }) =>
+        Math.abs(window.devicePixelRatio - scale * 1.25) < 0.001 && Math.abs(innerWidth - targetWidth) <= 1,
+      { scale, targetWidth },
+    )
     await page.waitForSelector('.surface[data-fractional-scale]:not([data-guarded])')
     await checkEdges(2)
     console.log('Fractional active edges passed at 125% renderer zoom')

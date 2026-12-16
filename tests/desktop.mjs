@@ -59,7 +59,6 @@ async function launch() {
   })
   const current = await app.evaluate(({ app }) => app.getPath('userData'))
   assert.equal(current, dir)
-  await page.waitForSelector('.app')
   await paintHiddenWindow(app, page)
   const snap = async (name) => {
     await page.evaluate(() => Promise.all([...document.images].map((img) => img.decode().catch(() => {}))))

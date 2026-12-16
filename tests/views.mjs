@@ -144,7 +144,6 @@ try {
       [part, code, n],
     )
   }
-  await page.waitForSelector('.app')
   // On a small runner display the default window fills the work area.
   // Maximized windows intentionally keep their toolbar visible (desktop.mjs).
   // Give the auto-hide tests a normal window and wait for the renderer resize.
