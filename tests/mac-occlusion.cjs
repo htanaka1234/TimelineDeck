@@ -3,7 +3,7 @@ const { once } = require('node:events')
 const fs = require('node:fs')
 const path = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
-const { app, BrowserWindow, screen, session, webContents } = require('electron')
+const { app, BrowserWindow, ipcMain, screen, session, webContents } = require('electron')
 const {
   initialState,
   register,
@@ -53,7 +53,9 @@ require('../dist/main.cjs')
 const offer = (guest) =>
   guest.executeJavaScript(
     '(() => {' +
+      "document.querySelector('[data-test-notice]')?.remove();" +
       "const button = document.querySelector('main').appendChild(document.createElement('button'));" +
+      "button.dataset.testNotice = 'true';" +
       "button.textContent = 'Show new posts';" +
       "button.onclick = () => { button.remove(); fetch('/fixture/refresh' + location.search) };" +
       '})()',
@@ -109,11 +111,20 @@ async function run() {
   const [left, right] = [guest(0), guest(1)]
   const events = []
   const config = { left: [], right: [] }
+  const leftIPC = []
+  ipcMain.on('guest', (event, type, value) => {
+    if (
+      event.sender.id === left.id &&
+      ['refresh-tick', 'auto', 'pointed', 'incremental', 'incremental-dom'].includes(type)
+    )
+      leftIPC.push([type, value])
+  })
   for (const [i, wc] of [left, right].entries()) {
     // Observe, never replace, the actual config sent to the guests.
     const send = wc.send.bind(wc)
     wc.send = (channel, ...args) => {
       if (channel === 'config') config[sides[i]].push({ visible: args[0].visible, at: performance.now() })
+      if (i === 0 && channel === 'command') leftIPC.push(['command', args[0]])
       send(channel, ...args)
     }
     wc.on('console-message', ({ message }) => {
@@ -195,11 +206,32 @@ async function run() {
 
     // Keep part of the cover over the left tile, exposing only a strip.
     // The native renderer must wake without replacing/reloading its document.
-    overlay.setPosition(content.x + a.x + 55, overlay.getBounds().y)
+    const pointer = screen.getCursorScreenPoint()
+    const leftEdge = content.x + a.x
+    // Expose the far strip from the pointer: the normal hover guard may
+    // intentionally delay auto-refresh if revealing moves a guest under it.
+    if (pointer.x >= leftEdge && pointer.x <= leftEdge + 55)
+      overlay.setSize(a.width - 45, overlay.getBounds().height)
+    else overlay.setPosition(leftEdge + 55, overlay.getBounds().y)
     await until(() => config.left.at(-1)?.visible === true, 'Left tile did not see the exposed strip')
     await until(() => events.some((e) => e.side === 'left' && e.type === 'resume'), 'Left tile did not resume')
     assert.equal(await left.executeJavaScript('window.retainedAcrossCover'), 'same page')
-    await until(() => requests.left > before.left, 'Uncovered left tile did not resume fetching', 16000)
+    // Offer a new item after exposure as well as the one that must not be
+    // fetched during coverage. This calls no refresh command; X merely makes
+    // a new notice available to the normal scheduler.
+    await offer(left)
+    await until(() => requests.left > before.left, 'Uncovered left tile did not resume fetching', 16000).catch(
+      async (error) => {
+        console.error('Resume diagnostics', {
+          leftIPC: leftIPC.slice(-45),
+          cursor: screen.getCursorScreenPoint(),
+          page: await left.executeJavaScript(
+            '({scrollY, visible:document.visibilityState, notice:!!document.querySelector("[data-test-notice]")})',
+          ),
+        })
+        throw error
+      },
+    )
     assert.equal(loads.left, leftLoads, 'Exposing the left tile reloaded its document')
     assert.deepEqual(
       events.map(({ side, type }) => [side, type]),
