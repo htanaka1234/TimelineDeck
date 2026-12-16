@@ -117,14 +117,14 @@ async function run() {
       event.sender.id === left.id &&
       ['refresh-tick', 'auto', 'pointed', 'incremental', 'incremental-dom'].includes(type)
     )
-      leftIPC.push([type, value])
+      leftIPC.push([Math.round(performance.now()), type, value])
   })
   for (const [i, wc] of [left, right].entries()) {
     // Observe, never replace, the actual config sent to the guests.
     const send = wc.send.bind(wc)
     wc.send = (channel, ...args) => {
       if (channel === 'config') config[sides[i]].push({ visible: args[0].visible, at: performance.now() })
-      if (i === 0 && channel === 'command') leftIPC.push(['command', args[0]])
+      if (i === 0 && channel === 'command') leftIPC.push([Math.round(performance.now()), 'command', args[0]])
       send(channel, ...args)
     }
     wc.on('console-message', ({ message }) => {
