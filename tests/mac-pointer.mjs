@@ -21,6 +21,8 @@ export function macPointer(dir) {
       '-std=c++17',
       '-framework',
       'CoreGraphics',
+      '-framework',
+      'CoreFoundation',
       '-o',
       bin,
       fileURLToPath(new URL('./mac-pointer.cc', import.meta.url)),

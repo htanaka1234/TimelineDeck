@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { once } = require('node:events')
 const fs = require('node:fs')
 const path = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
@@ -24,7 +25,7 @@ const columns = sides.map((side) =>
 state.decks[0].columns = columns
 state.prefs.idleMinutes = 0
 assert.ok(validState(state), 'The native visibility fixture must be valid persisted settings')
-fs.writeFileSync(path.join(dir, 'deck.json'), JSON.stringify(state))
+fs.writeFileSync(path.join(dir, 'deck.json'), JSON.stringify(initialState()))
 app.setPath('userData', dir)
 app.getAppPath = () => process.cwd()
 const requests = { left: 0, right: 0 }
@@ -60,6 +61,7 @@ const offer = (guest) =>
 
 async function run() {
   const { until } = await import('./windows.mjs')
+  const native = require(path.resolve('node_modules/.cache/timelinedeck', process.arch, 'mac-window.node'))
   const deckFor = () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html'))
   await until(deckFor, 'No test deck')
   const deck = deckFor()
@@ -75,9 +77,35 @@ async function run() {
   deck.show()
   deck.focus()
   console.log('Native visibility test deck', deck.getBounds(), deck.isVisible())
+  const shell = deck.webContents
+  await until(
+    () => shell.executeJavaScript('!!document.querySelector(".app")').catch(() => false),
+    'Deck shell did not boot',
+  )
+  assert.ok(
+    await shell.executeJavaScript('window.deck.seed(' + JSON.stringify(state) + ')'),
+    'Could not seed the two test columns',
+  )
+  const reloaded = once(shell, 'did-finish-load')
+  shell.reload()
+  await reloaded
+  console.log('Seeded two fixture columns; Quartz snapshot:', native.scan(deck.getNativeWindowHandle()))
 
   const guest = (i) => webContents.getAllWebContents().find((w) => w.getURL() === columns[i].url && !w.isLoading())
-  await until(() => guest(0) && guest(1), 'Guests did not load')
+  await until(() => guest(0) && guest(1), 'Guests did not load').catch(async (error) => {
+    console.error('Visibility startup', {
+      state: await deck.webContents.executeJavaScript(
+        '(async()=>{const b = await window.deck.boot(); return {setup:b.info.setup, storageError:b.info.storageError, urls:b.state.decks.flatMap(d=>d.columns.map(c=>c.url))}})()',
+      ),
+      windows: webContents
+        .getAllWebContents()
+        .map((wc) => ({ url: wc.getURL(), type: wc.getType(), loading: wc.isLoading() })),
+      displays: screen.getAllDisplays().map((d) => d.bounds),
+      scan: native.scan(deck.getNativeWindowHandle()),
+      content: deck.getContentBounds(),
+    })
+    throw error
+  })
   const [left, right] = [guest(0), guest(1)]
   const events = []
   const config = { left: [], right: [] }

@@ -37,16 +37,25 @@ import {
 const installDir = app.isPackaged ? storageInstallRoot(process.execPath) : __dirname
 // Protect the fixed config directory (including Electron's --user-data-dir)
 // before the single instance lock, migration, backups or setup can write there.
-const configDir = app.getPath('userData')
-if (app.isPackaged && process.platform === 'darwin') {
+const configDir = (() => {
+  if (!app.isPackaged || process.platform !== 'darwin') return app.getPath('userData')
   try {
-    validateStorage({ profile: configDir, session: app.getPath('sessionData') }, installDir)
+    // Check the flag itself before asking Electron for its derived paths.
+    const override = app.commandLine.getSwitchValue('user-data-dir')
+    if (override) validateStorage({ profile: override, session: override }, installDir)
+    const profile = app.getPath('userData')
+    validateStorage({ profile, session: app.getPath('sessionData') }, installDir)
+    return profile
   } catch (error) {
-    console.error('TimelineDeck: Choose a data directory outside the application bundle.', error)
-    app.exit(1)
+    // Unlike console.error, this cannot leave the diagnostic buffered on early exit.
+    try {
+      fs.writeSync(2, 'TimelineDeck: Choose a data directory outside the application bundle.\n')
+    } finally {
+      app.exit(1)
+    }
     throw error // Do not proceed even if Electron is still shutting down.
   }
-}
+})()
 const file = path.join(configDir, 'deck.json')
 let storage: StoragePaths = { profile: configDir, session: configDir }
 let hasStorage = false
