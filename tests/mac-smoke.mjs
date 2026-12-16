@@ -2,19 +2,13 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { macBundle, macBinary } from './executable.mjs'
 import { _electron } from 'playwright-core'
 
 assert.equal(process.platform, 'darwin', 'Run the packaged smoke test on macOS')
 const { version } = JSON.parse(await readFile('package.json', 'utf8'))
 const profile = await realpath(await mkdtemp(path.join(os.tmpdir(), 'timelinedeck-smoke-')))
-const executablePath = path.resolve(
-  'out',
-  'TimelineDeck-darwin-' + process.arch,
-  'TimelineDeck.app',
-  'Contents',
-  'MacOS',
-  'TimelineDeck',
-)
+const executablePath = path.join(macBundle, macBinary)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 let electron
 try {

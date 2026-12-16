@@ -476,6 +476,7 @@ export type Info = {
   runtime: { name: string; version: string }
   arch: string
   clientCaption: boolean
+  deckControls?: boolean
   dark: boolean
   english: boolean
   data: string

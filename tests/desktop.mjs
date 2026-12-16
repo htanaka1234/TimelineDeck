@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
@@ -14,9 +15,6 @@ import {
 import { showTitleBar } from './titlebar.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-desktop-'))
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const args = [...(executablePath ? [] : ['.']), '--user-data-dir=' + dir, '--test-deck']
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 console.log('Profile:', dir)

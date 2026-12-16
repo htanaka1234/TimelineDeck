@@ -219,6 +219,8 @@ async function launch() {
     warning,
     info: {
       clientCaption: isWindows,
+      // App commands park a deck or close all of them; native traffic lights do neither.
+      deckControls: process.platform === 'darwin',
       dark: dark(),
       english: !app.getLocale().startsWith('ja'),
       data: configDir,

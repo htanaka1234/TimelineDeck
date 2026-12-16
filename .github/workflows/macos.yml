@@ -20,7 +20,7 @@ jobs:
           - runner: macos-15-intel
             arch: x64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -35,19 +35,62 @@ jobs:
       - run: npm run package:mac -- ${{ matrix.arch }}
         env:
           SPEC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-      - name: Zip and smoke-test the exact bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          cd "out/TimelineDeck-darwin-${{ matrix.arch }}"
-          zip="../TimelineDeck-macos-${{ matrix.arch }}.zip"
-          ditto -c -k --keepParent TimelineDeck.app "$zip"
-          rm -rf TimelineDeck.app
-          ditto -x -k "$zip" .
-          cd ../..
-          npm run test:mac
-          cd out
-          shasum -a 256 "TimelineDeck-macos-${{ matrix.arch }}.zip" > "TimelineDeck-macos-${{ matrix.arch }}.zip.sha256"
+      - name: Verify ZIP checksum, signature, metadata, files and links after extraction
+        id: bundle
+        run: node tests/mac-archive.mjs
+      - name: Launch the extracted application
+        run: npm run test:mac
+
+      # Record independent errors without overlapping Electron sessions. A failure
+      # still fails the job and prevents uploading a partially verified preview.
+      - name: Freeze and resume without focus emulation
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: npm run test:freeze
+      - name: Restore settings, export, restart, cookies and damaged settings
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/storage.mjs "out/TimelineDeck-darwin-${{ matrix.arch }}/TimelineDeck.app/Contents/MacOS/TimelineDeck"
+      - name: Desktop UI
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/desktop.mjs --packaged
+      - name: Stacked tiles, keyboard navigation and locked heights
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/tiles.mjs --packaged
+      - name: Native display scale, moves, zoom and active tile edges
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/scaling.mjs --packaged
+      - name: Deck windows, shared sessions, menu bar and restart
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/multiwindow.mjs --packaged
+      - name: Packaged X views with local fixtures
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/views.mjs --packaged
+      - name: Extension settings and removal of one account across restarts
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/accounts.mjs --packaged
+      - name: Topic snoozing and notification tiles
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/topics.mjs --packaged
+      - name: Account region and post language filters
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/filters.mjs --packaged
+      - name: Home tabs, blocked words and repost visibility
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/home-words.mjs --packaged
+      - name: Incremental refresh and scroll restoration
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/incremental.mjs --packaged
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: TimelineDeck-macos-${{ matrix.arch }}-preview

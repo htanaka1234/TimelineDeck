@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 // The real Electron views run against a local snooze menu and notifications in an isolated account.
 import { closePanel, paintHiddenWindow, panelWindow, panelClick, setIdleSeconds, until } from './windows.mjs'
 import assert from 'node:assert/strict'
@@ -8,9 +9,6 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { initialState, register, makeColumn, defaults, id } from '@timelinedeck/core/model'
 const root = await mkdtemp(path.resolve('.test-topics-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const app = await _electron.launch({
   executablePath,
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + root],

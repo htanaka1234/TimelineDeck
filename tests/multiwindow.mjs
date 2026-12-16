@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -5,9 +6,6 @@ import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, queryUrl, register } from '@timelinedeck/core/model'
 import { paintHiddenWindow, panelWindow, until, setIdleSeconds } from './windows.mjs'
 
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const dir = await mkdtemp(path.resolve('.test-windows-'))
 
@@ -107,8 +105,10 @@ const closeBy = (w, label) => Promise.all([w.waitForEvent('close'), button(w, la
 const minimize = (w) => closeBy(w, 'このデッキを最小化')
 const all = (w) => closeBy(w, 'すべてのデッキを閉じる')
 const closePanel = (w) => closeBy(w, '閉じる')
-const boundsA = { x: 18, y: 12, width: 822, height: 592 }
-const boundsB = { x: 54, y: 39, width: 794, height: 570 }
+// Keep exact saved coordinates clear of the macOS menu bar.
+const top = process.platform === 'darwin' ? 48 : 0
+const boundsA = { x: 18, y: top + 12, width: 822, height: 592 }
+const boundsB = { x: 54, y: top + 39, width: 794, height: 570 }
 const setBounds = async (app, page, box) =>
   (await app.browserWindow(page)).evaluate((win, box) => {
     if (win.isMaximized()) win.unmaximize()
@@ -610,7 +610,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     ])
     await closePanel(setup)
     const min = async (w) => (await app.browserWindow(w)).evaluate((win) => win.getMinimumSize()[0])
-    const compact = { x: 35, y: 20, width: 274, height: 580 }
+    const compact = { x: 35, y: top + 20, width: 274, height: 580 }
     assert.equal(await min(page), compact.width)
     await setBounds(app, page, compact)
     await page.waitForFunction(() => innerWidth === 274)
@@ -630,7 +630,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await select(page, b)
     assert.equal(await min(page), 362)
     assert.deepEqual(await position(app, page), { ...compact, width: 362 })
-    const workSize = { ...compact, x: 50, y: 28, width: 640, height: 590 }
+    const workSize = { ...compact, x: 50, y: top + 28, width: 640, height: 590 }
     await setBounds(app, page, workSize)
     await select(page, a)
     assert.deepEqual(await position(app, page), { ...compact, x: 50, y: 28 })

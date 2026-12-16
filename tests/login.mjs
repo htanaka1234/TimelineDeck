@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 // Optional network smoke test. Uses a new, signed-out profile and never submits the form.
 import assert from 'node:assert/strict'
 import { mkdtemp, writeFile } from 'node:fs/promises'
@@ -8,9 +9,6 @@ import { capturePicker } from './auth-picker.mjs'
 const dir = await mkdtemp(path.resolve('.test-login-'))
 console.log('Profile:', dir)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const app = await _electron.launch({
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
   executablePath,

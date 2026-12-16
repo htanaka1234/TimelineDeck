@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 // Real Electron views and isolated sessions, with all X traffic served by a local fixture.
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -19,9 +20,6 @@ import { setTimeout as wait } from 'node:timers/promises'
 const dir = await mkdtemp(path.resolve('.test-views-'))
 console.log('Profile:', dir)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const app = await _electron.launch({
   executablePath,
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
@@ -153,7 +151,10 @@ try {
     const area = screen.getPrimaryDisplay().workArea
     const bounds = win.getBounds()
     if (win.isMaximized()) win.unmaximize()
-    win.setBounds({ x: area.x + 16, y: area.y + 16, ...size })
+    if (process.platform === 'darwin') {
+      win.setPosition(area.x + 16, area.y + 16)
+      win.setContentSize(size.width, size.height)
+    } else win.setBounds({ x: area.x + 16, y: area.y + 16, ...size })
     return { bounds, area }
   }, size)
   console.log('Initial window and work area', initialWindow)
@@ -884,6 +885,7 @@ try {
     document.getElementById("new-posts").style.display="block"
     window.scrollTo(0,54)`,
   )
+  assert.equal(await guest('home', 'scrollY'), 54, 'Hover fixture did not reach its initial offset')
   await page.waitForSelector('.col-head .auto-status[data-state=hover] svg')
   assert.equal(await auto.getAttribute('title'), '自動更新を一時停止中 · ポインターを外すと新着を表示')
   assert.equal(await progress.evaluate((el) => el.max), 5)

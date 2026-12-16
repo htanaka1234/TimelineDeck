@@ -1,3 +1,4 @@
+import { executablePath } from './executable.mjs'
 // Exercise the same renderer and native web views as the installed app, without X traffic.
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile } from 'node:fs/promises'
@@ -10,9 +11,6 @@ import { testTimelineHeads } from './timeline-heads.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-tiles-'))
 console.log('Profile:', dir)
-const executablePath = process.argv.includes('--packaged')
-  ? path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
-  : undefined
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const app = await _electron.launch({
   executablePath,
