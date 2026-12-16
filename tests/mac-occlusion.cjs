@@ -71,8 +71,10 @@ async function run() {
     width: Math.min(790, area.width - 80),
     height: Math.min(560, area.height - 90),
   })
+  deck.setAlwaysOnTop(true)
   deck.show()
   deck.focus()
+  console.log('Native visibility test deck', deck.getBounds(), deck.isVisible())
 
   const guest = (i) => webContents.getAllWebContents().find((w) => w.getURL() === columns[i].url && !w.isLoading())
   await until(() => guest(0) && guest(1), 'Guests did not load')
@@ -120,8 +122,10 @@ async function run() {
   const before = { ...requests }
   const leftLoads = loads.left
   try {
+    await overlay.loadURL('data:text/html,<body style="background:%23303030">Occluder</body>')
     overlay.show()
     overlay.focus()
+    console.log('Native occluder', overlay.getBounds(), 'guest clips', a, b)
     await until(() => config.left.at(-1)?.visible === false, 'Quartz did not report the left tile covered')
     const hiddenAt = config.left.at(-1).at
     assert.notEqual(config.right.at(-1)?.visible, false, 'The exposed right tile stopped')

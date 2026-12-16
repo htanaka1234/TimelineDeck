@@ -32,6 +32,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Native partial occlusion (Quartz, no focus emulation)
+        timeout-minutes: 3
+        run: npm run test:mac:occlusion
       - run: npm run package:mac -- ${{ matrix.arch }}
         env:
           SPEC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -47,10 +50,6 @@ jobs:
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         timeout-minutes: 6
         run: npm run test:freeze
-      - name: Native partial occlusion (Quartz, no focus emulation)
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
-        timeout-minutes: 3
-        run: npm run test:mac:occlusion
       - name: Restore settings, export, restart, cookies and damaged settings
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         timeout-minutes: 6

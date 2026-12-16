@@ -43,8 +43,10 @@ export function watchVisibility(
   if (observe) {
     set('hidden', !win.isVisible())
     set('minimized', win.isMinimized())
-    set('lock', powerMonitor.getSystemIdleState(1) === 'locked')
   }
+  // Hosted runners can report a locked idle session even while exposing a
+  // usable WindowServer. Keep the initial power reading out of GUI fixtures.
+  if (!test) set('lock', powerMonitor.getSystemIdleState(1) === 'locked')
   const display = isWindows ? watchDisplay(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources) : null
   if (display) {
     win.hookWindowMessage(display.message, (wParam, lParam) => {
