@@ -111,7 +111,9 @@ static napi_value scan(napi_env env, napi_callback_info info) {
 
 static napi_value primaryButtonDown(napi_env env, napi_callback_info) {
   napi_value value;
-  napi_get_boolean(env, (NSEvent.pressedMouseButtons & 1) != 0, &value);
+  const bool down = (NSEvent.pressedMouseButtons & 1) != 0 ||
+      CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft);
+  napi_get_boolean(env, down, &value);
   return value;
 }
 

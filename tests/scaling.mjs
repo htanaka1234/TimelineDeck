@@ -5,7 +5,7 @@ import path from 'node:path'
 import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
 import { paintHiddenWindow, panelWindow, until } from './windows.mjs'
-import { macPointer, nativeDrag } from './mac-pointer.mjs'
+import { macPointer, nativeHeldMove } from './mac-pointer.mjs'
 
 if (!['win32', 'darwin'].includes(process.platform)) process.exit(0)
 
@@ -87,7 +87,7 @@ try {
       })
     }
     const pointer = macPointer(dir)
-    if (pointer) await nativeDrag(pointer, app, await app.browserWindow(page), 'Deck')
+    if (pointer) await nativeHeldMove(pointer, app, await app.browserWindow(page), 'Deck')
     await page.evaluate(() => window.deck.panel({ mode: 'settings', page: 0 }))
     const settings = await panelWindow(app, 'settings')
     const panel = await app.browserWindow(settings)
@@ -109,7 +109,7 @@ try {
       async () => (await panel.evaluate((win) => win.getBounds())).y === panelBounds.target.y,
       'Settings window did not fit the macOS work area',
     )
-    if (pointer) await nativeDrag(pointer, app, panel, 'Settings')
+    if (pointer) await nativeHeldMove(pointer, app, panel, 'Settings')
     await Promise.all([settings.waitForEvent('close'), panel.evaluate((win) => win.close())])
     console.log(
       'Native moves, deck/settings work-area corrections and restores passed at macOS display scale',

@@ -77,10 +77,17 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
     ? windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
     : undefined
   const [initialWidth, initialHeight] = win.getMinimumSize()
-  const { schedule, stop } = workAreaFit(
-    adjust,
-    process.platform === 'darwin' ? nativeResources.loadMacWindow().primaryButtonDown : undefined,
-  )
+  const macFit =
+    process.platform === 'darwin'
+      ? workAreaFit(adjust, nativeResources.loadMacWindow().primaryButtonDown)
+      : undefined
+  let fit: NodeJS.Timeout | undefined
+  function schedule() {
+    if (macFit) return macFit.schedule()
+    clearTimeout(fit)
+    // Windows may commit a snap after WM_EXITSIZEMOVE.
+    fit = setTimeout(adjust, 100)
+  }
 
   function adjust() {
     if (win.isDestroyed() || moving.has(win) || win.isMinimized()) return
@@ -128,7 +135,8 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
   win.on('unmaximize', restored).on('restore', restored)
   screen.on('display-metrics-changed', displayChanged).on('display-removed', schedule)
   win.once('closed', () => {
-    stop()
+    macFit?.stop()
+    clearTimeout(fit)
     screen.off('display-metrics-changed', displayChanged).off('display-removed', schedule)
   })
   return metrics

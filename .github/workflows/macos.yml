@@ -41,59 +41,60 @@ jobs:
       - name: Verify ZIP checksum, signature, metadata, files and links after extraction
         id: bundle
         run: node tests/mac-archive.mjs
-      - name: Launch the extracted application
-        run: npm run test:mac:smoke
-
-      # Record independent errors without overlapping Electron sessions. A failure
-      # still fails the job and prevents uploading a partially verified preview.
-      - name: Freeze and resume without focus emulation
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
-        timeout-minutes: 6
-        run: npm run test:freeze
-      - name: Restore settings, export, restart, cookies and damaged settings
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
-        timeout-minutes: 6
-        run: node tests/storage.mjs --mac-install
-      - name: Desktop UI
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
-        timeout-minutes: 6
-        run: node tests/desktop.mjs --packaged
-      - name: Stacked tiles, keyboard navigation and locked heights
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
-        timeout-minutes: 6
-        run: node tests/tiles.mjs --packaged
       - name: Native display scale, moves, zoom and active tile edges
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        id: work_area
         timeout-minutes: 6
         run: node tests/scaling.mjs --packaged
         env:
           TIMELINEDECK_TEST_NATIVE_POINTER: '1'
+      - name: Launch the extracted application
+        run: npm run test:mac:smoke
+
+      # Once native setup and movement gates pass, record independent errors
+      # without overlapping Electron sessions. A failure
+      # still fails the job and prevents uploading a partially verified preview.
+      - name: Freeze and resume without focus emulation
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
+        timeout-minutes: 6
+        run: npm run test:freeze
+      - name: Restore settings, export, restart, cookies and damaged settings
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/storage.mjs --mac-install
+      - name: Desktop UI
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/desktop.mjs --packaged
+      - name: Stacked tiles, keyboard navigation and locked heights
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/tiles.mjs --packaged
       - name: Deck windows, shared sessions, menu bar and restart
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/multiwindow.mjs --packaged
       - name: Packaged X views with local fixtures
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/views.mjs --packaged
       - name: Extension settings and removal of one account across restarts
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/accounts.mjs --packaged
       - name: Topic snoozing and notification tiles
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/topics.mjs --packaged
       - name: Account region and post language filters
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/filters.mjs --packaged
       - name: Home tabs, blocked words and repost visibility
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/home-words.mjs --packaged
       - name: Incremental refresh and scroll restoration
-        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/incremental.mjs --packaged
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
