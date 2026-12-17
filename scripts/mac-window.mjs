@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 export function buildMacWindow(arch) {
   if (process.platform !== 'darwin')
     throw Error('The native macOS build requires macOS and Xcode command-line tools')
-  if (arch !== 'arm64' && arch !== 'x64') throw Error('Expected arm64 or x64')
+  if (arch !== 'arm64') throw Error('The native macOS build requires arm64 Node.js')
   // N-API uses the same stable C ABI in Electron and the Node used to build it.
   const node = path.resolve(path.dirname(process.execPath), '..')
   const headers = [process.env.npm_config_nodedir, node, '/usr/local', '/opt/homebrew', '/usr']
@@ -22,7 +22,7 @@ export function buildMacWindow(arch) {
     [
       'clang++',
       '-arch',
-      arch === 'x64' ? 'x86_64' : 'arm64',
+      arch,
       '-std=c++17',
       '-fobjc-arc',
       '-O2',

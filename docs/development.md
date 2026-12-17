@@ -37,7 +37,7 @@ ARM64 版は `npm run package -- arm64` で作成します。配布時にはル�
 
 ### macOS プレビュー
 
-Apple Silicon または Intel の対象 Mac で、Node.js 24（開発ヘッダーを含む公式配布版）と Xcode Command Line Tools を使い、以下を順に実行します。ビルドには `xcrun clang++` を使います。
+Apple Silicon 搭載の Mac に arm64 版の Node.js 24（開発ヘッダーを含む公式配布版）と Xcode Command Line Tools をインストールし、以下を順に実行します。ビルドには `xcrun clang++` を使います。
 
 ```sh
 npm ci
@@ -48,7 +48,7 @@ npm run test:mac
 
 `npm run test:mac` は ZIP の作成・再展開、起動確認、ネイティブの休止と復帰、一時フォルダーへのインストール・差し替え、パッケージ版の画面テストを順番に実行します。起動確認だけなら `npm run test:mac:smoke` です。実際の X へのログインは要りません。実行中はテスト用ウィンドウが表示されることがあります。
 
-[macOS CI](../.github/workflows/macos.yml) は `macos-15`（arm64）と `macos-15-intel`（x64）で各 CPU 用の ZIP を検証し、全ステップが成功したジョブだけが `TimelineDeck-macos-<arch>-preview` を 7 日間保存します。配布用 Developer ID 署名や公証は行いません。
+[macOS CI](../.github/workflows/macos.yml) は `macos-15` で arm64 版の ZIP を検証します。全ステップが成功すると、ZIP とチェックサムを `TimelineDeck-macos-arm64-preview` として 7 日間保存します。配布用 Developer ID 署名や公証は行いません。
 
 | Windows との対応 | Mac での検証と範囲 |
 | --- | --- |

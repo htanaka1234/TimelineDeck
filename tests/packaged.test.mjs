@@ -4,7 +4,7 @@ import test from 'node:test'
 
 // Keep the native workflow steps visible in Actions, but fail the unit gate if
 // a new packaged scenario is added to only one of the two operating systems.
-test('Windows, both macOS runners and the local Mac command run the same packaged scenarios', () => {
+test('Windows, macOS and the local Mac command run the same packaged scenarios', () => {
   const workflow = (name) => readFileSync('.github/workflows/' + name + '.yml', 'utf8')
   const suites = (source) =>
     [...source.matchAll(/node tests\/([\w-]+)\.mjs --packaged\b/g)].map((m) => m[1]).sort()
@@ -21,6 +21,6 @@ test('Windows, both macOS runners and the local Mac command run the same package
     assert.match(source, /node tests\/mac-archive\.mjs/)
     assert.match(source, /npm run test:mac:occlusion\b/)
   }
-  assert.match(mac, /arch: x64\b/)
-  assert.match(mac, /arch: arm64\b/)
+  assert.doesNotMatch(mac, /-intel|\bx64\b/)
+  assert.match(mac, /out\/TimelineDeck-macos-arm64\.zip\*/)
 })

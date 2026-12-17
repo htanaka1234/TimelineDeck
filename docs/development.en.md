@@ -24,7 +24,20 @@ Keep shared decisions in `packages/core` so they can run without Electron. Use `
 
 To reuse the interface in another host, implement [DeckHost](../packages/core/src/deck.ts) and expose the result of `createDeckClient` only to the local interface. Never expose `window.deck` to X pages. Verify the main frame and origin before passing a [GuestHost](../packages/core/src/layout.ts) to [startGuest](../packages/web/src/guest.ts) in an isolated execution context.
 
-## Verification and distribution
+## macOS preview
+
+On a Mac with Apple silicon, install the arm64 version of Node.js 24 with development headers and the Xcode Command Line Tools. Run these commands from the repository root.
+
+```sh
+npm ci
+npm test
+npm run package:mac
+npm run test:mac
+```
+
+[macOS CI](../.github/workflows/macos.yml) keeps the verified ZIP and checksum in `TimelineDeck-macos-arm64-preview` for seven days. The preview has no Developer ID signature or notarization.
+
+## Windows verification and distribution
 
 Run `npm run check` and `npm test` after implementation changes. Run UI checks sequentially. For a packaged build, run `npm run package` and follow the `--packaged` commands in [CI](../.github/workflows/ci.yml) in order. Profiles and screenshots remain in `.test-*`. The separate `npm run test:login` command connects to the live X sign-in form without entering credentials.
 

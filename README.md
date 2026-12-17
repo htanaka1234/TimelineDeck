@@ -35,6 +35,7 @@ TimelineDeck は、[X 公式 Web サイト](https://x.com/) のタイムライ�
 - [ログイン、デッキ、アカウント、検索、タイルの使い方](docs/usage.md)
 - [旧版からの更新、ZIP 版、保存先と設定の復元](docs/maintenance.md)
 - [ソースからの起動、ビルド、テストと CI](docs/development.md)
+- [macOS プレビュー](docs/development.md#macos-プレビュー)は Apple Silicon（arm64）専用です。
 - [共通仕様とホスト別の対応状況](docs/specs/README.md) / [仕様の更新手順](docs/specs/workflow.md)
 - [画像の出典](NOTICE.txt)
 

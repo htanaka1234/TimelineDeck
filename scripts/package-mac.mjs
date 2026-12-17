@@ -3,12 +3,14 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { buildMacWindow } from './mac-window.mjs'
 
+const arch = process.arch
+if (arch !== 'arm64') throw new Error('The macOS package build requires arm64 Node.js')
+if (process.argv[2] && process.argv[2] !== arch) throw new Error('The macOS package target must be arm64')
+
 const { name, productName, version, description, license } = JSON.parse(await readFile('package.json', 'utf8'))
 const {
   devDependencies: { electron },
 } = JSON.parse(await readFile('apps/electron/package.json', 'utf8'))
-const arch = process.argv[2] ?? process.arch
-if (!['arm64', 'x64'].includes(arch)) throw new Error('Expected arm64 or x64')
 const core = /^\d+\.\d+\.\d+/.exec(version)?.[0]
 if (!core) throw new Error('Expected a numeric major.minor.patch version')
 
