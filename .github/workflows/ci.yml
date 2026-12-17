@@ -54,6 +54,9 @@ jobs:
       - name: Test stacked tiles, keyboard navigation and locked heights
         run: node tests/tiles.mjs --packaged
 
+      - name: Test web tiles and extension options
+        run: node tests/web-tile.mjs --packaged
+
       - name: Test deck dragging and active tile edges at 125% scale
         run: node tests/scaling.mjs --packaged
 

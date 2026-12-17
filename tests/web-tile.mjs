@@ -21,9 +21,27 @@ try {
   await mkdir(extension, { recursive: true })
   await writeFile(
     path.join(extension, 'manifest.json'),
-    JSON.stringify({ manifest_version: 3, name: 'Web test', version: '1', options_page: 'options.html' }),
+    JSON.stringify({
+      manifest_version: 3,
+      name: 'Web test',
+      short_name: 'uBO Lite',
+      author: 'Raymond Hill',
+      version: '1',
+      background: { service_worker: 'worker.js', type: 'module' },
+      options_page: 'options.html',
+    }),
   )
-  await writeFile(path.join(extension, 'options.html'), '<h1>Web test options</h1>')
+  await writeFile(
+    path.join(extension, 'worker.js'),
+    `const api = self.browser || self.chrome
+     api.commands.onCommand.addListener(() => {})
+     api.runtime.onMessage.addListener((message, sender, reply) => reply('Web test options'))`,
+  )
+  await writeFile(path.join(extension, 'options.html'), '<h1></h1><script src="options.js"></script>')
+  await writeFile(
+    path.join(extension, 'options.js'),
+    "chrome.runtime.sendMessage('load').then(title => document.querySelector('h1').textContent = title)",
+  )
   const server = createServer((_, res) => {
     res.setHeader('Content-Type', 'text/html')
     res.end('<a href="/second">Second page</a>')
@@ -78,7 +96,7 @@ try {
       'Extension options did not open',
     )
     const options = app.windows().find((p) => p.url().startsWith('chrome-extension://'))
-    assert.equal(await options.locator('h1').innerText(), 'Web test options')
+    await options.getByRole('heading', { name: 'Web test options' }).waitFor({ timeout: 5000 })
     await options.close()
     await panel.getByLabel('URL', { exact: true }).fill('')
     await closePanel(app, '適用', 'edit')

@@ -89,11 +89,18 @@ export class Extensions {
     }
   }
   async attach(profile: string, ses: Session) {
+    ses.registerPreloadScript({
+      id: 'ubol-worker',
+      type: 'service-worker',
+      matches: ['chrome-extension://*/*'],
+      filePath: path.join(__dirname, 'ubol-worker.cjs'),
+    })
     this.sessions.set(profile, ses)
     this.loaded.set(profile, new Map())
     for (const key of this.folders()) await this.apply(key, profile)
   }
   detach(profile: string) {
+    this.sessions.get(profile)?.unregisterPreloadScript('ubol-worker')
     for (const id of this.loaded.get(profile)?.values() || [])
       this.sessions.get(profile)?.extensions.removeExtension(id)
     this.sessions.delete(profile)

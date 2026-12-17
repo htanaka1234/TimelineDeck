@@ -69,6 +69,10 @@ jobs:
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/tiles.mjs --packaged
+      - name: Web tiles and extension options
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/web-tile.mjs --packaged
       - name: Deck windows, shared sessions, menu bar and restart
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
