@@ -25,7 +25,6 @@ import {
   listId,
   validId,
   webUrl,
-  xUrl,
   type Box,
   type Mount,
   type Signal,
@@ -52,9 +51,10 @@ import { activateOnFirstClick, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeline-heads'
 import { trackShift, WebTiles } from './web-tiles'
 import { clipView } from './view-bounds'
+import { parseGuestSignal } from '@timelinedeck/core/guest-signals'
+import { TileRefresh, type RefreshMethod, type TileQuirks, type TilePort } from '@timelinedeck/core/tile-refresh'
 
-type RefreshMethod = 'capture' | 'home' | 'notice' | 'tab'
-type Pane = RefreshTarget & {
+type Pane = Omit<RefreshTarget, 'missedUpdates'> & {
   shift: () => boolean
   owner?: Views
   list?: { id: string; name: string }
@@ -81,13 +81,12 @@ type Pane = RefreshTarget & {
   timeout?: NodeJS.Timeout
   lastTimer?: string
   recovery?: boolean
-  refresh?: {
-    method: RefreshMethod
-    cover: 'dom' | 'image'
-    phase: 'capture' | 'check' | 'click' | 'down' | 'up' | 'waiting' | 'settle' | 'cancel'
-    request?: number
-    timer: NodeJS.Timeout
-  }
+  refresher: TileRefresh
+}
+// WindowServer can expose part of a tile while Chromium still throttles it.
+const tileQuirks: TileQuirks = {
+  unthrottleBeforeCheck: process.platform === 'darwin',
+  alwaysUncoverGuest: process.platform === 'darwin',
 }
 export function isSystemIdle(minutes: number) {
   return minutes > 0 && powerMonitor.getSystemIdleTime() >= minutes * 60
@@ -467,155 +466,163 @@ export class Views {
     }
     return this.web.activateAt(x, y)
   }
-  guest(e: Electron.IpcMainEvent, type: string, value: string | PostMenuTarget) {
+  guest(e: Electron.IpcMainEvent, type: unknown, value: unknown) {
     const pane = this.sessions.owners.get(e.sender.id)
     if (!pane || e.senderFrame !== e.sender.mainFrame || !isXPage(e.sender.getURL())) return
+    const signal = parseGuestSignal(type, value)
+    if (!signal) return
     const key = pane.spec.key
     const staging = this.pending.get(key) === pane
-    if (type === 'rendered') {
+    if (signal.type === 'rendered') {
       if (staging) {
-        pane.rendered = value === '1'
+        pane.rendered = signal.value
         this.finishReload(key)
-      } else if (value === '1') this.revealInitial(pane)
+      } else if (signal.value) this.revealInitial(pane)
       return
     }
-    if (type === 'region-requests') {
-      if (typeof value === 'string' && value.length <= 8192 && this.canLookupRegions(pane)) {
-        try {
-          this.sessions.regions.watch(e.sender, pane.spec.profile, JSON.parse(value))
-        } catch {}
-      }
+    if (signal.type === 'region-requests') {
+      if (this.canLookupRegions(pane)) this.sessions.regions.watch(e.sender, pane.spec.profile, signal.value)
       return
     }
     // A replacement page can prepare its rows, but cannot act on the current column.
     if (this.panes.get(key) !== pane) return
-    if (type === 'post-menu') {
-      if (
-        value &&
-        typeof value === 'object' &&
-        pane.spec.box &&
-        pane.host.getVisible() &&
-        ['column', 'search'].includes(pane.spec.mode)
-      )
-        this.postMenu(value, pane)
-      return
-    }
-    if (typeof value !== 'string' || value.length > 8192) return
-    if (type === 'wheel-focus') {
-      // Automatic timeline pulls also use trusted wheel events.
-      if (
-        this.layout?.prefs.activateOnScroll &&
-        pane.spec.mode === 'column' &&
-        pane.host.getVisible() &&
-        !pane.refresh &&
-        !pane.initial &&
-        !pane.viewer &&
-        !pane.spec.expanded
-      ) {
-        this.activateOnWheel(pane)
-        this.report(pane, 'focus')
-      }
-      return
-    }
-    if (['profile-preview', 'profile-follow', 'profile-unfollow'].includes(type) && pane.spec.mode === 'column') {
-      if (type === 'profile-preview') this.sessions.previews.cancel(e.sender)
-      if (
-        value &&
-        this.visible(pane) &&
-        !this.idle &&
-        !pane.viewer &&
-        !pane.spec.expanded &&
-        !pane.refresh &&
-        !pane.initial
-      ) {
-        if (type === 'profile-preview') this.sessions.previews.show(e.sender, pane.spec.profile, value)
-        else this.sessions.previews.act(e.sender, value, type === 'profile-follow' ? 'follow' : 'unfollow')
-      } else if (value) e.sender.send('profile-preview', value)
-      return
-    }
-    if (
-      type === 'resize-column' &&
-      pane.spec.resizeLeft &&
-      !pane.spec.expanded &&
-      !pane.viewer &&
-      /^(?:start|cancel|(?:move|end):-?\d{1,7})$/.test(value)
-    )
-      this.report(pane, type, value)
-    else if (type === 'snooze-change' && pane.spec.snoozedTopics?.length)
-      this.sessions.snoozes.recheck(pane.spec.profile)
-    else if (type === 'refresh-tick') this.refreshTick(pane, value)
-    else if (type === 'head-buttons' && /^u?d?$/.test(value)) pane.headButtons = value
-    else if (type === 'heads' && pane.spec.mode === 'column') {
-      try {
-        const rows = JSON.parse(value)
+    const column = pane.spec.mode === 'column'
+    switch (signal.type) {
+      case 'post-menu':
+        if (pane.spec.box && pane.host.getVisible() && (column || pane.spec.mode === 'search'))
+          this.postMenu(signal.value, pane)
+        return
+      case 'wheel-focus':
+        // Automatic timeline pulls also use trusted wheel events.
         if (
-          Array.isArray(rows) &&
-          rows.length <= 4 &&
-          rows.every((row) => typeof row?.id === 'string' && row.id.length <= 64 && Number.isSafeInteger(row.y))
-        )
-          pane.heads = rows
-      } catch {}
-    } else if (type === 'notifications-increased' && pane.spec.mode === 'column') {
-      const count = Number(value)
-      if (!Number.isSafeInteger(count) || count <= 0) return
-      // Use the same pause conditions and rate limits as scheduled refreshes.
-      // Coalesce identical signals while loading, but keep a later
-      // increase for the replacement page if its request already began.
-      for (const controller of this.sessions.windows)
-        for (const target of controller.panes.values()) {
-          if (target.spec.profile !== pane.spec.profile || !watchesUnread(target.spec)) continue
-          const next = controller.pending.get(target.spec.key)
-          if (!next) target.unreadPending = count
-          else if (count !== target.unreadPending) next.unreadPending = count
+          this.layout?.prefs.activateOnScroll &&
+          column &&
+          pane.host.getVisible() &&
+          !pane.refresher.active &&
+          !pane.initial &&
+          !pane.viewer &&
+          !pane.spec.expanded
+        ) {
+          this.activateOnWheel(pane)
+          this.report(pane, 'focus')
         }
-    } else if (type === 'incremental' || type === 'incremental-dom') {
-      if (value === 'home' || value === 'notice' || value === 'capture' || value === 'short' || value === 'tab')
-        this.captureTimeline(pane, value, type === 'incremental-dom' ? 'dom' : 'image')
-      else if (value === 'image' && pane.refresh?.cover === 'dom' && pane.refresh.phase === 'check')
-        void this.captureImage(pane, pane.refresh)
-      else if (value === 'ready') this.beginRefresh(pane)
-      else if (value === 'filtering' && pane.refresh?.phase === 'settle') pane.refresh.timer.refresh()
-      else if (value === 'done') this.uncover(pane)
-    } else if (type === 'reading') {
-      if (pane.refresh) this.stopRefresh(pane)
-      if (this.pending.get(pane.spec.key)?.recovery) this.cancelReload(pane.spec.key)
-    } else if (type === 'pointed') {
-      pane.pointed = value === '1'
-      if (pane.pointed) this.stopRefresh(pane)
-      else {
-        pane.nativeHover = false
-        this.finishReload(pane.spec.key)
+        return
+      case 'profile-preview':
+      case 'profile-follow':
+      case 'profile-unfollow': {
+        if (!column) return
+        const handle = signal.value
+        if (signal.type === 'profile-preview') this.sessions.previews.cancel(e.sender)
+        if (
+          handle &&
+          this.visible(pane) &&
+          !this.idle &&
+          !pane.viewer &&
+          !pane.spec.expanded &&
+          !pane.refresher.active &&
+          !pane.initial
+        ) {
+          if (signal.type === 'profile-preview') this.sessions.previews.show(e.sender, pane.spec.profile, handle)
+          else
+            this.sessions.previews.act(e.sender, handle, signal.type === 'profile-follow' ? 'follow' : 'unfollow')
+        } else if (handle) e.sender.send('profile-preview', handle)
+        return
       }
-    } else if (type === 'editing') {
-      pane.editing = value === 'draft' || value === 'dialog' ? value : undefined
-      if (pane.editing) this.cancelReload(pane.spec.key)
-      this.configure()
-    } else if (type === 'auth-options' && pane.spec.mode === 'login') this.report(pane, type, value)
-    else if (type === 'identity' && isHandle(value)) this.report(pane, type, value)
-    else if (type === 'avatar' && /^\w{1,15} (?:data:image\/png;base64,[A-Za-z0-9+/]+={0,2})?$/.test(value))
-      this.sessions.avatar(pane.spec.profile, value)
-    else if (type === 'listName' && value && value.length <= 160) {
-      const id = listId(e.sender.getURL())
-      if (!id) return
-      pane.list = { id, name: value }
-      this.report(pane, type, JSON.stringify(pane.list))
-    } else if (type === 'external' && xUrl(value)) this.openFromPane(pane, xUrl(value))
-    else if (type === 'quote-video' && pane.viewer) pane.quoteVideo = value === '1'
-    else if (type === 'expand' && pane.spec.mode === 'column') {
-      pane.viewer = value === '1'
-      pane.quoteVideo = false
-      if (pane.viewer) {
-        this.stopRefresh(pane)
-        this.cancelReload(pane.spec.key)
+      case 'resize-column':
+        if (pane.spec.resizeLeft && !pane.spec.expanded && !pane.viewer)
+          this.report(pane, signal.type, signal.value)
+        return
+      case 'snooze-change':
+        if (pane.spec.snoozedTopics?.length) this.sessions.snoozes.recheck(pane.spec.profile)
+        return
+      case 'refresh-tick':
+        return this.refreshTick(pane, signal.value)
+      case 'head-buttons':
+        pane.headButtons = signal.value
+        return
+      case 'heads':
+        if (column) pane.heads = signal.value
+        return
+      case 'notifications-increased': {
+        if (!column) return
+        const count = signal.value
+        // Use the same pause conditions and rate limits as scheduled refreshes.
+        // Coalesce identical signals while loading, but keep a later
+        // increase for the replacement page if its request already began.
+        for (const controller of this.sessions.windows)
+          for (const target of controller.panes.values()) {
+            if (target.spec.profile !== pane.spec.profile || !watchesUnread(target.spec)) continue
+            const next = controller.pending.get(target.spec.key)
+            if (!next) target.unreadPending = count
+            else if (count !== target.unreadPending) next.unreadPending = count
+          }
+        return
       }
-      this.report(pane, type, value)
-    } else if (type === 'prior' || type === 'drop') {
-      if (xUrl(value)) this.report(pane, type, xUrl(value))
-    } else if (type === 'key' && value === 'reload' && pane.spec.mode !== 'column')
-      this.command(pane.spec.key, value)
-    else if (['key', 'focus', 'wheel', 'auto'].includes(type)) {
-      if (type === 'key' && (value === 'search' || value === 'toolbar')) this.win.webContents.focus()
-      this.report(pane, type, value)
+      case 'incremental': {
+        const step = signal.value
+        const { refresher } = pane
+        if (step === 'image') refresher.requestImage()
+        else if (step === 'ready') refresher.begin()
+        else if (step === 'filtering') refresher.filtering()
+        else if (step === 'done') refresher.uncover()
+        else this.captureTimeline(pane, step, signal.cover)
+        return
+      }
+      case 'reading':
+        pane.refresher.stop()
+        if (this.pending.get(key)?.recovery) this.cancelReload(key)
+        return
+      case 'pointed':
+        pane.pointed = signal.value
+        if (pane.pointed) pane.refresher.stop()
+        else {
+          pane.nativeHover = false
+          this.finishReload(key)
+        }
+        return
+      case 'editing':
+        pane.editing = signal.value
+        if (pane.editing) this.cancelReload(key)
+        this.configure()
+        return
+      case 'auth-options':
+        if (pane.spec.mode === 'login') this.report(pane, signal.type, signal.value)
+        return
+      case 'identity':
+        return this.report(pane, signal.type, signal.value)
+      case 'avatar':
+        return this.sessions.avatar(pane.spec.profile, signal.value)
+      case 'listName': {
+        const id = listId(e.sender.getURL())
+        if (!id) return
+        pane.list = { id, name: signal.value }
+        return this.report(pane, signal.type, JSON.stringify(pane.list))
+      }
+      case 'external':
+        return this.openFromPane(pane, signal.value)
+      case 'quote-video':
+        if (pane.viewer) pane.quoteVideo = signal.value
+        return
+      case 'expand':
+        if (!column) return
+        pane.viewer = signal.value
+        pane.quoteVideo = false
+        if (pane.viewer) {
+          pane.refresher.stop()
+          this.cancelReload(key)
+        }
+        return this.report(pane, signal.type, signal.value ? '1' : '0')
+      case 'prior':
+      case 'drop':
+        return this.report(pane, signal.type, signal.value)
+      case 'key':
+        if (signal.value === 'reload' && !column) return this.command(key, signal.value)
+        if (signal.value === 'search' || signal.value === 'toolbar') this.win.webContents.focus()
+        return this.report(pane, signal.type, signal.value)
+      case 'focus':
+      case 'wheel':
+      case 'auto':
+        return this.report(pane, signal.type, signal.value)
     }
   }
   download(e: Electron.IpcMainInvokeEvent, format: string, data: unknown) {
@@ -803,7 +810,7 @@ export class Views {
       } satisfies Signal)
   }
   completed(pane: Pane, request: number) {
-    if (pane.refresh?.phase === 'waiting' && pane.refresh.request === request) this.stopRefresh(pane, false)
+    pane.refresher.requestCompleted(request)
   }
   beforeRequest(source: Pane, requestId: number, operation?: string, detail = false) {
     // Recheck before rejecting a request triggered by the first user
@@ -819,16 +826,7 @@ export class Views {
         source.operation === operation ||
         (defaultOperation(source.spec.url) === 'HomeTimeline' && /^Home(?:Latest)?Timeline$/.test(operation))
       ) {
-        source.missedUpdates = 0
-        // Wait for the actual response, which can outlast the wheel gesture.
-        // Bound the wait so an interrupted connection cannot trap the cover.
-        const refresh = source.refresh
-        if (refresh && (refresh.phase === 'click' || refresh.phase === 'up')) {
-          clearTimeout(refresh.timer)
-          refresh.phase = 'waiting'
-          refresh.request = requestId
-          refresh.timer = setTimeout(() => this.stopRefresh(source, false), 18000)
-        }
+        source.refresher.requestStarted(requestId)
       }
     }
     return false
@@ -900,9 +898,10 @@ export class Views {
       // Home indefinitely if we park its viewport while looking for ads.
       initial: !current && spec.mode === 'column' && filtersBy(spec.display.filter, 'regions'),
       operation: defaultOperation(spec.url, spec.display.homeTab),
-      missedUpdates: 0,
       clock: new RefreshClock(),
+      refresher: undefined as unknown as TileRefresh,
     }
+    pane.refresher = new TileRefresh(Views.tilePort(pane))
     const { owners } = this.sessions
     const id = wc.id
     owners.set(id, pane)
@@ -949,7 +948,7 @@ export class Views {
       if (owner.pending.get(spec.key) === pane) return owner.cancelReload(spec.key, true)
       if (owner.panes.get(spec.key) !== pane) return
       pane.failed = true
-      owner.uncover(pane)
+      pane.refresher.uncover()
       pane.editing = undefined
       host.setVisible(false)
       owner.report(pane, 'error', msg)
@@ -993,7 +992,7 @@ export class Views {
         }
         if (type === 'mouseDown') pane.owner.report(pane, 'edge', 'leave')
         if (type !== 'mouseMove' || modifiers?.some((m) => m.toLowerCase().endsWith('buttondown'))) return
-        if (pane.refresh) pane.owner?.stopRefresh(pane)
+        pane.refresher.stop()
         // Clipping a native view under a title or scrollbar can itself send a
         // move. Only the exposed part of the timeline owns pointer movement.
         if (box.clip && (box.y + y < box.clip.y || box.y + y >= box.clip.y + box.clip.height)) return
@@ -1021,9 +1020,9 @@ export class Views {
     })
     wc.on('did-start-navigation', (_e, url, inPlace, main) => {
       if (main && pane.owner?.panes.get(spec.key) === pane) pane.owner?.cancelReload(spec.key)
-      if (main && pane.refresh && !(inPlace && atBase(url, pane.spec.url))) {
-        if (inPlace) pane.owner?.stopRefresh(pane)
-        else pane.owner?.uncover(pane)
+      if (main && pane.refresher.active && !(inPlace && atBase(url, pane.spec.url))) {
+        if (inPlace) pane.refresher.stop()
+        else pane.refresher.uncover()
       }
       if (main && !inPlace) {
         pane.owner?.sessions.previews.cancel(wc)
@@ -1112,9 +1111,11 @@ export class Views {
     )
   }
   private refreshTick(p: Pane, state: string) {
-    if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || p.refresh) return
+    if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || p.refresher.active) return
     const wc = p.view.webContents
-    const { timer, command } = tickRefresh(p, {
+    const { spec, clock, operation, unreadPending, refresher } = p
+    const target = { spec, clock, operation, unreadPending, missedUpdates: refresher.missedUpdates }
+    const { timer, command } = tickRefresh(target, {
       state,
       available:
         this.layout.prefs.rateReservePercent !== 100 && this.available(p) && atBase(wc.getURL(), p.spec.url),
@@ -1138,7 +1139,7 @@ export class Views {
     }
   }
   private finishClock(p: Pane) {
-    if (p.refresh || this.pending.has(p.spec.key)) return
+    if (p.refresher.active || this.pending.has(p.spec.key)) return
     clearTimeout(p.timeout)
     const timer = p.clock.complete(Date.now())
     if (timer) this.reportTimer(p, timer)
@@ -1159,121 +1160,59 @@ export class Views {
       atBase(wc.getURL(), spec.url)
     )
   }
-  // Start every automatic action, including Home and the new-post banner,
-  // only after the renderer has painted the previous frame.
   private captureTimeline(p: Pane, method: RefreshMethod | 'short', cover: 'dom' | 'image') {
     clearTimeout(p.timeout)
-    if (p.refresh || !this.canRefresh(p)) return this.finishClock(p)
-    const monitored = p.operation === 'SearchTimeline' || p.operation === 'ListLatestTweetsTimeline'
-    if (monitored && (method === 'capture' || method === 'short') && p.missedUpdates >= 2) {
-      p.missedUpdates = 0
-      const next = this.create(p.spec, p)
-      next.recovery = true
-      this.configure()
-      return
-    }
-    if (method === 'short') {
-      if (monitored) p.missedUpdates++
-      return this.finishClock(p)
-    }
-    p.refresh = { method, cover, phase: 'check', timer: setTimeout(() => this.stopRefresh(p), 5000) }
-    const wc = p.view.webContents
-    // Quartz can expose a strip while Chromium still considers the guest
-    // backgrounded. Its pre-refresh paint must finish before beginRefresh;
-    // suspend throttling for this approved refresh, not for covered tiles.
-    if (process.platform === 'darwin') wc.setBackgroundThrottling(false)
-    if (cover === 'image') void this.captureImage(p, p.refresh)
-    else wc.send('command', method === 'capture' ? 'dom-wheel-check' : 'dom-refresh-check')
+    p.refresher.start(method, cover)
   }
-  private async captureImage(p: Pane, refresh: NonNullable<Pane['refresh']>) {
-    refresh.cover = 'image'
-    refresh.phase = 'capture'
+  // The refresh follows the pane's current window, which changes when a
+  // tile moves to another deck.
+  private static tilePort(p: Pane): TilePort {
     const wc = p.view.webContents
-    try {
-      const image = await wc.capturePage()
-      if (p.refresh !== refresh) return
-      if (image.isEmpty() || !this.canRefresh(p)) return this.uncover(p)
-      this.report(p, 'still', image.toDataURL())
-    } catch {
-      if (p.refresh === refresh) this.uncover(p)
-    }
-  }
-  private beginRefresh(p: Pane) {
-    const refresh = p.refresh
-    if (!refresh || refresh.phase !== 'check') return
-    if (!this.canRefresh(p)) return this.stopRefresh(p)
-    clearTimeout(refresh.timer)
-    refresh.phase = 'click'
-    const wc = p.view.webContents
-    wc.setBackgroundThrottling(false)
-    this.position(p)
-    if (refresh.method === 'capture') return this.turnWheel(p, 'down')
-    if (refresh.method === 'tab') p.missedUpdates++
-    // Re-selecting Home sometimes changes history without starting a request.
-    // In that case reuse the current cover for the wheel gesture.
-    refresh.timer = setTimeout(
-      () => {
-        if (refresh.method === 'home') this.turnWheel(p, 'down')
-        else this.stopRefresh(p, false)
+    return {
+      quirks: tileQuirks,
+      canRefresh: () => !!p.owner?.canRefresh(p),
+      alive: () => !wc.isDestroyed(),
+      operation: () => p.operation,
+      send: (command) => wc.send('command', command),
+      wheel(deltaY) {
+        const { width, height } = p.view.getBounds()
+        wc.sendInputEvent({
+          type: 'mouseWheel',
+          x: Math.floor(width / 2),
+          y: Math.floor(height / 2),
+          deltaX: 0,
+          deltaY,
+          canScroll: true,
+          hasPreciseScrollingDeltas: true,
+        })
       },
-      refresh.method === 'home' ? 1200 : 650,
-    )
-    wc.send('command', 'activate-' + refresh.method)
-  }
-  private turnWheel(p: Pane, direction: 'down' | 'up') {
-    const refresh = p.refresh
-    if (!refresh || refresh.phase !== (direction === 'down' ? 'click' : 'down')) return
-    if (!this.canRefresh(p)) return this.stopRefresh(p)
-    const wc = p.view.webContents
-    clearTimeout(refresh.timer)
-    refresh.phase = direction
-    const down = direction === 'down'
-    const { width, height } = p.view.getBounds()
-    const distance = Math.max(980, height + 80)
-    if (down && (p.operation === 'SearchTimeline' || p.operation === 'ListLatestTweetsTimeline')) p.missedUpdates++
-    refresh.timer = setTimeout(
-      () => (down ? this.turnWheel(p, 'up') : this.stopRefresh(p, false)),
-      // The offscreen view can dispatch the final scroll event a frame
-      // or more than a second after sendInputEvent. A request ends this wait early.
-      down ? 1800 : 2400,
-    )
-    wc.sendInputEvent({
-      type: 'mouseWheel',
-      x: Math.floor(width / 2),
-      y: Math.floor(height / 2),
-      deltaX: 0,
-      deltaY: down ? -distance : distance + 170,
-      canScroll: true,
-      hasPreciseScrollingDeltas: true,
-    })
-  }
-  private stopRefresh(p: Pane, interrupted = true) {
-    const refresh = p.refresh
-    if (!refresh || refresh.phase === 'cancel' || (!interrupted && refresh.phase === 'settle')) return
-    const wc = p.view.webContents
-    if (refresh.phase === 'capture' || wc.isDestroyed()) return this.uncover(p)
-    if (interrupted && refresh.phase === 'down' && p.missedUpdates) p.missedUpdates--
-    clearTimeout(refresh.timer)
-    const quiet = refresh.phase === 'up' && !refresh.request
-    refresh.phase = interrupted ? 'cancel' : 'settle'
-    wc.send('command', interrupted ? 'refresh-cancel' : quiet ? 'refresh-quiet' : 'refresh-settle')
-    refresh.timer = setTimeout(() => this.uncover(p), interrupted ? 1200 : 4000)
-  }
-  private uncover(p: Pane) {
-    if (!p.refresh) return this.finishClock(p)
-    // A macOS guest may have switched from DOM to image cover just as it
-    // became occluded. Clear its refresh origin even on the watchdog path.
-    if ((p.refresh.cover === 'dom' || process.platform === 'darwin') && !p.view.webContents.isDestroyed())
-      p.view.webContents.send('command', 'refresh-uncover')
-    clearTimeout(p.refresh.timer)
-    p.refresh = undefined
-    if (!p.view.webContents.isDestroyed() && !this.win.isDestroyed()) {
-      this.position(p)
-      p.view.webContents.setBackgroundThrottling(true)
+      viewHeight: () => p.view.getBounds().height,
+      async capture() {
+        const image = await wc.capturePage()
+        return image.isEmpty() ? null : image.toDataURL()
+      },
+      showStill: (image) => p.owner?.report(p, 'still', image),
+      setThrottling: (enabled) => wc.setBackgroundThrottling(enabled),
+      position: () => p.owner?.position(p),
+      recover() {
+        const owner = p.owner
+        if (!owner) return
+        owner.create(p.spec, p).recovery = true
+        owner.configure()
+      },
+      skipped: () => p.owner?.finishClock(p),
+      uncovered() {
+        const owner = p.owner
+        if (!owner) return
+        if (!wc.isDestroyed() && !owner.win.isDestroyed()) {
+          owner.position(p)
+          wc.setBackgroundThrottling(true)
+        }
+        owner.report(p, 'still', '')
+        owner.finishClock(p)
+        owner.finishReload(p.spec.key)
+      },
     }
-    this.report(p, 'still', '')
-    this.finishClock(p)
-    this.finishReload(p.spec.key)
   }
   // Keep the current page interactive until both the navigation and X's asynchronous render have finished.
   private finishReload(key: string, settled = false) {
@@ -1283,7 +1222,7 @@ export class Views {
       !next?.rendered ||
       !next.ready ||
       !old ||
-      old.refresh ||
+      old.refresher.active ||
       old.viewer ||
       old.spec.expanded ||
       this.paused ||
@@ -1372,7 +1311,7 @@ export class Views {
       const visible = this.visible(p)
       p.lifecycle?.setHidden(!visible && !staging && p.ready && !p.failed && !p.initial && p.editing !== 'draft')
       if (!p.ready) continue
-      if (p.refresh && !this.canRefresh(p)) this.stopRefresh(p)
+      if (p.refresher.active && !this.canRefresh(p)) p.refresher.stop()
       if (this.idle || p.viewer || p.spec.expanded || !visible || !p.spec.display.refreshSeconds) p.clock.pause()
       const { box, tileNumber, ...spec } = p.spec
       // Ctrl must not reapply page styles or reset timeline observers.
@@ -1417,7 +1356,7 @@ export class Views {
       return
     }
     // Preserve X's viewport and visibility while the shell shows the captured frame.
-    const parked = p.initial || (p.refresh?.cover === 'image' && !['capture', 'check'].includes(p.refresh.phase))
+    const parked = p.initial || p.refresher.showsStill
     p.clip = clip
     p.host.setBounds(parked ? { ...clip, x: -clip.width } : clip)
     p.view.setBounds({ x: b.x - clip.x, y: b.y - clip.y, width: b.width, height: b.height })
@@ -1434,10 +1373,7 @@ export class Views {
     const pane = this.panes.get(key)
     if (pane) {
       this.cancelReload(key)
-      if (pane.refresh) {
-        this.stopRefresh(pane)
-        if (pane.refresh) this.uncover(pane)
-      }
+      pane.refresher.abort()
       if (pane.clock.refreshing) this.finishClock(pane)
       this.panes.delete(key)
       pane.host.setVisible(false)
@@ -1489,11 +1425,11 @@ export class Views {
       if (pane.spec.display.homeTab !== spec.display.homeTab && kindOf(spec.url) === 'home') {
         pane.heads = undefined
         this.cancelReload(spec.key)
-        if (pane.refresh) this.stopRefresh(pane)
+        pane.refresher.stop()
         pane.operation = defaultOperation(spec.url, spec.display.homeTab)
       }
-      if (pane.refresh && (pane.spec.box?.width !== spec.box?.width || pane.spec.box?.height !== spec.box?.height))
-        this.stopRefresh(pane)
+      if (pane.spec.box?.width !== spec.box?.width || pane.spec.box?.height !== spec.box?.height)
+        pane.refresher.stop()
       if (pane.spec.display.refreshSeconds !== spec.display.refreshSeconds) {
         pane.clock = new RefreshClock()
         pane.lastTimer = undefined
@@ -1559,8 +1495,7 @@ export class Views {
     p.initialTimer = undefined
     clearTimeout(p.timeout)
     clearTimeout(p.swap)
-    clearTimeout(p.refresh?.timer)
-    p.refresh = undefined
+    p.refresher.dispose()
     if (!this.win.isDestroyed()) this.win.contentView.removeChildView(p.host)
   }
   private dispose(p: Pane) {
@@ -1584,7 +1519,7 @@ export class Views {
           this.sessions.loads.isWaiting(p) ||
           watchesUnread(spec) ||
           p.failed ||
-          p.refresh ||
+          p.refresher.active ||
           p.view.webContents.isDestroyed()
         )
           continue
@@ -1625,15 +1560,9 @@ export class Views {
     const pane = this.panes.get(key)
     if (!pane) return
     const wc = pane.view.webContents
-    if (action === 'still-ready') {
-      if (pane.refresh?.phase === 'capture' && this.canRefresh(pane)) {
-        pane.refresh.phase = 'check'
-        wc.send('command', pane.refresh.method === 'capture' ? 'wheel-check' : 'refresh-check')
-      }
-      return
-    }
-    if (action === 'still-cancel') return this.stopRefresh(pane)
-    if (pane.refresh && !['header-leave', 'header-enter'].includes(action)) this.stopRefresh(pane)
+    if (action === 'still-ready') return pane.refresher.stillReady()
+    if (action === 'still-cancel') return pane.refresher.stop()
+    if (!['header-leave', 'header-enter'].includes(action)) pane.refresher.stop()
     if (action === 'reload' || action === 'base') {
       if (pane.viewer || pane.spec.expanded || this.sessions.loads.isWaiting(pane)) return
       this.report(pane, 'error', '')
