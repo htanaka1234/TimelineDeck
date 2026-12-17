@@ -21,6 +21,22 @@ test('only timeline reads are watched, never writes or sign-in', () => {
   assert.equal(timelineRequest('https://api.x.com/1.1/onboarding/task.json', 'POST'), undefined)
 })
 
+test('the same path on another site or over plain HTTP is not X traffic', () => {
+  assert.deepEqual(timelineRequest('https://api.twitter.com/graphql/abc/UserTweets', 'GET'), {
+    operation: 'UserTweets',
+    detail: false,
+  })
+  for (const url of [
+    'https://example.com/i/api/graphql/abc/HomeTimeline',
+    'https://notx.com/i/api/graphql/abc/HomeTimeline',
+    'https://x.com.example.com/i/api/graphql/abc/HomeTimeline',
+    'http://x.com/i/api/graphql/abc/HomeTimeline',
+    'https://example.com/i/api/2/timeline/home.json',
+    'not a url',
+  ])
+    assert.equal(timelineRequest(url, 'GET'), undefined, url)
+})
+
 test('a Home column counts either Home timeline, other columns only their own operation', () => {
   const home = 'https://x.com/home'
   const list = 'https://x.com/i/lists/123'

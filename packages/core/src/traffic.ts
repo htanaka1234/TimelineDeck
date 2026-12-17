@@ -5,10 +5,17 @@ import { defaultOperation, timelineOperation } from './refresh.ts'
 
 export type TimelineRequest = { operation?: string; detail: boolean }
 
-// Timeline reads only. Writes and sign-in traffic are never held.
+// The same scope as Electron's webRequest filter: https://*.x.com/* and https://*.twitter.com/*.
+export function isXTraffic(url: URL) {
+  return url.protocol === 'https:' && /(?:^|\.)(?:x|twitter)\.com$/.test(url.hostname)
+}
+
+// Timeline reads from X only. Writes and sign-in traffic are never held.
 export function timelineRequest(url: string, method: string): TimelineRequest | undefined {
   if (method !== 'GET' && method !== 'POST') return
-  const path = new URL(url).pathname
+  const parsed = URL.parse(url)
+  if (!parsed || !isXTraffic(parsed)) return
+  const path = parsed.pathname
   const operation = timelineOperation(path)
   const detail = /\/graphql\/[^/]+\/TweetDetail\/?$/i.test(path)
   if (operation || detail || /\/timelines?\/|\/statuses\/\w+_timeline\.json$/i.test(path))
