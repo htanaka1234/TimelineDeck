@@ -38,6 +38,8 @@ import {
   kindOf,
   validDisplay,
   makeColumn,
+  makeWebTile,
+  webAddress,
   columnUrl,
   type Profile,
   type Column,
@@ -49,6 +51,7 @@ import {
 import { Avatar, type Post } from './demo'
 import type { WordList, WordRule } from '@timelinedeck/core/words'
 import { WordLabel } from './word-settings'
+import { WebTileAddons } from './web-addons'
 
 const authOptions = [
   ['app', ShieldCheck, '認証アプリ', 'Authenticator app'],
@@ -121,6 +124,7 @@ export function AddColumn({
   const [latest, setLatest] = useState(true)
   const [error, setError] = useState('')
   function choose(k: Kind) {
+    if (k === 'web') return add(makeWebTile(state.prefs.defaults.width), below)
     setKind(k)
     setInput('')
     setError('')
@@ -128,7 +132,7 @@ export function AddColumn({
       add(makeColumn(selected, k, state.prefs.defaults), below)
   }
   function submit() {
-    if (!kind) return
+    if (!kind || kind === 'web') return
     const v = input.trim()
     let value = xUrl(v)
     if (!value && kind === 'profile' && /^@?[a-z0-9_]{1,15}$/i.test(v))
@@ -272,17 +276,20 @@ export function EditColumn({
   useEffect(() => set((current) => ({ ...current, images: column.images })), [JSON.stringify(column.images)])
   useEffect(() => set((current) => ({ ...current, width: column.width })), [column.width])
   const [confirm, setConfirm] = useState(false)
-  const url = xUrl(v.url)
-  const notifications = !!url && kindOf(url) === 'notifications'
+  const web = column.kind === 'web'
+  const url = web ? v.url.trim() && webAddress(v.url) : xUrl(v.url)
+  const notifications = !web && !!url && kindOf(url) === 'notifications'
   const settings = notifications ? { ...v, refreshSeconds: original.refreshSeconds } : v
   const valid =
-    validSize && !!url && validDisplay(settings) && (!profiles.length || profiles.some((p) => p.id === v.profile))
+    validSize &&
+    validDisplay(settings) &&
+    (web ? url !== undefined : !!url && (!profiles.length || profiles.some((p) => p.id === v.profile)))
   const result = () => ({
     ...settings,
-    url,
-    kind: v.self ? v.kind : kindOf(url),
-    homeTab: kindOf(url) === 'home' ? v.homeTab : undefined,
-    wordIds: wordIds.length ? wordIds : undefined,
+    url: url ?? '',
+    kind: web || v.self ? v.kind : kindOf(url!),
+    homeTab: !web && url && kindOf(url) === 'home' ? v.homeTab : undefined,
+    wordIds: !web && wordIds.length ? wordIds : undefined,
   })
   const changeUrl = (value: string) => set({ ...v, self: false, url: value })
   // Unset values follow the selected account, then Appearance defaults.
@@ -346,20 +353,22 @@ export function EditColumn({
       }
     >
       <div className="line">
-        <Profiles
-          items={profiles}
-          value={v.profile}
-          change={(profile) =>
-            set({
-              ...v,
-              profile,
-              url: columnUrl(
-                v,
-                profiles.find((p) => p.id === profile)!,
-              ),
-            })
-          }
-        />
+        {!web && (
+          <Profiles
+            items={profiles}
+            value={v.profile}
+            change={(profile) =>
+              set({
+                ...v,
+                profile,
+                url: columnUrl(
+                  v,
+                  profiles.find((p) => p.id === profile)!,
+                ),
+              })
+            }
+          />
+        )}
         <div className="row">
           <IconButton
             icon={ArrowLeft}
@@ -388,14 +397,20 @@ export function EditColumn({
         />
       </label>
       <label className="field">
-        {t('ベース URL', 'Base URL')}
+        {web ? t('URL', 'URL') : t('ベース URL', 'Base URL')}
         <input value={v.url} onChange={(e) => changeUrl(e.target.value)} />
       </label>
-      {!url && <small className="error">{t('X の URL を指定してください', 'Enter an X URL')}</small>}
-      <button className="link" disabled={!current || current === v.url} onClick={() => changeUrl(current!)}>
-        {t('現在のページをベース URL にする', 'Use current page as base URL')}
-      </button>
-      {url && kindOf(url) === 'home' && (
+      {web
+        ? url === undefined && (
+            <small className="error">{t('Web の URL を指定してください', 'Enter a web URL')}</small>
+          )
+        : !url && <small className="error">{t('X の URL を指定してください', 'Enter an X URL')}</small>}
+      {!web && (
+        <button className="link" disabled={!current || current === v.url} onClick={() => changeUrl(current!)}>
+          {t('現在のページをベース URL にする', 'Use current page as base URL')}
+        </button>
+      )}
+      {!web && url && kindOf(url) === 'home' && (
         <label className="line">
           {t('ホームのタイムライン', 'Home timeline')}
           <select
@@ -461,47 +476,54 @@ export function EditColumn({
       )}
       <DisplayFields
         value={v}
-        kind={url ? kindOf(url) : v.kind}
+        kind={web || !url ? v.kind : kindOf(url)}
         notifications={notifications}
         set={(d) => set({ ...v, ...d })}
       />
-      <ImageFields
-        level="column"
-        value={v.images ?? inherited.images}
-        set={(images) => set({ ...v, images })}
-        reset={v.images ? () => set({ ...v, images: undefined }) : undefined}
-      />
-      {[words, allowed].map((list, index) => (
-        <section className="column-words" key={index}>
-          <div className="row">
-            <h3 className="grow">{index ? t('許可ワード', 'Allowed words') : t('禁止ワード', 'Blocked words')}</h3>
-            <button
-              type="button"
-              className="chip"
-              onClick={() => addWord(index ? 'allowedWords' : 'blockedWords')}
-            >
-              <Plus size={15} />
-              {index ? t('許可ワードを追加', 'Add allowed word') : t('禁止ワードを追加', 'Add blocked word')}
-            </button>
-          </div>
-          {list.map((word) => (
-            <label className="row" key={word.id}>
-              <input
-                type="checkbox"
-                checked={checked(word.id)}
-                onChange={(e) => choose({ ...choices, [word.id]: e.target.checked })}
-              />
-              <WordLabel word={word} />
-            </label>
+      {web && <WebTileAddons />}
+      {!web && (
+        <>
+          <ImageFields
+            level="column"
+            value={v.images ?? inherited.images}
+            set={(images) => set({ ...v, images })}
+            reset={v.images ? () => set({ ...v, images: undefined }) : undefined}
+          />
+          {[words, allowed].map((list, index) => (
+            <section className="column-words" key={index}>
+              <div className="row">
+                <h3 className="grow">
+                  {index ? t('許可ワード', 'Allowed words') : t('禁止ワード', 'Blocked words')}
+                </h3>
+                <button
+                  type="button"
+                  className="chip"
+                  onClick={() => addWord(index ? 'allowedWords' : 'blockedWords')}
+                >
+                  <Plus size={15} />
+                  {index ? t('許可ワードを追加', 'Add allowed word') : t('禁止ワードを追加', 'Add blocked word')}
+                </button>
+              </div>
+              {list.map((word) => (
+                <label className="row" key={word.id}>
+                  <input
+                    type="checkbox"
+                    checked={checked(word.id)}
+                    onChange={(e) => choose({ ...choices, [word.id]: e.target.checked })}
+                  />
+                  <WordLabel word={word} />
+                </label>
+              ))}
+            </section>
           ))}
-        </section>
-      ))}
-      <FilterFields
-        level="column"
-        value={v.filter ?? inherited.filter}
-        set={(filter) => set({ ...v, filter })}
-        reset={v.filter ? () => set({ ...v, filter: undefined }) : undefined}
-      />
+          <FilterFields
+            level="column"
+            value={v.filter ?? inherited.filter}
+            set={(filter) => set({ ...v, filter })}
+            reset={v.filter ? () => set({ ...v, filter: undefined }) : undefined}
+          />
+        </>
+      )}
     </Modal>
   )
 }

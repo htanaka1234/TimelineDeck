@@ -44,8 +44,6 @@ import {
   queryUrl,
   id,
   demo,
-  type Addon,
-  type AddonCommand,
   type State,
   type Info,
   type Profile,
@@ -53,33 +51,18 @@ import {
   type Language,
   type Theme,
 } from '@timelinedeck/core/model'
+import { WebAddonControls, useAddons } from './web-addons'
 
 function Addons({ profiles }: { profiles: Profile[] }) {
   const t = useText()
-  const [items, setItems] = useState<Addon[]>([])
   const [url, setUrl] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  async function run(cmd: AddonCommand) {
-    setBusy(true)
-    setError('')
-    try {
-      setItems(await window.deck.extensions(cmd))
-    } catch (e) {
-      setError(String(e).split('Error: ').pop() || String(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-  useEffect(() => {
-    void run({ action: 'list' })
-  }, [])
+  const { items, error, busy, run } = useAddons()
   return (
     <>
       <p className="hint">
         {t(
-          '展開済みの拡張機能をフォルダーに置くと、次回起動時に読み込みます。X の内容にアクセスできるため、信頼できるものだけを追加してください。',
-          'Unpacked extensions in this folder load on restart. Only install trusted extensions. They can access X pages.',
+          '展開済みの拡張機能をフォルダーに置くと、次回起動時に読み込みます。有効にした閲覧先にアクセスできるため、信頼できるものだけを追加してください。',
+          'Unpacked extensions in this folder load on restart. Only install trusted extensions. They can access pages where you enable them.',
         )}
       </p>
       <button className="secondary" onClick={() => run({ action: 'folder' })}>
@@ -126,6 +109,7 @@ function Addons({ profiles }: { profiles: Profile[] }) {
               )}
             </div>
           ))}
+          <WebAddonControls item={i} busy={busy} run={run} settings />
           <Switch
             label={t('新しいアカウントで有効', 'Enable for new accounts')}
             checked={i.defaultOn}
@@ -634,13 +618,23 @@ export function Settings({
               change={(reset) => pref({ reset })}
             />
             <h3>{t('外部ブラウザー', 'External browser')}</h3>
+            <label className="line">
+              {t('優先するブラウザ', 'Preferred browser')}
+              <select
+                value={p.preferredBrowser ?? 'default'}
+                onChange={(e) => pref({ preferredBrowser: e.target.value === 'web' ? 'web' : 'default' })}
+              >
+                <option value="default">{t('既定のブラウザ', 'Default browser')}</option>
+                <option value="web">{t('Webブラウジングタイル', 'Web browsing tile')}</option>
+              </select>
+            </label>
             <Switch
-              label={t('新規投稿をブラウザーで開く', 'Open composer externally')}
+              label={t('新規投稿をブラウザーで開く', 'Open composer in browser')}
               checked={p.outsideCompose}
               change={(outsideCompose) => pref({ outsideCompose })}
             />
             <Switch
-              label={t('投稿時刻のリンクをブラウザーで開く', 'Open timestamps externally')}
+              label={t('投稿時刻のリンクをブラウザーで開く', 'Open timestamps in browser')}
               checked={p.outsideTime}
               change={(outsideTime) => pref({ outsideTime })}
             />

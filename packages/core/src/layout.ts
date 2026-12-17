@@ -69,10 +69,11 @@ export function resolveLayout(
   // Ignore a layout queued before an account, column or deck was removed.
   const mounts = layout.mounts.filter((m) => {
     if (m.mode === 'login') return panel?.mode === 'login' && m.profile === panel.profile.id
+    if (m.mode === 'web') return !panel && deck.columns.some((c) => c.id === m.key && c.kind === 'web')
     if (!profiles.some((p) => p.id === m.profile)) return false
     if (panel) return m.mode === panel.mode && m.key === panel.mode
     return m.mode === 'column'
-      ? deck.columns.some((c) => c.id === m.key && c.profile === m.profile)
+      ? deck.columns.some((c) => c.id === m.key && c.kind !== 'web' && c.profile === m.profile)
       : m.key === 'quick' && m.mode === 'search'
   })
   const watched = new Set<string>()
@@ -81,7 +82,15 @@ export function resolveLayout(
     for (const column of current.columns) if (column.kind === 'notifications') watched.add(column.profile)
   }
 
-  return { ...layout, mounts, prefs, watched, busy: !panel && searchOpen }
+  return {
+    ...layout,
+    mounts: mounts.map((m) =>
+      m.mode === 'web' ? { ...m, url: deck.columns.find((c) => c.id === m.key)!.url } : m,
+    ),
+    prefs,
+    watched,
+    busy: !panel && searchOpen,
+  }
 }
 
 export function guestConfig(

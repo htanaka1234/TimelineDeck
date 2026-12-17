@@ -27,11 +27,13 @@ import {
   webUrl,
   xUrl,
   type Box,
+  type Deck,
   type Mount,
   type Signal,
   type State,
   type Topic,
 } from '@timelinedeck/core/model'
+import type { LinkDestination } from '@timelinedeck/core/workspace'
 import { filtersBy, showsRegions } from '@timelinedeck/core/filters'
 import {
   defaultOperation,
@@ -48,6 +50,8 @@ import { watchVisibility } from './visibility'
 import { TileLifecycle } from './tile-lifecycle'
 import { activateOnFirstClick, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeline-heads'
+import { WebTiles } from './web-tiles'
+import { clipView } from './view-bounds'
 
 type RefreshMethod = 'capture' | 'home' | 'notice' | 'tab'
 type Pane = RefreshTarget & {
@@ -306,6 +310,7 @@ export class ViewSessions {
   }
 }
 export class Views {
+  private web: WebTiles
   private panes = new Map<string, Pane>()
   private pending = new Map<string, Pane>()
   private layout?: ViewLayout
@@ -318,11 +323,14 @@ export class Views {
   constructor(
     private win: BrowserWindow,
     private sessions: ViewSessions,
-    private open: (url: string, profile?: string) => Promise<boolean>,
+    private open: (url: string, profile?: string, destination?: LinkDestination) => Promise<boolean>,
+    private decks: () => Deck[],
+    private prepareWeb: () => Promise<Electron.Session>,
     private saveMedia: (format: string, data: unknown) => Promise<string>,
     test = false,
     isDeck = true,
   ) {
+    this.web = new WebTiles(win, open, (target, key) => this.postMenu(target, undefined, key))
     this.sessions.windows.add(this)
     win.once('closed', () => {
       this.sessions.windows.delete(this)
@@ -449,7 +457,7 @@ export class Views {
       })
       return true
     }
-    return false
+    return this.web.activateAt(x, y)
   }
   guest(e: Electron.IpcMainEvent, type: string, value: string | PostMenuTarget) {
     const pane = this.sessions.owners.get(e.sender.id)
@@ -663,14 +671,14 @@ export class Views {
       if (!pressed && this.clearMenuGuard === clear) timeout = setTimeout(clear, 350)
     })
   }
-  postMenu(target: PostMenuTarget, pane?: Pane) {
+  postMenu(target: PostMenuTarget, pane?: Pane, source = pane?.spec.key) {
     if (this.paused) return
     const en = this.layout?.en
     const { text, body, author } = target
     const search = (value: string) => {
       if (!this.win.isDestroyed())
         this.win.webContents.send('signal', {
-          key: pane?.spec.key || '',
+          key: source || '',
           profile: pane?.spec.profile,
           type: 'post-search',
           value,
@@ -682,32 +690,50 @@ export class Views {
       items.push({ label: en ? 'Copy' : 'コピー', click: () => clipboard.writeText(text) })
     if (typeof body === 'string' && body.length <= 65536 && body.trim())
       items.push({ label: en ? 'Copy post text' : '本文をコピー', click: () => clipboard.writeText(body) })
-    if (hasText)
-      items.push(
-        { label: en ? 'Search X' : 'Xで検索', click: () => search(text) },
-        {
-          label: en ? 'Search the web' : 'Webで検索',
-          click: () => {
-            const url = new URL('https://www.google.com/search')
-            url.searchParams.set('q', text)
-            void this.open(url.href, pane?.spec.profile)
-          },
-        },
-      )
+    const targets: { label: string; url: string }[] = []
+    const openItem = (label: string, raw: unknown) => {
+      if (typeof raw !== 'string') return
+      const url = webUrl(raw)
+      if (!url) return
+      targets.push({ label, url: url.href })
+      items.push({ label, click: () => void this.open(url.href, pane?.spec.profile) })
+    }
+    if (hasText) {
+      items.push({ label: en ? 'Search X' : 'Xで検索', click: () => search(text) })
+      const url = new URL('https://www.google.com/search')
+      url.searchParams.set('q', text)
+      openItem(en ? 'Search the web' : 'Webで検索', url.href)
+    }
     if (typeof author === 'string' && isHandle(author))
       items.push({
         label: en ? 'Search @' + author : '@' + author + ' を検索',
         click: () => search('@' + author),
       })
-    const openItem = (label: string, raw: unknown) => {
-      if (typeof raw !== 'string' || raw.length > 8192) return
-      const url = webUrl(raw)
-      if (url) items.push({ label, click: () => void this.open(url.href, pane?.spec.profile) })
-    }
-    if (typeof target.post === 'string')
+    if (typeof target.post === 'string' && target.post.length <= 8192)
       openItem(en ? 'Open post in browser' : 'ポストをブラウザで開く', postUrl(target.post))
-    openItem(en ? 'Open link in browser' : 'リンクをブラウザで開く', target.link)
-    openItem(en ? 'Open image in browser' : '画像をブラウザで開く', target.image)
+    if (target.link && target.link.length <= 8192)
+      openItem(en ? 'Open link in browser' : 'リンクをブラウザで開く', target.link)
+    if (target.image && target.image.length <= 8192)
+      openItem(en ? 'Open image in browser' : '画像をブラウザで開く', target.image)
+    if (targets.length) {
+      items.push({ type: 'separator' })
+      const destinationItem = (label: string, destination: LinkDestination): MenuItemConstructorOptions => {
+        const open = (url: string) => {
+          this.clearMenuGuard?.()
+          void this.open(url, pane?.spec.profile, destination)
+        }
+        return targets.length === 1
+          ? { label, click: () => open(targets[0].url) }
+          : { label, submenu: targets.map(({ label, url }) => ({ label, click: () => open(url) })) }
+      }
+      items.push(
+        destinationItem(en ? 'Open in a new tile' : '新しいタイルで開く', { type: 'adjacent', tile: source }),
+      )
+      for (const deck of this.decks()) {
+        const name = (deck.title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&')
+        items.push(destinationItem(en ? `Open in ${name}` : `${name}に開く`, { type: 'deck', id: deck.id }))
+      }
+    }
     if (!items.length) return
     const menu = Menu.buildFromTemplate(
       items.map((item) => ({
@@ -1344,22 +1370,18 @@ export class Views {
       p.host.setVisible(false)
       return
     }
-    const [width, height] = this.win.getContentSize()
     // Only clip the host. X keeps its viewport and scroll position as overlays come and go.
-    const clip = b.clip ?? b
-    const left = Math.max(p.spec.mode === 'column' || p.spec.key === 'quick' ? this.layout.left : 0, clip.x)
-    const top = Math.max(0, clip.y)
-    const visible = Math.min(clip.x + clip.width, width) - left
-    const bottom = Math.min(clip.y + clip.height, height)
-    if (visible <= 0 || bottom <= top) {
+    const edge = p.spec.mode === 'column' || p.spec.key === 'quick' ? this.layout.left : 0
+    const clip = clipView(b, edge, this.win.getContentSize())
+    if (!clip) {
       p.host.setVisible(false)
       return
     }
     // Preserve X's viewport and visibility while the shell shows the captured frame.
     const parked = p.initial || (p.refresh?.cover === 'image' && !['capture', 'check'].includes(p.refresh.phase))
-    p.clip = { x: left, y: top, width: visible, height: bottom - top }
-    p.host.setBounds(parked ? { ...p.clip, x: -visible } : p.clip)
-    p.view.setBounds({ x: b.x - left, y: b.y - top, width: b.width, height: b.height })
+    p.clip = clip
+    p.host.setBounds(parked ? { ...clip, x: -clip.width } : clip)
+    p.view.setBounds({ x: b.x - clip.x, y: b.y - clip.y, width: b.width, height: b.height })
     p.host.setVisible(this.panes.get(p.spec.key) === p)
   }
   async sync(data: ViewLayout) {
@@ -1369,9 +1391,13 @@ export class Views {
     this.layout = data
     if (idleChanged) this.checkIdle()
     if (this.paused) return
-    const mounts = data.mounts.filter((m) => validId(m.profile) && isXPage(m.url))
-    await Promise.all(mounts.map((m) => this.sessions.prepare(m.profile, m.mode === 'login')))
+    const mounts = data.mounts.filter((m) => m.mode !== 'web' && validId(m.profile) && isXPage(m.url))
+    const [web] = await Promise.all([
+      data.mounts.some((m) => m.mode === 'web' && m.url) ? this.prepareWeb() : undefined,
+      ...mounts.map((m) => this.sessions.prepare(m.profile, m.mode === 'login')),
+    ])
     if (ticket !== this.sequence || this.win.isDestroyed()) return
+    this.web.sync(data, web)
     for (const [key, p] of this.panes) {
       if (!mounts.some((m) => key === m.key && p.spec.url === m.url && p.spec.profile === m.profile))
         this.remove(key)
@@ -1455,6 +1481,7 @@ export class Views {
   }
   clear(closingDeck?: string) {
     this.clearMenuGuard?.()
+    this.web.clear()
     ++this.sequence
     if (closingDeck && this.layout?.deck === closingDeck && !this.win.isDestroyed()) {
       this.paused = true
@@ -1503,6 +1530,7 @@ export class Views {
       if (this.layout?.prefs.activateOnScroll) this.activateOnWheel()
       return
     }
+    if (this.web.command(key, action)) return
     const pane = this.panes.get(key)
     if (!pane) return
     const wc = pane.view.webContents
@@ -1534,5 +1562,8 @@ export class Views {
       if (action.startsWith('auth:') && pane.spec.mode === 'login') wc.focus()
       wc.send('command', action)
     }
+  }
+  navigateWeb(key: string, url: string) {
+    this.web.navigate(key, url)
   }
 }

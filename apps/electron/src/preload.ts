@@ -18,9 +18,10 @@ const api = createDeckClient({
   applyStorage: (paths, restore) => ipcRenderer.invoke('apply-storage', paths, restore),
   sync: (layout) => ipcRenderer.send('sync', layout),
   command: (key, action) => ipcRenderer.send('command', key, action),
-  postMenu: (selection, body, author) => ipcRenderer.send('post-menu', selection, body, author),
+  postMenu: (selection, body, author, tile) => ipcRenderer.send('post-menu', selection, body, author, tile),
   onSignal: (listener) => subscribe('signal', listener),
   link: (url, profile) => ipcRenderer.invoke('open', url, profile),
+  webAddress: (tile, url) => ipcRenderer.invoke('web-address', tile, url),
   tools: (action) => ipcRenderer.invoke('tools', action),
   extensions: (cmd) => ipcRenderer.invoke('extensions', cmd),
 })

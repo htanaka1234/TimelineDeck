@@ -10,17 +10,32 @@ import {
 } from 'electron'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Layout, Signal, Snapshot, State } from '@timelinedeck/core/model'
+import {
+  webAddress,
+  webExtensionProfile,
+  type Layout,
+  type Signal,
+  type Snapshot,
+  type State,
+} from '@timelinedeck/core/model'
 import type { Action, Post } from '@timelinedeck/core/sample-posts'
 import { samplePosts } from '@timelinedeck/core/sample-posts'
 import { deckChild, keyOf, scoped, type Panel } from '@timelinedeck/core/panels'
-import { applyChange, deckOptions, minimumWidth, type Change } from '@timelinedeck/core/workspace'
+import {
+  applyChange,
+  deckOptions,
+  minimumWidth,
+  planLink,
+  type Change,
+  type LinkDestination,
+} from '@timelinedeck/core/workspace'
 import { DeckTray, glide } from './tray'
 import { rememberWindow, placeWindow, watchWorkArea } from './windows'
 import { minimumDeckHeight, panelBounds, switchPlacement } from '@timelinedeck/core/geometry'
 import { WindowPositions } from '@timelinedeck/platform/positions'
 import { Views, ViewSessions } from './views'
 import { Extensions } from './extensions'
+import { browsingSession } from './web-tiles'
 
 export const index = path.join(__dirname, 'index.html')
 export interface Surface {
@@ -76,6 +91,7 @@ export class Desktop {
   private readonly decks = new Map<string, Surface>()
   private readonly panels = new Map<string, Surface>()
   private readonly extensions: Extensions
+  private webSession?: Promise<Electron.Session>
   readonly sessions: ViewSessions
   readonly avatars: Record<string, string> = {}
   posts = samplePosts
@@ -86,7 +102,7 @@ export class Desktop {
     private test: boolean,
     private read: () => State,
     private persist: (next: State) => void,
-    private open: (url: string, profile?: string) => Promise<boolean>,
+    private openExternal: (url: string, profile?: string) => Promise<boolean>,
     private saveMedia: (win: BrowserWindow, format: string, data: unknown) => Promise<string>,
     private clear: (op: Promise<void>) => void,
   ) {
@@ -152,8 +168,15 @@ export class Desktop {
     this.warmComposer()
   }
   async addons(cmd: import('@timelinedeck/core/model').AddonCommand, en: boolean) {
-    await Promise.all(this.state.profiles.map((p) => this.sessions.prepare(p.id)))
+    await Promise.all([this.prepareWeb(), ...this.state.profiles.map((p) => this.sessions.prepare(p.id))])
     return this.extensions.run(cmd, en)
+  }
+  private prepareWeb() {
+    return (this.webSession ??= (async () => {
+      const session = browsingSession()
+      await this.extensions.attach(webExtensionProfile, session)
+      return session
+    })())
   }
   private manage(surface: Surface) {
     const { win, panel } = surface
@@ -164,7 +187,9 @@ export class Desktop {
       surface.views = new Views(
         win,
         this.sessions,
-        this.open,
+        (url, profile, destination) => this.openLink(surface, url, profile, destination),
+        () => this.state.decks,
+        () => this.prepareWeb(),
         (format, data) => this.saveMedia(win, format, data),
         this.test,
         !panel,
@@ -497,6 +522,34 @@ export class Desktop {
       if (scoped(child.panel!)) child.win.close()
       else child.deck = next.active
     }
+  }
+  async openLink(sender: Surface, url: string, profile?: string, destination?: LinkDestination) {
+    if (this.quitting) return false
+    const route = planLink(this.state, sender.deck, url, profile, destination)
+    if (!route) return false
+    if (!route.change) return this.openExternal(route.url, route.profile)
+    const { deck, tile, change } = route
+    this.save(applyChange(this.state, deck, change))
+    this.publish()
+    const surface = this.decks.get(deck)
+    surface?.views?.navigateWeb(tile, route.url)
+    surface?.win.webContents.send('signal', { type: 'reveal-column', key: tile } satisfies Signal)
+    return true
+  }
+  webAddress(sender: Surface, tile: string, raw: string) {
+    if (this.quitting || sender.panel || typeof raw !== 'string') return false
+    const url = webAddress(raw)
+    if (
+      !url ||
+      !this.state.decks.some(
+        (d) => d.id === sender.deck && d.columns.some((c) => c.id === tile && c.kind === 'web'),
+      )
+    )
+      return false
+    this.save(applyChange(this.state, sender.deck, { type: 'edit-column', id: tile, patch: { url } }))
+    this.publish()
+    sender.views?.navigateWeb(tile, url)
+    return true
   }
   // Reply with the sender's committed snapshot. The broadcast copy can arrive
   // after this reply, which would briefly show the previous value.

@@ -31,9 +31,10 @@ export interface DeckHost {
   applyStorage(paths: StoragePaths, restore?: string): Promise<boolean>
   sync(layout: Layout): void
   command(key: string, action: string): void
-  postMenu(selection: string, body: string, author: string): void
+  postMenu(selection: string, body: string, author: string, tile?: string): void
   onSignal: Subscribe<Signal>
   link(url: string, profile?: string): Promise<boolean>
+  webAddress(tile: string, url: string): Promise<boolean>
   tools(action: string): Promise<string | void>
   extensions(cmd: AddonCommand): Promise<Addon[]>
 }
@@ -93,9 +94,10 @@ export function createDeckClient(host: DeckHost): DeckClient {
     applyStorage: (paths, restore) => host.applyStorage(paths, restore),
     sync: (layout) => host.sync(layout),
     command: (key, action) => host.command(key, action),
-    postMenu: (selection, body, author) => host.postMenu(selection, body, author),
+    postMenu: (selection, body, author, tile) => host.postMenu(selection, body, author, tile),
     onSignal: (listener) => host.onSignal(listener),
     link: (url, profile) => host.link(url, profile),
+    webAddress: (tile, url) => host.webAddress(tile, url),
     tools: (action) => host.tools(action),
     extensions: (cmd) => host.extensions(cmd),
     onSnapshot: snapshots.listen,

@@ -104,18 +104,20 @@ function Tweet({
   actions,
   selected,
   region,
+  tile,
 }: {
   p: Post
   actions: Interact
   selected?: boolean
   region?: string
+  tile?: string
 }) {
   const t = useText()
   function menu(e: React.MouseEvent) {
     e.stopPropagation()
     e.preventDefault()
     const text = selectedPostText(e.currentTarget.closest('article')!)
-    window.deck.postMenu(text, p.body, p.handle)
+    window.deck.postMenu(text, p.body, p.handle, tile)
   }
   return (
     <article
@@ -243,6 +245,7 @@ export function DemoFeed({
   actions,
   selected,
   login,
+  tile,
 }: {
   posts: Post[]
   column: Pick<Column, 'kind' | 'url' | 'filter' | 'wordIds' | 'homeTab' | 'showReposts'>
@@ -251,6 +254,7 @@ export function DemoFeed({
   actions: Interact
   selected?: string
   login: () => void
+  tile?: string
 }) {
   const t = useText()
   // The built-in sample timeline is Japanese. Local drafts have no X metadata.
@@ -285,7 +289,14 @@ export function DemoFeed({
             const reply = posts.find((p) => p.id === min)!
             if (!included(reply)) return null
             return (
-              <Tweet key={min} p={reply} region={region(reply)} selected={selected === min} actions={actions} />
+              <Tweet
+                key={min}
+                p={reply}
+                region={region(reply)}
+                selected={selected === min}
+                actions={actions}
+                tile={tile}
+              />
             )
           }
           if (body && blocked?.(body)) return null
@@ -341,7 +352,7 @@ export function DemoFeed({
   return (
     <>
       {list.map((p) => (
-        <Tweet key={p.id} p={p} selected={selected === p.id} actions={actions} region={region(p)} />
+        <Tweet key={p.id} p={p} selected={selected === p.id} actions={actions} region={region(p)} tile={tile} />
       ))}
     </>
   )

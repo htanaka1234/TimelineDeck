@@ -418,7 +418,11 @@ try {
       return
     }
     await until(() => app.evaluate(() => !!globalThis.testMenu), 'Post menu was not shown on ' + selector, 4000)
-    return app.evaluate(() => globalThis.testMenu.items.map((i) => i.label))
+    return app.evaluate(() =>
+      globalThis.testMenu.items.map((i) =>
+        i.submenu ? [i.label, ...i.submenu.items.map((j) => j.label)] : i.label,
+      ),
+    )
   }
   const menuClick = (index) =>
     app.evaluate((_, i) => {
@@ -427,8 +431,15 @@ try {
     }, index)
   const copyBody = '本文をコピー'
   const openPost = 'ポストをブラウザで開く'
-  const postItems = [copyBody, openPost]
-  const textItems = [copyBody, 'Xで検索', 'Webで検索', openPost]
+  const menuItems = (items, ...targets) => [
+    ...items,
+    '',
+    ...['新しいタイルで開く', 'メインデッキに開く'].map((label) =>
+      targets.length > 1 ? [label, ...targets] : label,
+    ),
+  ]
+  const postItems = menuItems([copyBody, openPost], openPost)
+  const textItems = menuItems([copyBody, 'Xで検索', 'Webで検索', openPost], 'Webで検索', openPost)
   const selectedItems = ['コピー', ...textItems]
   const openLink = 'リンクをブラウザで開く'
   const openImage = '画像をブラウザで開く'
@@ -468,11 +479,17 @@ try {
     document.querySelector("article").prepend(box)
   })()`,
   )
-  assert.deepEqual(await menu(false, '#nested-link'), [...postItems, openLink])
+  assert.deepEqual(
+    await menu(false, '#nested-link'),
+    menuItems([copyBody, openPost, openLink], openPost, openLink),
+  )
   await opened(2, 'https://x.com/sample?q=one&f=live')
-  assert.deepEqual(await menu(false, '#unlinked'), [...postItems, openImage])
+  assert.deepEqual(await menu(false, '#unlinked'), menuItems([copyBody, openPost, openImage], openPost, openImage))
   await opened(2, 'https://pbs.twimg.com/media/photo?format=jpg&name=large')
-  assert.deepEqual(await menu(false, '#linked'), [...postItems, openLink, openImage])
+  assert.deepEqual(
+    await menu(false, '#linked'),
+    menuItems([copyBody, openPost, openLink, openImage], openPost, openLink, openImage),
+  )
   await opened(2, 'https://x.com/sample/photo/1')
   await opened(3, 'https://pbs.twimg.com/media/another')
   await opened(1, permalink)

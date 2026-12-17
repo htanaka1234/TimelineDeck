@@ -2213,6 +2213,40 @@ footer > span {
   position: relative;
   place-items: center;
 }
+.web-column .col-head {
+  position: relative;
+  flex: 0 0 44px;
+  opacity: 1;
+  pointer-events: auto;
+  box-shadow: none;
+}
+.web-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 4px;
+  background: var(--head);
+}
+.web-toolbar .icon {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 28px;
+}
+.web-address {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  font-size: 12px;
+}
+.web-column .web-clip {
+  top: var(--active-edge);
+}
+.web[data-failed] .web-clip {
+  display: none;
+}
+.web-message {
+  padding: 6px 10px;
+}
 .refresh-still {
   position: absolute;
   inset: 0;

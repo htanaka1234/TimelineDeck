@@ -338,15 +338,16 @@ async function launch() {
     if (sender) void manager.sync(sender, layout).catch((err) => console.error('Layout:', err.message))
   })
   ipcMain.on('command', (e, key, action) => local(e)?.views?.command(key, action))
-  ipcMain.on('post-menu', (e, selection, body, author) => {
-    local(e)?.views?.postMenu({ text: selection || body, body, author: selection ? '' : author })
+  ipcMain.on('post-menu', (e, selection, body, author, tile) => {
+    local(e)?.views?.postMenu({ text: selection || body, body, author: selection ? '' : author }, undefined, tile)
   })
   if (test) handle('seed', (_, next) => manager.seed(next))
   handle('change', (sender, deck, change) => manager.change(sender, deck, change))
   handle('navigate', (sender, id, separate) => manager.navigate(sender, id, separate))
   handle('panel', (sender, panel) => manager.panel(sender, panel))
   handle('demo', (sender, post, action) => manager.demo(sender, post, action))
-  handle('open', (_, url, profile) => open(url, profile))
+  handle('open', (sender, url, profile) => manager.openLink(sender, url, profile))
+  handle('web-address', (sender, tile, url) => manager.webAddress(sender, tile, url))
   handle('extensions', (_, cmd: AddonCommand) => manager.addons(cmd, english()))
   handle('tools', async (sender, action: string) => {
     const { win, placement } = sender
@@ -383,7 +384,10 @@ async function launch() {
         process.arch
       clipboard.writeText(text)
       if (repository)
-        await open('https://github.com/' + repository + '/issues/new?body=' + encodeURIComponent(text + '\n\n'))
+        await manager.openLink(
+          sender,
+          'https://github.com/' + repository + '/issues/new?body=' + encodeURIComponent(text + '\n\n'),
+        )
       return 'copied'
     }
     if (portable && (action === 'updates' || action === 'portable'))

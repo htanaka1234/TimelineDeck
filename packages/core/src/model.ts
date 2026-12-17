@@ -54,7 +54,7 @@ export const destinations = {
   search: '/search',
   url: '',
 }
-export type Kind = keyof typeof destinations
+export type Kind = keyof typeof destinations | 'web'
 export const personal = ['lists', 'likes', 'profile', 'media']
 export type ImageOptions = { shrink: boolean; blur: boolean }
 export const originalImages: ImageOptions = { shrink: false, blur: false }
@@ -130,6 +130,7 @@ export interface Preferences {
   rateReservePercent: number
   outsideCompose: boolean
   outsideTime: boolean
+  preferredBrowser?: 'default' | 'web'
   edge: string
   warm: boolean
   reset: boolean
@@ -183,6 +184,13 @@ export function webUrl(value: string) {
   } catch {}
   return null
 }
+export function webAddress(value: string) {
+  const address = value.trim()
+  return (
+    webUrl(address)?.href ??
+    (!/\s/.test(address) && /^[^/:]+\.[^/:]+/u.test(address) ? webUrl('https://' + address)?.href : undefined)
+  )
+}
 export function xUrl(text: string) {
   const raw = text.trim().replace(/^(?=(?:www\.|mobile\.)?(?:twitter|x)\.com(?:\/|$))/i, 'https://')
   const u = webUrl(raw)
@@ -222,6 +230,7 @@ export function inheritedDisplay(state: State, profile: string): Pick<Display, '
   return { images: p?.images ?? state.prefs.defaults.images, filter: p?.filter ?? state.prefs.defaults.filter }
 }
 export function columnDisplay(state: State, column: Column): Column {
+  if (column.kind === 'web') return column
   const inherited = inheritedDisplay(state, column.profile)
   return { ...column, images: column.images ?? inherited.images, filter: column.filter ?? inherited.filter }
 }
@@ -231,12 +240,13 @@ export function snoozedTopicsOf(state: State, profile: Profile) {
 export function browserFor(state: State, profile?: string) {
   return state.profiles.find((p) => p.id === profile)?.edge ?? state.prefs.edge
 }
-export function kindOf(url: string): Kind {
+export function kindOf(url: string): Exclude<Kind, 'web'> {
   const p = new URL(url).pathname.replace(/\/$/, '')
   if (p === '/i/history' || p === '/bookmarks') return 'bookmarks'
   if (/^\/i\/lists\//.test(p)) return 'lists'
   for (const [key, path] of Object.entries(destinations)) {
-    if (path && (p === path || (personal.includes(key) && p.endsWith(path)))) return key as Kind
+    if (path && (p === path || (personal.includes(key) && p.endsWith(path))))
+      return key as keyof typeof destinations
   }
   return isHandle(p.slice(1)) ? 'profile' : 'url'
 }
@@ -260,7 +270,7 @@ export function followsTimeline(url: string, refreshSeconds: number) {
   return refreshSeconds > 0 && incrementalTimeline(url)
 }
 // New columns inherit images and filters from their account until edited.
-export function makeColumn(profile: Profile, kind: Kind, display: Display, value = ''): Column {
+export function makeColumn(profile: Profile, kind: Exclude<Kind, 'web'>, display: Display, value = ''): Column {
   const self = !value && personal.includes(kind)
   const url = value || x + (self ? '/' + profile.handle : '') + destinations[kind]
   if (!xUrl(url)) throw new Error('X URL')
@@ -275,8 +285,13 @@ export function makeColumn(profile: Profile, kind: Kind, display: Display, value
     title: '',
   }
 }
+export function makeWebTile(width: number, value = ''): Tile {
+  const url = value ? webUrl(value)?.href : ''
+  if (url === undefined) throw Error('Web URL')
+  return { ...defaults, width, refreshSeconds: 0, id: id(), profile: '', kind: 'web', url, title: '', self: false }
+}
 export function columnUrl(column: Column, profile: Profile) {
-  if (column.self && personal.includes(column.kind)) {
+  if (column.kind !== 'web' && column.self && personal.includes(column.kind)) {
     return isHandle(profile.handle) ? x + '/' + profile.handle + destinations[column.kind] : x + '/home'
   }
   return column.url
@@ -326,7 +341,11 @@ export function register(state: State, p: Profile): State {
     ],
     decks: state.profiles.length
       ? state.decks
-      : state.decks.map((d) => ({ ...d, primary: p.id, columns: d.columns.filter((c) => c.profile !== demo.id) })),
+      : state.decks.map((d) => ({
+          ...d,
+          primary: p.id,
+          columns: removeTiles(d.columns, (c) => c.profile === demo.id),
+        })),
     primary: state.primary || p.id,
   }
 }
@@ -393,13 +412,15 @@ export function validState(s: State) {
           d.columns.every(
             (c) =>
               once(c.id) &&
-              (s.profiles.length ? has(c.profile) : c.profile === demo.id) &&
               validDisplay(c) &&
               (!c.wordIds || c.wordIds.every((key) => wordIds.has(key))) &&
               typeof c.title === 'string' &&
               typeof c.self === 'boolean' &&
-              Object.hasOwn(destinations, c.kind) &&
-              !!xUrl(c.url),
+              (c.kind === 'web'
+                ? c.profile === '' && !c.self && (c.url === '' || !!webUrl(c.url))
+                : Object.hasOwn(destinations, c.kind) &&
+                  (s.profiles.length ? has(c.profile) : c.profile === demo.id) &&
+                  !!xUrl(c.url)),
           ),
       ) &&
       s.searches.every((u) => !!xUrl(u)) &&
@@ -421,6 +442,7 @@ export function validState(s: State) {
           ))) &&
       (pref.pageZoom === undefined ||
         (Number.isInteger(pref.pageZoom) && pref.pageZoom >= 50 && pref.pageZoom <= 200)) &&
+      (pref.preferredBrowser === undefined || ['default', 'web'].includes(pref.preferredBrowser)) &&
       Object.keys(initialPrefs).every(
         (k) => typeof pref[k as keyof Preferences] === typeof initialPrefs[k as keyof Preferences],
       ) &&
@@ -437,7 +459,7 @@ export function validState(s: State) {
     return false
   }
 }
-export type Mode = 'column' | 'login' | 'compose' | 'search'
+export type Mode = 'column' | 'web' | 'login' | 'compose' | 'search'
 export type Box = { x: number; y: number; width: number; height: number }
 export type Mount = {
   resizeLeft?: boolean
@@ -461,6 +483,7 @@ export type Layout = {
   en: boolean
 }
 export type Signal = { key: string; type: string; value?: string; profile?: string }
+export type WebNavigation = { url: string; back: boolean; forward: boolean; failed: boolean }
 export type Status = 'off' | 'running' | 'scroll' | 'edit' | 'away' | 'busy' | 'hover'
 export type StoragePaths = { profile: string; session: string }
 export type RestorePreview = {
@@ -515,6 +538,7 @@ export type Addon = {
   defaultOn: boolean
   error?: string
 }
+export const webExtensionProfile = 'web'
 export type AddonCommand = {
   action: 'list' | 'install' | 'remove' | 'toggle' | 'default' | 'check' | 'update' | 'options' | 'folder'
   key?: string

@@ -26,7 +26,7 @@ export function WordSettings({
   const [sample, setSample] = useState('')
   const [deleting, confirm] = useState('')
   const words = state.prefs[list] ?? []
-  const columns = state.decks.flatMap((deck) => deck.columns)
+  const columns = state.decks.flatMap((deck) => deck.columns).filter((c) => c.kind !== 'web')
   const editing = words.some((word) => word.id === draft?.id)
   const compiled = useMemo(() => {
     if (!draft?.pattern.trim()) return

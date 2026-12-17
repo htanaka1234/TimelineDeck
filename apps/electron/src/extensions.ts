@@ -2,7 +2,7 @@ import { BrowserWindow, dialog, shell, type Session } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { extract, fetchBytes, githubRepo } from '@timelinedeck/platform/archive'
-import { webUrl, type Addon, type AddonCommand } from '@timelinedeck/core/model'
+import { webExtensionProfile, webUrl, type Addon, type AddonCommand } from '@timelinedeck/core/model'
 
 type Settings = { repo?: string; tag?: string; defaultOn?: boolean; profiles: Record<string, boolean> }
 type Release = { tag_name: string; assets: { name: string; browser_download_url: string }[] }
@@ -71,7 +71,7 @@ export class Extensions {
   private async apply(key: string, profile: string) {
     const session = this.sessions.get(profile)!
     const state = this.options(key)
-    const on = state.profiles[profile] ?? state.defaultOn ?? true
+    const on = state.profiles[profile] ?? (profile !== webExtensionProfile && (state.defaultOn ?? true))
     const installed = this.loaded.get(profile)!
     const id = installed.get(key)
     if (id && !on) {
@@ -180,8 +180,8 @@ export class Extensions {
           info.permissions +
           '\n\n' +
           (en
-            ? 'Extensions can read X pages and access your session. Only install trusted code.'
-            : '拡張機能は X の内容やログイン状態にアクセスできます。配布元と権限を確認してください。'),
+            ? 'Extensions can read pages and access your session where enabled. Only install trusted code.'
+            : '拡張機能は有効にした閲覧先の内容やログイン状態にアクセスできます。配布元と権限を確認してください。'),
         buttons: [cancel, en ? 'Install' : 'インストール'],
         cancelId: 0,
         defaultId: 0,
@@ -242,7 +242,9 @@ export class Extensions {
           state.profiles[profile] = !!value
           if (this.sessions.has(profile)) await this.apply(key, profile)
         } else if (action === 'default') {
-          for (const id of this.sessions.keys()) state.profiles[id] ??= state.defaultOn ?? true
+          for (const id of this.sessions.keys()) {
+            if (id !== webExtensionProfile) state.profiles[id] ??= state.defaultOn ?? true
+          }
           state.defaultOn = !!value
         } else if (action === 'check' && state.repo) {
           const latest = await this.release(state.repo)

@@ -47,6 +47,7 @@ import {
   keyAction,
   listId,
   makeColumn,
+  makeWebTile,
   queryUrl,
   savedSearch,
   searchesFor,
@@ -59,6 +60,7 @@ import {
   type Mount,
   type Signal,
   type State,
+  type WebNavigation,
 } from '@timelinedeck/core/model'
 import {
   AccountMenu,
@@ -86,8 +88,10 @@ import { applyChange, deckOptions, type Change } from '@timelinedeck/core/worksp
 import type { RefreshTimer } from '@timelinedeck/core/refresh'
 import { stacks, fixed, dragPair, type Drop } from '@timelinedeck/core/tiles'
 import { resizeFrom } from './column-resize'
+import { WebTile } from './web-tile'
 
 type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location', string>> & {
+  web?: WebNavigation
   still?: string
   timer?: RefreshTimer
   methods?: string[]
@@ -177,18 +181,20 @@ function useWebViews(
       node.toggleAttribute('data-fractional-scale', !Number.isInteger(window.devicePixelRatio))
       const mounts: Mount[] = []
       const tiles = state.decks.find((d) => d.id === state.active)!.columns
-      if (!panel && state.profiles.length)
-        for (const c of tiles) {
+      if (!panel)
+        for (const [i, c] of tiles.entries()) {
+          const web = c.kind === 'web'
+          if (!web && !state.profiles.length) continue
           const active = !expanded || expanded === c.id
           mounts.push({
             key: c.id,
             resizeLeft: (c.stack ?? c.id) !== (tiles[0].stack ?? tiles[0].id),
-            tileNumber: numbers && !expanded && !titlesVisible && !drag ? mounts.length + 1 : undefined,
+            tileNumber: numbers && !expanded && !titlesVisible && !drag ? i + 1 : undefined,
             profile: c.profile,
             snoozedTopics: c.kind === 'home' ? snoozedTopicsOf(state, account(state, c.profile)) : undefined,
             url: columnUrl(c, account(state, c.profile)),
             display: columnDisplay(state, c),
-            mode: 'column',
+            mode: web ? 'web' : 'column',
             expanded: expanded === c.id,
             box: active ? rect(c.id) : null,
           })
@@ -580,7 +586,8 @@ function App({ boot }: { boot: Boot }) {
       behavior: keyboard ? 'instant' : 'smooth',
     })
     if (keyboard) {
-      if (offline) feed(key)?.focus({ preventScroll: true })
+      if (offline && !columns.some((c) => c.id === key && c.kind === 'web'))
+        feed(key)?.focus({ preventScroll: true })
       else command(key, 'focus')
     }
   }
@@ -639,7 +646,7 @@ function App({ boot }: { boot: Boot }) {
   function selectAccount(id: string) {
     void change({ type: 'primary', id })
   }
-  function add(column: Column, remember = true, below?: string) {
+  function add(column: Column, remember = column.kind !== 'web', below?: string) {
     return change({ type: 'add-column', column, remember, below })
   }
   function addLink(url: string, who = profile, remember = true) {
@@ -834,7 +841,7 @@ function App({ boot }: { boot: Boot }) {
     }
   }
   function reload(key: string) {
-    if (!offline) {
+    if (!offline || columns.some((c) => c.id === key && c.kind === 'web')) {
       command(key, 'reload')
       return
     }
@@ -1003,6 +1010,7 @@ function App({ boot }: { boot: Boot }) {
       setPostMenuOpen(value === '1')
     } else if (type === 'theme') setDark(value === 'dark')
     else if (type === 'browsers') setBrowsers(JSON.parse(value))
+    else if (type === 'web-navigation') setPage(key, { web: JSON.parse(value) })
     else if (type === 'limits') setLimits(JSON.parse(value))
     else if (type === 'idle') setIdle(value === '1')
     else if (type === 'maximized') setMaximized(value === '1')
@@ -1145,7 +1153,7 @@ function App({ boot }: { boot: Boot }) {
             setProfile={(profile) => setPanel({ ...panel, profile })}
             targets={columns.map((c) => ({ id: c.id, title: title(c) }))}
             add={async (c, below) => {
-              if (await add(c, true, below)) close()
+              if (await add(c, c.kind !== 'web', below)) close()
             }}
           />
         )
@@ -1159,7 +1167,7 @@ function App({ boot }: { boot: Boot }) {
             allowed={prefs.allowedWords}
             addWord={(addWord) => setPanel({ mode: 'settings', page: 1, addWord })}
             profiles={state.profiles}
-            current={panel.current}
+            current={c.kind === 'web' ? undefined : panel.current}
             close={close}
             pixels={panel.pixels}
             share={panel.share}
@@ -1453,9 +1461,10 @@ function App({ boot }: { boot: Boot }) {
   // Both surfaces render the same controls and the same timer snapshot.
   function columnControls(c: Column) {
     const p = page(c.id)
+    const web = c.kind === 'web'
     const enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
-    const away = !atBase(currentUrl, columnUrl(c, account(state, c.profile)))
+    const away = !web && !atBase(currentUrl, columnUrl(c, account(state, c.profile)))
     const notifications = c.kind === 'notifications'
     const base = notifications ? 0 : c.refreshSeconds
     const timer = !notifications && p.timer?.base === base ? p.timer : undefined
@@ -1483,7 +1492,7 @@ function App({ boot }: { boot: Boot }) {
                   : reported
     const enableSeconds = prefs.defaults.refreshSeconds || defaults.refreshSeconds
     const interval = timer?.interval ?? base
-    const timed = !offline && !enlarged && interval > 0 && !p.error
+    const timed = !web && !offline && !enlarged && interval > 0 && !p.error
     const remaining = timer?.remaining ?? interval
     const paused = status !== 'running' || !!timer?.paused
     const seconds = timer?.wait || remaining
@@ -1539,11 +1548,11 @@ function App({ boot }: { boot: Boot }) {
     const kindIcon = (
       <span className="column-kind">
         <Icon className="kind-icon" size={20} />
-        {state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
+        {!web && state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
       </span>
     )
     const reason = t('自動更新を一時停止中', 'Auto refresh paused') + ' · ' + (statusLabel[status] ?? reloadLabel)
-    const autoStatus = !offline && (notifications || base > 0) && paused && (
+    const autoStatus = !web && !offline && (notifications || base > 0) && paused && (
       <span
         className="auto-status"
         data-state={status === 'running' ? 'waiting' : status}
@@ -1565,7 +1574,7 @@ function App({ boot }: { boot: Boot }) {
             onClick={() => toggleHeight(c)}
           />
         )}
-        {!offline && !notifications && !base && (
+        {!web && !offline && !notifications && !base && (
           <IconButton
             className="enable-refresh"
             icon={Play}
@@ -1633,6 +1642,7 @@ function App({ boot }: { boot: Boot }) {
   }
   function columnView(c: Column, i: number, group: Column[], row: number, stackIndex: number) {
     const shown = columnDisplay(state, c)
+    const web = c.kind === 'web'
     const active = current?.id === c.id
     const height = group.length > 1 ? (resized?.find((t) => t.id === c.id) ?? c).height : undefined
     const wholeGroup = insertion?.edge || insertion?.side === 'before' || insertion?.side === 'after'
@@ -1647,6 +1657,7 @@ function App({ boot }: { boot: Boot }) {
         id={'col-' + c.id}
         className={[
           'column',
+          web ? 'web-column' : '',
           active ? 'active' : '',
           timed ? 'timed' : '',
           drag === c.id ? 'drag-source' : '',
@@ -1758,7 +1769,9 @@ function App({ boot }: { boot: Boot }) {
           {autoStatus}
           {buttons}
         </header>
-        {offline ? (
+        {web ? (
+          <WebTile key={c.url} id={c.id} url={c.url} navigation={c.url ? page(c.id).web : undefined} en={en} />
+        ) : offline ? (
           <div className="demo-column" style={siteStyle}>
             {c.sidebar && (
               <nav className="demo-sidebar" aria-label={t('X のサイドバー', 'X sidebar')}>
@@ -1797,6 +1810,7 @@ function App({ boot }: { boot: Boot }) {
                 </button>
               )}
               <DemoFeed
+                tile={c.id}
                 column={shown}
                 words={prefs.blockedWords}
                 allowed={prefs.allowedWords}
@@ -2173,14 +2187,18 @@ function App({ boot }: { boot: Boot }) {
               ) : navigation === 'add' ? (
                 <nav className="rail-nav" aria-label={addTitle}>
                   {!offline && <small>@{profile.handle}</small>}
-                  {(['home', 'notifications', 'mentions', 'lists', 'bookmarks', 'messages'] as const).map(
+                  {(['home', 'notifications', 'mentions', 'lists', 'bookmarks', 'messages', 'web'] as const).map(
                     (kind) => {
                       const [Icon, ja, english] = kinds[kind]
                       return (
                         <button
                           key={kind}
                           onClick={() => {
-                            add(makeColumn(profile, kind, prefs.defaults))
+                            add(
+                              kind === 'web'
+                                ? makeWebTile(prefs.defaults.width)
+                                : makeColumn(profile, kind, prefs.defaults),
+                            )
                             setNavigation('columns')
                             if (!sidebar) setPreview(false)
                           }}

@@ -7,12 +7,62 @@ import {
   id,
   initialState,
   makeColumn,
+  makeWebTile,
   queryUrl,
   register,
   searchesFor,
   validState,
+  webAddress,
 } from '@timelinedeck/core/model'
-import { applyChange, deckOptions, minimumWidth } from '@timelinedeck/core/workspace'
+import { applyChange, deckOptions, minimumWidth, planLink } from '@timelinedeck/core/workspace'
+
+test('web links reuse the first browser tile or add a column at the chosen destination', () => {
+  let state = initialState()
+  const source = state.active
+  const destination = id()
+  const url = 'https://example.com/'
+  const [above, below, right] = state.decks[0].columns
+  const change = (deck, action) => {
+    state = applyChange(state, deck, action)
+    assert.ok(validState(state))
+  }
+  change(source, { type: 'create-deck', id: destination, title: 'Work' })
+  change(source, { type: 'place-tile', id: below.id, drop: { target: above.id, side: 'below' } })
+  assert.deepEqual(planLink(state, source, url, 'author'), { url, profile: 'author' })
+  change(source, { type: 'preferences', patch: { preferredBrowser: 'web' } })
+  const adjacent = planLink(state, source, url, undefined, { type: 'adjacent', tile: below.id })
+  change(adjacent.deck, adjacent.change)
+  const last = planLink(state, source, url, undefined, { type: 'deck', id: destination })
+  change(last.deck, last.change)
+  assert.equal(state.active, source)
+  assert.equal(state.decks[1].columns.at(-1).id, last.tile)
+  assert.deepEqual(
+    state.decks[0].columns.slice(0, 4).map((c) => c.id),
+    [above.id, below.id, adjacent.tile, right.id],
+  )
+  const newUrl = url + 'next'
+  const reused = planLink(state, source, newUrl)
+  assert.equal(reused.tile, adjacent.tile)
+  change(reused.deck, reused.change)
+  assert.equal(state.decks[0].columns[2].url, newUrl)
+  assert.deepEqual(planLink(state, source, url, 'author', { type: 'external' }), { url, profile: '' })
+  assert.equal(planLink(state, source, 'file:///unavailable'), undefined)
+})
+
+test('an empty browser tile can live alongside demo tiles and survives account registration', () => {
+  const state = initialState()
+  const tile = makeWebTile(400)
+  const added = applyChange(state, state.active, {
+    type: 'add-column',
+    column: tile,
+    below: state.decks[0].columns[0].id,
+  })
+  const signedIn = register(added, { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' })
+  assert.ok(validState(signedIn))
+  assert.equal(signedIn.decks[0].columns[0].id, tile.id)
+  assert.equal(webAddress('example.com/docs'), 'https://example.com/docs')
+  assert.equal(webAddress('javascript:alert(1)'), undefined)
+})
 
 test('renaming and moving a deck keep its identity, deleting it selects a survivor and protects the last deck', () => {
   let state = initialState()

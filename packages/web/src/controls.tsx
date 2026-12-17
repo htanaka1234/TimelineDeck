@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  Globe,
   Heart,
   Home,
   Image,
@@ -72,9 +73,11 @@ export const kinds: Record<Kind, [LucideIcon, string, string]> = {
   explore: [Compass, '話題を検索', 'Explore'],
   scheduled: [CalendarClock, '予約投稿', 'Scheduled'],
   url: [Link2, 'X の URL', 'X URL'],
+  web: [Globe, 'Webブラウジング', 'Web browsing'],
 }
 export function titleOf(c: Column, en: boolean) {
   if (c.title) return c.title
+  if (c.kind === 'web') return kinds.web[en ? 2 : 1]
   if (c.kind === 'home' && c.homeTab === 'following') return en ? 'Home · Following' : 'ホーム（フォロー中）'
   const u = new URL(c.url)
   if (c.kind === 'search' && u.searchParams.get('q')) return u.searchParams.get('q')!
@@ -482,11 +485,13 @@ export function Switch({
   checked,
   change,
   detail,
+  disabled,
 }: {
   label: string
   checked: boolean
   change: (v: boolean) => void
   detail?: string
+  disabled?: boolean
 }) {
   return (
     <label className="line">
@@ -494,7 +499,13 @@ export function Switch({
         {label}
         {detail && <small>{detail}</small>}
       </span>
-      <input type="checkbox" role="switch" checked={checked} onChange={(e) => change(e.target.checked)} />
+      <input
+        type="checkbox"
+        role="switch"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => change(e.target.checked)}
+      />
     </label>
   )
 }
@@ -531,40 +542,44 @@ export function DisplayFields({
           />
         </div>
       </label>
-      <Switch
-        label={t('X のサイドバー', 'X sidebar')}
-        checked={v.sidebar}
-        change={(sidebar) => set({ ...v, sidebar })}
-      />
-      {(!kind || kind === 'home') && (
-        <Switch
-          label={t('ホームの投稿ボックス', 'Inline home composer')}
-          detail={kind ? undefined : t('ホームのタイルだけに表示します', 'Shown only in Home tiles')}
-          checked={v.composer}
-          change={(composer) => set({ ...v, composer })}
-        />
-      )}
-      {(!kind || hasPageHeader(kind)) && (
-        <Switch
-          label={t('X のページヘッダー', 'X page header')}
-          checked={v.header}
-          change={(header) => set({ ...v, header })}
-        />
-      )}
-      {!defaults && (
-        <Switch
-          label={t('リポストを表示', 'Show reposts')}
-          detail={t('オフでも引用ポストは表示します', 'Quote posts are still shown when off')}
-          checked={v.showReposts !== false}
-          change={(showReposts) => set({ ...v, showReposts })}
-        />
-      )}
-      {!defaults && (
-        <RefreshInterval
-          value={v.refreshSeconds}
-          notifications={notifications}
-          change={(refreshSeconds) => set({ ...v, refreshSeconds })}
-        />
+      {kind !== 'web' && (
+        <>
+          <Switch
+            label={t('X のサイドバー', 'X sidebar')}
+            checked={v.sidebar}
+            change={(sidebar) => set({ ...v, sidebar })}
+          />
+          {(!kind || kind === 'home') && (
+            <Switch
+              label={t('ホームの投稿ボックス', 'Inline home composer')}
+              detail={kind ? undefined : t('ホームのタイルだけに表示します', 'Shown only in Home tiles')}
+              checked={v.composer}
+              change={(composer) => set({ ...v, composer })}
+            />
+          )}
+          {(!kind || hasPageHeader(kind)) && (
+            <Switch
+              label={t('X のページヘッダー', 'X page header')}
+              checked={v.header}
+              change={(header) => set({ ...v, header })}
+            />
+          )}
+          {!defaults && (
+            <Switch
+              label={t('リポストを表示', 'Show reposts')}
+              detail={t('オフでも引用ポストは表示します', 'Quote posts are still shown when off')}
+              checked={v.showReposts !== false}
+              change={(showReposts) => set({ ...v, showReposts })}
+            />
+          )}
+          {!defaults && (
+            <RefreshInterval
+              value={v.refreshSeconds}
+              notifications={notifications}
+              change={(refreshSeconds) => set({ ...v, refreshSeconds })}
+            />
+          )}
+        </>
       )}
     </>
   )

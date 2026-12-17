@@ -12,11 +12,13 @@ import {
 import type { WordList, WordRule } from './words.ts'
 import {
   demo,
+  makeWebTile,
   move,
   register,
   removeProfile,
   savedSearch,
   searchesFor,
+  webUrl,
   xUrl,
   type Column,
   type Deck,
@@ -61,7 +63,7 @@ export type Change =
   | { type: 'rename-deck'; id: string; title: string }
   | { type: 'remove-deck'; id: string }
   | { type: 'move-deck'; id: string; to: number }
-  | { type: 'add-column'; column: Column; remember?: boolean; below?: string }
+  | { type: 'add-column'; column: Column; remember?: boolean; below?: string; after?: string }
   | { type: 'edit-column'; id: string; patch: Partial<Omit<Column, 'id'>> }
   | { type: 'place-tile'; id: string; drop: Drop }
   | { type: 'equalize'; lower?: string }
@@ -140,6 +142,7 @@ export function applyChange(state: State, target: string, change: Change): State
         decks: state.decks.map((d) => ({
           ...d,
           columns: d.columns.map((c) => {
+            if (c.kind === 'web') return c
             const ids = c.wordIds ?? []
             if (ids.includes(id) === enable) return c
             return { ...c, wordIds: enable ? [...ids, id] : ids.filter((key) => key !== id) }
@@ -172,7 +175,9 @@ export function applyChange(state: State, target: string, change: Change): State
         ),
         decks: state.decks.map((d) => ({
           ...d,
-          columns: d.columns.map((c) => (!change.profile || c.profile === change.profile ? inherit(c) : c)),
+          columns: d.columns.map((c) =>
+            c.kind !== 'web' && (!change.profile || c.profile === change.profile) ? inherit(c) : c,
+          ),
         })),
       }
     }
@@ -213,9 +218,12 @@ export function applyChange(state: State, target: string, change: Change): State
     case 'add-column': {
       const tile = { ...change.column, stack: undefined, height: undefined }
       const appended = [...columns, tile]
-      const next = edit({
-        columns: change.below ? placeTile(appended, tile.id, { target: change.below, side: 'below' }) : appended,
-      })
+      const drop: Drop | undefined = change.below
+        ? { target: change.below, side: 'below' }
+        : change.after
+          ? { target: change.after, side: 'after' }
+          : undefined
+      const next = edit({ columns: drop ? placeTile(appended, tile.id, drop) : appended })
       return change.remember ? editSearch(next, tile.profile, tile.url) : next
     }
     case 'edit-column':
@@ -253,4 +261,30 @@ export function applyChange(state: State, target: string, change: Change): State
     default:
       throw Error('Unknown change')
   }
+}
+
+export type LinkDestination =
+  { type: 'preferred' } | { type: 'external' } | { type: 'adjacent'; tile?: string } | { type: 'deck'; id: string }
+
+export function planLink(
+  state: State,
+  source: string,
+  raw: string,
+  profile?: string,
+  destination: LinkDestination = { type: 'preferred' },
+) {
+  const url = typeof raw === 'string' && webUrl(raw)?.href
+  const origin = state.decks.find((d) => d.id === source)
+  if (!url || !origin) return
+  if (destination.type === 'external') return { url, profile: origin.primary }
+  if (destination.type === 'preferred' && state.prefs.preferredBrowser !== 'web') return { url, profile }
+
+  const deck = destination.type === 'deck' ? state.decks.find((d) => d.id === destination.id) : origin
+  if (!deck) return
+  const existing = destination.type === 'preferred' && deck.columns.find((c) => c.kind === 'web')
+  const tile = existing || makeWebTile(state.prefs.defaults.width, url)
+  const change: Change = existing
+    ? { type: 'edit-column', id: tile.id, patch: { url } }
+    : { type: 'add-column', column: tile, after: destination.type === 'adjacent' ? destination.tile : undefined }
+  return { url, deck: deck.id, tile: tile.id, change }
 }

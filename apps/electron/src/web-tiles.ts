@@ -1,0 +1,184 @@
+import { session, View, WebContentsView, type BrowserWindow, type Session } from 'electron'
+import { webUrl, type Mount, type PostMenuTarget, type Signal, type WebNavigation } from '@timelinedeck/core/model'
+import type { ViewLayout } from '@timelinedeck/core/layout'
+import type { LinkDestination } from '@timelinedeck/core/workspace'
+import { clipView } from './view-bounds'
+
+type WebTile = {
+  view: WebContentsView
+  host: View
+  requested: string
+  failedUrl?: string
+}
+
+export function browsingSession() {
+  const isolated = session.fromPartition('persist:web-tiles')
+  isolated.setPermissionCheckHandler(() => false)
+  isolated.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
+  isolated.on('will-download', (event) => event.preventDefault())
+  return isolated
+}
+
+export class WebTiles {
+  private tiles = new Map<string, WebTile>()
+
+  constructor(
+    private win: BrowserWindow,
+    private open: (url: string, profile?: string, destination?: LinkDestination) => Promise<boolean>,
+    private menu: (target: PostMenuTarget, key: string) => void,
+  ) {}
+
+  private signal(key: string, type: string, value?: string) {
+    if (!this.win.isDestroyed() && !this.win.webContents.isDestroyed())
+      this.win.webContents.send('signal', { key, type, value } satisfies Signal)
+  }
+
+  private report(key: string, tile: WebTile) {
+    const wc = tile.view.webContents
+    if (wc.isDestroyed() || this.tiles.get(key) !== tile) return
+    const history = wc.navigationHistory
+    const state: WebNavigation = {
+      url: tile.failedUrl || webUrl(wc.getURL())?.href || tile.requested,
+      back: history.canGoBack(),
+      forward: history.canGoForward(),
+      failed: !!tile.failedUrl,
+    }
+    this.signal(key, 'web-navigation', JSON.stringify(state))
+  }
+
+  private create(key: string, session: Session) {
+    const view = new WebContentsView({
+      webPreferences: {
+        session,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        webviewTag: false,
+        navigateOnDragDrop: false,
+      },
+    })
+    const host = new View()
+    host.setVisible(false)
+    host.addChildView(view)
+    this.win.contentView.addChildView(host)
+    const tile: WebTile = { view, host, requested: '' }
+    this.tiles.set(key, tile)
+    const wc = view.webContents
+    wc.setWindowOpenHandler(({ url }) => {
+      if (webUrl(url)) void this.open(url)
+      return { action: 'deny' }
+    })
+    const allowWeb = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
+      if (event.isMainFrame && !webUrl(event.url)) event.preventDefault()
+    }
+    wc.on('will-frame-navigate', allowWeb)
+    wc.on('will-redirect', (event) => {
+      allowWeb(event)
+      if (event.isMainFrame && !webUrl(event.url)) {
+        tile.failedUrl = tile.requested
+        this.report(key, tile)
+      }
+    })
+    wc.on('context-menu', (_event, { linkURL, selectionText, mediaType, srcURL }) =>
+      this.menu({ link: linkURL, text: selectionText, image: mediaType === 'image' ? srcURL : undefined }, key),
+    )
+    const navigated = () => {
+      tile.failedUrl = undefined
+      this.report(key, tile)
+    }
+    wc.on('did-navigate', navigated)
+    wc.on('did-navigate-in-page', (_event, _url, main) => {
+      if (main) navigated()
+    })
+    wc.on('did-stop-loading', () => this.report(key, tile))
+    wc.on('did-fail-load', (_event, code, _msg, url, main) => {
+      if (!main || code === -3) return
+      tile.failedUrl = webUrl(url)?.href || tile.requested
+      this.report(key, tile)
+    })
+    wc.on('focus', () => this.signal(key, 'focus'))
+    wc.on('before-input-event', (event, input) => {
+      if (input.key === 'Control' && !input.isAutoRepeat)
+        this.signal(key, 'tile-numbers', input.type === 'keyUp' ? '0' : '1')
+      if (input.type !== 'keyDown' || input.alt || input.isComposing) return
+      if ((input.control || input.meta) && /^[1-9]$/.test(input.key)) {
+        event.preventDefault()
+        this.signal(key, 'key', input.key)
+      }
+    })
+    return tile
+  }
+
+  navigate(key: string, url: string) {
+    const tile = this.tiles.get(key)
+    if (!tile || !webUrl(url)) return
+    const wc = tile.view.webContents
+    tile.requested = url
+    tile.failedUrl = undefined
+    if (!wc.isDestroyed()) void wc.loadURL(url).catch(() => {})
+  }
+
+  sync({ mounts, left }: ViewLayout, session?: Session) {
+    const web = session ? mounts.filter((m) => m.mode === 'web') : []
+    for (const key of this.tiles.keys()) if (!web.some((m) => m.key === key && m.url)) this.remove(key)
+    for (const spec of web) {
+      if (!spec.url) continue
+      const tile = this.tiles.get(spec.key) ?? this.create(spec.key, session!)
+      if (spec.url !== tile.requested) this.navigate(spec.key, spec.url)
+      this.position(spec.box, left, tile)
+    }
+  }
+
+  private position(box: Mount['box'], left: number, { host, view }: WebTile) {
+    const clip = box && clipView(box, left, this.win.getContentSize())
+    if (box && clip) {
+      host.setBounds(clip)
+      view.setBounds({ x: box.x - clip.x, y: box.y - clip.y, width: box.width, height: box.height })
+    }
+    host.setVisible(!!clip)
+  }
+
+  activateAt(x: number, y: number) {
+    for (const [key, { host, view }] of this.tiles) {
+      if (!host.getVisible()) continue
+      const box = host.getBounds()
+      if (x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height) continue
+      setImmediate(() => {
+        if (this.tiles.has(key) && host.getVisible() && !view.webContents.isDestroyed()) view.webContents.focus()
+      })
+      return true
+    }
+    return false
+  }
+
+  command(key: string, action: string) {
+    const tile = this.tiles.get(key)
+    if (!tile) return false
+    const wc = tile.view.webContents
+    if (wc.isDestroyed()) return true
+    const history = wc.navigationHistory
+    if (action === 'back' && history.canGoBack()) history.goBack()
+    else if (action === 'forward' && history.canGoForward()) history.goForward()
+    else if (action === 'focus') wc.focus()
+    else if (action === 'reload') {
+      if (tile.failedUrl) void wc.loadURL(tile.failedUrl).catch(() => {})
+      else wc.reload()
+    } else if (action === 'web-external') {
+      const url = tile.failedUrl || webUrl(wc.getURL())?.href || tile.requested
+      if (url) void this.open(url, undefined, { type: 'external' })
+    }
+    return true
+  }
+
+  private remove(key: string) {
+    const { host, view } = this.tiles.get(key)!
+    this.tiles.delete(key)
+    if (!this.win.isDestroyed()) this.win.contentView.removeChildView(host)
+    if (!view.webContents.isDestroyed()) view.webContents.close()
+  }
+
+  clear() {
+    for (const key of this.tiles.keys()) this.remove(key)
+  }
+}
