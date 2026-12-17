@@ -27,6 +27,8 @@ Electron 版で先に試作します。利用者から見た動作や権限が�
 
 別のホストで画面を再利用するときは、[DeckHost](../packages/core/src/deck.ts) を実装して `createDeckClient` の戻り値をローカル画面だけに公開します。X のページには `window.deck` を渡しません。メインフレームと配信元を確認し、隔離した実行環境で [GuestHost](../packages/core/src/layout.ts) を [startGuest](../packages/web/src/guest.ts) に渡します。
 
+タイルの自動更新の手順は [TileRefresh](../packages/core/src/tile-refresh.ts)、X の通信のうち監視して保留するものは [traffic](../packages/core/src/traffic.ts) にあります。別のホストは `TilePort` でビューの操作（命令の送信、ホイール入力、画面の取得、描画抑制）だけを実装し、ネットワークの通知から `timelineRequest` と `holdsTimelineRequest` を呼びます。ゲストからのメッセージは、隔離した実行環境がないホストでは X のページが偽造できるため、必ず [parseGuestSignal](../packages/core/src/guest-signals.ts) を通してから扱います。
+
 ## 検証と配布
 
 変更後は `npm run check` と `npm test` を実行し、画面テストは一つずつ実行します。パッケージ版は `npm run package` の後、[CI](../.github/workflows/ci.yml) の `--packaged` 付きコマンドを順に実行します。プロファイルと画面キャプチャは `.test-*` に残ります。実際の X に接続する `npm run test:login` は CI の対象外です。認証情報は入力しません。

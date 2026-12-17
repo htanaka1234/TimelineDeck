@@ -24,6 +24,8 @@ Keep shared decisions in `packages/core` so they can run without Electron. Use `
 
 To reuse the interface in another host, implement [DeckHost](../packages/core/src/deck.ts) and expose the result of `createDeckClient` only to the local interface. Never expose `window.deck` to X pages. Verify the main frame and origin before passing a [GuestHost](../packages/core/src/layout.ts) to [startGuest](../packages/web/src/guest.ts) in an isolated execution context.
 
+A tile's automatic refresh lives in [TileRefresh](../packages/core/src/tile-refresh.ts), and the X requests a tile watches and holds are decided in [traffic](../packages/core/src/traffic.ts). Another host implements only the view operations in `TilePort` (sending commands, wheel input, capturing the page, background throttling) and calls `timelineRequest` and `holdsTimelineRequest` from its network events. A host without an isolated script world lets X pages forge guest messages, so every message passes through [parseGuestSignal](../packages/core/src/guest-signals.ts) first.
+
 ## macOS preview
 
 On a Mac with Apple silicon, install the arm64 version of Node.js 24 with development headers and the Xcode Command Line Tools. Run these commands from the repository root.
