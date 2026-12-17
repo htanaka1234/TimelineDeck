@@ -14,6 +14,7 @@ import {
 } from '@timelinedeck/core/model'
 
 type Settings = {
+  feedback?: string
   storeId?: string
   repo?: string
   tag?: string
@@ -21,6 +22,7 @@ type Settings = {
   profiles: Record<string, boolean>
 }
 type Source = { storeId: string } | { repo: string }
+const feedbackFolder = /^\.feedback-[a-zA-Z0-9]{6}$/
 type Release = { tag_name: string; assets: { name: string; browser_download_url: string }[] }
 
 function manifest(dir: string) {
@@ -44,6 +46,12 @@ function manifest(dir: string) {
   }
   return {
     name,
+    canCount:
+      !!m.key &&
+      !!m.background?.service_worker &&
+      !m.permissions?.includes('declarativeNetRequestFeedback') &&
+      (m.permissions?.includes('declarativeNetRequest') ||
+        m.permissions?.includes('declarativeNetRequestWithHostAccess')),
     version: String(m.version),
     permissions: [...new Set<string>(permissions)].join(', '),
     store: !!m.key && !!m.update_url?.includes('google.com'),
@@ -101,20 +109,23 @@ export class Extensions {
   private options(key: string) {
     return (this.config[key] ??= { profiles: {} })
   }
-  private async apply(key: string, profile: string) {
+  private async apply(key: string, profile: string, reload = false) {
     const session = this.sessions.get(profile)!
     const state = this.options(key)
     const on = state.profiles[profile] ?? (profile !== webExtensionProfile && (state.defaultOn ?? true))
     const installed = this.loaded.get(profile)!
     const id = installed.get(key)
-    if (id && !on) {
+    if (id && (!on || reload)) {
       session.extensions.removeExtension(id)
       installed.delete(key)
       if (profile === webExtensionProfile) this.actions.delete(key)
     }
-    if (!id && on) {
+    if ((!id || reload) && on) {
       try {
-        const ext = await session.extensions.loadExtension(path.join(this.root, key))
+        const copy = profile === webExtensionProfile && state.feedback
+        const ext = await session.extensions.loadExtension(
+          path.join(this.root, copy && feedbackFolder.test(copy) ? copy : key),
+        )
         installed.set(key, ext.id)
         if (profile === webExtensionProfile) this.actions.set(key, { id: ext.id, ...webAction(ext) })
         this.errors.delete(key)
@@ -170,6 +181,7 @@ export class Extensions {
         permissions: info?.permissions || '',
         homepage: info?.homepage,
         storeId: opt.storeId,
+        feedback: opt.feedback ? true : opt.storeId && info?.canCount ? false : undefined,
         webAction: this.actions.get(key),
         store: id ? 'https://chromewebstore.google.com/detail/' + id : undefined,
         options: !!info?.options,
@@ -277,6 +289,8 @@ export class Extensions {
         throw e
       }
       const state = this.options(key)
+      const previous = state.feedback
+      delete state.feedback
       if (storeId && !update) {
         state.defaultOn = false
         state.profiles = { [webExtensionProfile]: decision.checkboxChecked }
@@ -285,9 +299,49 @@ export class Extensions {
       state.tag = tag
       this.available.delete(key)
       this.save()
+      await this.removeCopy(previous)
       for (const profile of this.sessions.keys()) await this.apply(key, profile)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+  private async removeCopy(copy?: string) {
+    if (copy && feedbackFolder.test(copy))
+      await fs.promises
+        .rm(path.join(this.root, copy), { recursive: true, force: true, maxRetries: 3 })
+        .catch(console.error)
+  }
+  private async enableFeedback(dir: string, state: Settings, en: boolean, owner: BrowserWindow) {
+    const info = manifest(dir)
+    if (!state.storeId || !info.canCount || state.feedback) return
+    const { response } = await dialog.showMessageBox(owner, {
+      type: 'warning',
+      message: en
+        ? 'Allow per-extension block counts for ' + info.name + '?'
+        : info.name + ' に遮断件数の集計を許可しますか？',
+      detail: en
+        ? 'This extension will be able to read URLs and other request details that match its rules in all Web browsing tiles. A separate copy with declarativeNetRequestFeedback will be used until you turn this off or update the extension.'
+        : 'この拡張機能は、すべてのWebブラウジングタイルでルールに一致した通信のURLなどを取得できるようになります。オフにするか拡張機能を更新するまで、専用コピーに declarativeNetRequestFeedback 権限を付与します。',
+      buttons: en ? ['Cancel', 'Allow'] : ['キャンセル', '許可'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    if (response !== 1) return
+    const copy = await fs.promises.mkdtemp(path.join(this.root, '.feedback-'))
+    try {
+      await fs.promises.cp(dir, copy, {
+        recursive: true,
+        filter: async (file) => !(await fs.promises.lstat(file)).isSymbolicLink(),
+      })
+      const file = path.join(copy, 'manifest.json')
+      const m = JSON.parse(await fs.promises.readFile(file, 'utf8'))
+      m.permissions.push('declarativeNetRequestFeedback')
+      m.optional_permissions = m.optional_permissions?.filter((p: string) => p !== 'declarativeNetRequestFeedback')
+      await fs.promises.writeFile(file, JSON.stringify(m))
+      state.feedback = path.basename(copy)
+    } catch (e) {
+      await fs.promises.rm(copy, { recursive: true, force: true })
+      throw e
     }
   }
   async run(cmd: AddonCommand, en: boolean, owner: BrowserWindow) {
@@ -326,8 +380,20 @@ export class Extensions {
           if (result.response === 1) {
             this.unload(key)
             await shell.trashItem(dir)
+            await this.removeCopy(state.feedback)
             delete this.config[key]
           }
+        } else if (action === 'feedback') {
+          if (!!value === !!state.feedback) return this.list()
+          const previous = state.feedback
+          if (value) {
+            await this.enableFeedback(dir, state, en, owner)
+            if (!state.feedback) return this.list()
+          } else delete state.feedback
+          this.save()
+          if (this.sessions.has(webExtensionProfile)) await this.apply(key, webExtensionProfile, true)
+          await this.removeCopy(previous)
+          return this.list()
         } else if (action === 'toggle') {
           state.profiles[profile] = !!value
           if (this.sessions.has(profile)) await this.apply(key, profile)

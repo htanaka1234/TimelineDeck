@@ -5,7 +5,7 @@ import { webAction } from './extension-popup'
 
 type States = Map<string, ToolbarState>
 const defaults: States = new Map()
-const tabs = new Map<number, { states: States; refresh(): void }>()
+const tabs = new Map<number, { states: States; counts: Map<string, number>; since: number; refresh(): void }>()
 const counting = new Set<string>()
 
 function bytes(value: unknown, size: number): value is number[] {
@@ -27,7 +27,12 @@ function counterFor(session: Session) {
           p === 'webRequestBlocking',
       ),
     )
-  if (blockers.length === 1 && blockers[0].id === id) return id
+  if (
+    blockers.length === 1 &&
+    blockers[0].id === id &&
+    !blockers[0].manifest.permissions.includes('declarativeNetRequestFeedback')
+  )
+    return id
 }
 
 export function installToolbar(session: Session) {
@@ -46,6 +51,7 @@ export function installToolbar(session: Session) {
     defaults.delete(ext.id)
     for (const tab of tabs.values()) {
       tab.states.delete(ext.id)
+      tab.counts.delete(ext.id)
       tab.refresh()
     }
   })
@@ -63,6 +69,17 @@ export function installToolbar(session: Session) {
     const ext = session.extensions.getExtension(id)
     const tab = tabId === undefined ? undefined : tabs.get(tabId)
     if (!ext || (tabId !== undefined && !tab)) return
+    if (
+      field === 'blocked' &&
+      tab &&
+      typeof value === 'number' &&
+      value >= tab.since &&
+      ext.manifest.permissions?.includes('declarativeNetRequestFeedback')
+    ) {
+      tab.counts.set(id, (tab.counts.get(id) ?? 0) + 1)
+      tab.refresh()
+      return
+    }
     const states = tab?.states ?? defaults
     const state = states.get(id) ?? {}
     if (field === 'text' && (typeof value === 'string' || value === null)) {
@@ -152,11 +169,14 @@ export function trackToolbar(wc: WebContents, report: () => void) {
       schedule()
     }
   })
+  const tab = { states, refresh, since: Date.now(), counts: new Map<string, number>() }
   wc.on('did-navigate', () => {
+    tab.since = Date.now()
+    tab.counts.clear()
     states.clear()
     count = 0
   })
-  tabs.set(id, { states, refresh })
+  tabs.set(id, tab)
   wc.once('destroyed', () => {
     clearTimeout(pending)
     tabs.delete(id)
@@ -165,6 +185,9 @@ export function trackToolbar(wc: WebContents, report: () => void) {
   return () => {
     const actions = Object.fromEntries(defaults)
     for (const [key, state] of states) actions[key] = { ...actions[key], ...state }
+    for (const [key, n] of tab.counts)
+      if (counting.has(key) && states.get(key)?.text === undefined)
+        actions[key] = { ...actions[key], text: String(n) }
     if (counter && count && states.get(counter)?.text === undefined)
       actions[counter] = { ...actions[counter], text: String(count) }
     return actions

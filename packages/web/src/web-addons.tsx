@@ -41,25 +41,35 @@ export function WebAddonControls({
   const t = useText()
   const checked = item.profiles[webExtensionProfile] ?? false
   return (
-    <div className="row">
-      <Switch
-        label={settings ? t('Webブラウジング', 'Web browsing') : item.name}
-        checked={checked}
-        disabled={busy}
-        change={(value) => run({ action: 'toggle', profile: webExtensionProfile, value, key: item.key })}
-      />
-      {item.options && (
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy || !checked}
-          aria-label={t(item.name + ' の設定', item.name + ' options')}
-          onClick={() => run({ action: 'options', profile: webExtensionProfile, key: item.key })}
-        >
-          {t('設定', 'Options')}
-        </button>
+    <>
+      <div className="row">
+        <Switch
+          label={settings ? t('Webブラウジング', 'Web browsing') : item.name}
+          checked={checked}
+          disabled={busy}
+          change={(value) => run({ action: 'toggle', profile: webExtensionProfile, value, key: item.key })}
+        />
+        {item.options && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !checked}
+            aria-label={t(item.name + ' の設定', item.name + ' options')}
+            onClick={() => run({ action: 'options', profile: webExtensionProfile, key: item.key })}
+          >
+            {t('設定', 'Options')}
+          </button>
+        )}
+      </div>
+      {item.feedback !== undefined && (checked || item.feedback) && (
+        <Switch
+          label={t('拡張機能別の遮断件数を許可', 'Allow per-extension block counts')}
+          checked={item.feedback}
+          disabled={busy}
+          change={(value) => run({ action: 'feedback', key: item.key, value })}
+        />
       )}
-    </div>
+    </>
   )
 }
 

@@ -9,7 +9,23 @@ type Details = {
   displayActionCountAsBadgeText?: boolean
 }
 type Methods = Record<string, (details: Details, ...args: unknown[]) => unknown>
-type API = { action?: Methods; browserAction?: Methods; declarativeNetRequest?: Methods }
+type Rule = { id: number; action: { type: string } }
+type Feedback = {
+  onRuleMatchedDebug?: {
+    addListener(fn: (e: { request: { tabId: number }; rule: { rulesetId: string; ruleId: number } }) => void): void
+  }
+  getDynamicRules(): Promise<Rule[]>
+  getSessionRules(): Promise<Rule[]>
+}
+type API = {
+  action?: Methods
+  browserAction?: Methods
+  declarativeNetRequest?: Methods & Feedback
+  runtime: {
+    getURL(path: string): string
+    getManifest(): { declarative_net_request?: { rule_resources: { id: string; path: string }[] } }
+  }
+}
 
 if (typeof location === 'undefined' || location.protocol === 'chrome-extension:') {
   contextBridge.exposeInMainWorld('sendToolbarUpdate', (tab: number | undefined, field: string, value: unknown) =>
@@ -23,6 +39,41 @@ if (typeof location === 'undefined' || location.protocol === 'chrome-extension:'
         sendToolbarUpdate(tab: number | undefined, field: string, value: unknown): void
       }
       const seen = new Set<Methods>()
+      const api = world.chrome
+      const dnr = api?.declarativeNetRequest
+      if (typeof document === 'undefined' && api && dnr?.onRuleMatchedDebug) {
+        const resources = api.runtime.getManifest().declarative_net_request?.rule_resources ?? []
+        const blocks = new Map<string, Promise<Set<number>>>()
+        // The event identifies the winning rule, including non-blocking actions.
+        // Keep request details in the worker and cache only immutable rule IDs.
+        async function isBlock(set: string, id: number) {
+          if (set === '_dynamic' || set === '_session') {
+            const rules = await (set === '_dynamic' ? dnr!.getDynamicRules() : dnr!.getSessionRules())
+            return rules.find((r) => r.id === id)?.action.type === 'block'
+          }
+          const file = resources.find((r) => r.id === set)
+          if (!file) return false
+          if (!blocks.has(set)) {
+            blocks.set(
+              set,
+              fetch(api!.runtime.getURL(file.path))
+                .then((r) => r.json())
+                .then((rules: Rule[]) => new Set(rules.filter((r) => r.action.type === 'block').map((r) => r.id))),
+            )
+          }
+          return (await blocks.get(set)!).has(id)
+        }
+        dnr.onRuleMatchedDebug.addListener(({ request, rule }) => {
+          const { tabId } = request
+          const timeStamp = Date.now()
+          if (tabId < 0) return
+          void isBlock(rule.rulesetId, rule.ruleId)
+            .then((block) => {
+              if (block) world.sendToolbarUpdate(tabId, 'blocked', timeStamp)
+            })
+            .catch(() => blocks.delete(rule.rulesetId))
+        })
+      }
       function observe(target: Methods | undefined, names: string[]) {
         if (!target || seen.has(target)) return
         seen.add(target)

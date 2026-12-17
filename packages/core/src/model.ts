@@ -546,6 +546,7 @@ export function chromeStoreId(value: string) {
 }
 
 export type Addon = {
+  feedback?: boolean
   webAction?: { id: string; icon?: string; popup: boolean }
   key: string
   name: string
@@ -563,7 +564,8 @@ export type Addon = {
 }
 export const webExtensionProfile = 'web'
 export type AddonCommand = {
-  action: 'list' | 'install' | 'remove' | 'toggle' | 'default' | 'check' | 'update' | 'options' | 'folder'
+  action:
+    'list' | 'install' | 'remove' | 'toggle' | 'default' | 'check' | 'update' | 'options' | 'folder' | 'feedback'
   key?: string
   profile?: string
   value?: boolean

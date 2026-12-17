@@ -246,6 +246,60 @@ try {
       window.deck.extensions({ action: 'toggle', key: 'web-test', profile: 'web', value: false }),
     )
     await icons.first().waitFor({ state: 'detached' })
+    const blockers = ['alpha', 'beta']
+    for (const key of blockers) {
+      const folder = path.join(dir, 'extensions', key)
+      await mkdir(folder)
+      await writeFile(
+        path.join(folder, 'manifest.json'),
+        JSON.stringify({
+          manifest_version: 3,
+          name: key,
+          version: '1',
+          action: {},
+          background: { service_worker: 'worker.js' },
+          permissions: ['declarativeNetRequest', 'declarativeNetRequestFeedback'],
+        }),
+      )
+      await writeFile(
+        path.join(folder, 'worker.js'),
+        `
+        const dnr = chrome.declarativeNetRequest
+        dnr.setExtensionActionOptions({displayActionCountAsBadgeText:true})
+        dnr.updateSessionRules({addRules:['${key}', 'both', 'pass'].map((name,i)=>({
+          id:i+1, action:{type:name==='pass'?'allow':'block'},condition:{urlFilter:'/test-'+name}
+        }))}).then(()=>chrome.action.setBadgeText({text:'0'}))`,
+      )
+      await page.evaluate(
+        (key) => window.deck.extensions({ action: 'toggle', key, profile: 'web', value: true }),
+        key,
+      )
+    }
+    const badges = (i) => tile.nth(i).locator('.web-actions button').allTextContents()
+    await until(async () => (await badges(0)).join() === '0,0', 'Blockers did not initialize')
+    const request = (name) =>
+      app.evaluate(
+        ({ webContents }, [url, name]) =>
+          webContents
+            .getAllWebContents()
+            .find((w) => w.getURL() === url)
+            .executeJavaScript("fetch('/test-" + name + "').then(r=>r.status,()=>0)"),
+        [base + '/preferred', name],
+      )
+    assert.equal(await request('pass'), 200)
+    for (const name of ['alpha', 'beta', 'beta']) assert.equal(await request(name), 0)
+    await until(async () => (await badges(0)).join() === '1,2', 'Wrong counts for distinct rules')
+    assert.equal(await request('both'), 0)
+    await until(
+      async () => ['2,2', '1,3'].includes((await badges(0)).join()),
+      'Shared request was not counted once',
+    )
+    assert.deepEqual(await badges(1), ['0', '0'])
+    for (const key of blockers)
+      await page.evaluate(
+        (key) => window.deck.extensions({ action: 'toggle', key, profile: 'web', value: false }),
+        key,
+      )
     const store = 'https://chromewebstore.google.com/detail/example/' + 'a'.repeat(32)
     await app.evaluate(({ session }) => {
       const web = session.fromPartition('persist:web-tiles')
@@ -279,7 +333,7 @@ try {
     await page.locator('.store-install [role=alert]').waitFor()
     assert.deepEqual(
       await page.evaluate(async () => (await window.deck.extensions({ action: 'list' })).map((i) => i.key)),
-      ['web-test'],
+      [...blockers, 'web-test'],
     )
     await page.evaluate((url) => window.deck.link(url), base + '/ordinary')
     await install.waitFor({ state: 'detached' })
