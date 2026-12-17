@@ -103,7 +103,7 @@ export function parseGuestSignal(type: unknown, value: unknown): GuestSignal | u
     case 'avatar':
       return avatar.test(value) ? { type, value } : undefined
     case 'listName':
-      return value && value.length <= 160 ? { type, value } : undefined
+      return value.length && value.length <= 160 ? { type, value } : undefined
     case 'external':
     case 'prior':
     case 'drop': {

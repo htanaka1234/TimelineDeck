@@ -483,7 +483,10 @@ export class Views {
       return
     }
     if (signal.type === 'region-requests') {
-      if (this.canLookupRegions(pane)) this.sessions.regions.watch(e.sender, pane.spec.profile, signal.value)
+      if (this.canLookupRegions(pane))
+        try {
+          this.sessions.regions.watch(e.sender, pane.spec.profile, signal.value)
+        } catch {}
       return
     }
     // A replacement page can prepare its rows, but cannot act on the current column.
