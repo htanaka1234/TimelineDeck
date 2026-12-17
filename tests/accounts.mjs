@@ -177,7 +177,12 @@ await run(async ({ app, page, change, addon, sessions }) => {
 })
 const settings = path.join(dir, 'extensions', 'settings.json')
 const config = JSON.parse(await readFile(settings, 'utf8'))
-Object.assign(config.fixture, { repo: 'example/fixture', tag: 'v1', asset: 'chrome-1.0.zip' })
+Object.assign(config.fixture, {
+  repo: 'example/fixture',
+  tag: 'v1',
+  asset: 'chrome-1.0.zip',
+  nextCheck: Date.now() + 3600000,
+})
 await writeFile(settings, JSON.stringify(config))
 await run(async ({ app, page, addon, sessions }) => {
   const manifest = JSON.parse(await readFile(path.join(extension, 'manifest.json'), 'utf8'))
@@ -211,7 +216,8 @@ await run(async ({ app, page, addon, sessions }) => {
       { version, bytes },
     )
   }
-  assert.equal((await addon('list')).autoUpdate, false)
+  assert.equal((await addon('list')).autoUpdate, true)
+  await addon('autoUpdate', undefined, false)
   await release('2.0', [])
   await addon('autoUpdate', undefined, true)
   await until(
@@ -245,5 +251,9 @@ await run(async ({ addon }) => {
   assert.equal(saved.autoUpdate, true)
   assert.equal(saved.available, 'v3.0')
   assert.equal(saved.version, '2.0')
+  await addon('autoUpdate', undefined, false)
+})
+await run(async ({ addon }) => {
+  assert.equal((await addon('list')).autoUpdate, false)
 })
 console.log('Extension defaults, account isolation, automatic updates and permission prompts passed')

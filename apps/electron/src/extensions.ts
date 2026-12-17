@@ -97,6 +97,9 @@ export class Extensions {
     fs.mkdirSync(root, { recursive: true })
     this.file = path.join(root, 'settings.json')
     if (fs.existsSync(this.file)) Object.assign(this.config, JSON.parse(fs.readFileSync(this.file, 'utf8')))
+    for (const state of Object.values(this.config)) {
+      if (state.storeId || state.repo) state.autoUpdate ??= true
+    }
   }
   private folders() {
     return fs
@@ -407,6 +410,10 @@ export class Extensions {
         state.profiles = { [webExtensionProfile]: enableWeb }
       }
       Object.assign(state, source)
+      if (!update) {
+        state.autoUpdate = true
+        state.nextCheck = Date.now() + 24 * 60 * 60 * 1000
+      }
       state.tag = tag
       state.asset = assetName
       delete state.deferred
