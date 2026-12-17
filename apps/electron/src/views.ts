@@ -52,6 +52,13 @@ import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeli
 import { trackShift, WebTiles } from './web-tiles'
 import { clipView } from './view-bounds'
 import { parseGuestSignal } from '@timelinedeck/core/guest-signals'
+import {
+  adoptsOperation,
+  countsForColumn,
+  holdsTimelineRequest,
+  timelineRequest,
+  type TimelineRequest,
+} from '@timelinedeck/core/traffic'
 import { TileRefresh, type RefreshMethod, type TileQuirks, type TilePort } from '@timelinedeck/core/tile-refresh'
 
 type Pane = Omit<RefreshTarget, 'missedUpdates'> & {
@@ -250,9 +257,7 @@ export class ViewSessions {
           return
         const source = this.owners.get(details.webContentsId ?? -1)
         if (source?.owner && atBase(source.view.webContents.getURL(), source.spec.url)) {
-          const base = defaultOperation(source.spec.url)
-          if (!base || (base === 'HomeTimeline' && /^Home(?:Latest)?Timeline$/.test(operation)))
-            source.operation = operation
+          if (adoptsOperation(source.spec.url, operation)) source.operation = operation
         }
         if (
           this.limits.observe(
@@ -268,18 +273,14 @@ export class ViewSessions {
       // X also polls independently of our own timers. Leave writes and sign-in alone.
       ses.webRequest.onBeforeRequest(filter, (request, respond) => {
         if (this.previews.limited(request)) return respond({ cancel: true })
-        const path = new URL(request.url).pathname
-        const operation = timelineOperation(path)
-        const detail = /\/graphql\/[^/]+\/TweetDetail\/?$/i.test(path)
-        const timeline =
-          (request.method === 'GET' || request.method === 'POST') &&
-          (operation || detail || /\/timelines?\/|\/statuses\/\w+_timeline\.json$/i.test(path))
+        const timeline = timelineRequest(request.url, request.method)
         if (!timeline) return respond({ cancel: false })
+        const { operation } = timeline
         // Columns can share an account/session. Stop only the originating timeline.
         const pane = this.owners.get(request.webContentsId ?? -1)
         // A quoted preview can require X's post-detail player. Keep the
         // originating timeline paused even while X resolves that post.
-        const cancel = pane ? !pane.owner || pane.owner.beforeRequest(pane, request.id, operation, detail) : false
+        const cancel = pane ? !pane.owner || pane.owner.beforeRequest(pane, request.id, timeline) : false
         if (!cancel && operation) {
           this.limits.begin(profile + '/' + operation, request.id, request.webContentsId)
         }
@@ -812,23 +813,29 @@ export class Views {
   completed(pane: Pane, request: number) {
     pane.refresher.requestCompleted(request)
   }
-  beforeRequest(source: Pane, requestId: number, operation?: string, detail = false) {
+  beforeRequest(source: Pane, requestId: number, request: TimelineRequest) {
     // Recheck before rejecting a request triggered by the first user
     // input after a pause. Keep sign-in, dialogs and manual loads usable.
     const column = source.spec.mode === 'column' && source.ready
     if (column && this.idle) this.checkIdle()
-    if (this.paused || (this.idle && column)) return true
-    if (source.viewer || source.spec.expanded) return !(source.viewer && source.quoteVideo && detail)
-    if (operation && this.panes.get(source.spec.key) === source) {
-      // An empty response is still a successful attempt. Count only the
-      // expected operation in this exact column, never a sibling's traffic.
-      if (
-        source.operation === operation ||
-        (defaultOperation(source.spec.url) === 'HomeTimeline' && /^Home(?:Latest)?Timeline$/.test(operation))
-      ) {
-        source.refresher.requestStarted(requestId)
-      }
+    const traffic = {
+      paused: this.paused,
+      idle: this.idle,
+      column,
+      viewer: !!source.viewer,
+      expanded: !!source.spec.expanded,
+      quoteVideo: !!source.quoteVideo,
     }
+    if (holdsTimelineRequest(traffic, request)) return true
+    // The post-detail request a quoted video needs does not count for the column.
+    if (traffic.viewer || traffic.expanded) return false
+    const { operation } = request
+    if (
+      operation &&
+      this.panes.get(source.spec.key) === source &&
+      countsForColumn(source.spec.url, source.operation, operation)
+    )
+      source.refresher.requestStarted(requestId)
     return false
   }
   demand(profile: string, operation?: string) {
