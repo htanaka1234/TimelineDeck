@@ -27,7 +27,9 @@ Electron 版で先に試作します。利用者から見た動作や権限が�
 
 別のホストで画面を再利用するときは、[DeckHost](../packages/core/src/deck.ts) を実装して `createDeckClient` の戻り値をローカル画面だけに公開します。X のページには `window.deck` を渡しません。メインフレームと配信元を確認し、隔離した実行環境で [GuestHost](../packages/core/src/layout.ts) を [startGuest](../packages/web/src/guest.ts) に渡します。
 
-タイルの自動更新の手順は [TileRefresh](../packages/core/src/tile-refresh.ts)、X の通信のうち監視して保留するものは [traffic](../packages/core/src/traffic.ts) にあります。別のホストは `TilePort` でビューの操作（命令の送信、ホイール入力、画面の取得、描画抑制）だけを実装し、ネットワークの通知から `timelineRequest` と `holdsTimelineRequest` を呼びます。ゲストからのメッセージは、隔離した実行環境がないホストでは X のページが偽造できるため、必ず [parseGuestSignal](../packages/core/src/guest-signals.ts) を通してから扱います。
+タイルの自動更新の手順は [TileRefresh](../packages/core/src/tile-refresh.ts)、X の通信のうち監視して保留するものは [traffic](../packages/core/src/traffic.ts) にあります。別のホストは `TilePort` でビューの操作（命令の送信、ホイール入力、画面の取得、描画抑制）だけを実装し、ネットワークの通知から `timelineRequest` と `holdsTimelineRequest` を呼びます。`timelineRequest` は HTTPS の X / Twitter 以外の通信を対象外にするので、ホストはすべての通知をそのまま渡せます。
+
+ゲストからのメッセージは必ず [parseGuestSignal](../packages/core/src/guest-signals.ts) を通してから扱います。ただし、これは入力の形を確かめるだけで、送信元の認証にはなりません。メインフレームと X の配信元を確認しても、ページ本体のスクリプトと隔離したゲストは区別できません。隔離した送信経路を持たないホストでは、フォロー・フォロー解除などのアカウント操作をゲストからのメッセージだけで実行せず、アプリの画面での操作に限ります。そのようなホストを実装するときは、ページ本体から送ったメッセージでアカウント操作が実行されないことをテストで確認します。
 
 ## 検証と配布
 
