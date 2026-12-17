@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, ExternalLink } from 'lucide-react'
-import { chromeStoreId, type WebNavigation } from '@timelinedeck/core/model'
+import { ArrowLeft, ArrowRight, ExternalLink, Puzzle } from 'lucide-react'
+import { chromeStoreId, webExtensionProfile, type Addon, type WebNavigation } from '@timelinedeck/core/model'
 import { IconButton } from './controls'
 import { useAddons } from './web-addons'
 
@@ -30,16 +30,19 @@ export function WebTile({
   id,
   url,
   navigation,
+  addons,
   en,
 }: {
   id: string
   url: string
   navigation?: WebNavigation
+  addons: Addon[]
   en: boolean
 }) {
   const [draft, setDraft] = useState<string>()
   const [invalid, setInvalid] = useState(false)
   const address = draft ?? (navigation?.url || url)
+  const actions = addons.filter((item) => item.webAction)
   const t = (ja: string, english: string) => (en ? english : ja)
   return (
     <>
@@ -92,6 +95,32 @@ export function WebTile({
             }
           }}
         />
+        {actions.length > 0 && (
+          <div className="web-actions">
+            {actions.map(({ key, name, webAction, options }) => (
+              <button
+                key={key}
+                type="button"
+                className="icon"
+                title={name}
+                aria-label={name}
+                aria-haspopup={webAction?.popup ? 'dialog' : undefined}
+                disabled={!webAction?.popup && !options}
+                onClick={(event) => {
+                  const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
+                  if (webAction?.popup) void window.deck.extensionPopup(id, key, { x, y, width, height })
+                  else void window.deck.extensions({ action: 'options', key, profile: webExtensionProfile })
+                }}
+              >
+                {webAction?.icon ? (
+                  <img width={16} height={16} src={webAction.icon} alt="" />
+                ) : (
+                  <Puzzle size={16} />
+                )}
+              </button>
+            ))}
+          </div>
+        )}
         <IconButton
           icon={ExternalLink}
           size={16}

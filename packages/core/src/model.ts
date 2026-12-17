@@ -539,6 +539,7 @@ export function chromeStoreId(value: string) {
 }
 
 export type Addon = {
+  webAction?: { icon?: string; popup: boolean }
   key: string
   name: string
   version: string

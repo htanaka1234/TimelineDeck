@@ -3,11 +3,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { extract, fetchBytes, githubRepo } from '@timelinedeck/platform/archive'
 import { unpackStore } from '@timelinedeck/platform/chrome-store'
+import { showPopup, webAction } from './extension-popup'
 import {
   chromeStoreId,
   webExtensionProfile,
   webUrl,
   type Addon,
+  type Box,
   type AddonCommand,
 } from '@timelinedeck/core/model'
 
@@ -51,6 +53,21 @@ function manifest(dir: string) {
 }
 
 export class Extensions {
+  private actions = new Map<string, NonNullable<Addon['webAction']>>()
+  private currentPopup?: BrowserWindow
+
+  popup(key: string, owner: BrowserWindow, tab: Electron.WebContents | undefined, anchor: Box) {
+    const profile = webExtensionProfile
+    const session = this.sessions.get(profile)
+    const id = this.loaded.get(profile)?.get(key)
+    const extension = id && session?.extensions.getExtension(id)
+    if (!session || !extension || !this.actions.get(key)?.popup) return
+    if (this.currentPopup && !this.currentPopup.isDestroyed()) this.currentPopup.destroy()
+    this.currentPopup = showPopup(owner, session, extension, tab, anchor, () => {
+      if (extension.manifest.options_ui || extension.manifest.options_page)
+        void this.run({ action: 'options', key, profile }, true, owner).catch(console.error)
+    })
+  }
   private config: Record<string, Settings> = Object.create(null)
   private loaded = new Map<string, Map<string, string>>()
   private sessions = new Map<string, Session>()
@@ -93,11 +110,13 @@ export class Extensions {
     if (id && !on) {
       session.extensions.removeExtension(id)
       installed.delete(key)
+      if (profile === webExtensionProfile) this.actions.delete(key)
     }
     if (!id && on) {
       try {
         const ext = await session.extensions.loadExtension(path.join(this.root, key))
         installed.set(key, ext.id)
+        if (profile === webExtensionProfile) this.actions.set(key, webAction(ext))
         this.errors.delete(key)
       } catch (e) {
         this.errors.set(key, String(e))
@@ -125,6 +144,7 @@ export class Extensions {
     this.save()
   }
   private unload(key: string) {
+    this.actions.delete(key)
     for (const [profile, map] of this.loaded) {
       const id = map.get(key)
       if (id) this.sessions.get(profile)!.extensions.removeExtension(id)
@@ -150,6 +170,7 @@ export class Extensions {
         permissions: info?.permissions || '',
         homepage: info?.homepage,
         storeId: opt.storeId,
+        webAction: this.actions.get(key),
         store: id ? 'https://chromewebstore.google.com/detail/' + id : undefined,
         options: !!info?.options,
         repo: opt.repo,

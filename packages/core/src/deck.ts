@@ -5,6 +5,7 @@ import type {
   Snapshot,
   AddonCommand,
   Addon,
+  Box,
   Boot,
   Layout,
   Signal,
@@ -35,6 +36,7 @@ export interface DeckHost {
   onSignal: Subscribe<Signal>
   link(url: string, profile?: string): Promise<boolean>
   webAddress(tile: string, url: string): Promise<boolean>
+  extensionPopup(tile: string, key: string, anchor: Box): Promise<void>
   tools(action: string): Promise<string | void>
   extensions(cmd: AddonCommand): Promise<Addon[]>
 }
@@ -98,6 +100,7 @@ export function createDeckClient(host: DeckHost): DeckClient {
     onSignal: (listener) => host.onSignal(listener),
     link: (url, profile) => host.link(url, profile),
     webAddress: (tile, url) => host.webAddress(tile, url),
+    extensionPopup: (tile, key, anchor) => host.extensionPopup(tile, key, anchor),
     tools: (action) => host.tools(action),
     extensions: (cmd) => host.extensions(cmd),
     onSnapshot: snapshots.listen,

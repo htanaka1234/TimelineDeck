@@ -133,6 +133,10 @@ export class WebTiles {
     return tile
   }
 
+  contents(key: string) {
+    return this.tiles.get(key)?.view.webContents
+  }
+
   navigate(key: string, url: string) {
     const tile = this.tiles.get(key)
     if (!tile || !webUrl(url)) return

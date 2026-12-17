@@ -89,6 +89,7 @@ import type { RefreshTimer } from '@timelinedeck/core/refresh'
 import { stacks, fixed, dragPair, type Drop } from '@timelinedeck/core/tiles'
 import { resizeFrom } from './column-resize'
 import { WebTile } from './web-tile'
+import { useAddons } from './web-addons'
 
 type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location', string>> & {
   web?: WebNavigation
@@ -287,6 +288,7 @@ function App({ boot }: { boot: Boot }) {
   const loginPanel = panel?.mode === 'login' ? panel : undefined
   const [systemDark, setDark] = useState(info.dark)
   const deck = state.decks.find((d) => d.id === state.active)!
+  const { items: addons } = useAddons(!panel && deck.columns.some((c) => c.kind === 'web'))
   const { pinSidebar: pinned, narrowSidebar: preferNarrow } = deckOptions(state.prefs)
   const [avatars, setAvatars] = useState(boot.avatars)
   const [browsers, setBrowsers] = useState(info.browsers)
@@ -1770,7 +1772,14 @@ function App({ boot }: { boot: Boot }) {
           {buttons}
         </header>
         {web ? (
-          <WebTile key={c.url} id={c.id} url={c.url} navigation={c.url ? page(c.id).web : undefined} en={en} />
+          <WebTile
+            key={c.url}
+            id={c.id}
+            url={c.url}
+            navigation={c.url ? page(c.id).web : undefined}
+            en={en}
+            addons={addons}
+          />
         ) : offline ? (
           <div className="demo-column" style={siteStyle}>
             {c.sidebar && (

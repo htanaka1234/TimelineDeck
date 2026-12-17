@@ -1563,6 +1563,9 @@ export class Views {
       wc.send('command', action)
     }
   }
+  webContentsForTile(key: string) {
+    return this.web.contents(key)
+  }
   navigateWeb(key: string, url: string) {
     this.web.navigate(key, url)
   }

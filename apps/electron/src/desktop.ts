@@ -12,6 +12,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   webAddress,
+  type Box,
   webExtensionProfile,
   type Layout,
   type Signal,
@@ -538,6 +539,14 @@ export class Desktop {
     surface?.views?.navigateWeb(tile, route.url)
     surface?.win.webContents.send('signal', { type: 'reveal-column', key: tile } satisfies Signal)
     return true
+  }
+  extensionPopup(sender: Surface, tile: string, key: string, anchor: Box) {
+    if (
+      sender.panel ||
+      !this.state.decks.find((d) => d.id === sender.deck)?.columns.some((c) => c.id === tile && c.kind === 'web')
+    )
+      return
+    return this.extensions.popup(key, sender.win, sender.views?.webContentsForTile(tile), anchor)
   }
   webAddress(sender: Surface, tile: string, raw: string) {
     if (this.quitting || sender.panel || typeof raw !== 'string') return false

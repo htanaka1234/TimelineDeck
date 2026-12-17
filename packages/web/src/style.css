@@ -2238,6 +2238,12 @@ footer > span {
   height: 28px;
   font-size: 12px;
 }
+.web-actions {
+  display: flex;
+  max-width: 38%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
 .web-column .web-clip {
   top: var(--active-edge);
 }

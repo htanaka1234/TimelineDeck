@@ -348,6 +348,7 @@ async function launch() {
   handle('demo', (sender, post, action) => manager.demo(sender, post, action))
   handle('open', (sender, url, profile) => manager.openLink(sender, url, profile))
   handle('web-address', (sender, tile, url) => manager.webAddress(sender, tile, url))
+  handle('extension-popup', (sender, tile, key, anchor) => manager.extensionPopup(sender, tile, key, anchor))
   handle('extensions', (sender, cmd: AddonCommand) => manager.addons(cmd, english(), sender.win))
   handle('tools', async (sender, action: string) => {
     const { win, placement } = sender

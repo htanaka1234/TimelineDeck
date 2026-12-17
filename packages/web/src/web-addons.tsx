@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { webExtensionProfile, type Addon, type AddonCommand } from '@timelinedeck/core/model'
 import { Switch, useText } from './controls'
 
-export function useAddons() {
+export function useAddons(enabled = true) {
   const [items, setItems] = useState<Addon[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -18,11 +18,12 @@ export function useAddons() {
     }
   }
   useEffect(() => {
+    if (!enabled) return
     void run({ action: 'list' })
     return window.deck.onSignal(({ type, value }) => {
       if (type === 'addons' && value) setItems(JSON.parse(value))
     })
-  }, [])
+  }, [enabled])
   return { items, error, busy, run }
 }
 

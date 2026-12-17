@@ -27,9 +27,25 @@ try {
       short_name: 'uBO Lite',
       author: 'Raymond Hill',
       version: '1',
+      permissions: ['activeTab'],
+      action: { default_popup: 'popup.html', default_icon: 'icon.png' },
       background: { service_worker: 'worker.js', type: 'module' },
       options_page: 'options.html',
     }),
+  )
+  await writeFile(
+    path.join(extension, 'icon.png'),
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  )
+  await writeFile(path.join(extension, 'popup.html'), '<output></output><script src="popup.js"></script>')
+  await writeFile(
+    path.join(extension, 'popup.js'),
+    `chrome.tabs.query({active:true,currentWindow:true}, tabs => {
+       document.querySelector('output').textContent = tabs[0]?.url || 'No active tab'
+     })`,
   )
   await writeFile(
     path.join(extension, 'worker.js'),
@@ -60,6 +76,8 @@ try {
     const open = () => page.evaluate((url) => window.deck.link(url), base + '/first')
     await open()
     const tile = page.locator('.web-column')
+    const icons = tile.getByRole('button', { name: 'Web test', exact: true })
+    assert.equal(await icons.count(), 0)
     const address = tile.getByLabel('アドレス')
     const at = (url) => until(async () => (await address.inputValue()) === url, 'Expected address ' + url)
     await at(base + '/first')
@@ -174,6 +192,35 @@ try {
       async () => (await tile.first().getByLabel('アドレス').inputValue()) === base + '/preferred',
       'Disabled blocking did not use preferred browser',
     )
+    assert.equal(await icons.count(), 2)
+    assert.ok(
+      await icons
+        .last()
+        .locator('img')
+        .evaluate((img) => img.naturalWidth > 0),
+    )
+    for (const [index, path] of [
+      [0, '/preferred'],
+      [1, '/popup'],
+    ]) {
+      await icons.nth(index).click()
+      const popupWindow = () => app.windows().find((w) => w.url().endsWith('/popup.html'))
+      await until(() => !!popupWindow(), 'Extension popup did not open')
+      const popup = popupWindow()
+      await popup.locator('output:not(:empty)').waitFor()
+      assert.equal(await popup.locator('output').innerText(), base + path)
+      await app.evaluate(({ webContents }) =>
+        webContents
+          .getAllWebContents()
+          .find((w) => w.getURL().endsWith('/popup.html'))
+          .sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }),
+      )
+      await until(() => popup.isClosed(), 'Escape did not dismiss the popup')
+    }
+    await page.evaluate(() =>
+      window.deck.extensions({ action: 'toggle', key: 'web-test', profile: 'web', value: false }),
+    )
+    await icons.first().waitFor({ state: 'detached' })
     const store = 'https://chromewebstore.google.com/detail/example/' + 'a'.repeat(32)
     await app.evaluate(({ session }) => {
       const web = session.fromPartition('persist:web-tiles')
