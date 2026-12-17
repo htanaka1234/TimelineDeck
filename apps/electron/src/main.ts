@@ -3,7 +3,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { findWinGet, launchDetached } from '@timelinedeck/platform/launch'
-import { isWindows } from '@timelinedeck/platform/native'
+import { isMac, isWindows } from '@timelinedeck/platform/native'
 import { nativeResources } from './environment'
 import { Browsers } from '@timelinedeck/platform/browsers'
 import {
@@ -38,7 +38,7 @@ const installDir = app.isPackaged ? storageInstallRoot(process.execPath) : __dir
 // Protect the fixed config directory (including Electron's --user-data-dir)
 // before the single instance lock, migration, backups or setup can write there.
 const configDir = (() => {
-  if (!app.isPackaged || process.platform !== 'darwin') return app.getPath('userData')
+  if (!app.isPackaged || !isMac) return app.getPath('userData')
   try {
     // Check the flag itself before asking Electron for its derived paths.
     const override = app.commandLine.getSwitchValue('user-data-dir')
@@ -241,7 +241,7 @@ async function launch() {
     info: {
       clientCaption: isWindows,
       // App commands park a deck or close all of them; native traffic lights do neither.
-      deckControls: process.platform === 'darwin',
+      deckControls: isMac,
       dark: dark(),
       english: !app.getLocale().startsWith('ja'),
       data: configDir,
@@ -479,7 +479,7 @@ if (!app.requestSingleInstanceLock()) {
     }
   }
   app.on('second-instance', () => desktop?.activate())
-  if (process.platform === 'darwin') {
+  if (isMac) {
     app.on('activate', () => desktop?.activateFromDock())
   }
   app

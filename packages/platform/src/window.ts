@@ -1,5 +1,3 @@
-import type { Box } from '@timelinedeck/core/model'
-import { minimumDeckHeight } from '@timelinedeck/core/geometry'
 import type { NativeLibraries } from './native.ts'
 
 // Keep the native subclass loaded until all of our HWNDs have been destroyed.
@@ -68,29 +66,5 @@ export function captionInput(hwnd: bigint, resources: NativeLibraries) {
       const target = windowAt(point)
       return target && ancestor(target, 2) === hwnd
     },
-  }
-}
-
-// On Windows a transparent, frameless window can fill the work area
-// without being natively zoomed. Allow for DPI rounding and auto-hide gaps.
-export function fillsArea(bounds: Box, area: Box) {
-  return (
-    Math.abs(bounds.x - area.x) <= 2 &&
-    Math.abs(bounds.y - area.y) <= 2 &&
-    Math.abs(bounds.width - area.width) <= 2 &&
-    Math.abs(bounds.height - area.height) <= 2
-  )
-}
-
-export function normalBounds(bounds: Box, area: Box, minimum: number) {
-  if (!fillsArea(bounds, area)) return bounds
-  // Old placement files may contain only the maximized rectangle.
-  const width = Math.min(area.width, Math.max(minimum, Math.round(area.width * 0.85)))
-  const height = Math.min(area.height, Math.max(minimumDeckHeight, Math.round(area.height * 0.85)))
-  return {
-    x: area.x + Math.floor((area.width - width) / 2),
-    y: area.y + Math.floor((area.height - height) / 2),
-    width,
-    height,
   }
 }

@@ -51,6 +51,7 @@ import { activateOnFirstClick, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeline-heads'
 import { trackShift, WebTiles } from './web-tiles'
 import { clipView } from './view-bounds'
+import { isMac } from '@timelinedeck/platform/native'
 import { parseGuestSignal } from '@timelinedeck/core/guest-signals'
 import {
   adoptsOperation,
@@ -92,8 +93,8 @@ type Pane = Omit<RefreshTarget, 'missedUpdates'> & {
 }
 // WindowServer can expose part of a tile while Chromium still throttles it.
 const tileQuirks: TileQuirks = {
-  unthrottleBeforeCheck: process.platform === 'darwin',
-  alwaysUncoverGuest: process.platform === 'darwin',
+  unthrottleBeforeCheck: isMac,
+  alwaysUncoverGuest: isMac,
 }
 export function isSystemIdle(minutes: number) {
   return minutes > 0 && powerMonitor.getSystemIdleTime() >= minutes * 60
@@ -375,7 +376,7 @@ export class Views {
         if (this.idle || pane.viewer || pane.spec.expanded || !this.visible(pane)) {
           this.refreshTick(pane, 'paused')
         } else if (
-          process.platform === 'darwin' &&
+          isMac &&
           this.win.isVisible() &&
           pane.lifecycle &&
           pane.ready &&
