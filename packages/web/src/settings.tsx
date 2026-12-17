@@ -683,16 +683,6 @@ export function Settings({
                 <option value="web">{t('Webブラウジングタイル', 'Web browsing tile')}</option>
               </select>
             </label>
-            <Switch
-              label={t('新規投稿をブラウザーで開く', 'Open composer in browser')}
-              checked={p.outsideCompose}
-              change={(outsideCompose) => pref({ outsideCompose })}
-            />
-            <Switch
-              label={t('投稿時刻のリンクをブラウザーで開く', 'Open timestamps in browser')}
-              checked={p.outsideTime}
-              change={(outsideTime) => pref({ outsideTime })}
-            />
             <BrowserSelect value={p.edge} change={(edge) => pref({ edge })} />
             <p className="hint">
               {t(

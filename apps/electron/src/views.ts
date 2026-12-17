@@ -603,8 +603,6 @@ export class Views {
         pane.list = { id, name: signal.value }
         return this.report(pane, signal.type, JSON.stringify(pane.list))
       }
-      case 'external':
-        return this.openFromPane(pane, signal.value)
       case 'quote-video':
         if (pane.viewer) pane.quoteVideo = signal.value
         return

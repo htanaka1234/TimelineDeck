@@ -25,7 +25,7 @@ export type GuestSignal =
   | { type: 'pointed' | 'quote-video' | 'expand'; value: boolean }
   | { type: 'editing'; value?: 'draft' | 'dialog' }
   | { type: 'auth-options' | 'identity' | 'avatar' | 'listName'; value: string }
-  | { type: 'external' | 'prior' | 'drop'; value: string }
+  | { type: 'prior' | 'drop'; value: string }
   | { type: 'key' | 'focus' | 'wheel' | 'auto'; value: string }
 
 // What the guest sends over the wire: a type and one string, or a post-menu target.
@@ -104,7 +104,6 @@ export function parseGuestSignal(type: unknown, value: unknown): GuestSignal | u
       return avatar.test(value) ? { type, value } : undefined
     case 'listName':
       return value.length && value.length <= 160 ? { type, value } : undefined
-    case 'external':
     case 'prior':
     case 'drop': {
       const url = xUrl(value)

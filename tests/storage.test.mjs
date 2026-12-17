@@ -137,6 +137,26 @@ test('scroll activation defaults on for new and existing settings and stays off 
   }
 })
 
+test('the removed external composer and timestamp options are dropped from older settings', () => {
+  const dir = fs.mkdtempSync(path.resolve('.test-legacy-'))
+  const file = path.join(dir, 'deck.json')
+  const paths = { profile: dir, session: dir }
+  const state = initialState()
+  try {
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ ...state, prefs: { ...state.prefs, outsideCompose: true, outsideTime: true } }),
+    )
+    const restored = readSettings(file, paths).state
+    assert.deepEqual(restored.prefs, state.prefs)
+    writeSettings(file, restored, paths)
+    assert.equal(fs.readFileSync(file, 'utf8').includes('outside'), false)
+  } finally {
+    fs.unlinkSync(file)
+    fs.rmdirSync(dir)
+  }
+})
+
 test('legacy media options migrate without turning on always-on-top or losing save buttons', () => {
   const dir = fs.mkdtempSync(path.resolve('.test-legacy-'))
   const file = path.join(dir, 'deck.json')
