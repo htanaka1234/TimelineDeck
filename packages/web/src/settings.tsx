@@ -54,7 +54,7 @@ import {
 } from '@timelinedeck/core/model'
 import { WebAddonControls, useAddons } from './web-addons'
 
-function Addons({ profiles }: { profiles: Profile[] }) {
+function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: () => void }) {
   const t = useText()
   const [url, setUrl] = useState('')
   const [store, setStore] = useState('')
@@ -72,6 +72,9 @@ function Addons({ profiles }: { profiles: Profile[] }) {
         {t('拡張機能フォルダー', 'Extensions folder')}
       </button>
       <h3>{t('Chrome ウェブストアから追加', 'Install from Chrome Web Store')}</h3>
+      <button className="secondary" onClick={openStore}>
+        {t('Chromeウェブストアを開く', 'Open Chrome Web Store')}
+      </button>
       <div className="row">
         <input
           aria-label={t('ストアの拡張機能 URL', 'Store extension URL')}
@@ -502,6 +505,7 @@ export function Settings({
       if (k === 'portable') setUpdate('downloading')
       if (k === 'updates') setUpdate('checking')
       const result = await window.deck.tools(k)
+      if (k === 'chrome-store') return close()
       if (result === 'saved') notify(t('設定を保存しました', 'Settings exported'))
       else if (result === 'copied') notify(t('環境情報をコピーしました', 'System details copied'))
       else if (result && (k === 'updates' || k === 'portable')) setUpdate(result)
@@ -1015,7 +1019,7 @@ export function Settings({
             open={open}
           />
         )}
-        {page === 4 && <Addons profiles={state.profiles} />}
+        {page === 4 && <Addons profiles={state.profiles} openStore={() => tool('chrome-store')} />}
         {page === 5 && (
           <>
             <h3>{t('設定ファイル', 'Settings')}</h3>

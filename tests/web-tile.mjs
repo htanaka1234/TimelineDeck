@@ -44,7 +44,9 @@ try {
   )
   const server = createServer((_, res) => {
     res.setHeader('Content-Type', 'text/html')
-    res.end('<a href="/second">Second page</a>')
+    res.end(
+      '<a href="/second">Second page</a><a target="_blank" href="/popup" style="position:fixed;inset:0">New window</a>',
+    )
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   try {
@@ -112,10 +114,65 @@ try {
     await until(
       () =>
         app.evaluate(
-          ({ webContents }, url) => webContents.getAllWebContents().some((w) => w.getURL() === url),
+          ({ webContents }, url) =>
+            webContents.getAllWebContents().some((w) => w.getURL() === url && !w.isLoading()),
           base + '/manual',
         ),
       'Manual address did not load in a new Web tile',
+    )
+    await app.evaluate(({ shell }) => {
+      shell.openExternal = async (url) => {
+        globalThis.opened = url
+      }
+    })
+    const popup = (shift) =>
+      app.evaluate(
+        ({ webContents }, { url, shift }) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          wc.focus()
+          for (const type of ['mouseDown', 'mouseUp']) {
+            wc.sendInputEvent({
+              type,
+              button: 'left',
+              x: 40,
+              y: 40,
+              clickCount: 1,
+              modifiers: shift ? ['shift'] : [],
+            })
+          }
+        },
+        { url: base + '/manual', shift },
+      )
+    await popup(true)
+    await until(
+      () => app.evaluate((_, url) => globalThis.opened === url, base + '/popup'),
+      'Shift did not open externally',
+    )
+    assert.equal(await next.inputValue(), base + '/manual')
+    await popup(false)
+    await until(
+      async () => (await next.inputValue()) === base + '/popup',
+      'New window did not stay in its source tile',
+    )
+    assert.equal(await tile.first().getByLabel('アドレス').inputValue(), '')
+    await tile.last().locator('.col-head').hover()
+    await tile.last().getByRole('button', { name: 'タイル設定' }).click()
+    const edit = await panelWindow(app, 'edit')
+    const blocking = edit.getByRole('switch', { name: '新規ウィンドウをブロック' })
+    assert.ok(await blocking.isChecked())
+    await blocking.uncheck()
+    await closePanel(app, '適用', 'edit')
+    await app.evaluate(
+      ({ webContents }, base) =>
+        webContents
+          .getAllWebContents()
+          .find((w) => w.getURL() === base + '/popup')
+          .executeJavaScript("window.open('/preferred'); void 0", true),
+      base,
+    )
+    await until(
+      async () => (await tile.first().getByLabel('アドレス').inputValue()) === base + '/preferred',
+      'Disabled blocking did not use preferred browser',
     )
     const store = 'https://chromewebstore.google.com/detail/example/' + 'a'.repeat(32)
     await app.evaluate(({ session }) => {
@@ -126,6 +183,24 @@ try {
       )
       globalThis.fetch = async () => new Response('unsigned')
     })
+    const prefer = (preferredBrowser) =>
+      page.evaluate(
+        ([deck, preferredBrowser]) =>
+          window.deck.change(deck, { type: 'preferences', patch: { preferredBrowser } }),
+        [state.active, preferredBrowser],
+      )
+    await prefer('default')
+    await page.evaluate(() => window.deck.panel({ mode: 'settings', page: 4 }))
+    const settings = await panelWindow(app, 'settings')
+    await settings.getByRole('button', { name: 'Chromeウェブストアを開く' }).click()
+    await until(
+      async () =>
+        (await tile.first().getByLabel('アドレス').inputValue()) ===
+        'https://chromewebstore.google.com/category/extensions',
+      'Store did not open in the first tile',
+    )
+    assert.equal(await tile.count(), 2)
+    await prefer('web')
     await page.evaluate((url) => window.deck.link(url), store)
     const install = page.getByRole('button', { name: 'TimelineDeck に追加' })
     await install.click()
@@ -137,7 +212,7 @@ try {
     await page.evaluate((url) => window.deck.link(url), base + '/ordinary')
     await install.waitFor({ state: 'detached' })
     console.log(
-      'Web tile history, preferred links, isolation, extension options and unsigned store rejection passed',
+      'Web tile history, popup routing, Shift-click, isolation, extension options and store controls passed',
     )
   } finally {
     server.close()

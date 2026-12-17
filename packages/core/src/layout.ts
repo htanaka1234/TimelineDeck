@@ -84,9 +84,11 @@ export function resolveLayout(
 
   return {
     ...layout,
-    mounts: mounts.map((m) =>
-      m.mode === 'web' ? { ...m, url: deck.columns.find((c) => c.id === m.key)!.url } : m,
-    ),
+    mounts: mounts.map((m) => {
+      if (m.mode !== 'web') return m
+      const { url, blockNewWindows } = deck.columns.find((c) => c.id === m.key)!
+      return { ...m, url, blockNewWindows }
+    }),
     prefs,
     watched,
     busy: !panel && searchOpen,

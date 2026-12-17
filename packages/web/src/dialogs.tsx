@@ -25,6 +25,7 @@ import {
   FilterFields,
   ImageFields,
   IconButton,
+  Switch,
   kinds,
   Modal,
   Profiles,
@@ -480,7 +481,20 @@ export function EditColumn({
         notifications={notifications}
         set={(d) => set({ ...v, ...d })}
       />
-      {web && <WebTileAddons />}
+      {web && (
+        <>
+          <Switch
+            label={t('新規ウィンドウをブロック', 'Block new windows')}
+            checked={v.blockNewWindows ?? true}
+            change={(blockNewWindows) => set({ ...v, blockNewWindows })}
+            detail={t(
+              'オンでこのタイル内、オフで優先するブラウザに開きます。Shift を押しながら開くと外部ブラウザを使います。',
+              'Open in this tile when on, or in the preferred browser when off. Hold Shift to open externally.',
+            )}
+          />
+          <WebTileAddons />
+        </>
+      )}
       {!web && (
         <>
           <ImageFields

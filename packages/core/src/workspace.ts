@@ -264,7 +264,11 @@ export function applyChange(state: State, target: string, change: Change): State
 }
 
 export type LinkDestination =
-  { type: 'preferred' } | { type: 'external' } | { type: 'adjacent'; tile?: string } | { type: 'deck'; id: string }
+  | { type: 'preferred' }
+  | { type: 'web' }
+  | { type: 'external' }
+  | { type: 'adjacent'; tile?: string }
+  | { type: 'deck'; id: string }
 
 export function planLink(
   state: State,
@@ -281,7 +285,8 @@ export function planLink(
 
   const deck = destination.type === 'deck' ? state.decks.find((d) => d.id === destination.id) : origin
   if (!deck) return
-  const existing = destination.type === 'preferred' && deck.columns.find((c) => c.kind === 'web')
+  const existing =
+    (destination.type === 'preferred' || destination.type === 'web') && deck.columns.find((c) => c.kind === 'web')
   const tile = existing || makeWebTile(state.prefs.defaults.width, url)
   const change: Change = existing
     ? { type: 'edit-column', id: tile.id, patch: { url } }

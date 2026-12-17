@@ -86,6 +86,7 @@ export function filtersPosts(display: Display, hideAds: boolean) {
 // Column is retained as an alias for the existing storage and X view APIs.
 export type Column = Tile
 export interface Tile extends Display {
+  blockNewWindows?: boolean
   stack?: string
   height?: TileHeight
   id: string
@@ -417,7 +418,10 @@ export function validState(s: State) {
               typeof c.title === 'string' &&
               typeof c.self === 'boolean' &&
               (c.kind === 'web'
-                ? c.profile === '' && !c.self && (c.url === '' || !!webUrl(c.url))
+                ? c.profile === '' &&
+                  !c.self &&
+                  (c.url === '' || !!webUrl(c.url)) &&
+                  (c.blockNewWindows === undefined || typeof c.blockNewWindows === 'boolean')
                 : Object.hasOwn(destinations, c.kind) &&
                   (s.profiles.length ? has(c.profile) : c.profile === demo.id) &&
                   !!xUrl(c.url)),
@@ -462,6 +466,7 @@ export function validState(s: State) {
 export type Mode = 'column' | 'web' | 'login' | 'compose' | 'search'
 export type Box = { x: number; y: number; width: number; height: number }
 export type Mount = {
+  blockNewWindows?: boolean
   resizeLeft?: boolean
   tileNumber?: number
   snoozedTopics?: Topic[]

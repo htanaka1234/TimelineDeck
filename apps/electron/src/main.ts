@@ -351,6 +351,16 @@ async function launch() {
   handle('extensions', (sender, cmd: AddonCommand) => manager.addons(cmd, english(), sender.win))
   handle('tools', async (sender, action: string) => {
     const { win, placement } = sender
+    if (action === 'chrome-store') {
+      const opened = await manager.openLink(
+        sender,
+        'https://chromewebstore.google.com/category/extensions',
+        undefined,
+        { type: 'web' },
+      )
+      if (!opened) throw Error('Could not open Chrome Web Store')
+      return
+    }
     if (action === 'quit') return app.quit()
     if (action === 'minimize') return placement ? manager.minimize(sender) : win.minimize()
     if (action === 'maximize') return placement?.toggle()

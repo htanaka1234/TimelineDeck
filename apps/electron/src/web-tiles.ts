@@ -1,4 +1,5 @@
 import { session, View, WebContentsView, type BrowserWindow, type Session } from 'electron'
+import path from 'node:path'
 import { webUrl, type Mount, type PostMenuTarget, type Signal, type WebNavigation } from '@timelinedeck/core/model'
 import type { ViewLayout } from '@timelinedeck/core/layout'
 import type { LinkDestination } from '@timelinedeck/core/workspace'
@@ -8,6 +9,7 @@ type WebTile = {
   view: WebContentsView
   host: View
   requested: string
+  blockNewWindows: boolean
   failedUrl?: string
 }
 
@@ -50,6 +52,7 @@ export class WebTiles {
     const view = new WebContentsView({
       webPreferences: {
         session,
+        preload: path.join(__dirname, 'web-input.cjs'),
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
@@ -62,11 +65,30 @@ export class WebTiles {
     host.setVisible(false)
     host.addChildView(view)
     this.win.contentView.addChildView(host)
-    const tile: WebTile = { view, host, requested: '' }
+    const tile: WebTile = { view, host, requested: '', blockNewWindows: true }
     this.tiles.set(key, tile)
     const wc = view.webContents
-    wc.setWindowOpenHandler(({ url }) => {
-      if (webUrl(url)) void this.open(url)
+    let shift = false
+    wc.ipc.on('web-shift', (_, down) => {
+      shift = down === true
+    })
+    wc.on('blur', () => {
+      shift = false
+    })
+    wc.setWindowOpenHandler(({ url, referrer, postBody }) => {
+      if (!webUrl(url)) return { action: 'deny' }
+      if (shift) void this.open(url, undefined, { type: 'external' })
+      else if (!tile.blockNewWindows) void this.open(url)
+      else {
+        const boundary = postBody?.boundary ? '; boundary=' + postBody.boundary : ''
+        void wc
+          .loadURL(url, {
+            httpReferrer: referrer,
+            postData: postBody?.data,
+            extraHeaders: postBody ? 'Content-Type: ' + postBody.contentType + boundary : undefined,
+          })
+          .catch(() => {})
+      }
       return { action: 'deny' }
     })
     const allowWeb = (event: Electron.Event<{ url: string; isMainFrame: boolean }>) => {
@@ -99,6 +121,7 @@ export class WebTiles {
     })
     wc.on('focus', () => this.signal(key, 'focus'))
     wc.on('before-input-event', (event, input) => {
+      shift = input.key === 'Shift' ? input.type !== 'keyUp' : input.shift
       if (input.key === 'Control' && !input.isAutoRepeat)
         this.signal(key, 'tile-numbers', input.type === 'keyUp' ? '0' : '1')
       if (input.type !== 'keyDown' || input.alt || input.isComposing) return
@@ -125,6 +148,7 @@ export class WebTiles {
     for (const spec of web) {
       if (!spec.url) continue
       const tile = this.tiles.get(spec.key) ?? this.create(spec.key, session!)
+      tile.blockNewWindows = spec.blockNewWindows ?? true
       if (spec.url !== tile.requested) this.navigate(spec.key, spec.url)
       this.position(spec.box, left, tile)
     }
