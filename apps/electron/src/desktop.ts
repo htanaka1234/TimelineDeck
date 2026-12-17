@@ -608,6 +608,8 @@ export class Desktop {
     this.save(applyChange(this.state, deck, change))
     this.publish()
     const surface = this.decks.get(deck)
+    // The tile for every deck's links can sit in a deck without a window. It loads its URL when opened.
+    if (!surface) await this.navigate(sender, deck, true)
     surface?.views?.navigateWeb(tile, route.url)
     surface?.win.webContents.send('signal', { type: 'reveal-column', key: tile } satisfies Signal)
     return true

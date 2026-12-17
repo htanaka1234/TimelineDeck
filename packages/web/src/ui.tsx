@@ -83,7 +83,13 @@ import { overlayScrollbar } from './scrollbar'
 import { nearHeadButton } from '@timelinedeck/core/timeline-heads'
 import { timelineHeads } from './timeline-heads'
 import { keyOf, type Panel } from '@timelinedeck/core/panels'
-import { applyChange, deckOptions, type Change } from '@timelinedeck/core/workspace'
+import {
+  applyChange,
+  deckOptions,
+  effectiveLinkPriority,
+  nextLinkPriority,
+  type Change,
+} from '@timelinedeck/core/workspace'
 
 import type { RefreshTimer } from '@timelinedeck/core/refresh'
 import { stacks, fixed, dragPair, type Drop } from '@timelinedeck/core/tiles'
@@ -1702,6 +1708,40 @@ function App({ boot }: { boot: Boot }) {
       </div>
     )
   }
+  // The dot colour alone shows the level; the label names it for assistive technology and on hover.
+  function linkPrioritySwitch(c: Column) {
+    const stored = c.linkPriority ?? 'normal'
+    const shown = effectiveLinkPriority(state, c)
+    const labels = {
+      normal: t('リンク: 通常', 'Links: normal'),
+      deck: t('リンク: このデッキのリンクをこのタイルで開く', 'Links: open this deck’s links here'),
+      all: t('リンク: すべてのデッキのリンクをこのタイルで開く', 'Links: open links from every deck here'),
+    }
+    const paused =
+      stored !== shown
+        ? t(
+            '（すべてのデッキ用のタイルがあるため通常と同じ）',
+            ' (acts as normal while another tile takes every deck’s links)',
+          )
+        : ''
+    const label = labels[stored] + paused
+    return (
+      <button
+        type="button"
+        className="link-priority"
+        data-level={shown}
+        aria-label={label}
+        title={label + t(' · クリックで切り替え', ' · Click to switch')}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation()
+          void change({ type: 'link-priority', id: c.id, level: nextLinkPriority(stored) })
+        }}
+      >
+        <span className="link-dot" />
+      </button>
+    )
+  }
   function columnView(c: Column, i: number, group: Column[], row: number, stackIndex: number) {
     const shown = columnDisplay(state, c)
     const web = c.kind === 'web'
@@ -1840,6 +1880,7 @@ function App({ boot }: { boot: Boot }) {
           </button>
           {autoStatus}
           {buttons}
+          {web && linkPrioritySwitch(c)}
           <IconButton
             key={web ? 'web' : titleState}
             className="tile-close"

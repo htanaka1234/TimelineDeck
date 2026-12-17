@@ -183,6 +183,7 @@ Tiles in a column share its width. Under **Tile settings**, the default **%** un
 | Open a post | Right-click anywhere in a post, including an image, link or Like button, then choose **Open post in browser**. |
 | Open links and images | Right-click a link or image to see **Open link in browser** or **Open image in browser**. A linked image offers both choices. |
 | Use an external browser | The browser that opens from the right-click menu can be [chosen per account](#choose-a-browser-per-account). |
+| Choose the browser tile for links | Click the dot in a browser tile's title bar to cycle through three levels. An outlined dot is normal, blue opens this deck's links and green opens links from every deck. Only one tile has each colour, and the tile you switched last keeps it. While a green tile exists, a blue tile acts and looks normal. Blue and green tiles take precedence over the preferred browser setting. Shift-clicked links and links opened in a chosen deck do not use them. When the preferred browser is the Web browsing tile and no blue or green tile exists, a link opens a new blue tile. |
 
 Notifications and Mentions open at the first notification. TimelineDeck stops correcting the initial scroll position when you start scrolling, clicking or otherwise interacting with the tile.
 
