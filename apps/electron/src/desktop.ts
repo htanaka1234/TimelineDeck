@@ -40,6 +40,7 @@ import { browsingSession } from './web-tiles'
 
 export const index = path.join(__dirname, 'index.html')
 export interface Surface {
+  awaitingLayout?: NodeJS.Timeout
   win: BrowserWindow
   deck: string
   raised?: number
@@ -125,6 +126,7 @@ export class Desktop {
             win.webContents.send('signal', { type: 'limits', key: '', value } satisfies Signal)
         }
       },
+      () => this.loadOrder(),
     )
     this.sessions.limits.setReservePercent(this.state.prefs.rateReservePercent)
     // A suspended machine can sleep past a closed column's deadline.
@@ -247,6 +249,7 @@ export class Desktop {
         if (!surface.closingTogether && this.state.decks.some((d) => d.id === deck)) this.parked = [deck]
       }
       this.decks.delete(deck)
+      clearTimeout(surface.awaitingLayout)
       if (!this.quitting) {
         this.record()
         this.releaseChildren(deck)
@@ -255,6 +258,7 @@ export class Desktop {
     const keep = !panel && !this.quitting && this.state.decks.some((d) => d.id === deck)
     surface.views?.clear(keep ? deck : undefined)
     if (this.quitting) return
+    this.sessions.loads.pump()
     this.publish()
     if (panel?.mode === 'compose' && !surface.warm) setImmediate(() => this.warmComposer())
   }
@@ -278,6 +282,7 @@ export class Desktop {
       alwaysOnTop: this.onTop(deck),
     })
     const surface = { win, deck, placement: rememberWindow(win), raised: ++this.raiseOrder }
+    this.waitForLayout(surface)
     this.decks.set(deck, surface)
     win.on('focus', () => this.markFront(surface))
     win.on('restore', () => this.markFront(surface))
@@ -300,7 +305,24 @@ export class Desktop {
   }
   private markFront(surface: Surface) {
     surface.raised = ++this.raiseOrder
+    this.sessions.loads.pump()
     this.updateDeckList()
+  }
+  private waitForLayout(surface: Surface) {
+    clearTimeout(surface.awaitingLayout)
+    // A failed renderer must not block the other decks indefinitely.
+    surface.awaitingLayout = setTimeout(() => this.layoutReady(surface), 5000)
+  }
+  private layoutReady(surface: Surface) {
+    clearTimeout(surface.awaitingLayout)
+    surface.awaitingLayout = undefined
+    this.sessions.loads.pump()
+  }
+  private *loadOrder() {
+    for (const surface of this.orderedDecks()) {
+      if (surface.awaitingLayout) return
+      if (surface.views) yield surface.views
+    }
   }
   private updateDeckList() {
     const settings = this.panels.get('settings')
@@ -310,11 +332,12 @@ export class Desktop {
   // The settings window keeps its original editing target. Only the deck
   // highlight follows focus, even when a dialog is above all deck windows.
   private frontDeck() {
+    return this.orderedDecks().find(({ win }) => !win.isMinimized() && (this.test || win.isVisible()))?.deck
+  }
+  private orderedDecks() {
     return [...this.decks.values()]
-      .filter(({ win }) => !win.isDestroyed() && !win.isMinimized() && (this.test || win.isVisible()))
-      .sort(
-        (a, b) => Number(this.onTop(b.deck)) - Number(this.onTop(a.deck)) || (b.raised ?? 0) - (a.raised ?? 0),
-      )[0]?.deck
+      .filter(({ win }) => !win.isDestroyed())
+      .sort((a, b) => Number(this.onTop(b.deck)) - Number(this.onTop(a.deck)) || (b.raised ?? 0) - (a.raised ?? 0))
   }
   private current() {
     return this.decks.get(this.state.active) ?? this.decks.values().next().value
@@ -411,6 +434,7 @@ export class Desktop {
     this.releaseChildren(surface.deck)
     surface.views?.clear()
     surface.deck = id
+    this.waitForLayout(surface)
     const minimum = this.minimum(id)
     surface.placement!.switchTo(
       switchPlacement(current, minimum, screen.getDisplayMatching(current).workArea, this.positions.get(id)),
@@ -517,7 +541,7 @@ export class Desktop {
       this.decks,
       this.panels.has(layout.deck + '/search'),
     )
-    if (next) await sender.views.sync(next)
+    if (next && (await sender.views.sync(next)) && sender.awaitingLayout) this.layoutReady(sender)
   }
   private save(next: State) {
     const before = this.state

@@ -61,7 +61,7 @@ jobs:
         run: node tests/scaling.mjs --packaged
 
       - name: Test deck windows, shared sessions and restart
-        run: node tests/multiwindow.mjs --packaged
+        run: node tests/multiwindow.mjs --packaged && node tests/timeline-loads.mjs --packaged
 
       - name: Test the packaged X views with local fixtures
         run: node tests/views.mjs --packaged

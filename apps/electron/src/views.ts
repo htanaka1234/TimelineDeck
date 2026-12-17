@@ -47,6 +47,7 @@ import { Regions } from './regions'
 import { ProfilePreviews } from './account-pages'
 import { watchVisibility } from './visibility'
 import { TileLifecycle } from './tile-lifecycle'
+import { TimelineLoads } from './timeline-loads'
 import { activateOnFirstClick, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeline-heads'
 import { trackShift, WebTiles } from './web-tiles'
@@ -95,6 +96,7 @@ export function isSystemIdle(minutes: number) {
 // One webRequest listener per account. Route by the actual requesting
 // WebContents, including replacement pages while a reload is in progress.
 export class ViewSessions {
+  readonly loads: TimelineLoads<Pane>
   readonly limits = new RateLimits()
   readonly regions = new Regions()
   readonly previews = new ProfilePreviews()
@@ -113,7 +115,11 @@ export class ViewSessions {
     private extensions: Extensions,
     readonly avatar: (profile: string, value: string) => void,
     private readonly limitsChanged: () => void,
+    loadOrder: () => Iterable<Views>,
   ) {
+    this.loads = new TimelineLoads(function* () {
+      for (const views of loadOrder()) yield* views.timelinePanes()
+    })
     ipcMain.on('guest', (event, type, value) => this.owners.get(event.sender.id)?.owner?.guest(event, type, value))
     ipcMain.handle(
       'save-media',
@@ -903,19 +909,25 @@ export class Views {
       this.pending.set(spec.key, pane)
       wc.setBackgroundThrottling(false)
       this.position(pane)
-      pane.timeout = setTimeout(() => this.cancelReload(spec.key, true), 45000)
     } else this.panes.set(spec.key, pane)
     const fail = Views.observe(pane)
-    const history = current?.view.webContents.navigationHistory
-    const load =
-      history && history.length() > 1
-        ? wc.navigationHistory.restore({ entries: history.getAllEntries(), index: history.getActiveIndex() })
-        : current
-          ? wc.loadURL(current.view.webContents.getURL(), { extraHeaders: 'Cache-Control: no-cache\r\n' })
-          : wc.loadURL(spec.url)
-    void load.catch((err) => {
-      if (!wc.isDestroyed() && err.code !== 'ERR_ABORTED') fail(err.code || err.message)
-    })
+    const load = async () => {
+      if (wc.isDestroyed()) return
+      try {
+        if (current) pane.timeout = setTimeout(() => this.cancelReload(spec.key, true), 45000)
+        const history = current?.view.webContents.navigationHistory
+        if (history && history.length() > 1)
+          await wc.navigationHistory.restore({ entries: history.getAllEntries(), index: history.getActiveIndex() })
+        else if (current)
+          await wc.loadURL(current.view.webContents.getURL(), { extraHeaders: 'Cache-Control: no-cache\r\n' })
+        else await wc.loadURL(spec.url)
+      } catch (error) {
+        const err = error as NodeJS.ErrnoException
+        if (!wc.isDestroyed() && err.code !== 'ERR_ABORTED') fail(err.code || err.message)
+      }
+    }
+    if (spec.mode === 'column') this.sessions.loads.enqueue(pane, load)
+    else void load()
     return pane
   }
   private watchInitial(pane: Pane) {
@@ -1090,6 +1102,7 @@ export class Views {
       !this.idle &&
       !this.busy() &&
       !this.pending.has(p.spec.key) &&
+      !this.sessions.loads.isWaiting(p) &&
       !p.pointed &&
       !p.viewer &&
       !p.spec.expanded &&
@@ -1408,6 +1421,13 @@ export class Views {
     p.view.setBounds({ x: b.x - clip.x, y: b.y - clip.y, width: b.width, height: b.height })
     p.host.setVisible(this.panes.get(p.spec.key) === p)
   }
+  *timelinePanes() {
+    for (const spec of this.layout?.mounts ?? []) {
+      if (spec.mode !== 'column') continue
+      const pane = this.pending.get(spec.key) ?? this.panes.get(spec.key)
+      if (pane) yield pane
+    }
+  }
   async sync(data: ViewLayout) {
     if (this.guarded === undefined) this.updateActivation()
     const ticket = ++this.sequence
@@ -1462,6 +1482,7 @@ export class Views {
       }
     }
     this.configure()
+    return true
   }
   private restore(deck: string, spec: Mount) {
     if (spec.mode !== 'column') return
@@ -1500,6 +1521,7 @@ export class Views {
     if (!this.win.isDestroyed()) this.win.contentView.removeChildView(p.host)
   }
   private dispose(p: Pane) {
+    this.sessions.loads.cancel(p)
     this.detach(p)
     this.sessions.close(p)
   }
@@ -1515,6 +1537,7 @@ export class Views {
         const { spec } = p
         if (
           spec.mode !== 'column' ||
+          this.sessions.loads.isWaiting(p) ||
           watchesUnread(spec) ||
           p.failed ||
           p.refresh ||
@@ -1568,11 +1591,14 @@ export class Views {
     if (action === 'still-cancel') return this.stopRefresh(pane)
     if (pane.refresh && !['header-leave', 'header-enter'].includes(action)) this.stopRefresh(pane)
     if (action === 'reload' || action === 'base') {
-      if (pane.viewer || pane.spec.expanded) return
+      if (pane.viewer || pane.spec.expanded || this.sessions.loads.isWaiting(pane)) return
       this.report(pane, 'error', '')
       if (pane.failed || action === 'base') {
+        this.cancelReload(key)
         pane.failed = false
-        void wc.loadURL(pane.spec.url).catch(() => {})
+        const load = () => wc.loadURL(pane.spec.url).catch(() => {})
+        if (pane.spec.mode === 'column') this.sessions.loads.enqueue(pane, load)
+        else void load()
       } else if (pane.spec.mode === 'column' && pane.ready && isXPage(wc.getURL())) {
         if (this.pending.has(key)) return
         this.create(pane.spec, pane)

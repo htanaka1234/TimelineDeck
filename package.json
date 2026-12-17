@@ -19,7 +19,7 @@
     "check": "npm run specs && npm run check --workspaces",
     "test": "npm run build && node --test tests/*.test.mjs",
     "test:freeze": "electron tests/freeze.cjs --test-deck --test-tray",
-    "test:ui": "npm run build && npm run test:freeze && node tests/desktop.mjs && node tests/tiles.mjs && node tests/web-tile.mjs && node tests/scaling.mjs && node tests/multiwindow.mjs && node tests/views.mjs && node tests/accounts.mjs && node tests/topics.mjs && node tests/filters.mjs && node tests/home-words.mjs && node tests/incremental.mjs",
+    "test:ui": "npm run build && npm run test:freeze && node tests/desktop.mjs && node tests/tiles.mjs && node tests/web-tile.mjs && node tests/scaling.mjs && node tests/multiwindow.mjs && node tests/timeline-loads.mjs && node tests/views.mjs && node tests/accounts.mjs && node tests/topics.mjs && node tests/filters.mjs && node tests/home-words.mjs && node tests/incremental.mjs",
     "test:login": "npm run build && node tests/login.mjs",
     "test:storage": "npm run build && node tests/storage.mjs",
     "test:installer": "pwsh -NoProfile -File tests/installer.ps1",
@@ -27,7 +27,7 @@
     "package:mac": "npm run check && npm run build && node scripts/package-mac.mjs",
     "test:mac:occlusion": "electron tests/mac-occlusion.cjs --test-deck --test-native-visibility",
     "test:mac:smoke": "node tests/mac-smoke.mjs",
-    "test:mac": "node tests/mac-archive.mjs && npm run test:mac:smoke && npm run test:freeze && npm run test:mac:occlusion && node tests/storage.mjs --mac-install && node tests/desktop.mjs --packaged && node tests/tiles.mjs --packaged && node tests/web-tile.mjs --packaged && node tests/scaling.mjs --packaged && node tests/multiwindow.mjs --packaged && node tests/views.mjs --packaged && node tests/accounts.mjs --packaged && node tests/topics.mjs --packaged && node tests/filters.mjs --packaged && node tests/home-words.mjs --packaged && node tests/incremental.mjs --packaged",
+    "test:mac": "node tests/mac-archive.mjs && npm run test:mac:smoke && npm run test:freeze && npm run test:mac:occlusion && node tests/storage.mjs --mac-install && node tests/desktop.mjs --packaged && node tests/tiles.mjs --packaged && node tests/web-tile.mjs --packaged && node tests/scaling.mjs --packaged && node tests/multiwindow.mjs --packaged && node tests/timeline-loads.mjs --packaged && node tests/views.mjs --packaged && node tests/accounts.mjs --packaged && node tests/topics.mjs --packaged && node tests/filters.mjs --packaged && node tests/home-words.mjs --packaged && node tests/incremental.mjs --packaged",
     "zip": "pwsh -NoProfile -File scripts/portable.ps1",
     "installer": "npm run package && pwsh -NoProfile -File scripts/installer.ps1"
   },
