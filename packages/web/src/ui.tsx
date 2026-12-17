@@ -616,11 +616,7 @@ function App({ boot }: { boot: Boot }) {
       },
     })
   }
-  function compose(reply?: Post, shift = false, tile?: string) {
-    if (!offline && prefs.outsideCompose) {
-      void window.deck.link(composeUrl, postingAccount, shift, tile)
-      return
-    }
+  function compose(reply?: Post) {
     setPanel({ mode: 'compose', profile: postingAccount, deck: deck.id, primary: deck.primary, reply })
   }
   function search(text = '', prior = false, url = '', who = profile.id) {
@@ -1902,7 +1898,7 @@ function App({ boot }: { boot: Boot }) {
                 </header>
               )}
               {c.composer && c.kind === 'home' && (
-                <button className="inline-compose" onClick={(event) => compose(undefined, event.shiftKey, c.id)}>
+                <button className="inline-compose" onClick={() => compose()}>
                   {t('いまどうしてる？', 'What’s happening?')}
                 </button>
               )}
@@ -2058,7 +2054,7 @@ function App({ boot }: { boot: Boot }) {
               ref={composeButton}
               type="button"
               className="primary write"
-              onClick={(event) => compose(undefined, event.shiftKey)}
+              onClick={() => compose()}
               title={t('新規ポスト', 'Compose') + ' · Ctrl+N'}
             >
               <Feather size={16} />

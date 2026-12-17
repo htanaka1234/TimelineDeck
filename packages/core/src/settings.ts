@@ -8,7 +8,8 @@ function legacySeconds(minutes: number) {
 export function parseSettings(text: string, fallback: StoragePaths) {
   const raw = JSON.parse(text.replace(/^\uFEFF/, ''))
   if (raw?.prefs && typeof raw.prefs === 'object') {
-    const { zoomImage, zoomVideo, overlay, auto, interval, ...prefs } = raw.prefs
+    // outsideCompose and outsideTime opened the composer and timestamps externally until 1.0.0-alpha.8.
+    const { zoomImage, zoomVideo, overlay, auto, interval, outsideCompose, outsideTime, ...prefs } = raw.prefs
     if (!('mediaViewer' in prefs) && [zoomImage, zoomVideo, overlay].every((v) => typeof v === 'boolean'))
       prefs.mediaViewer = zoomImage || zoomVideo || overlay || prefs.download
     if (prefs.defaults && !('refreshSeconds' in prefs.defaults)) {

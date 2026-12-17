@@ -15,7 +15,6 @@ import {
   reloadStatus,
   shortcut,
   webUrl,
-  xUrl,
   type PostMenuTarget,
 } from '@timelinedeck/core/model'
 import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos } from './media'
@@ -1471,12 +1470,6 @@ export function startGuest(bridge: GuestHost) {
       }
       if (config?.mode === 'column' && !position && config.prefs.mediaViewer && e.target.closest('article'))
         clicked = readingPosition(e.target)
-      const a = e.target.closest('a')
-      if (config?.prefs.outsideTime && a?.querySelector('time') && xUrl(a.href)) {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        send('external', xUrl(a.href))
-      }
     },
     true,
   )

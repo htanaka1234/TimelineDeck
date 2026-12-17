@@ -21,10 +21,7 @@ test('a page message becomes a typed signal only when its value has the expected
   })
   assert.deepEqual(parseGuestSignal('editing', 'other'), { type: 'editing', value: undefined })
   assert.deepEqual(parseGuestSignal('resize-column', 'move:-40'), { type: 'resize-column', value: 'move:-40' })
-  assert.deepEqual(parseGuestSignal('external', 'https://x.com/home'), {
-    type: 'external',
-    value: 'https://x.com/home',
-  })
+  assert.deepEqual(parseGuestSignal('drop', 'https://x.com/home'), { type: 'drop', value: 'https://x.com/home' })
   assert.deepEqual(parseGuestSignal('post-menu', { post: 'https://x.com/a/status/1' }), {
     type: 'post-menu',
     value: { post: 'https://x.com/a/status/1' },
@@ -46,7 +43,8 @@ test('a forged or malformed page message is dropped', () => {
     ['identity', 'not a handle'],
     ['avatar', 'name data:text/html,hi'],
     ['listName', ''],
-    ['external', 'https://evil.example/'],
+    ['external', 'https://x.com/home'],
+    ['prior', 'https://evil.example/'],
     ['drop', 'javascript:alert(1)'],
     ['key', 'x'.repeat(8193)],
     ['key', { key: 'top' }],

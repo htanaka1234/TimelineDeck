@@ -129,8 +129,6 @@ export interface Preferences {
   defaultSnoozedTopics: Topic[]
   idleMinutes: number
   rateReservePercent: number
-  outsideCompose: boolean
-  outsideTime: boolean
   preferredBrowser?: 'default' | 'web'
   edge: string
   warm: boolean
@@ -162,8 +160,6 @@ export const initialPrefs: Preferences = {
   defaultSnoozedTopics: [],
   idleMinutes: 60,
   rateReservePercent: defaultRateReservePercent,
-  outsideCompose: false,
-  outsideTime: false,
   edge: '',
   warm: false,
   reset: false,

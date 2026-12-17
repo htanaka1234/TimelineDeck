@@ -490,7 +490,7 @@ export class Desktop {
       const current = this.decks.get(deck.id)
       const draft = this.panels.get(deck.id + '/compose')
       if (!current || (draft && !draft.warm)) continue
-      if (!prefs.warm || prefs.outsideCompose || !profiles.length) {
+      if (!prefs.warm || !profiles.length) {
         draft?.win.close()
         continue
       }

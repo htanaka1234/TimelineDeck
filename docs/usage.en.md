@@ -131,7 +131,7 @@ To override the choice, open **Settings → Accounts → Edit**, select a browse
 | Browser or file name | The browser selected from the list or with **Browse…** |
 | Edge · profile name | The specified Edge profile |
 
-Links, posts, images and web searches use the account for the tile or search results. Opening Compose externally uses the posting account’s browser preference. The browser uses its own signed-in session.
+Links, posts, images and web searches use the account for the tile or search results. The browser uses its own signed-in session.
 
 ### Manage saved searches
 
@@ -182,7 +182,7 @@ Tiles in a column share its width. Under **Tile settings**, the default **%** un
 | Copy or search text | Right-click a post and choose **Copy post text** for all visible body text. Highlight part of the text and choose **Copy** for the selection. **Search X** and **Search the web** use selected text first. X search uses the tile account. Web search opens Google in your browser. |
 | Open a post | Right-click anywhere in a post, including an image, link or Like button, then choose **Open post in browser**. |
 | Open links and images | Right-click a link or image to see **Open link in browser** or **Open image in browser**. A linked image offers both choices. |
-| Use an external browser | In **Settings → General**, you can open the composer or timestamp links externally. [Choose a browser per account](#choose-a-browser-per-account). |
+| Use an external browser | The browser that opens from the right-click menu can be [chosen per account](#choose-a-browser-per-account). |
 
 Notifications and Mentions open at the first notification. TimelineDeck stops correcting the initial scroll position when you start scrolling, clicking or otherwise interacting with the tile.
 
