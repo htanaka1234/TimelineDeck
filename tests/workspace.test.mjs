@@ -14,7 +14,15 @@ import {
   validState,
   webAddress,
 } from '@timelinedeck/core/model'
-import { applyChange, deckOptions, minimumWidth, planLink, transferTile } from '@timelinedeck/core/workspace'
+import {
+  applyChange,
+  deckOptions,
+  effectiveLinkPriority,
+  minimumWidth,
+  nextLinkPriority,
+  planLink,
+  transferTile,
+} from '@timelinedeck/core/workspace'
 
 test('detaching the only tile replaces the deck and inherits its primary, independent of the tile account', () => {
   const a = { name: 'A', handle: 'one', badge: 'A', color: '#3388cc', id: id() }
@@ -97,7 +105,7 @@ test('a cross-deck drop inserts at a stack seam and rejects a missing anchor', (
   assert.ok(validState(beside))
 })
 
-test('web links reuse the first browser tile or add a column at the chosen destination', () => {
+test('web links open in the deck link tile, adding one when missing, or at the chosen destination', () => {
   let state = initialState()
   const source = state.active
   const destination = id()
@@ -121,21 +129,120 @@ test('web links reuse the first browser tile or add a column at the chosen desti
     state.decks[0].columns.slice(0, 4).map((c) => c.id),
     [above.id, below.id, adjacent.tile, right.id],
   )
+  // Neither explicit destination made a link tile, so the next link adds one.
   const newUrl = url + 'next'
-  const reused = planLink(state, source, newUrl)
-  assert.equal(reused.tile, adjacent.tile)
+  const added = planLink(state, source, newUrl)
+  assert.notEqual(added.tile, adjacent.tile)
+  change(added.deck, added.change)
+  const linkTile = () => state.decks[0].columns.find((c) => c.id === added.tile)
+  assert.equal(linkTile().linkPriority, 'deck')
+  const reused = planLink(state, source, url)
+  assert.equal(reused.tile, added.tile)
   change(reused.deck, reused.change)
-  assert.equal(state.decks[0].columns[2].url, newUrl)
+  assert.equal(linkTile().url, url)
+  assert.equal(planLink(state, source, url, undefined, { type: 'web' }).tile, added.tile)
   const shifted = planLink(state, source, url, 'author', { type: 'preferred', shift: true, tile: below.id })
-  assert.notEqual(shifted.tile, adjacent.tile)
+  assert.notEqual(shifted.tile, added.tile)
   change(source, shifted.change)
   assert.deepEqual(
     state.decks[0].columns.slice(1, 4).map((c) => c.id),
     [below.id, shifted.tile, adjacent.tile],
   )
-  assert.equal(state.decks[0].columns[3].url, newUrl)
+  assert.equal(shifted.change.column.linkPriority, undefined)
   assert.deepEqual(planLink(state, source, url, 'author', { type: 'external' }), { url, profile: '' })
   assert.equal(planLink(state, source, 'file:///unavailable'), undefined)
+})
+
+test('a deck link tile takes links even when an external browser is preferred', () => {
+  let state = initialState()
+  const deck = state.active
+  const tile = planLink(state, deck, 'https://example.com/', undefined, { type: 'web' })
+  state = applyChange(state, deck, tile.change)
+  assert.notEqual(state.prefs.preferredBrowser, 'web')
+  assert.equal(planLink(state, deck, 'https://example.com/a').tile, tile.tile)
+  // Shift still asks for the external browser.
+  assert.equal(
+    planLink(state, deck, 'https://example.com/b', 'p', { type: 'preferred', shift: true }).tile,
+    undefined,
+  )
+  state = applyChange(state, deck, { type: 'link-priority', id: tile.tile, level: 'normal' })
+  assert.deepEqual(planLink(state, deck, 'https://example.com/c', 'p'), {
+    url: 'https://example.com/c',
+    profile: 'p',
+  })
+})
+
+test('each link level has one tile: the last one switched keeps it', () => {
+  let state = initialState()
+  const first = state.active
+  const second = id()
+  const change = (deck, action) => {
+    state = applyChange(state, deck, action)
+    assert.ok(validState(state))
+  }
+  change(first, { type: 'create-deck', id: second, title: 'Work' })
+  const web = (deck) => {
+    const tile = makeWebTile(300, 'https://example.com/')
+    change(deck, { type: 'add-column', column: tile })
+    return tile.id
+  }
+  const [a, b, c, d] = [web(first), web(first), web(second), web(second)]
+  const levels = () =>
+    Object.fromEntries(
+      state.decks.flatMap((deck) =>
+        deck.columns.filter((t) => t.kind === 'web').map((t) => [t.id, t.linkPriority ?? 'normal']),
+      ),
+    )
+  const shown = (tile) =>
+    effectiveLinkPriority(
+      state,
+      state.decks.flatMap((deck) => deck.columns).find((t) => t.id === tile),
+    )
+
+  change(first, { type: 'link-priority', id: a, level: 'deck' })
+  change(first, { type: 'link-priority', id: b, level: 'deck' })
+  change(second, { type: 'link-priority', id: c, level: 'deck' })
+  assert.deepEqual(levels(), { [a]: 'normal', [b]: 'deck', [c]: 'deck', [d]: 'normal' })
+  assert.equal(planLink(state, first, 'https://example.com/x').tile, b)
+  assert.equal(planLink(state, second, 'https://example.com/x').tile, c)
+
+  // One tile takes every deck's links, and deck link tiles look normal meanwhile.
+  change(first, { type: 'link-priority', id: a, level: 'all' })
+  assert.equal(shown(b), 'normal')
+  assert.equal(shown(a), 'all')
+  const route = planLink(state, second, 'https://example.com/y')
+  assert.deepEqual([route.deck, route.tile], [first, a])
+
+  // A newer all-decks tile demotes the older one to its deck's link tile only
+  // when that deck has none.
+  change(second, { type: 'link-priority', id: d, level: 'all' })
+  assert.deepEqual(levels(), { [a]: 'normal', [b]: 'deck', [c]: 'deck', [d]: 'all' })
+  change(first, { type: 'link-priority', id: b, level: 'all' })
+  assert.deepEqual(levels(), { [a]: 'normal', [b]: 'all', [c]: 'deck', [d]: 'normal' })
+  change(second, { type: 'link-priority', id: d, level: 'all' })
+  assert.deepEqual(levels(), { [a]: 'normal', [b]: 'deck', [c]: 'deck', [d]: 'all' })
+  assert.equal(shown(c), 'normal')
+
+  change(second, { type: 'link-priority', id: d, level: 'normal' })
+  assert.equal(shown(c), 'deck')
+  assert.equal(nextLinkPriority('normal'), 'deck')
+  assert.equal(nextLinkPriority('deck'), 'all')
+  assert.equal(nextLinkPriority('all'), 'normal')
+
+  // Plain edits and moved tiles cannot create a second tile at a level.
+  change(first, { type: 'edit-column', id: a, patch: { linkPriority: 'deck' } })
+  assert.equal(levels()[a], 'normal')
+  state = transferTile(state, first, b, { type: 'deck', id: second })
+  assert.ok(validState(state))
+  assert.equal(levels()[b], 'normal')
+  assert.equal(levels()[c], 'deck')
+  assert.equal(
+    validState({
+      ...state,
+      decks: [{ ...state.decks[0], columns: [{ ...state.decks[0].columns[0], linkPriority: 'deck' }] }],
+    }),
+    false,
+  )
 })
 
 test('an empty browser tile can live alongside demo tiles and survives account registration', () => {
