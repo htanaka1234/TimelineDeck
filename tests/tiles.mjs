@@ -431,6 +431,15 @@ async function testDeckTransfers() {
       assert.deepEqual(await (await app.browserWindow(other)).evaluate((w) => w.getBounds()), preview.bounds)
       return other
     }
+    async function removeLastTile(source, action) {
+      try {
+        await action()
+      } catch (error) {
+        if (!source.isClosed() || !error.message.includes('Target page, context or browser has been closed'))
+          throw error
+      }
+      await until(() => source.isClosed(), 'Removing the last tile left an empty window')
+    }
     const moved = await tiles.first().getAttribute('id')
     const other = await detach(true)
     assert.equal(await other.locator('.column').getAttribute('id'), moved)
@@ -473,8 +482,7 @@ async function testDeckTransfers() {
     await other.locator('.col-head').hover({ position: { x: 28, y: 18 } })
     await other.mouse.down()
     await pointAt(first.x + 6, first.y + 80, 'before')
-    await other.mouse.up()
-    await until(() => other.isClosed(), 'Moving the last tile left an empty window')
+    await removeLastTile(other, () => other.mouse.up())
     await until(async () => (await tiles.count()) === 4, 'Tile did not return to the existing window')
     assert.equal(await tiles.first().getAttribute('id'), moved)
     assert.equal(await page.locator('.tile-stack').count(), 4)
@@ -485,8 +493,7 @@ async function testDeckTransfers() {
     const close = closing.getByRole('button', { name: 'タイルを閉じる', exact: true })
     await close.hover()
     await until(() => close.isEnabled(), 'Detached tile close button stayed disabled')
-    await close.click()
-    await until(() => closing.isClosed(), 'Closing the last tile left an empty window')
+    await removeLastTile(closing, () => close.click())
     const remaining = JSON.parse(await readFile(path.join(dir, 'deck.json'), 'utf8'))
     assert.deepEqual(
       remaining.decks.map((deck) => deck.id),
@@ -563,8 +570,7 @@ async function testDeckTransfers() {
       const marker = tile === web ? '.insert-right' : '.insert-below'
       await page.locator(marker).waitFor({ timeout: 5000 })
       if (tile === web) assert.equal(await page.locator('.rail-column[data-insert="right"]').count(), 1)
-      await split.mouse.up()
-      await until(() => split.isClosed(), 'Detached window stayed open')
+      await removeLastTile(split, () => split.mouse.up())
       await until(async () => (await tiles.count()) === 2, 'Missing stacked tile')
       assert.equal(await page.locator('.tile-stack').count(), 1)
       assert.equal(await tiles.last().getAttribute('id'), 'col-' + tile.id)
