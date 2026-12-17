@@ -237,7 +237,11 @@ export class Desktop {
     this.decks.set(deck, surface)
     win.on('focus', () => this.markFront(surface))
     win.on('restore', () => this.markFront(surface))
-    win.on('minimize', () => this.updateDeckList())
+    win.on('minimize', () => {
+      setImmediate(() => {
+        if (!this.quitting && !win.isDestroyed() && win.isMinimized()) win.close()
+      })
+    })
     if (maximized) surface.placement.maximize()
     await this.manage(surface)
   }
@@ -283,7 +287,6 @@ export class Desktop {
     for (const id of ids) void this.navigate(undefined, id, true)
   }
   activateFromDock() {
-    // Keep AppKit's default behavior for already open/minimized deck windows.
     // A visible settings/draft window must not hide an entirely parked group.
     if (!this.decks.size) this.activate()
   }

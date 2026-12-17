@@ -375,6 +375,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
         const center = (element) => {
           const tick = element.getBoundingClientRect()
           return {
+            shadow: getComputedStyle(element).boxShadow,
             x: tick.left + tick.width / 2 - track.left,
             y: tick.top + tick.height / 2 - track.top,
           }
@@ -397,7 +398,8 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
       const { width, height, fraction } = sample
       assert.ok(fraction >= 0 && fraction <= 1)
       assert.ok(Math.abs(sample.seconds - sample.duration * fraction) < 1)
-      const checkPosition = ({ x, y }, position) => {
+      const checkPosition = ({ x, y, shadow }, position) => {
+        assert.equal(shadow, 'none')
         if (!circular) {
           assert.ok(Math.abs(x - position * width) < 0.1)
           assert.ok(Math.abs(y - height / 2) < 0.1)
@@ -666,7 +668,13 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const spare = await deckPage(app, c)
     await minimize(spare)
     assert.deepEqual(new Set((await boot(page)).open), new Set([a.id, b.id]))
-    await minimize(daily)
+    const native = await app.browserWindow(daily)
+    await native.evaluate((win) => {
+      win.showInactive()
+      win.minimize()
+    })
+    await until(() => daily.isClosed(), 'Native minimize left the deck window open')
+    assert.deepEqual((await boot(page)).open, [b.id])
     await clickTray()
     const latest = await deckPage(app, a)
     assert.deepEqual(new Set((await boot(page)).open), new Set([a.id, b.id]))

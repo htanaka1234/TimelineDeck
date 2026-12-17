@@ -763,7 +763,6 @@ aside.narrow .rail-number {
   height: 9px;
   border-radius: 1px;
   background: var(--text);
-  box-shadow: 0 0 0 1px var(--panel);
 }
 .auto-marker {
   width: 1px;
