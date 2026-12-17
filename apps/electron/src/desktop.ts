@@ -171,9 +171,24 @@ export class Desktop {
   async addons(cmd: import('@timelinedeck/core/model').AddonCommand, en: boolean, owner: BrowserWindow) {
     await Promise.all([this.prepareWeb(), ...this.state.profiles.map((p) => this.sessions.prepare(p.id))])
     const items = await this.extensions.run(cmd, en, owner)
-    if (['install', 'remove', 'update', 'toggle', 'default'].includes(cmd.action))
+    if (['install', 'remove', 'update', 'toggle', 'default', 'feedback', 'autoUpdate'].includes(cmd.action))
       this.signal({ type: 'addons', key: '', value: JSON.stringify(items) })
+    if (cmd.action === 'autoUpdate' && cmd.value) this.checkExtensionUpdates(en)
     return items
+  }
+  checkExtensionUpdates(en: boolean) {
+    const getOwner = () => {
+      if (this.quitting) return
+      return [this.panels.get('settings'), this.current(), ...this.decks.values()].find((surface) => {
+        const win = surface?.win
+        return win && !win.isDestroyed() && !win.isMinimized() && (this.test || win.isVisible())
+      })?.win
+    }
+    void this.extensions
+      .checkAutomaticUpdates(en, getOwner, (items) => {
+        this.signal({ type: 'addons', key: '', value: JSON.stringify(items) })
+      })
+      .catch(console.error)
   }
   private prepareWeb() {
     return (this.webSession ??= (async () => {

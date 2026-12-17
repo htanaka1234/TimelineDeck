@@ -14,6 +14,10 @@ import {
 } from '@timelinedeck/core/model'
 
 type Settings = {
+  autoUpdate?: boolean
+  nextCheck?: number
+  deferred?: string
+  asset?: string
   feedback?: string
   storeId?: string
   repo?: string
@@ -84,6 +88,8 @@ export class Extensions {
   private available = new Map<string, string>()
   private file: string
   private changing = false
+  private checking = false
+  private updateErrors = new Map<string, string>()
   constructor(
     private root: string,
     private parent: () => BrowserWindow,
@@ -132,6 +138,7 @@ export class Extensions {
         this.errors.delete(key)
       } catch (e) {
         this.errors.set(key, String(e))
+        return e instanceof Error ? e : Error(String(e))
       }
     }
   }
@@ -187,10 +194,11 @@ export class Extensions {
         store: id ? 'https://chromewebstore.google.com/detail/' + id : undefined,
         options: !!info?.options,
         repo: opt.repo,
-        available: this.available.get(key),
+        autoUpdate: !!opt.autoUpdate,
+        available: this.available.get(key) ?? opt.deferred,
         profiles: opt.profiles,
         defaultOn: opt.defaultOn ?? true,
-        error: this.errors.get(key),
+        error: this.errors.get(key) ?? this.updateErrors.get(key),
       }
     })
   }
@@ -199,14 +207,65 @@ export class Extensions {
     const bytes = await fetchBytes('https://api.github.com/repos/' + repo + '/releases/latest', 2 * 1024 * 1024)
     return JSON.parse(bytes.toString()) as Release
   }
-  private async githubAsset(repo: string, en: boolean) {
+  async checkAutomaticUpdates(
+    en: boolean,
+    getOwner: () => BrowserWindow | undefined,
+    publish: (items: Addon[]) => void,
+  ) {
+    if (this.checking || this.changing) return
+    if (!Object.values(this.config).some((s) => s.autoUpdate && (s.nextCheck ?? 0) <= Date.now())) return
+    this.checking = true
+    try {
+      for (const key of this.folders()) {
+        const owner = getOwner()
+        if (!owner || this.changing) break
+        const state = this.config[key]
+        if (!state?.autoUpdate || (state.nextCheck ?? 0) > Date.now()) continue
+        const source = state.storeId ? { storeId: state.storeId } : state.repo ? { repo: state.repo } : undefined
+        if (!source) continue
+        this.updateErrors.delete(key)
+        state.nextCheck = Date.now() + 24 * 60 * 60 * 1000
+        try {
+          await this.install(source, key, en, getOwner)
+        } catch (error) {
+          if (!state.autoUpdate || state !== this.config[key]) continue
+          state.nextCheck = Date.now() + 60 * 60 * 1000
+          this.updateErrors.set(
+            key,
+            (en ? 'Automatic update failed. ' : '自動更新に失敗しました。') + String(error),
+          )
+        }
+        if (this.config[key] === state && state.autoUpdate) {
+          this.save()
+          publish(this.list())
+        }
+      }
+    } finally {
+      this.checking = false
+    }
+  }
+  private async githubAsset(repo: string, en: boolean, auto?: { key: string; state: Settings }) {
     const release = await this.release(repo)
+    if (auto) {
+      const latest = release.tag_name === auto.state.tag ? '' : release.tag_name
+      this.available.set(auto.key, latest)
+      if (!latest || latest === auto.state.deferred) return
+    }
     const files = release.assets.filter(
       (a) =>
         /\.(zip|crx)$/i.test(a.name) &&
         a.browser_download_url.startsWith('https://github.com/' + repo + '/releases/download/'),
     )
     if (!files.length) throw Error(en ? 'No ZIP or CRX release assets' : 'リリースに ZIP / CRX がありません')
+    if (auto && files.length > 1) {
+      const normalize = (name: string) => name.replace(/\d+(?:\.\d+)+/g, '#')
+      const matches = files.filter((f) => normalize(f.name) === normalize(auto.state.asset ?? ''))
+      if (matches.length !== 1)
+        throw Error(
+          en ? 'Choose the release file with a manual update.' : '手動更新で配布ファイルを選択してください。',
+        )
+      return { file: matches[0], tag: release.tag_name }
+    }
     const cancel = en ? 'Cancel' : 'キャンセル'
     const pick =
       files.length === 1
@@ -224,98 +283,142 @@ export class Extensions {
     source: Source,
     update: string | undefined,
     en: boolean,
-    owner: BrowserWindow,
+    target: BrowserWindow | (() => BrowserWindow | undefined),
     check = false,
   ) {
     const storeId = 'storeId' in source ? source.storeId : undefined
     const key = update || ('repo' in source ? source.repo.replace('/', '-') : source.storeId)
     const dir = path.join(this.root, key)
+    const auto = typeof target === 'function'
+    const state = this.options(key)
+    let locked = false
     if (!update && fs.existsSync(dir)) throw Error(en ? 'Already installed' : '追加済みです')
     const tmp = fs.mkdtempSync(path.join(this.root, '.install-'))
+    const backup = path.join(tmp, 'previous-version')
+    let preserveBackup = false
     try {
       let unpacked = path.join(tmp, 'unpacked')
       let origin: string
       let tag: string | undefined
+      let assetName: string | undefined
       if ('storeId' in source) {
         await unpackStore(source.storeId, unpacked, process.versions.chrome)
         origin = 'Chrome Web Store • ' + source.storeId
       } else {
-        const asset = await this.githubAsset(source.repo, en)
+        const asset = await this.githubAsset(source.repo, en, auto ? { key, state } : undefined)
         if (!asset) return
         tag = asset.tag
+        assetName = asset.file.name
         origin = source.repo + ' • ' + asset.file.name
         unpacked = await extract(await fetchBytes(asset.file.browser_download_url, 48 * 1024 * 1024), unpacked)
       }
       const info = manifest(unpacked)
-      const state = this.options(key)
+      const owner = auto ? target() : target
+      if (auto) {
+        if (this.config[key] !== state || !state.autoUpdate) return
+        if (this.changing || !owner) {
+          delete state.nextCheck
+          return
+        }
+        this.changing = true
+        locked = true
+      }
       const installed = update ? manifest(dir) : undefined
-      if (storeId && installed) {
+      if (installed && (storeId || auto)) {
         const previous = installed.version.split('.').map(Number)
         const next = info.version.split('.').map(Number)
         const delta = [0, 1, 2, 3].map((i) => (next[i] ?? 0) - (previous[i] ?? 0))
-        const newer = (delta.find((v) => v !== 0) ?? 0) > 0
-        this.available.set(key, newer ? info.version : '')
-        if (check || !newer) return
+        const difference = delta.find((v) => v !== 0) ?? 0
+        if (storeId) {
+          this.available.set(key, difference > 0 ? info.version : '')
+          if (check || difference <= 0) return
+        } else if (difference < 0 || tag === state.tag) return
       }
+      const version = tag ?? info.version
+      if (auto && state.deferred === version) return
       const changes = installed ? permissionChanges(installed.manifest, info.manifest, en) : ''
       const keepFeedback = !!state.feedback && !!storeId && state.storeId === storeId && info.canCount && !changes
       const cancel = en ? 'Cancel' : 'キャンセル'
-      if (owner.isDestroyed()) return
-      const decision = await dialog.showMessageBox(owner, {
-        type: 'warning',
-        message: info.name + ' ' + info.version,
-        detail:
-          origin +
-          '\n\n' +
-          (changes || info.permissions) +
-          '\n\n' +
-          (en
-            ? 'Extensions can read pages and access your session where enabled. Only install trusted code.'
-            : '拡張機能は有効にした閲覧先の内容やログイン状態にアクセスできます。配布元と権限を確認してください。') +
-          (state.feedback && !keepFeedback
-            ? en
-              ? '\n\nThis update will reset permission for per-extension block counts.'
-              : '\n\nこの更新で拡張機能別の遮断件数の許可は解除されます。'
-            : ''),
-        checkboxLabel:
-          storeId && !update
-            ? en
-              ? 'Enable in all Web browsing tiles'
-              : 'すべてのWebブラウジングタイルで有効にする'
-            : undefined,
-        buttons: [cancel, update ? (en ? 'Update' : '更新') : en ? 'Install' : 'インストール'],
-        cancelId: 0,
-        defaultId: 0,
-      })
-      if (decision.response !== 1) return
+      if (!owner || owner.isDestroyed()) return
+      let enableWeb = false
+      if (!auto || changes) {
+        const decision = await dialog.showMessageBox(owner, {
+          type: 'warning',
+          message: info.name + ' ' + info.version,
+          detail:
+            origin +
+            '\n\n' +
+            (changes || info.permissions) +
+            '\n\n' +
+            (en
+              ? 'Extensions can read pages and access your session where enabled. Only install trusted code.'
+              : '拡張機能は有効にした閲覧先の内容やログイン状態にアクセスできます。配布元と権限を確認してください。') +
+            (state.feedback && !keepFeedback
+              ? en
+                ? '\n\nThis update will reset permission for per-extension block counts.'
+                : '\n\nこの更新で拡張機能別の遮断件数の許可は解除されます。'
+              : ''),
+          checkboxLabel:
+            storeId && !update
+              ? en
+                ? 'Enable in all Web browsing tiles'
+                : 'すべてのWebブラウジングタイルで有効にする'
+              : undefined,
+          buttons: [cancel, update ? (en ? 'Update' : '更新') : en ? 'Install' : 'インストール'],
+          cancelId: 0,
+          defaultId: 0,
+        })
+        if (decision.response !== 1) {
+          if (update && state.autoUpdate && changes) state.deferred = version
+          return
+        }
+        enableWeb = decision.checkboxChecked
+      }
       const replacement = keepFeedback ? await this.createFeedbackCopy(unpacked) : undefined
-      const backup = path.join(tmp, 'previous-version')
+      const previous = state.feedback
       try {
         if (update) {
           this.unload(key)
           fs.renameSync(dir, backup)
+          preserveBackup = true
         }
         fs.renameSync(unpacked, dir)
+        state.feedback = replacement
+        if (update) {
+          for (const profile of this.sessions.keys()) {
+            const failure = await this.apply(key, profile)
+            if (failure) throw failure
+          }
+        }
       } catch (e) {
+        state.feedback = previous
+        if (preserveBackup) {
+          this.unload(key)
+          if (fs.existsSync(dir)) fs.renameSync(dir, unpacked)
+          fs.renameSync(backup, dir)
+          preserveBackup = false
+        }
         await this.removeCopy(replacement)
-        if (fs.existsSync(backup)) fs.renameSync(backup, dir)
         if (update) for (const profile of this.sessions.keys()) await this.apply(key, profile)
         throw e
       }
-      const previous = state.feedback
-      state.feedback = replacement
       if (storeId && !update) {
         state.defaultOn = false
-        state.profiles = { [webExtensionProfile]: decision.checkboxChecked }
+        state.profiles = { [webExtensionProfile]: enableWeb }
       }
       Object.assign(state, source)
       state.tag = tag
+      state.asset = assetName
+      delete state.deferred
+      this.updateErrors.delete(key)
       this.available.delete(key)
       this.save()
+      preserveBackup = false
       await this.removeCopy(previous)
-      for (const profile of this.sessions.keys()) await this.apply(key, profile)
+      if (!update) for (const profile of this.sessions.keys()) await this.apply(key, profile)
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true })
+      if (locked) this.changing = false
+      if (!preserveBackup) fs.rmSync(tmp, { recursive: true, force: true })
     }
   }
   private async removeCopy(copy?: string) {
@@ -410,6 +513,11 @@ export class Extensions {
           if (this.sessions.has(webExtensionProfile)) await this.apply(key, webExtensionProfile, true)
           await this.removeCopy(previous)
           return this.list()
+        } else if (action === 'autoUpdate' && (state.repo || state.storeId)) {
+          state.autoUpdate = !!value
+          delete state.nextCheck
+          delete state.deferred
+          this.updateErrors.delete(key)
         } else if (action === 'toggle') {
           state.profiles[profile] = !!value
           if (this.sessions.has(profile)) await this.apply(key, profile)

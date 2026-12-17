@@ -546,6 +546,7 @@ export function chromeStoreId(value: string) {
 }
 
 export type Addon = {
+  autoUpdate?: boolean
   feedback?: boolean
   webAction?: { id: string; icon?: string; popup: boolean }
   key: string
@@ -565,7 +566,17 @@ export type Addon = {
 export const webExtensionProfile = 'web'
 export type AddonCommand = {
   action:
-    'list' | 'install' | 'remove' | 'toggle' | 'default' | 'check' | 'update' | 'options' | 'folder' | 'feedback'
+    | 'list'
+    | 'install'
+    | 'remove'
+    | 'toggle'
+    | 'default'
+    | 'check'
+    | 'update'
+    | 'options'
+    | 'folder'
+    | 'feedback'
+    | 'autoUpdate'
   key?: string
   profile?: string
   value?: boolean

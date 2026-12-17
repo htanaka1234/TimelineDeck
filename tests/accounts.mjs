@@ -1,6 +1,8 @@
 import { executablePath } from './executable.mjs'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import { buffer } from 'node:stream/consumers'
+import { yazl } from 'playwright-core/lib/utilsBundle'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
@@ -173,4 +175,75 @@ await run(async ({ app, page, change, addon, sessions }) => {
   const isolated = ['undefined', 'undefined', 'undefined']
   assert.deepEqual(access, [isolated, isolated])
 })
-console.log('Extension defaults, per-account overrides and isolated account removal survived restart')
+const settings = path.join(dir, 'extensions', 'settings.json')
+const config = JSON.parse(await readFile(settings, 'utf8'))
+Object.assign(config.fixture, { repo: 'example/fixture', tag: 'v1', asset: 'chrome-1.0.zip' })
+await writeFile(settings, JSON.stringify(config))
+await run(async ({ app, page, addon, sessions }) => {
+  const manifest = JSON.parse(await readFile(path.join(extension, 'manifest.json'), 'utf8'))
+  async function release(version, permissions, broken = false) {
+    const zip = new yazl.ZipFile()
+    zip.addBuffer(Buffer.from(JSON.stringify({ ...manifest, version, permissions })), 'manifest.json')
+    if (!broken) zip.addBuffer(Buffer.from(''), 'fixture.js')
+    zip.end()
+    const bytes = (await buffer(zip.outputStream)).toString('base64')
+    await app.evaluate(
+      ({ dialog }, { version, bytes }) => {
+        globalThis.prompts = []
+        dialog.showMessageBox = async (_, opts) => {
+          globalThis.prompts.push(opts.detail)
+          return { response: 0 }
+        }
+        const url = 'https://github.com/example/fixture/releases/download/v' + version + '/'
+        globalThis.fetch = async (target) => {
+          if (target === 'https://api.github.com/repos/example/fixture/releases/latest')
+            return Response.json({
+              tag_name: 'v' + version,
+              assets: ['firefox', 'chrome'].map((browser) => {
+                const name = browser + '-' + version + '.zip'
+                return { name, browser_download_url: url + name }
+              }),
+            })
+          if (target === url + 'chrome-' + version + '.zip') return new Response(Buffer.from(bytes, 'base64'))
+          throw Error('Unexpected request ' + target)
+        }
+      },
+      { version, bytes },
+    )
+  }
+  assert.equal((await addon('list')).autoUpdate, false)
+  await release('2.0', [])
+  await addon('autoUpdate', undefined, true)
+  await until(
+    async () => (await addon('list')).version === '2.0' && (await sessions())[2].loaded,
+    'Silent update did not run',
+  )
+  assert.deepEqual(await app.evaluate(() => globalThis.prompts), [])
+  assert.deepEqual(
+    (await sessions()).map((s) => s.loaded),
+    [false, false, true],
+  )
+  await addon('autoUpdate', undefined, false)
+  await release('2.1', [], true)
+  await addon('autoUpdate', undefined, true)
+  await until(
+    () =>
+      page.evaluate(async () => (await window.deck.extensions({ action: 'list' }))[0].error?.includes('自動更新')),
+    'Broken update did not report failure',
+  )
+  assert.equal((await sessions())[2].loaded, true)
+  assert.equal((await addon('autoUpdate', undefined, false)).version, '2.0')
+  await release('3.0', ['storage'])
+  await addon('autoUpdate', undefined, true)
+  await until(async () => await app.evaluate(() => globalThis.prompts.length === 1), 'Missing permission prompt')
+  assert.match(await app.evaluate(() => globalThis.prompts[0]), /storage/)
+  assert.equal((await addon('list')).version, '2.0')
+  assert.equal((await addon('list')).available, 'v3.0')
+})
+await run(async ({ addon }) => {
+  const saved = await addon('list')
+  assert.equal(saved.autoUpdate, true)
+  assert.equal(saved.available, 'v3.0')
+  assert.equal(saved.version, '2.0')
+})
+console.log('Extension defaults, account isolation, automatic updates and permission prompts passed')

@@ -142,6 +142,22 @@ function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: () =>
             </div>
           ))}
           <WebAddonControls item={i} busy={busy} run={run} settings />
+          {(i.repo || i.storeId) && (
+            <>
+              <Switch
+                label={t('自動更新', 'Automatic updates')}
+                checked={!!i.autoUpdate}
+                disabled={busy}
+                change={(value) => run({ action: 'autoUpdate', key: i.key, value })}
+              />
+              <p className="hint">
+                {t(
+                  '1日ごとに更新を確認し、要求権限が変わる場合のみ確認画面を表示します。',
+                  'Check daily and ask before updating only when requested permissions change.',
+                )}
+              </p>
+            </>
+          )}
           <Switch
             label={t('新しいアカウントで有効', 'Enable for new accounts')}
             checked={i.defaultOn}

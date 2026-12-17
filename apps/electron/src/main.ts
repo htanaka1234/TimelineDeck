@@ -435,6 +435,9 @@ async function launch() {
   })
   updates()
   await manager.start()
+  manager.checkExtensionUpdates(english())
+  const extensionTimer = setInterval(() => manager.checkExtensionUpdates(english()), 10 * 60 * 1000)
+  app.once('before-quit', () => clearInterval(extensionTimer))
 }
 if (!app.requestSingleInstanceLock()) {
   if (installer && !test)
