@@ -44,6 +44,12 @@ try {
   await writeFile(
     path.join(extension, 'popup.js'),
     `chrome.tabs.query({active:true,currentWindow:true}, tabs => {
+       const tabId = tabs[0].id
+       chrome.action.setBadgeText({tabId, text:'42'})
+       chrome.action.setBadgeBackgroundColor({tabId, color:[12,34,56,255]})
+       const imageData = new ImageData(16,16)
+       imageData.data.fill(255)
+       chrome.action.setIcon({tabId, imageData})
        document.querySelector('output').textContent = tabs[0]?.url || 'No active tab'
      })`,
   )
@@ -51,6 +57,7 @@ try {
     path.join(extension, 'worker.js'),
     `const api = self.browser || self.chrome
      api.commands.onCommand.addListener(() => {})
+     api.action.setBadgeText({text:'OK'})
      api.runtime.onMessage.addListener((message, sender, reply) => reply('Web test options'))`,
   )
   await writeFile(path.join(extension, 'options.html'), '<h1></h1><script src="options.js"></script>')
@@ -199,6 +206,8 @@ try {
         .locator('img')
         .evaluate((img) => img.naturalWidth > 0),
     )
+    const originalIcon = await icons.first().locator('img').getAttribute('src')
+    await until(async () => (await icons.allTextContents()).join() === 'OK,OK', 'Worker badge missing')
     for (const [index, path] of [
       [0, '/preferred'],
       [1, '/popup'],
@@ -209,6 +218,22 @@ try {
       const popup = popupWindow()
       await popup.locator('output:not(:empty)').waitFor()
       assert.equal(await popup.locator('output').innerText(), base + path)
+      const button = icons.nth(index)
+      await until(async () => (await button.textContent()) === '42', 'Popup badge missing')
+      assert.equal(
+        await button.locator('.web-badge').evaluate((b) => getComputedStyle(b).backgroundColor),
+        'rgb(12, 34, 56)',
+      )
+      await until(
+        async () => (await button.locator('img').getAttribute('src')) !== originalIcon,
+        'Icon did not change',
+      )
+      assert.equal(await icons.nth(1 - index).textContent(), 'OK')
+      await popup.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+        await chrome.action.setBadgeText({ tabId: tab.id, text: null })
+      })
+      await until(async () => (await button.textContent()) === 'OK', 'Badge did not revert')
       await app.evaluate(({ webContents }) =>
         webContents
           .getAllWebContents()

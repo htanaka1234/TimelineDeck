@@ -4,8 +4,10 @@ import { webUrl, type Mount, type PostMenuTarget, type Signal, type WebNavigatio
 import type { ViewLayout } from '@timelinedeck/core/layout'
 import type { LinkDestination } from '@timelinedeck/core/workspace'
 import { clipView } from './view-bounds'
+import { installToolbar, trackToolbar } from './toolbar'
 
 type WebTile = {
+  actions?: ReturnType<typeof trackToolbar>
   view: WebContentsView
   host: View
   requested: string
@@ -15,6 +17,7 @@ type WebTile = {
 
 export function browsingSession() {
   const isolated = session.fromPartition('persist:web-tiles')
+  installToolbar(isolated)
   isolated.setPermissionCheckHandler(() => false)
   isolated.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
   isolated.on('will-download', (event) => event.preventDefault())
@@ -44,6 +47,7 @@ export class WebTiles {
       back: history.canGoBack(),
       forward: history.canGoForward(),
       failed: !!tile.failedUrl,
+      actions: tile.actions?.(),
     }
     this.signal(key, 'web-navigation', JSON.stringify(state))
   }
@@ -68,6 +72,7 @@ export class WebTiles {
     const tile: WebTile = { view, host, requested: '', blockNewWindows: true }
     this.tiles.set(key, tile)
     const wc = view.webContents
+    tile.actions = trackToolbar(wc, () => this.report(key, tile))
     let shift = false
     wc.ipc.on('web-shift', (_, down) => {
       shift = down === true

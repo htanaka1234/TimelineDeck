@@ -1,0 +1,172 @@
+import { ipcMain, nativeImage, type Session, type WebContents } from 'electron'
+import path from 'node:path'
+import type { ToolbarState } from '@timelinedeck/core/model'
+import { webAction } from './extension-popup'
+
+type States = Map<string, ToolbarState>
+const defaults: States = new Map()
+const tabs = new Map<number, { states: States; refresh(): void }>()
+const counting = new Set<string>()
+
+function bytes(value: unknown, size: number): value is number[] {
+  return (
+    Array.isArray(value) && value.length === size && value.every((n) => Number.isInteger(n) && n >= 0 && n <= 255)
+  )
+}
+
+function counterFor(session: Session) {
+  if (counting.size !== 1) return
+  const [id] = counting
+  const blockers = session.extensions
+    .getAllExtensions()
+    .filter((ext) =>
+      ext.manifest.permissions?.some(
+        (p: string) =>
+          p === 'declarativeNetRequest' ||
+          p === 'declarativeNetRequestWithHostAccess' ||
+          p === 'webRequestBlocking',
+      ),
+    )
+  if (blockers.length === 1 && blockers[0].id === id) return id
+}
+
+export function installToolbar(session: Session) {
+  for (const type of ['frame', 'service-worker'] as const)
+    session.registerPreloadScript({
+      type,
+      matches: ['chrome-extension://*/*'],
+      filePath: path.join(__dirname, 'action-preload.cjs'),
+    })
+
+  session.extensions.on('extension-loaded', () => {
+    for (const tab of tabs.values()) tab.refresh()
+  })
+  session.extensions.on('extension-unloaded', (_, ext) => {
+    counting.delete(ext.id)
+    defaults.delete(ext.id)
+    for (const tab of tabs.values()) {
+      tab.states.delete(ext.id)
+      tab.refresh()
+    }
+  })
+  function receive(
+    event: Electron.IpcMainEvent | Electron.IpcMainServiceWorkerEvent,
+    tabId: number | undefined,
+    field: string,
+    value: unknown,
+  ) {
+    const worker = event.type === 'service-worker'
+    if ((worker ? event.session : event.sender.session) !== session) return
+    const source = worker ? event.serviceWorker?.scriptURL : event.senderFrame?.url
+    if (!source?.startsWith('chrome-extension://')) return
+    const id = new URL(source).hostname
+    const ext = session.extensions.getExtension(id)
+    const tab = tabId === undefined ? undefined : tabs.get(tabId)
+    if (!ext || (tabId !== undefined && !tab)) return
+    const states = tab?.states ?? defaults
+    const state = states.get(id) ?? {}
+    if (field === 'text' && (typeof value === 'string' || value === null)) {
+      if (value === null) delete state.text
+      else state.text = value.slice(0, 64)
+    } else if ((field === 'color' || field === 'background') && bytes(value, 4)) {
+      state[field] = `rgba(${value[0]},${value[1]},${value[2]},${value[3] / 255})`
+    } else if (field === 'path' && value) {
+      const icon = webAction(ext, value).icon
+      if (!icon) return
+      state.icon = icon
+    } else if (field === 'pixels' && bytes(value, 4096)) {
+      const pixels = Buffer.from(value)
+      // Native bitmaps use premultiplied BGRA.
+      for (let i = 0; i < pixels.length; i += 4) {
+        const alpha = value[i + 3] / 255
+        pixels[i] = Math.round(value[i + 2] * alpha)
+        pixels[i + 1] = Math.round(value[i + 1] * alpha)
+        pixels[i + 2] = Math.round(value[i] * alpha)
+      }
+      state.icon = nativeImage.createFromBitmap(pixels, { width: 32, height: 32 }).toDataURL()
+    } else if (
+      field === 'count' &&
+      typeof value === 'boolean' &&
+      !tab &&
+      ext.manifest.permissions?.some(
+        (p: string) => p === 'declarativeNetRequest' || p === 'declarativeNetRequestWithHostAccess',
+      )
+    ) {
+      if (value) counting.add(id)
+      else counting.delete(id)
+    } else return
+    states.set(id, state)
+    if (tab) tab.refresh()
+    else for (const item of tabs.values()) item.refresh()
+  }
+  ipcMain.on('toolbar-update', receive)
+  session.serviceWorkers.on('running-status-changed', ({ versionId, runningStatus }) => {
+    if (runningStatus !== 'starting' && runningStatus !== 'running') return
+    const worker = session.serviceWorkers.getWorkerFromVersionID(versionId)
+    if (
+      worker?.scope.startsWith('chrome-extension://') &&
+      !worker.ipc.listeners('toolbar-update').includes(receive)
+    )
+      worker.ipc.on('toolbar-update', receive)
+  })
+}
+
+export function trackToolbar(wc: WebContents, report: () => void) {
+  const states: States = new Map()
+  let counter: string | undefined
+  let count = 0
+  let attached = false
+  let pending: ReturnType<typeof setTimeout> | undefined
+  function schedule() {
+    pending ??= setTimeout(() => {
+      pending = undefined
+      report()
+    }, 32)
+  }
+  const id = wc.id
+  // Electron reports an empty action badge for DNR. Only attribute client blocks
+  // when there is a single candidate. Never forward request URLs to extensions.
+  function refresh() {
+    const next = counterFor(wc.session)
+    if (next !== counter) {
+      count = 0
+      counter = next
+      if (next && !wc.debugger.isAttached()) {
+        try {
+          wc.debugger.attach()
+          attached = true
+          void wc.debugger.sendCommand('Log.enable').catch(() => {})
+        } catch {}
+      } else if (!next && attached) wc.debugger.detach()
+    }
+    schedule()
+  }
+  wc.debugger.on('detach', () => {
+    attached = false
+  })
+  wc.debugger.on('message', (_, method, params) => {
+    if (!counter || !attached || method !== 'Log.entryAdded') return
+    const entry = params.entry
+    if (entry.source === 'network' && entry.text.endsWith('net::ERR_BLOCKED_BY_CLIENT')) {
+      count++
+      schedule()
+    }
+  })
+  wc.on('did-navigate', () => {
+    states.clear()
+    count = 0
+  })
+  tabs.set(id, { states, refresh })
+  wc.once('destroyed', () => {
+    clearTimeout(pending)
+    tabs.delete(id)
+  })
+  refresh()
+  return () => {
+    const actions = Object.fromEntries(defaults)
+    for (const [key, state] of states) actions[key] = { ...actions[key], ...state }
+    if (counter && count && states.get(counter)?.text === undefined)
+      actions[counter] = { ...actions[counter], text: String(count) }
+    return actions
+  }
+}

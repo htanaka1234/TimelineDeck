@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { ArrowLeft, ArrowRight, ExternalLink, Puzzle } from 'lucide-react'
 import { chromeStoreId, webExtensionProfile, type Addon, type WebNavigation } from '@timelinedeck/core/model'
 import { IconButton } from './controls'
@@ -97,28 +97,37 @@ export function WebTile({
         />
         {actions.length > 0 && (
           <div className="web-actions">
-            {actions.map(({ key, name, webAction, options }) => (
-              <button
-                key={key}
-                type="button"
-                className="icon"
-                title={name}
-                aria-label={name}
-                aria-haspopup={webAction?.popup ? 'dialog' : undefined}
-                disabled={!webAction?.popup && !options}
-                onClick={(event) => {
-                  const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-                  if (webAction?.popup) void window.deck.extensionPopup(id, key, { x, y, width, height })
-                  else void window.deck.extensions({ action: 'options', key, profile: webExtensionProfile })
-                }}
-              >
-                {webAction?.icon ? (
-                  <img width={16} height={16} src={webAction.icon} alt="" />
-                ) : (
-                  <Puzzle size={16} />
-                )}
-              </button>
-            ))}
+            {actions.map(({ key, name, webAction, options }) => {
+              const state = webAction && navigation?.actions?.[webAction.id]
+              const icon = state?.icon ?? webAction?.icon
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className="icon"
+                  title={state?.text ? name + ' · ' + state.text : name}
+                  aria-label={name}
+                  aria-description={state?.text || undefined}
+                  aria-haspopup={webAction?.popup ? 'dialog' : undefined}
+                  disabled={!webAction?.popup && !options}
+                  onClick={(event) => {
+                    const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
+                    if (webAction?.popup) void window.deck.extensionPopup(id, key, { x, y, width, height })
+                    else void window.deck.extensions({ action: 'options', key, profile: webExtensionProfile })
+                  }}
+                >
+                  {icon ? <img width={16} height={16} src={icon} alt="" /> : <Puzzle size={16} />}
+                  {state?.text && (
+                    <span
+                      className="web-badge"
+                      style={{ '--badge': state.background, color: state.color } as CSSProperties}
+                    >
+                      {Array.from(state.text).slice(0, 4).join('')}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
           </div>
         )}
         <IconButton

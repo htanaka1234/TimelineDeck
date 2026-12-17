@@ -2238,6 +2238,25 @@ footer > span {
   height: 28px;
   font-size: 12px;
 }
+.web-actions .icon {
+  position: relative;
+}
+.web-badge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  min-width: 12px;
+  max-width: 100%;
+  padding: 0 2px;
+  overflow: hidden;
+  border-radius: 3px;
+  --badge: #3165bc;
+  background: var(--badge);
+  color: white;
+  color: contrast-color(var(--badge));
+  font: bold 10px/12px system-ui;
+  pointer-events: none;
+}
 .web-actions {
   display: flex;
   max-width: 38%;

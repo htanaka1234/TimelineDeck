@@ -488,7 +488,14 @@ export type Layout = {
   en: boolean
 }
 export type Signal = { key: string; type: string; value?: string; profile?: string }
-export type WebNavigation = { url: string; back: boolean; forward: boolean; failed: boolean }
+export type ToolbarState = { icon?: string; text?: string; background?: string; color?: string }
+export type WebNavigation = {
+  url: string
+  back: boolean
+  forward: boolean
+  failed: boolean
+  actions?: Record<string, ToolbarState>
+}
 export type Status = 'off' | 'running' | 'scroll' | 'edit' | 'away' | 'busy' | 'hover'
 export type StoragePaths = { profile: string; session: string }
 export type RestorePreview = {
@@ -539,7 +546,7 @@ export function chromeStoreId(value: string) {
 }
 
 export type Addon = {
-  webAction?: { icon?: string; popup: boolean }
+  webAction?: { id: string; icon?: string; popup: boolean }
   key: string
   name: string
   version: string

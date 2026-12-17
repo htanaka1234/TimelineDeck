@@ -3,10 +3,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { webUrl, type Box } from '@timelinedeck/core/model'
 
-export function webAction(extension: Extension) {
+export function webAction(extension: Extension, override?: unknown) {
   const m = extension.manifest
   const action = m.action ?? m.browser_action ?? m.page_action
-  const icons = action?.default_icon ?? m.icons
+  const icons = override ?? action?.default_icon ?? m.icons
   const popup = !!action?.default_popup
   if (!icons) return { popup }
   let icon = icons

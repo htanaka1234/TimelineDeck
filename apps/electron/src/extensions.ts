@@ -116,7 +116,7 @@ export class Extensions {
       try {
         const ext = await session.extensions.loadExtension(path.join(this.root, key))
         installed.set(key, ext.id)
-        if (profile === webExtensionProfile) this.actions.set(key, webAction(ext))
+        if (profile === webExtensionProfile) this.actions.set(key, { id: ext.id, ...webAction(ext) })
         this.errors.delete(key)
       } catch (e) {
         this.errors.set(key, String(e))
