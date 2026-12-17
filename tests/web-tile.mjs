@@ -245,6 +245,13 @@ try {
       'Shift did not open externally',
     )
     assert.equal(await next.inputValue(), base + '/manual')
+    // The default browser keeps links even though the first tile is this deck's link tile.
+    await page.evaluate((url) => window.deck.link(url), base + '/default-link')
+    await until(
+      () => app.evaluate((_, url) => globalThis.opened === url, base + '/default-link'),
+      'The default browser did not keep an unchosen link',
+    )
+    assert.equal(await tile.first().getByLabel('アドレス').inputValue(), base + '/from-menu')
     await prefer('web')
     await popup(false)
     await until(
@@ -252,6 +259,38 @@ try {
       'New window did not stay in its source tile',
     )
     assert.equal(await tile.first().getByLabel('アドレス').inputValue(), base + '/from-menu')
+    // The first tile became this deck's link tile when it was opened for a link.
+    const level = (i) => tile.nth(i).locator('.link-priority').getAttribute('data-level')
+    const levels = async (expected, message) =>
+      until(async () => (await level(0)) + ',' + (await level(1)) === expected, message)
+    await levels('deck,normal', 'The tile opened for a link is not the deck link tile')
+    await tile.nth(1).locator('.link-priority').click()
+    await levels('normal,deck', 'Switching another tile did not move the deck link tile')
+    await page.evaluate((url) => window.deck.link(url), base + '/to-second')
+    await until(
+      async () => (await next.inputValue()) === base + '/to-second',
+      'Link did not open in the link tile',
+    )
+    assert.equal(await tile.first().getByLabel('アドレス').inputValue(), base + '/from-menu')
+    await tile.first().locator('.link-priority').click()
+    await levels('deck,normal', 'The last switched tile did not keep the deck level')
+    await tile.first().locator('.link-priority').click()
+    await levels('all,normal', 'The tile did not take links from every deck')
+    await tile.first().locator('.link-priority').click()
+    await levels('normal,normal', 'The switch did not return to normal')
+    await tile.first().locator('.link-priority').click()
+    await levels('deck,normal', 'The switch did not cycle back to the deck level')
+    await next.fill(base + '/popup')
+    await next.press('Enter')
+    await until(
+      () =>
+        app.evaluate(
+          ({ webContents }, url) =>
+            webContents.getAllWebContents().some((w) => w.getURL() === url && !w.isLoading()),
+          base + '/popup',
+        ),
+      'Address did not return to the popup page',
+    )
     await tile.last().locator('.col-head').hover()
     await tile.last().getByRole('button', { name: 'タイル設定' }).click()
     const edit = await panelWindow(app, 'edit')

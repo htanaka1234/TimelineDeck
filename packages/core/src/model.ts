@@ -85,8 +85,12 @@ export function filtersPosts(display: Display, hideAds: boolean) {
 }
 // Column is retained as an alias for the existing storage and X view APIs.
 export type Column = Tile
+// Which links a browsing tile takes when no other destination is chosen:
+// none (normal), those opened in its deck, or those opened in any deck.
+export type LinkPriority = 'normal' | 'deck' | 'all'
 export interface Tile extends Display {
   blockNewWindows?: boolean
+  linkPriority?: Exclude<LinkPriority, 'normal'>
   stack?: string
   height?: TileHeight
   id: string
@@ -417,8 +421,10 @@ export function validState(s: State) {
                 ? c.profile === '' &&
                   !c.self &&
                   (c.url === '' || !!webUrl(c.url)) &&
-                  (c.blockNewWindows === undefined || typeof c.blockNewWindows === 'boolean')
-                : Object.hasOwn(destinations, c.kind) &&
+                  (c.blockNewWindows === undefined || typeof c.blockNewWindows === 'boolean') &&
+                  (c.linkPriority === undefined || c.linkPriority === 'deck' || c.linkPriority === 'all')
+                : c.linkPriority === undefined &&
+                  Object.hasOwn(destinations, c.kind) &&
                   (s.profiles.length ? has(c.profile) : c.profile === demo.id) &&
                   !!xUrl(c.url)),
           ),
