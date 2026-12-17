@@ -1366,8 +1366,12 @@ kbd {
   height: 30px;
   width: 30px;
 }
-.col-head .head-actions .icon {
+.col-head .head-actions .icon,
+.col-head .tile-close {
   width: 26px;
+}
+.tile-close svg {
+  pointer-events: none;
 }
 .col-head:has(.height-lock),
 .timed .col-head,

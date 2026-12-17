@@ -172,6 +172,7 @@ Tiles in a column share its width. Under **Tile settings**, the default **%** un
 | Add a URL | Drop a browser address or a Windows `.url` shortcut. Legacy twitter.com links also work. |
 | Search | Enter keywords or an X URL in the toolbar and select **Search** or press **Enter**. Results appear on the right. Another search replaces them. Close with **×** or **Esc**. |
 | Advanced and saved searches | Use the sliders to the left of **Search** to switch accounts, choose an order or save queries. |
+| Close a tile | Click **×** at the right end of the tile’s title bar to remove the tile from the deck without confirmation. On title bars that hide automatically, **×** stays dimmed and disabled for about half a second each time the bar appears. Wait for it to return to its normal color before clicking. |
 | Edit a tile | The sliders at the right of the tile title open settings for its name, account, base URL, column width, height, X sidebar, composer, page header, reposts, refresh interval, images, word rules, regions and languages. |
 | Resize | Drag just to the right of a boundary. The column on the left takes a fixed width of 300–1600 px. Release to save or press **Esc** to cancel. Other fixed widths stay unchanged. Automatic columns share the remaining space. To reset, choose **Tile settings → Column width (px) → Auto** and apply. |
 | Duplicate | **Duplicate tile** in tile settings creates a copy in a new column on the far right using the values in the editor. The two tiles can then be edited independently. |

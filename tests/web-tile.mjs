@@ -182,11 +182,7 @@ try {
       )
       assert.equal(await next.inputValue(), base + '/manual')
       assert.equal(await app.evaluate(() => globalThis.opened), undefined)
-      await page.evaluate(async () => {
-        const { state } = await window.deck.boot()
-        const id = state.decks[0].columns[2].id
-        await window.deck.change(state.active, { type: 'remove-column', id })
-      })
+      await tile.nth(2).getByRole('button', { name: 'タイルを閉じる', exact: true }).click()
       await until(async () => (await tile.count()) === 2, 'Extra tile not removed')
     }
     await popup(true)

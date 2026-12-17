@@ -372,7 +372,15 @@ function App({ boot }: { boot: Boot }) {
   const hideTimer = useRef(0)
   const overToolbar = useRef(false)
   const [selected, select] = useState<Record<string, string>>({})
-  const [titlesVisible, setTitlesVisible] = useState(false)
+  const [titleState, setTitleState] = useState<'hidden' | 'waiting' | 'ready'>('hidden')
+  const titlesVisible = titleState !== 'hidden'
+  useEffect(() => {
+    if (titleState !== 'waiting') return
+    const timer = window.setTimeout(() => {
+      setTitleState((current) => (current === 'waiting' ? 'ready' : current))
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [titleState])
   const waiting = useRef<{ key: string; x: number; timer: number } | null>(null)
   function cancelReveal(key?: string) {
     if (!waiting.current || (key !== undefined && key !== waiting.current.key)) return
@@ -465,7 +473,7 @@ function App({ boot }: { boot: Boot }) {
     cancelReveal()
     const timer = window.setTimeout(() => {
       waiting.current = null
-      setTitlesVisible(true)
+      setTitleState('waiting')
     }, 500)
     waiting.current = { key, x, timer }
   }
@@ -518,7 +526,7 @@ function App({ boot }: { boot: Boot }) {
   useEffect(() => {
     function dismiss() {
       cancelReveal()
-      setTitlesVisible(false)
+      setTitleState('hidden')
     }
     dismiss()
     function cancelInteraction() {
@@ -805,7 +813,7 @@ function App({ boot }: { boot: Boot }) {
         if (dragged.current) {
           const slot = slotAt(e.clientX, e.clientY)
           if (slot) void change({ type: 'place-tile', id: key, drop: { target: slot.target, side: slot.side } })
-          setTitlesVisible(false)
+          setTitleState('hidden')
           if (fromRail && !pointerOver(e, '.drawer-zone')) setPreview(false)
         }
         stopDrag()
@@ -836,7 +844,7 @@ function App({ boot }: { boot: Boot }) {
     if (where !== 'bottom') scrollX.current?.leave()
     if (where === 'body' || where === 'bottom') {
       cancelReveal()
-      setTitlesVisible(false)
+      setTitleState('hidden')
       if (where === 'bottom') scrollX.current?.show()
     } else if (where === 'title' && !titlesVisible) {
       waitForColumnTitle(key, Number(position))
@@ -1705,7 +1713,7 @@ function App({ boot }: { boot: Boot }) {
           if (y < 30 && !nearJump) edge(c.id, 'title:' + e.clientX)
           else {
             cancelReveal(c.id)
-            if (titlesVisible && !(e.target as Element).closest('.col-head')) setTitlesVisible(false)
+            if (titlesVisible && !(e.target as Element).closest('.col-head')) setTitleState('hidden')
           }
         }}
         onPointerLeave={() => cancelReveal(c.id)}
@@ -1738,6 +1746,16 @@ function App({ boot }: { boot: Boot }) {
         {progress}
         <header
           className={grab?.key === c.id ? 'col-head grabbed' : 'col-head'}
+          onFocus={(e) => {
+            if (!titlesVisible && e.target.matches(':focus-visible')) {
+              cancelReveal()
+              setTitleState('waiting')
+            }
+          }}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget) && !surface.current?.querySelector('.col-head:hover'))
+              setTitleState('hidden')
+          }}
           onClickCapture={(e) => {
             // After a mouse click, a later shortcut (e.g. F9) can turn retained
             // focus into :focus-visible and pin the entire row over the timeline.
@@ -1774,6 +1792,20 @@ function App({ boot }: { boot: Boot }) {
           </button>
           {autoStatus}
           {buttons}
+          <IconButton
+            key={web ? 'web' : titleState}
+            className="tile-close"
+            icon={X}
+            size={16}
+            label={t('タイルを閉じる', 'Close tile')}
+            disabled={!web && titleState !== 'ready'}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (!web) setTitleState('hidden')
+              void change({ type: 'remove-column', id: c.id })
+            }}
+          />
         </header>
         {web ? (
           <WebTile
@@ -2343,7 +2375,7 @@ function App({ boot }: { boot: Boot }) {
           data-wide-posts={prefs.widePostText || undefined}
           className={drag ? 'surface reordering' : titlesVisible ? 'surface show-head' : 'surface'}
           onPointerLeave={(e) => {
-            if (titlesVisible && !drag && !pointerOver(e, '.col-head')) setTitlesVisible(false)
+            if (titlesVisible && !drag && !pointerOver(e, '.col-head')) setTitleState('hidden')
           }}
           onWheel={(e) => {
             if (expanded) return
