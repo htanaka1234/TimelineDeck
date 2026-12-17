@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { MacWindow } from './mac-window.ts'
 
 export const isWindows = process.platform === 'win32'
+export const isMac = process.platform === 'darwin'
 export type Koffi = typeof import('koffi')
 export type NativeLibraries = ReturnType<typeof nativeLibraries>
 

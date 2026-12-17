@@ -1,20 +1,20 @@
 import { BaseWindow, type BrowserWindow, screen, View } from 'electron'
-import { isWindows } from '@timelinedeck/platform/native'
+import { isMac, isWindows } from '@timelinedeck/platform/native'
 import {
   captionInput,
   enterSizeMove,
   exitSizeMove,
-  fillsArea,
-  normalBounds,
   windowHelpers,
   windowMetrics,
 } from '@timelinedeck/platform/window'
 import { nativeResources } from './environment'
 import { workAreaFit } from '@timelinedeck/platform/mac-window'
 import {
+  fillsArea,
   fitWindow,
   minimumDeckHeight,
   moveBetweenDisplays,
+  normalBounds,
   windowPlacement,
   type Position,
   type DisplayArea,
@@ -114,15 +114,12 @@ function restoreBounds(bounds: Electron.Rectangle, minimum: number) {
 const moving = new WeakSet<BrowserWindow>()
 
 export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
-  if (!isWindows && process.platform !== 'darwin') return
+  if (!isWindows && !isMac) return
   const metrics = isWindows
     ? windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
     : undefined
   const [initialWidth, initialHeight] = win.getMinimumSize()
-  const macFit =
-    process.platform === 'darwin'
-      ? workAreaFit(adjust, nativeResources.loadMacWindow().primaryButtonDown)
-      : undefined
+  const macFit = isMac ? workAreaFit(adjust, nativeResources.loadMacWindow().primaryButtonDown) : undefined
   let fit: NodeJS.Timeout | undefined
   function schedule() {
     if (macFit) return macFit.schedule()

@@ -2,7 +2,7 @@ import { BrowserWindow, powerMonitor, screen } from 'electron'
 import type { Box } from '@timelinedeck/core/model'
 import { tileVisible, rectOf } from '@timelinedeck/core/geometry'
 import { watchDisplay } from '@timelinedeck/platform/display'
-import { isWindows } from '@timelinedeck/platform/native'
+import { isMac, isWindows } from '@timelinedeck/platform/native'
 import { nativeResources } from './environment'
 import { macExposed } from '@timelinedeck/platform/mac-window'
 
@@ -36,7 +36,7 @@ export function watchVisibility(
     check()
     set('hidden', false)
   })
-  const mac = process.platform === 'darwin' ? nativeResources.loadMacWindow() : undefined
+  const mac = isMac ? nativeResources.loadMacWindow() : undefined
   // The rest of the test suite uses hidden/emulated windows. Opt in only from
   // the native test, which uses real front-to-back NSWindow geometry.
   const observe = !test || (!!mac && process.argv.includes('--test-native-visibility'))

@@ -1,4 +1,5 @@
 import type { GuestConfig as Config, GuestHost } from '@timelinedeck/core/layout'
+import type { GuestSignalType } from '@timelinedeck/core/guest-signals'
 import {
   atBase,
   filtersPosts,
@@ -34,9 +35,9 @@ import { acknowledgeNotifications, firstNotification, notificationBadge } from '
 
 let host: GuestHost
 let config: Config | undefined
-const send = (type: string, value = '') => host.send(type, value)
+const send = (type: GuestSignalType, value = '') => host.send(type, value)
 const last = new Map<string, string>()
-function changed(type: string, value: string) {
+function changed(type: GuestSignalType, value: string) {
   if (last.get(type) !== value) {
     last.set(type, value)
     send(type, value)
@@ -475,7 +476,7 @@ function applyDisplay() {
         !document.fullscreenElement &&
         !get('[role=dialog]'),
       (handle) => send('profile-preview', handle.toLowerCase()),
-      (handle, action) => send('profile-' + action, handle.toLowerCase()),
+      (handle, action) => send(`profile-${action}`, handle.toLowerCase()),
       () => !!config?.en,
     )
   preview?.update()

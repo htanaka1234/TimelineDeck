@@ -9,6 +9,7 @@ import {
 } from './model.ts'
 import type { Panel } from './panels.ts'
 import type { Head } from './timeline-heads.ts'
+import type { GuestSignalType } from './guest-signals.ts'
 
 export type ViewLayout = Layout & { prefs: Preferences; watched: Set<string>; busy: boolean }
 export type GuestConfig = Omit<Mount, 'box' | 'tileNumber'> & {
@@ -36,7 +37,7 @@ export interface GuestMessages {
 }
 export interface GuestHost {
   on<K extends keyof GuestMessages>(event: K, receive: (...args: GuestMessages[K]) => void): void
-  send(type: string, value: string | PostMenuTarget): void
+  send(type: GuestSignalType, value: string | PostMenuTarget): void
   saveMedia(format: 'png' | 'mp4' | 'image', data: string | ArrayBuffer): Promise<'ok' | 'cancel' | 'error'>
 }
 
