@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import test from 'node:test'
 import { chromeStoreId } from '@timelinedeck/core/model'
-import { permissionScope, verifyStoreCrx } from '@timelinedeck/platform/chrome-store'
+import { permissionChanges, verifyStoreCrx } from '@timelinedeck/platform/chrome-store'
 
 test('feedback survives reordered grants but not changes to permission types or site access', () => {
   const script = { matches: ['https://example.org/*'], exclude_matches: ['https://example.org/private/*'] }
@@ -13,10 +13,13 @@ test('feedback survives reordered grants but not changes to permission types or 
     optional_host_permissions: ['https://example.net/*'],
     content_scripts: [script],
   }
-  const scope = permissionScope(installed)
   assert.equal(
-    scope,
-    permissionScope({ ...installed, version: '2', permissions: ['declarativeNetRequest', 'storage', 'storage'] }),
+    permissionChanges(
+      installed,
+      { ...installed, version: '2', permissions: ['declarativeNetRequest', 'storage', 'storage'] },
+      false,
+    ),
+    '',
   )
   for (const change of [
     { permissions: [...installed.permissions, 'tabs'], optional_permissions: [] },
@@ -26,7 +29,38 @@ test('feedback survives reordered grants but not changes to permission types or 
     { content_scripts: [{ ...script, exclude_matches: [] }] },
     { content_scripts: [{ ...script, all_frames: true }] },
   ])
-    assert.notEqual(scope, permissionScope({ ...installed, ...change }))
+    assert.notEqual(permissionChanges(installed, { ...installed, ...change }, false), '')
+})
+
+test('update dialog separates added and removed grants and omits unchanged ones', () => {
+  const old = {
+    permissions: ['storage'],
+    optional_permissions: ['tabs'],
+    host_permissions: ['https://example.org/*'],
+  }
+  const next = { permissions: ['tabs', 'storage'], host_permissions: ['<all_urls>'] }
+  assert.equal(
+    permissionChanges(old, next, false),
+    [
+      '追加される権限',
+      '• 必須権限　tabs',
+      '• サイトへのアクセス（必須）　すべてのサイト (<all_urls>)',
+      '',
+      '削除される権限',
+      '• 任意権限　tabs',
+      '• サイトへのアクセス（必須）　https://example.org/*',
+    ].join('\n'),
+  )
+  assert.equal(
+    permissionChanges({}, { permissions: ['storage'] }, true),
+    'Added permissions\n• Required permission　storage',
+  )
+  assert.equal(permissionChanges({ permissions: ['storage'] }, {}, false), '削除される権限\n• 必須権限　storage')
+  const script = (matches) => ({ content_scripts: [{ matches }] })
+  assert.equal(
+    permissionChanges(script(['https://a.test/*']), script(['https://a.test/*', 'https://b.test/*']), false),
+    '追加される権限\n• スクリプト実行先　https://b.test/*',
+  )
 })
 
 test('only Chrome Web Store detail URLs identify an extension', () => {

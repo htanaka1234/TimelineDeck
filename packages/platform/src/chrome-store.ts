@@ -5,7 +5,7 @@ import { extract, fetchBytes } from './archive.ts'
 
 // Compare each grant separately. Moving an optional permission to required
 // changes access even when the combined list in the install dialog is identical.
-export function permissionScope(m: {
+type PermissionManifest = {
   permissions?: string[]
   optional_permissions?: string[]
   host_permissions?: string[]
@@ -19,26 +19,61 @@ export function permissionScope(m: {
     match_about_blank?: boolean
     match_origin_as_fallback?: boolean
   }[]
-}) {
+}
+
+export function permissionChanges(before: PermissionManifest, after: PermissionManifest, en: boolean) {
+  const t = (ja: string, english: string) => (en ? english : ja)
   const unique = (items?: string[]) => [...new Set(items)].sort()
-  const scripts = m.content_scripts?.map((s) =>
-    JSON.stringify([
-      unique(s.matches),
-      unique(s.exclude_matches),
-      unique(s.include_globs),
-      unique(s.exclude_globs),
-      !!s.all_frames,
-      !!s.match_about_blank,
-      !!s.match_origin_as_fallback,
-    ]),
-  )
-  return JSON.stringify([
-    unique(m.permissions),
-    unique(m.optional_permissions),
-    unique(m.host_permissions),
-    unique(m.optional_host_permissions),
-    unique(scripts),
-  ])
+  function grants(m: PermissionManifest) {
+    const entries = new Map<string, string>()
+    function add(field: Exclude<keyof PermissionManifest, 'content_scripts'>, label: string) {
+      for (const item of unique(m[field])) {
+        const name = item === '<all_urls>' ? t('すべてのサイト', 'All sites') + ' (<all_urls>)' : item
+        entries.set(JSON.stringify([field, item]), label + '　' + name)
+      }
+    }
+    add('permissions', t('必須権限', 'Required permission'))
+    add('optional_permissions', t('任意権限', 'Optional permission'))
+    add('host_permissions', t('サイトへのアクセス（必須）', 'Required site access'))
+    add('optional_host_permissions', t('サイトへのアクセス（任意）', 'Optional site access'))
+    for (const script of m.content_scripts ?? []) {
+      const lines: string[] = []
+      const fields = [
+        [t('除外サイト', 'Excluded sites'), unique(script.exclude_matches)],
+        [t('対象パターン', 'Include globs'), unique(script.include_globs)],
+        [t('除外パターン', 'Exclude globs'), unique(script.exclude_globs)],
+      ] as const
+      for (const [label, patterns] of fields) if (patterns.length) lines.push(label + '　' + patterns.join(', '))
+      if (script.all_frames) lines.push(t('すべてのフレーム', 'All frames'))
+      if (script.match_about_blank) lines.push(t('about:blank も対象', 'Include about:blank'))
+      if (script.match_origin_as_fallback)
+        lines.push(t('作成元が一致する関連フレームも対象', 'Include frames with matching initiator origins'))
+      const restrictions = fields.map(([, patterns]) => patterns)
+      for (const site of unique(script.matches)) {
+        const key = JSON.stringify([
+          'content_scripts',
+          site,
+          restrictions,
+          !!script.all_frames,
+          !!script.match_about_blank,
+          !!script.match_origin_as_fallback,
+        ])
+        const target = t('スクリプト実行先', 'Script access') + '　' + site
+        entries.set(key, [target, ...lines].join('\n    '))
+      }
+    }
+    return entries
+  }
+  const old = grants(before)
+  const next = grants(after)
+  const sections: string[] = []
+  function section(title: string, from: Map<string, string>, other: Map<string, string>) {
+    const changes = [...from].filter(([key]) => !other.has(key)).map(([, value]) => '• ' + value)
+    if (changes.length) sections.push([title, ...changes].join('\n'))
+  }
+  section(t('追加される権限', 'Added permissions'), next, old)
+  section(t('削除される権限', 'Removed permissions'), old, next)
+  return sections.join('\n\n')
 }
 
 // Chromium components/crx_file/crx_verifier.cc, kPublisherKeyHash (production).

@@ -2,7 +2,7 @@ import { BrowserWindow, dialog, shell, type Session } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { extract, fetchBytes, githubRepo } from '@timelinedeck/platform/archive'
-import { permissionScope, unpackStore } from '@timelinedeck/platform/chrome-store'
+import { permissionChanges, unpackStore } from '@timelinedeck/platform/chrome-store'
 import { showPopup, webAction } from './extension-popup'
 import {
   chromeStoreId,
@@ -46,7 +46,7 @@ function manifest(dir: string) {
   }
   return {
     name,
-    scope: permissionScope(m),
+    manifest: m,
     canCount:
       !!m.key &&
       !!m.background?.service_worker &&
@@ -248,18 +248,17 @@ export class Extensions {
       }
       const info = manifest(unpacked)
       const state = this.options(key)
-      let keepFeedback = false
-      if (storeId && update) {
-        const installed = manifest(dir)
+      const installed = update ? manifest(dir) : undefined
+      if (storeId && installed) {
         const previous = installed.version.split('.').map(Number)
         const next = info.version.split('.').map(Number)
         const delta = [0, 1, 2, 3].map((i) => (next[i] ?? 0) - (previous[i] ?? 0))
         const newer = (delta.find((v) => v !== 0) ?? 0) > 0
         this.available.set(key, newer ? info.version : '')
         if (check || !newer) return
-        keepFeedback =
-          !!state.feedback && state.storeId === storeId && info.canCount && installed.scope === info.scope
       }
+      const changes = installed ? permissionChanges(installed.manifest, info.manifest, en) : ''
+      const keepFeedback = !!state.feedback && !!storeId && state.storeId === storeId && info.canCount && !changes
       const cancel = en ? 'Cancel' : 'キャンセル'
       if (owner.isDestroyed()) return
       const decision = await dialog.showMessageBox(owner, {
@@ -268,7 +267,7 @@ export class Extensions {
         detail:
           origin +
           '\n\n' +
-          info.permissions +
+          (changes || info.permissions) +
           '\n\n' +
           (en
             ? 'Extensions can read pages and access your session where enabled. Only install trusted code.'
