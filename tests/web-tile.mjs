@@ -245,6 +245,13 @@ try {
       'Shift did not open externally',
     )
     assert.equal(await next.inputValue(), base + '/manual')
+    // The default browser keeps links even though the first tile is this deck's link tile.
+    await page.evaluate((url) => window.deck.link(url), base + '/default-link')
+    await until(
+      () => app.evaluate((_, url) => globalThis.opened === url, base + '/default-link'),
+      'The default browser did not keep an unchosen link',
+    )
+    assert.equal(await tile.first().getByLabel('アドレス').inputValue(), base + '/from-menu')
     await prefer('web')
     await popup(false)
     await until(

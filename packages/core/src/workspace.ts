@@ -386,8 +386,10 @@ export function planLink(
   const origin = state.decks.find((d) => d.id === source)
   if (!url || !origin) return
   if (destination.type === 'external') return { url, profile: origin.primary }
-  // A link tile takes every link that names no other destination, whichever browser is preferred.
-  const unchosen = (destination.type === 'preferred' || destination.type === 'web') && !destination.shift
+  // A link tile takes links that name no other destination. With an external browser preferred,
+  // only links the user sends to a browser tile reach it.
+  const web = state.prefs.preferredBrowser === 'web'
+  const unchosen = (destination.type === 'web' || (destination.type === 'preferred' && web)) && !destination.shift
   const target = unchosen && linkTarget(state, source)
   if (target) {
     const change: Change = { type: 'edit-column', id: target.tile.id, patch: { url } }
@@ -407,10 +409,10 @@ export function planLink(
 
   const deck = destination.type === 'deck' ? state.decks.find((d) => d.id === destination.id) : origin
   if (!deck) return
-  // Without a link tile, the new tile becomes this deck's link tile.
+  // Without a link tile, the new tile becomes this deck's link tile when browser tiles are preferred.
   const tile: Column = {
     ...makeWebTile(state.prefs.defaults.width, url),
-    ...(unchosen && { linkPriority: 'deck' }),
+    ...(unchosen && web && { linkPriority: 'deck' }),
   }
   const change: Change = {
     type: 'add-column',

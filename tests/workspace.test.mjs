@@ -153,13 +153,28 @@ test('web links open in the deck link tile, adding one when missing, or at the c
   assert.equal(planLink(state, source, 'file:///unavailable'), undefined)
 })
 
-test('a deck link tile takes links even when an external browser is preferred', () => {
+test('an external preferred browser keeps links even with a link tile', () => {
   let state = initialState()
   const deck = state.active
+  assert.notEqual(state.prefs.preferredBrowser, 'web')
+  // Asking for a browser tile opens a normal one: it does not take the deck's other links.
   const tile = planLink(state, deck, 'https://example.com/', undefined, { type: 'web' })
   state = applyChange(state, deck, tile.change)
-  assert.notEqual(state.prefs.preferredBrowser, 'web')
-  assert.equal(planLink(state, deck, 'https://example.com/a').tile, tile.tile)
+  assert.equal(tile.change.column.linkPriority, undefined)
+  assert.deepEqual(planLink(state, deck, 'https://example.com/z', 'p'), {
+    url: 'https://example.com/z',
+    profile: 'p',
+  })
+  // Even a deck or all-decks link tile leaves them to the external browser,
+  // but takes links the user sends to a browser tile.
+  for (const level of ['deck', 'all']) {
+    state = applyChange(state, deck, { type: 'link-priority', id: tile.tile, level })
+    assert.deepEqual(planLink(state, deck, 'https://example.com/a', 'p'), {
+      url: 'https://example.com/a',
+      profile: 'p',
+    })
+    assert.equal(planLink(state, deck, 'https://example.com/a', 'p', { type: 'web' }).tile, tile.tile)
+  }
   // Shift still asks for the external browser.
   assert.equal(
     planLink(state, deck, 'https://example.com/b', 'p', { type: 'preferred', shift: true }).tile,
@@ -181,6 +196,7 @@ test('each link level has one tile: the last one switched keeps it', () => {
     assert.ok(validState(state))
   }
   change(first, { type: 'create-deck', id: second, title: 'Work' })
+  change(first, { type: 'preferences', patch: { preferredBrowser: 'web' } })
   const web = (deck) => {
     const tile = makeWebTile(300, 'https://example.com/')
     change(deck, { type: 'add-column', column: tile })
