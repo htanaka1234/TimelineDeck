@@ -167,9 +167,12 @@ export class Desktop {
     await Promise.all(initial.map((id) => this.createDeck(id)))
     this.warmComposer()
   }
-  async addons(cmd: import('@timelinedeck/core/model').AddonCommand, en: boolean) {
+  async addons(cmd: import('@timelinedeck/core/model').AddonCommand, en: boolean, owner: BrowserWindow) {
     await Promise.all([this.prepareWeb(), ...this.state.profiles.map((p) => this.sessions.prepare(p.id))])
-    return this.extensions.run(cmd, en)
+    const items = await this.extensions.run(cmd, en, owner)
+    if (['install', 'remove', 'update', 'toggle', 'default'].includes(cmd.action))
+      this.signal({ type: 'addons', key: '', value: JSON.stringify(items) })
+    return items
   }
   private prepareWeb() {
     return (this.webSession ??= (async () => {

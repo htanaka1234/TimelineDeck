@@ -19,6 +19,9 @@ export function useAddons() {
   }
   useEffect(() => {
     void run({ action: 'list' })
+    return window.deck.onSignal(({ type, value }) => {
+      if (type === 'addons' && value) setItems(JSON.parse(value))
+    })
   }, [])
   return { items, error, busy, run }
 }

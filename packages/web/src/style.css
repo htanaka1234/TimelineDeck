@@ -2244,6 +2244,14 @@ footer > span {
 .web[data-failed] .web-clip {
   display: none;
 }
+.store-install {
+  background: var(--head);
+  padding: 0 6px 5px;
+  overflow-wrap: anywhere;
+}
+.store-install button {
+  width: 100%;
+}
 .web-message {
   padding: 6px 10px;
 }

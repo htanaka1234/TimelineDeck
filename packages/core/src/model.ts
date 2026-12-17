@@ -524,6 +524,15 @@ export type Boot = Snapshot & {
   avatars: Record<string, string>
   demoPosts: import('./sample-posts').Post[]
 }
+export function chromeStoreId(value: string) {
+  const url = webUrl(value)
+  if (!url) return
+  const prefix = url.origin === 'https://chrome.google.com' ? '/webstore' : ''
+  if (!prefix && url.origin !== 'https://chromewebstore.google.com') return
+  if (!url.pathname.startsWith(prefix + '/detail/')) return
+  return url.pathname.slice(prefix.length).match(/^\/detail\/(?:[^/]+\/)?([a-p]{32})\/?$/)?.[1]
+}
+
 export type Addon = {
   key: string
   name: string
@@ -531,6 +540,7 @@ export type Addon = {
   permissions: string
   homepage?: string
   store?: string
+  storeId?: string
   options: boolean
   repo?: string
   available?: string

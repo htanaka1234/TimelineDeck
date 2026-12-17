@@ -2,9 +2,23 @@ import { BrowserWindow, dialog, shell, type Session } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { extract, fetchBytes, githubRepo } from '@timelinedeck/platform/archive'
-import { webExtensionProfile, webUrl, type Addon, type AddonCommand } from '@timelinedeck/core/model'
+import { unpackStore } from '@timelinedeck/platform/chrome-store'
+import {
+  chromeStoreId,
+  webExtensionProfile,
+  webUrl,
+  type Addon,
+  type AddonCommand,
+} from '@timelinedeck/core/model'
 
-type Settings = { repo?: string; tag?: string; defaultOn?: boolean; profiles: Record<string, boolean> }
+type Settings = {
+  storeId?: string
+  repo?: string
+  tag?: string
+  defaultOn?: boolean
+  profiles: Record<string, boolean>
+}
+type Source = { storeId: string } | { repo: string }
 type Release = { tag_name: string; assets: { name: string; browser_download_url: string }[] }
 
 function manifest(dir: string) {
@@ -12,6 +26,8 @@ function manifest(dir: string) {
   if (!m.version || !m.name || ![2, 3].includes(m.manifest_version)) throw Error('manifest.json')
   const permissions = [
     ...(m.permissions || []),
+    ...(m.optional_permissions || []),
+    ...(m.optional_host_permissions || []),
     ...(m.host_permissions || []),
     ...(m.content_scripts || []).flatMap((c: { matches: string[] }) => c.matches || []),
   ]
@@ -124,14 +140,17 @@ export class Extensions {
         this.errors.set(key, 'manifest.json')
       }
       const opt = this.options(key)
-      const id = [...this.loaded.values()].map((installed) => installed.get(key)).find(Boolean)
+      const id =
+        opt.storeId ??
+        (info?.store && [...this.loaded.values()].map((installed) => installed.get(key)).find(Boolean))
       return {
         key,
         name: info?.name || key,
         version: info?.version || '?',
         permissions: info?.permissions || '',
         homepage: info?.homepage,
-        store: info?.store && id ? 'https://chromewebstore.google.com/detail/' + id : undefined,
+        storeId: opt.storeId,
+        store: id ? 'https://chromewebstore.google.com/detail/' + id : undefined,
         options: !!info?.options,
         repo: opt.repo,
         available: this.available.get(key),
@@ -146,7 +165,7 @@ export class Extensions {
     const bytes = await fetchBytes('https://api.github.com/repos/' + repo + '/releases/latest', 2 * 1024 * 1024)
     return JSON.parse(bytes.toString()) as Release
   }
-  private async install(repo: string, update: string | undefined, en: boolean) {
+  private async githubAsset(repo: string, en: boolean) {
     const release = await this.release(repo)
     const files = release.assets.filter(
       (a) =>
@@ -165,31 +184,63 @@ export class Extensions {
               cancelId: files.length,
             })
           ).response
-    if (!files[pick]) return
+    if (files[pick]) return { file: files[pick], tag: release.tag_name }
+  }
+  private async install(
+    source: Source,
+    update: string | undefined,
+    en: boolean,
+    owner: BrowserWindow,
+    check = false,
+  ) {
+    const storeId = 'storeId' in source ? source.storeId : undefined
+    const key = update || ('repo' in source ? source.repo.replace('/', '-') : source.storeId)
+    const dir = path.join(this.root, key)
+    if (!update && fs.existsSync(dir)) throw Error(en ? 'Already installed' : '追加済みです')
     const tmp = fs.mkdtempSync(path.join(this.root, '.install-'))
     try {
-      const unpacked = await extract(
-        await fetchBytes(files[pick].browser_download_url, 48 * 1024 * 1024),
-        path.join(tmp, 'unpacked'),
-      )
+      let unpacked = path.join(tmp, 'unpacked')
+      let origin: string
+      let tag: string | undefined
+      if ('storeId' in source) {
+        await unpackStore(source.storeId, unpacked, process.versions.chrome)
+        origin = 'Chrome Web Store • ' + source.storeId
+      } else {
+        const asset = await this.githubAsset(source.repo, en)
+        if (!asset) return
+        tag = asset.tag
+        origin = source.repo + ' • ' + asset.file.name
+        unpacked = await extract(await fetchBytes(asset.file.browser_download_url, 48 * 1024 * 1024), unpacked)
+      }
       const info = manifest(unpacked)
-      const key = update || repo.replace('/', '-')
-      const dir = path.join(this.root, key)
-      if (!update && fs.existsSync(dir)) throw Error(en ? 'Already installed' : '追加済みです')
-      const decision = await dialog.showMessageBox(this.parent(), {
+      if (storeId && update) {
+        const previous = manifest(dir).version.split('.').map(Number)
+        const next = info.version.split('.').map(Number)
+        const delta = [0, 1, 2, 3].map((i) => (next[i] ?? 0) - (previous[i] ?? 0))
+        const newer = (delta.find((v) => v !== 0) ?? 0) > 0
+        this.available.set(key, newer ? info.version : '')
+        if (check || !newer) return
+      }
+      const cancel = en ? 'Cancel' : 'キャンセル'
+      if (owner.isDestroyed()) return
+      const decision = await dialog.showMessageBox(owner, {
         type: 'warning',
         message: info.name + ' ' + info.version,
         detail:
-          repo +
-          ' • ' +
-          files[pick].name +
+          origin +
           '\n\n' +
           info.permissions +
           '\n\n' +
           (en
             ? 'Extensions can read pages and access your session where enabled. Only install trusted code.'
             : '拡張機能は有効にした閲覧先の内容やログイン状態にアクセスできます。配布元と権限を確認してください。'),
-        buttons: [cancel, en ? 'Install' : 'インストール'],
+        checkboxLabel:
+          storeId && !update
+            ? en
+              ? 'Enable in all Web browsing tiles'
+              : 'すべてのWebブラウジングタイルで有効にする'
+            : undefined,
+        buttons: [cancel, update ? (en ? 'Update' : '更新') : en ? 'Install' : 'インストール'],
         cancelId: 0,
         defaultId: 0,
       })
@@ -205,8 +256,12 @@ export class Extensions {
         throw e
       }
       const state = this.options(key)
-      state.repo = repo
-      state.tag = release.tag_name
+      if (storeId && !update) {
+        state.defaultOn = false
+        state.profiles = { [webExtensionProfile]: decision.checkboxChecked }
+      }
+      Object.assign(state, source)
+      state.tag = tag
       this.available.delete(key)
       this.save()
       for (const profile of this.sessions.keys()) await this.apply(key, profile)
@@ -214,7 +269,7 @@ export class Extensions {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   }
-  async run(cmd: AddonCommand, en: boolean) {
+  async run(cmd: AddonCommand, en: boolean, owner: BrowserWindow) {
     const { action, key = '', profile = '', value } = cmd
     if (action === 'list') return this.list()
     if (this.changing) throw Error(en ? 'Please wait' : '処理中です')
@@ -223,8 +278,15 @@ export class Extensions {
       if (action === 'folder') await shell.openPath(this.root)
       else if (action === 'install') {
         const repo = githubRepo(key)
-        if (!repo) throw Error('https://github.com/owner/repo')
-        await this.install(repo, undefined, en)
+        const storeId = chromeStoreId(key)
+        if (storeId) await this.install({ storeId }, undefined, en, owner)
+        else if (repo) await this.install({ repo }, undefined, en, owner)
+        else
+          throw Error(
+            en
+              ? 'Enter a Chrome Web Store or GitHub URL'
+              : 'Chrome ウェブストアまたは GitHub の URL を指定してください',
+          )
       } else {
         if (!this.folders().includes(key)) throw Error('Unknown extension')
         const state = this.options(key)
@@ -253,10 +315,12 @@ export class Extensions {
             if (id !== webExtensionProfile) state.profiles[id] ??= state.defaultOn ?? true
           }
           state.defaultOn = !!value
+        } else if ((action === 'check' || action === 'update') && state.storeId) {
+          await this.install({ storeId: state.storeId }, key, en, owner, action === 'check')
         } else if (action === 'check' && state.repo) {
           const latest = await this.release(state.repo)
           this.available.set(key, latest.tag_name === state.tag ? '' : latest.tag_name)
-        } else if (action === 'update' && state.repo) await this.install(state.repo, key, en)
+        } else if (action === 'update' && state.repo) await this.install({ repo: state.repo }, key, en, owner)
         else if (action === 'options') {
           const id = this.loaded.get(profile)?.get(key)
           if (!id)

@@ -117,7 +117,28 @@ try {
         ),
       'Manual address did not load in a new Web tile',
     )
-    console.log('Web tile history, preferred links, isolation and extension options passed')
+    const store = 'https://chromewebstore.google.com/detail/example/' + 'a'.repeat(32)
+    await app.evaluate(({ session }) => {
+      const web = session.fromPartition('persist:web-tiles')
+      web.protocol.handle(
+        'https',
+        () => new Response('<h1>Store</h1>', { headers: { 'Content-Type': 'text/html' } }),
+      )
+      globalThis.fetch = async () => new Response('unsigned')
+    })
+    await page.evaluate((url) => window.deck.link(url), store)
+    const install = page.getByRole('button', { name: 'TimelineDeck に追加' })
+    await install.click()
+    await page.locator('.store-install [role=alert]').waitFor()
+    assert.deepEqual(
+      await page.evaluate(async () => (await window.deck.extensions({ action: 'list' })).map((i) => i.key)),
+      ['web-test'],
+    )
+    await page.evaluate((url) => window.deck.link(url), base + '/ordinary')
+    await install.waitFor({ state: 'detached' })
+    console.log(
+      'Web tile history, preferred links, isolation, extension options and unsigned store rejection passed',
+    )
   } finally {
     server.close()
   }

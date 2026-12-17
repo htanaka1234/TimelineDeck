@@ -1,7 +1,30 @@
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, ExternalLink } from 'lucide-react'
-import { type WebNavigation } from '@timelinedeck/core/model'
+import { chromeStoreId, type WebNavigation } from '@timelinedeck/core/model'
 import { IconButton } from './controls'
+import { useAddons } from './web-addons'
+
+function StoreInstall({ url, en }: { url: string; en: boolean }) {
+  const { items, error, busy, run } = useAddons()
+  const id = chromeStoreId(url)
+  const installed = items.find((item) => item.storeId === id)
+  return (
+    <div className="store-install">
+      {installed ? (
+        <small>{en ? 'Installed · Manage in tile settings' : '追加済み · タイル設定で管理できます'}</small>
+      ) : (
+        <button className="primary" disabled={busy} onClick={() => run({ action: 'install', key: url })}>
+          {busy ? (en ? 'Checking…' : '確認中…') : en ? 'Add to TimelineDeck' : 'TimelineDeck に追加'}
+        </button>
+      )}
+      {(error || installed?.error) && (
+        <small role="alert" className="error">
+          {error || installed?.error}
+        </small>
+      )}
+    </div>
+  )
+}
 
 export function WebTile({
   id,
@@ -77,6 +100,9 @@ export function WebTile({
           onClick={() => window.deck.command(id, 'web-external')}
         />
       </form>
+      {navigation && !navigation.failed && chromeStoreId(navigation.url) && (
+        <StoreInstall key={navigation.url} url={navigation.url} en={en} />
+      )}
       {invalid && (
         <small className="web-message error" role="alert">
           {t('Web の URL を指定してください', 'Enter a web URL')}

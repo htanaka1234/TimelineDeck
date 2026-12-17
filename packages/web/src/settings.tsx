@@ -48,6 +48,7 @@ import {
   type Info,
   type Profile,
   type Preferences,
+  chromeStoreId,
   type Language,
   type Theme,
 } from '@timelinedeck/core/model'
@@ -56,6 +57,7 @@ import { WebAddonControls, useAddons } from './web-addons'
 function Addons({ profiles }: { profiles: Profile[] }) {
   const t = useText()
   const [url, setUrl] = useState('')
+  const [store, setStore] = useState('')
   const { items, error, busy, run } = useAddons()
   return (
     <>
@@ -69,6 +71,33 @@ function Addons({ profiles }: { profiles: Profile[] }) {
         <FolderOpen size={16} />
         {t('拡張機能フォルダー', 'Extensions folder')}
       </button>
+      <h3>{t('Chrome ウェブストアから追加', 'Install from Chrome Web Store')}</h3>
+      <div className="row">
+        <input
+          aria-label={t('ストアの拡張機能 URL', 'Store extension URL')}
+          placeholder="https://chromewebstore.google.com/detail/…"
+          value={store}
+          onChange={(e) => setStore(e.target.value)}
+        />
+        <button
+          className="primary"
+          disabled={!chromeStoreId(store) || busy}
+          onClick={() => run({ action: 'install', key: store.trim() })}
+        >
+          {t('追加', 'Add')}
+        </button>
+      </div>
+      <p className="hint">
+        {store.trim() && !chromeStoreId(store)
+          ? t(
+              'Chrome ウェブストアの拡張機能ページの URL を入力してください。',
+              'Enter the URL of a Chrome Web Store extension page.',
+            )
+          : t(
+              '追加後に使用するアカウントを選べます。一部の拡張機能は動作しません。',
+              'Choose accounts after installation. Some extensions may not work.',
+            )}
+      </p>
       <h3>{t('GitHub リリースから追加', 'Install a GitHub release')}</h3>
       <div className="row">
         <input placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} />
@@ -127,22 +156,22 @@ function Addons({ profiles }: { profiles: Profile[] }) {
               </button>
             )}
             {i.repo && (
-              <>
-                <button className="link" onClick={() => window.deck.link('https://github.com/' + i.repo)}>
-                  {i.repo}
-                </button>
-                <button
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => run({ action: i.available ? 'update' : 'check', key: i.key })}
-                >
-                  {i.available
-                    ? t('更新 ', 'Update ') + i.available
-                    : i.available === ''
-                      ? t('最新版', 'Up to date')
-                      : t('更新を確認', 'Check updates')}
-                </button>
-              </>
+              <button className="link" onClick={() => window.deck.link('https://github.com/' + i.repo)}>
+                {i.repo}
+              </button>
+            )}
+            {(i.repo || i.storeId) && (
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => run({ action: i.available ? 'update' : 'check', key: i.key })}
+              >
+                {i.available
+                  ? t('更新 ', 'Update ') + i.available
+                  : i.available === ''
+                    ? t('最新版', 'Up to date')
+                    : t('更新を確認', 'Check updates')}
+              </button>
             )}
           </div>
         </section>
