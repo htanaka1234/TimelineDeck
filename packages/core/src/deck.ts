@@ -1,5 +1,6 @@
 import type { Panel } from './panels'
 import type { Change } from './workspace'
+import type { Drop } from './tiles'
 import type { Post, Action } from './sample-posts'
 import type {
   Snapshot,
@@ -15,11 +16,15 @@ import type {
 } from './model'
 
 type Subscribe<T> = (listener: (data: T) => void) => () => void
+export type TilePoint = { x: number; y: number }
 
 export interface DeckHost {
   boot(): Promise<Boot>
   seed(state: State): Promise<boolean>
   change(deck: string, change: Change): Promise<Snapshot | boolean>
+  dragTile(deck: string, point: (TilePoint & { tile: string }) | null): void
+  onTileDrag(listener: (point: TilePoint | null, finish: boolean) => Drop | null): () => void
+  dropTile(deck: string, tile: string, point: TilePoint & { title: string }): Promise<boolean>
   navigate(id: string, separate?: boolean): Promise<void>
   panel(panel: Panel): Promise<void>
   demo(post: Post, action?: Action): Promise<void>
@@ -87,6 +92,9 @@ export function createDeckClient(host: DeckHost): DeckClient {
 
   return {
     seed: (state) => host.seed(state),
+    dragTile: (deck, point) => host.dragTile(deck, point),
+    onTileDrag: (listener) => host.onTileDrag(listener),
+    dropTile: (deck, tile, point) => host.dropTile(deck, tile, point),
     navigate: (id, separate) => host.navigate(id, separate),
     panel: (panel) => host.panel(panel),
     demo: (post, action) => host.demo(post, action),

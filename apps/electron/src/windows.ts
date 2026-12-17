@@ -1,4 +1,4 @@
-import { type BrowserWindow, screen } from 'electron'
+import { BaseWindow, type BrowserWindow, screen, View } from 'electron'
 import { isWindows } from '@timelinedeck/platform/native'
 import {
   captionInput,
@@ -46,6 +46,48 @@ export function activateOnFirstClick(
       if (!win.isDestroyed() && pageClick(point.readInt16LE(), point.readInt16LE(2), !!wheel.readUInt32LE()))
         native.consume(hwnd)
     })
+}
+
+export function deckOutline(bounds: Electron.Rectangle) {
+  const window = new BaseWindow({
+    ...bounds,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+  })
+  window.setIgnoreMouseEvents(true)
+  window.contentView.setBackgroundColor('#2640a9ff')
+  const edges = Array.from({ length: 4 }, () => {
+    const edge = new View()
+    edge.setBackgroundColor('#40a9ff')
+    window.contentView.addChildView(edge)
+    return edge
+  })
+  function resize({ width, height }: Electron.Rectangle) {
+    edges[0].setBounds({ x: 0, y: 0, width, height: 3 })
+    edges[1].setBounds({ x: 0, y: height - 3, width, height: 3 })
+    edges[2].setBounds({ x: 0, y: 0, width: 3, height })
+    edges[3].setBounds({ x: width - 3, y: 0, width: 3, height })
+  }
+  resize(bounds)
+  window.showInactive()
+  return {
+    move(next: Electron.Rectangle) {
+      if (window.isDestroyed()) return
+      if (bounds.width !== next.width || bounds.height !== next.height) resize(next)
+      else if (bounds.x === next.x && bounds.y === next.y) return
+      window.setBounds(next)
+      bounds = next
+    },
+    destroy() {
+      if (!window.isDestroyed()) window.destroy()
+    },
+  }
 }
 
 export function placeWindow(minimum: number, saved?: Position, origin?: BrowserWindow) {

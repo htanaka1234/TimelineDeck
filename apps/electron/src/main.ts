@@ -343,6 +343,11 @@ async function launch() {
   })
   if (test) handle('seed', (_, next) => manager.seed(next))
   handle('change', (sender, deck, change) => manager.change(sender, deck, change))
+  ipcMain.on('drag-tile', (event, deck, point) => {
+    const sender = local(event)
+    if (sender) manager.dragTile(sender, deck, point)
+  })
+  handle('drop-tile', (sender, deck, tile, point) => manager.dropTile(sender, deck, tile, point))
   handle('navigate', (sender, id, separate) => manager.navigate(sender, id, separate))
   handle('panel', (sender, panel) => manager.panel(sender, panel))
   handle('demo', (sender, post, action) => manager.demo(sender, post, action))

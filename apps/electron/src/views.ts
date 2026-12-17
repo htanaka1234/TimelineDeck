@@ -318,6 +318,7 @@ export class ViewSessions {
 export class Views {
   private web: WebTiles
   private panes = new Map<string, Pane>()
+  private arriving = new Set<string>()
   private pending = new Map<string, Pane>()
   private layout?: ViewLayout
   private sequence = 0
@@ -1429,7 +1430,40 @@ export class Views {
       if (pane) yield pane
     }
   }
+  transfer(key: string, target: Views) {
+    const pane = this.panes.get(key)
+    if (pane) {
+      this.cancelReload(key)
+      if (pane.refresh) {
+        this.stopRefresh(pane)
+        if (pane.refresh) this.uncover(pane)
+      }
+      if (pane.clock.refreshing) this.finishClock(pane)
+      this.panes.delete(key)
+      pane.host.setVisible(false)
+      pane.clip = undefined
+      pane.spec = { ...pane.spec, box: null, expanded: false }
+      pane.pointed = pane.nativeHover = false
+      this.detach(pane)
+      target.attach(pane)
+      this.configure()
+    } else if (!this.web.transfer(key, target.web)) return
+    ++this.sequence
+    ++target.sequence
+    this.arriving.delete(key)
+    target.arriving.add(key)
+  }
   async sync(data: ViewLayout) {
+    // A layout sent before the drop must not dispose a newly attached page.
+    for (const key of this.arriving) {
+      if (data.mounts.some((m) => m.key === key)) continue
+      if (
+        this.state()
+          .decks.find((d) => d.id === data.deck)
+          ?.columns.some((c) => c.id === key)
+      )
+        return
+    }
     if (this.guarded === undefined) this.updateActivation()
     const ticket = ++this.sequence
     const idleChanged = this.layout?.prefs.idleMinutes !== data.prefs.idleMinutes
@@ -1442,7 +1476,7 @@ export class Views {
       ...mounts.map((m) => this.sessions.prepare(m.profile, m.mode === 'login')),
     ])
     if (ticket !== this.sequence || this.win.isDestroyed()) return
-    this.web.sync(data, web)
+    this.web.sync(data, this.arriving, web)
     for (const [key, p] of this.panes) {
       if (!mounts.some((m) => key === m.key && p.spec.url === m.url && p.spec.profile === m.profile))
         this.remove(key)
@@ -1450,6 +1484,7 @@ export class Views {
     for (const spec of mounts) {
       const existing = this.panes.get(spec.key)
       const pane = existing ?? this.restore(data.deck, spec) ?? this.create(spec)
+      if (existing && this.arriving.has(spec.key)) this.reportPage(pane)
       const show = !pane.spec.box && !!spec.box
       if (pane.spec.display.homeTab !== spec.display.homeTab && kindOf(spec.url) === 'home') {
         pane.heads = undefined
@@ -1482,6 +1517,7 @@ export class Views {
         }
       }
     }
+    this.arriving.clear()
     this.configure()
     return true
   }
@@ -1489,20 +1525,26 @@ export class Views {
     if (spec.mode !== 'column') return
     const pane = this.sessions.take(deck, spec)
     if (!pane) return
-    const wc = pane.view.webContents
-    pane.owner = this
-    pane.previous = undefined
-    pane.lastTimer = undefined
-    this.panes.set(spec.key, pane)
-    this.win.contentView.addChildView(pane.host)
-    activateOnFirstClick(this.win)
-    if (pane.ready) this.watchInitial(pane)
-    this.report(pane, 'location', wc.getURL())
-    if (pane.list) this.report(pane, 'listName', JSON.stringify(pane.list))
-    this.report(pane, 'loading', wc.isLoading() ? '1' : '0')
+    this.attach(pane)
+    this.reportPage(pane)
     const timer = pane.clock.resume(Date.now())
     if (timer) this.reportTimer(pane, timer)
     return pane
+  }
+  private attach(pane: Pane) {
+    pane.owner = this
+    pane.previous = undefined
+    pane.lastTimer = undefined
+    this.panes.set(pane.spec.key, pane)
+    this.win.contentView.addChildView(pane.host)
+    activateOnFirstClick(this.win)
+    if (pane.ready) this.watchInitial(pane)
+  }
+  private reportPage(pane: Pane) {
+    const wc = pane.view.webContents
+    this.report(pane, 'location', wc.getURL())
+    if (pane.list) this.report(pane, 'listName', JSON.stringify(pane.list))
+    this.report(pane, 'loading', wc.isLoading() ? '1' : '0')
   }
   private remove(key: string) {
     this.cancelReload(key)
@@ -1528,6 +1570,7 @@ export class Views {
   }
   clear(closingDeck?: string) {
     this.clearMenuGuard?.()
+    this.arriving.clear()
     this.web.clear()
     ++this.sequence
     if (closingDeck && this.layout?.deck === closingDeck && !this.win.isDestroyed()) {

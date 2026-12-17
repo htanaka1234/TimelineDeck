@@ -1,10 +1,10 @@
 import { executablePath } from './executable.mjs'
 // Exercise the same renderer and native web views as the installed app, without X traffic.
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
-import { initialState, defaults, makeColumn, register, id } from '@timelinedeck/core/model'
+import { initialState, defaults, makeColumn, makeWebTile, register, id } from '@timelinedeck/core/model'
 import { closePanel, paintHiddenWindow, panelWindow, until } from './windows.mjs'
 import { showTitleBar } from './titlebar.mjs'
 import { testTimelineHeads } from './timeline-heads.mjs'
@@ -12,11 +12,13 @@ import { testTimelineHeads } from './timeline-heads.mjs'
 const dir = await mkdtemp(path.resolve('.test-tiles-'))
 console.log('Profile:', dir)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const app = await _electron.launch({
-  executablePath,
-  env,
-  args: [...(executablePath ? [] : ['.']), '--user-data-dir=' + dir, '--test-deck'],
-})
+const launch = (dir) =>
+  _electron.launch({
+    executablePath,
+    env,
+    args: [...(executablePath ? [] : ['.']), '--user-data-dir=' + dir, '--test-deck'],
+  })
+const app = await launch(dir)
 try {
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
@@ -363,4 +365,214 @@ try {
   await testTimelineHeads(app, page)
 } finally {
   await app.close()
+}
+
+await testDeckTransfers()
+
+async function testDeckTransfers() {
+  const dir = await mkdtemp(path.resolve('.test-tiles-'))
+  const state = initialState()
+  state.prefs = { ...state.prefs, pinSidebar: true }
+  state.decks[0].columns[0].width = 367
+  await writeFile(path.join(dir, 'deck.json'), JSON.stringify(state))
+  const app = await launch(dir)
+  try {
+    const page = await app.firstWindow()
+    await paintHiddenWindow(app, page)
+    const tiles = page.locator('.column')
+    const main = await app.browserWindow(page)
+    const left = await main.evaluate((win) => {
+      win.setBounds({ x: 30, y: 40, width: 620, height: 560 })
+      return win.getContentBounds()
+    })
+    const outline = () =>
+      app.evaluate(({ BaseWindow, BrowserWindow }) => {
+        const windows = BaseWindow.getAllWindows().filter((w) => w.isVisible() && !BrowserWindow.fromId(w.id))
+        return windows.map((w) => ({ bounds: w.getBounds(), focusable: w.isFocusable() }))
+      })
+    const dragOutside = async () => {
+      await page.locator('.rail-target').first().hover()
+      await page.mouse.down()
+      await page.mouse.move(left.width + 80, 160, { steps: 6 })
+      await until(async () => (await outline()).length === 1, 'Missing new deck outline')
+    }
+    await dragOutside()
+    const [initial] = await outline()
+    assert.equal(initial.focusable, false)
+    assert.equal(initial.bounds.width, 367 + 204)
+    assert.equal(initial.bounds.height, (await main.evaluate((w) => w.getBounds())).height)
+    await page.mouse.move(300, 150)
+    await until(async () => !(await outline()).length, 'Outline remained over original deck')
+    await page.mouse.move(left.width + 80, 160)
+    await until(async () => (await outline()).length === 1, 'Outline did not return')
+    await page.keyboard.press('Escape')
+    await until(async () => !(await outline()).length, 'Outline remained after Escape')
+    await page.mouse.up()
+    assert.equal(await tiles.count(), 4)
+    assert.equal(app.windows().length, 1)
+    const detach = async (atEdge = false) => {
+      await dragOutside()
+      if (atEdge) {
+        const area = await app.evaluate(({ screen }, box) => screen.getDisplayMatching(box).workArea, left)
+        const right = area.x + area.width
+        const bottom = area.y + area.height
+        await page.mouse.move(right - left.x - 8, bottom - left.y - 8, { steps: 4 })
+        await until(async () => {
+          const box = (await outline())[0]?.bounds
+          return box && Math.abs(box.x + box.width - right) <= 1 && Math.abs(box.y + box.height - bottom) <= 1
+        }, 'Outline did not follow the pointer to the work area edge')
+      }
+      const [preview] = await outline()
+      const opened = app.waitForEvent('window', { timeout: 10000 })
+      await page.mouse.up()
+      const other = await opened
+      await other.locator('.column').waitFor()
+      assert.deepEqual(await outline(), [])
+      assert.deepEqual(await (await app.browserWindow(other)).evaluate((w) => w.getBounds()), preview.bounds)
+      return other
+    }
+    const moved = await tiles.first().getAttribute('id')
+    const other = await detach(true)
+    assert.equal(await other.locator('.column').getAttribute('id'), moved)
+    assert.equal(await other.locator('.deck-select').getAttribute('aria-label'), 'ホーム')
+    await until(async () => (await tiles.count()) === 3, 'Detached tile remained in original deck')
+    const detached = await (
+      await app.browserWindow(other)
+    ).evaluate((win) => {
+      win.setBounds({ x: 570, y: 40, width: 620, height: 560 })
+      return win.getContentBounds()
+    })
+    await showTitleBar(other.locator('.column'))
+    await other.locator('.col-head').hover({ position: { x: 28, y: 18 } })
+    await other.mouse.down()
+    await other.mouse.move(detached.width + 60, 140)
+    await until(async () => (await outline()).length === 1, 'Missing outline before deck insertion')
+    const pointAt = async (x, y, marker) => {
+      await other.mouse.move(left.x + x - detached.x, left.y + y - detached.y)
+      const line = page.locator('.column.insert-' + marker)
+      await line.waitFor({ timeout: 5000 })
+      const dimension = ['before', 'after'].includes(marker) ? 'width' : 'height'
+      assert.equal(
+        await line.evaluate((el, dimension) => getComputedStyle(el, '::after')[dimension], dimension),
+        '3px',
+      )
+    }
+    const first = await tiles.first().boundingBox()
+    await pointAt(first.x + 50, first.y + 80, 'above')
+    assert.deepEqual(await outline(), [])
+    await pointAt(first.x + 50, first.y + first.height - 80, 'below')
+    await pointAt(first.x + first.width - 6, first.y + 80, 'after')
+    await other.mouse.move(270, 150)
+    await until(async () => !(await page.locator('.reordering').count()), 'Remote marker stayed after leaving')
+    await pointAt(first.x + 50, first.y + 80, 'above')
+    await other.keyboard.press('Escape')
+    await until(async () => !(await page.locator('.reordering').count()), 'Remote marker stayed after Escape')
+    await other.mouse.up()
+    assert.equal(await tiles.count(), 3)
+    await showTitleBar(other.locator('.column'))
+    await other.locator('.col-head').hover({ position: { x: 28, y: 18 } })
+    await other.mouse.down()
+    await pointAt(first.x + 6, first.y + 80, 'before')
+    await other.mouse.up()
+    await until(() => other.isClosed(), 'Moving the last tile left an empty window')
+    await until(async () => (await tiles.count()) === 4, 'Tile did not return to the existing window')
+    assert.equal(await tiles.first().getAttribute('id'), moved)
+    assert.equal(await page.locator('.tile-stack').count(), 4)
+    assert.equal(await page.locator('.reordering').count(), 0)
+
+    const closing = await detach()
+    await showTitleBar(closing.locator('.column'))
+    const close = closing.getByRole('button', { name: 'タイルを閉じる', exact: true })
+    await close.hover()
+    await until(() => close.isEnabled(), 'Detached tile close button stayed disabled')
+    await close.click()
+    await until(() => closing.isClosed(), 'Closing the last tile left an empty window')
+    const remaining = JSON.parse(await readFile(path.join(dir, 'deck.json'), 'utf8'))
+    assert.deepEqual(
+      remaining.decks.map((deck) => deck.id),
+      [state.active],
+    )
+    assert.equal(remaining.decks[0].columns.length, 3)
+    console.log('Detached tiles, moved between windows and removed empty decks on move and close')
+
+    const profile = { id: id(), handle: 'test', name: 'Test', color: '#0066cc', badge: 'T' }
+    const live = register(state, profile)
+    const timeline = makeColumn(profile, 'home', { ...defaults, refreshSeconds: 0 })
+    const web = makeWebTile(310, 'https://example.org/')
+    live.decks[0].columns = [timeline, web]
+    await app.evaluate(({ session }, profile) => {
+      for (const partition of ['persist:deck-' + profile, 'persist:web-tiles']) {
+        session.fromPartition(partition).protocol.handle(
+          'https',
+          () =>
+            new Response('<main data-testid="primaryColumn" style="height:4000px"><textarea></textarea></main>', {
+              headers: { 'content-type': 'text/html' },
+            }),
+        )
+      }
+    }, profile.id)
+    assert.ok(await page.evaluate((s) => window.deck.seed(s), live))
+    await page.reload()
+    await page.locator('.web-column').waitFor()
+    for (const tile of [timeline, web]) {
+      const read = (win, init = false) =>
+        win.evaluate(
+          async (w, { url, init }) => {
+            const wc = w.contentView.children
+              .map((h) => h.children[0]?.webContents)
+              .find((wc) => wc?.getURL().startsWith(url) && !wc.isLoading())
+            if (!wc) return
+            if (init)
+              await wc.executeJavaScript(`
+          document.querySelector('textarea').value = 'unsent draft'
+          window.scrollTo({top: 530, behavior: 'instant'})
+          if (location.hostname === 'example.org') history.pushState({}, '', '/next')
+        `)
+            return [
+              wc.id,
+              await wc.executeJavaScript(
+                "[performance.timeOrigin, scrollY, document.querySelector('textarea').value, location.href]",
+              ),
+            ]
+          },
+          { url: tile.url, init },
+        )
+      await until(() => read(main), 'Missing original page ' + tile.url)
+      const before = await read(main, true)
+      assert.deepEqual(before[1].slice(1, 3), [530, 'unsent draft'])
+      const split = await detach()
+      const win = await app.browserWindow(split)
+      await until(() => read(win), 'Missing detached page ' + tile.url)
+      assert.deepEqual(await read(win), before)
+      if (tile === web)
+        await split.waitForFunction(
+          () => document.querySelector('.web-column input')?.value === 'https://example.org/next',
+        )
+      const right = await win.evaluate((w) => {
+        w.setPosition(570, 40)
+        return w.getContentBounds()
+      })
+      await until(async () => (await tiles.count()) === 1, 'Waiting for source removal')
+      const box = await tiles.first().boundingBox()
+      const row = await page.locator('.rail-target').first().boundingBox()
+      await split.locator('.rail-target').first().hover()
+      await split.mouse.down()
+      const x = tile === web ? row.x + row.width * 0.8 : box.x + 65
+      const y = tile === web ? row.y + row.height / 2 : box.y + box.height * 0.75
+      await split.mouse.move(left.x + x - right.x, left.y + y - right.y, { steps: 6 })
+      const marker = tile === web ? '.insert-right' : '.insert-below'
+      await page.locator(marker).waitFor({ timeout: 5000 })
+      if (tile === web) assert.equal(await page.locator('.rail-column[data-insert="right"]').count(), 1)
+      await split.mouse.up()
+      await until(() => split.isClosed(), 'Detached window stayed open')
+      await until(async () => (await tiles.count()) === 2, 'Missing stacked tile')
+      assert.equal(await page.locator('.tile-stack').count(), 1)
+      assert.equal(await tiles.last().getAttribute('id'), 'col-' + tile.id)
+      await until(() => read(main), 'Missing returned page ' + tile.url)
+      assert.deepEqual(await read(main), before)
+    }
+    console.log('X and web pages retained their document, scroll position, URL and draft after a round trip')
+  } finally {
+    await app.close()
+  }
 }

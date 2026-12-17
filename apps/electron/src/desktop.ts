@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url'
 import {
   webAddress,
   type Box,
+  type Column,
   webExtensionProfile,
   type Layout,
   type Signal,
@@ -20,6 +21,7 @@ import {
   type State,
 } from '@timelinedeck/core/model'
 import type { Action, Post } from '@timelinedeck/core/sample-posts'
+import type { Drop } from '@timelinedeck/core/tiles'
 import { samplePosts } from '@timelinedeck/core/sample-posts'
 import { deckChild, keyOf, scoped, type Panel } from '@timelinedeck/core/panels'
 import {
@@ -27,12 +29,19 @@ import {
   deckOptions,
   minimumWidth,
   planLink,
+  transferTile,
   type Change,
   type LinkDestination,
 } from '@timelinedeck/core/workspace'
 import { DeckTray, glide } from './tray'
-import { rememberWindow, placeWindow, watchWorkArea } from './windows'
-import { minimumDeckHeight, panelBounds, switchPlacement } from '@timelinedeck/core/geometry'
+import { deckOutline, rememberWindow, placeWindow, watchWorkArea } from './windows'
+import {
+  fitWindow,
+  minimumDeckHeight,
+  panelBounds,
+  switchPlacement,
+  type Position,
+} from '@timelinedeck/core/geometry'
 import { WindowPositions } from '@timelinedeck/platform/positions'
 import { Views, ViewSessions } from './views'
 import { Extensions } from './extensions'
@@ -91,6 +100,9 @@ export class Desktop {
   private tray?: DeckTray
   private readonly windows = new Map<Electron.WebContents, Surface>()
   private readonly decks = new Map<string, Surface>()
+  private tilePreview?:
+    | { source: Surface; target: Surface }
+    | { source: Surface; target: undefined; outline: ReturnType<typeof deckOutline> }
   private readonly panels = new Map<string, Surface>()
   private readonly extensions: Extensions
   private webSession?: Promise<Electron.Session>
@@ -216,7 +228,10 @@ export class Desktop {
         !panel,
       )
     }
-    wc.on('render-process-gone', () => surface.views?.clear())
+    wc.on('render-process-gone', () => {
+      this.clearTilePreview(surface)
+      surface.views?.clear()
+    })
     win.once('close', () => this.detach(surface, wc))
     win.once('closed', () => this.detach(surface, wc))
     win.on('query-session-end', () => this.beforeQuit())
@@ -229,11 +244,13 @@ export class Desktop {
   private beforeQuit() {
     if (this.quitting) return
     this.quitting = true
+    if (this.tilePreview) this.clearTilePreview(this.tilePreview.source)
     this.sessions.prune()
     this.record()
   }
   private detach(surface: Surface, wc: Electron.WebContents) {
     if (!this.windows.delete(wc)) return
+    this.clearTilePreview(surface)
     const { panel, win, deck, placement } = surface
     if (panel) {
       this.panels.delete(this.panelId(panel, deck))
@@ -427,6 +444,7 @@ export class Desktop {
     }
   }
   private bind(surface: Surface, id: string) {
+    this.clearTilePreview(surface)
     this.parked = this.parked.filter((key) => key !== id)
     const current = surface.placement!.position()
     this.positions.remember(surface.deck, current)
@@ -543,9 +561,21 @@ export class Desktop {
     )
     if (next && (await sender.views.sync(next)) && sender.awaitingLayout) this.layoutReady(sender)
   }
-  private save(next: State) {
+  private save(
+    next: State,
+    options: { closeEmpty?: boolean; move?: { from: Views; tile: string; openAt?: Position } } = {},
+  ) {
     const before = this.state
     this.persist(next)
+    const { move, closeEmpty } = options
+    if (move) {
+      if (move.openAt) {
+        this.positions.remember(next.active, move.openAt)
+        void this.createDeck(next.active).catch(console.error)
+      }
+      const destination = this.decks.get(next.active)?.views
+      if (destination) move.from.transfer(move.tile, destination)
+    }
     this.sessions.prune(next)
     this.sessions.limits.setReservePercent(next.prefs.rateReservePercent)
     this.parked = this.parked.filter((id) => next.decks.some((d) => d.id === id))
@@ -557,8 +587,11 @@ export class Desktop {
       }
     for (const [id, surface] of this.decks) {
       if (next.decks.some((d) => d.id === id)) continue
-      if (this.decks.size === 1) this.bind(surface, next.active)
-      else surface.win.close()
+      if (this.decks.size === 1 && !closeEmpty) this.bind(surface, next.active)
+      else {
+        if (this.decks.size === 1 && !this.parked.length) this.parked = [next.active]
+        surface.win.close()
+      }
     }
     for (const child of this.panels.values()) {
       if (next.decks.some((d) => d.id === child.deck)) continue
@@ -604,13 +637,131 @@ export class Desktop {
     sender.views?.navigateWeb(tile, url)
     return true
   }
+  private tileTarget(point: Electron.Point) {
+    return this.orderedDecks().find(({ win }) => {
+      if (win.isMinimized() || (!this.test && !win.isVisible())) return false
+      const { x, y, width, height } = win.getBounds()
+      return point.x >= x && point.x < x + width && point.y >= y && point.y < y + height
+    })
+  }
+  private tilePoint(target: Surface, point: Electron.Point) {
+    const { x, y } = target.win.getContentBounds()
+    const zoom = target.win.webContents.getZoomFactor()
+    return { x: (point.x - x) / zoom, y: (point.y - y) / zoom }
+  }
+  private clearTilePreview(surface: Surface) {
+    const preview = this.tilePreview
+    if (!preview || (surface !== preview.source && surface !== preview.target)) return
+    this.tilePreview = undefined
+    if (!preview.target) return preview.outline.destroy()
+    const { win } = preview.target
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('tile-drag', null)
+  }
+  private detachedBounds(sender: Surface, column: Column, { x, y }: Electron.Point) {
+    const area = screen.getDisplayNearestPoint({ x, y }).workArea
+    const width = minimumWidth({ columns: [column] }, this.state.prefs)
+    const height = Math.max(minimumDeckHeight, sender.win.getBounds().height)
+    return fitWindow({ x, y, width, height }, [area])
+  }
+  dragTile(sender: Surface, deck: string, point: (Electron.Point & { tile: string }) | null) {
+    if (this.quitting || this.decks.get(deck) !== sender) return
+    if (!point || !Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y))
+      return this.clearTilePreview(sender)
+    const target = this.tileTarget(point)
+    if (this.tilePreview && (this.tilePreview.source !== sender || this.tilePreview.target !== target))
+      this.clearTilePreview(this.tilePreview.source)
+    if (target === sender) return
+    if (!target) {
+      const column = this.state.decks.find((d) => d.id === deck)?.columns.find((c) => c.id === point.tile)
+      if (!column) return this.clearTilePreview(sender)
+      const bounds = this.detachedBounds(sender, column, point)
+      if (this.tilePreview && !this.tilePreview.target) this.tilePreview.outline.move(bounds)
+      else this.tilePreview = { source: sender, target, outline: deckOutline(bounds) }
+      return
+    }
+    this.tilePreview = { source: sender, target }
+    target.win.webContents.send('tile-drag', this.tilePoint(target, point))
+  }
+  private requestSlot(target: Surface, point: Electron.Point) {
+    const wc = target.win.webContents
+    const request = crypto.randomUUID()
+    const channel = 'tile-slot-' + request
+    const ipc = wc.ipc
+    return new Promise<Drop | null>((resolve) => {
+      const timeout = setTimeout(() => {
+        ipc.removeListener(channel, receive)
+        resolve(null)
+      }, 2000)
+      function receive(event: Electron.IpcMainEvent, drop: Drop | null) {
+        clearTimeout(timeout)
+        resolve(
+          event.senderFrame === wc.mainFrame && drop && ['before', 'after', 'above', 'below'].includes(drop.side)
+            ? drop
+            : null,
+        )
+      }
+      ipc.once(channel, receive)
+      wc.send('tile-drag', this.tilePoint(target, point), request)
+    })
+  }
+  async dropTile(sender: Surface, source: string, tile: string, point: Electron.Point & { title: string }) {
+    if (
+      this.quitting ||
+      sender.panel ||
+      !sender.views ||
+      sender.deck !== source ||
+      this.decks.get(source) !== sender ||
+      typeof tile !== 'string' ||
+      !point ||
+      typeof point.title !== 'string' ||
+      !Number.isSafeInteger(point.x) ||
+      !Number.isSafeInteger(point.y)
+    )
+      return false
+
+    const target = this.tileTarget(point)
+    if (target === sender) return false
+    const deck = target?.deck ?? crypto.randomUUID()
+    let drop: Drop | undefined
+    if (target && this.state.decks.find((d) => d.id === deck)?.columns.length) {
+      const slot = await this.requestSlot(target, point)
+      if (!slot || this.quitting || this.decks.get(source) !== sender || this.decks.get(deck) !== target)
+        return false
+      drop = slot
+    }
+    const next = transferTile(
+      this.state,
+      source,
+      tile,
+      target ? { type: 'deck', id: deck, drop } : { type: 'new', id: deck, title: point.title },
+    )
+    if (next === this.state) return false
+
+    this.clearTilePreview(sender)
+    const openAt = target
+      ? undefined
+      : {
+          ...this.detachedBounds(sender, next.decks.find((d) => d.id === deck)!.columns[0], point),
+          maximized: false,
+        }
+    this.save(next, { move: { from: sender.views, tile, openAt } })
+    if (target) this.raise(target.win)
+    this.publish()
+    target?.win.webContents.send('signal', { type: 'reveal-column', key: tile } satisfies Signal)
+    this.record()
+    this.warmComposer()
+    return true
+  }
+
   // Reply with the sender's committed snapshot. The broadcast copy can arrive
   // after this reply, which would briefly show the previous value.
   change(sender: Surface, deck: string, change: Change): Snapshot | boolean {
     if (this.quitting || sender.deck !== deck) return false
-    this.save(applyChange(this.state, deck, change))
+    const before = this.state
+    const next = applyChange(before, deck, change)
+    this.save(next, { closeEmpty: change.type === 'remove-column' })
     this.publish()
-    if (change.type === 'remove-deck') this.record()
+    if (next.decks.length < before.decks.length) this.record()
     this.warmComposer()
     const column =
       change.type === 'add-column'

@@ -1,6 +1,7 @@
 import {
   editTile,
   equalize,
+  fixed,
   matchPair,
   placeTile,
   removeTiles,
@@ -37,7 +38,7 @@ export function deckOptions(prefs: Preferences): Required<DeckOptions> {
 
 // Match the rail and the smallest-window breakpoint in style.css. A pinned
 // wide rail takes 17% of the window, clamped to 204–240 CSS pixels.
-export function minimumWidth(deck: Deck, prefs: Preferences) {
+export function minimumWidth(deck: Pick<Deck, 'columns'>, prefs: Preferences) {
   const { narrowSidebar, pinSidebar } = deckOptions(prefs)
   const column = deck.columns[0]?.width || (prefs.widePostText ? 262 : 310)
   if (narrowSidebar) return column + 56
@@ -81,6 +82,48 @@ function editSearch(state: State, profile: string, url?: string, previous?: stri
   if (url && searches === rest) return state
   if (!state.profiles.length && profile === demo.id) return { ...state, searches }
   return { ...state, profiles: state.profiles.map((p) => (p.id === profile ? { ...p, searches } : p)) }
+}
+
+function removeDeck(state: State, id: string): State {
+  const decks = state.decks.filter((d) => d.id !== id)
+  if (!decks.length) throw Error('Cannot remove the last deck')
+  return { ...state, decks, active: state.active === id ? decks[0].id : state.active }
+}
+
+function removeColumn(state: State, deck: Deck, id: string): State {
+  if (!deck.columns.some((c) => c.id === id)) return state
+  const columns = removeTiles(deck.columns, (c) => c.id === id)
+  if (!columns.length && state.decks.length > 1) return removeDeck(state, deck.id)
+  return { ...state, decks: state.decks.map((d) => (d.id === deck.id ? { ...d, columns } : d)) }
+}
+
+export function transferTile(
+  state: State,
+  source: string,
+  id: string,
+  destination: { type: 'deck'; id: string; drop?: Drop } | { type: 'new'; id: string; title: string },
+): State {
+  const origin = state.decks.find((d) => d.id === source)
+  const tile = origin?.columns.find((c) => c.id === id)
+  if (!origin || !tile || source === destination.id) return state
+  const target = state.decks.find((d) => d.id === destination.id)
+  const detached = { ...tile, stack: undefined, height: fixed(tile) ? tile.height : undefined }
+  let decks: Deck[]
+  if (destination.type === 'new') {
+    if (target) return state
+    decks = [
+      ...state.decks,
+      { id: destination.id, title: destination.title, primary: origin.primary, columns: [detached] },
+    ]
+  } else {
+    if (!target || target.columns.some((c) => c.id === id)) return state
+    const { drop } = destination
+    if (drop && !target.columns.some((c) => c.id === drop.target)) return state
+    const appended = [...target.columns, detached]
+    const columns = drop ? placeTile(appended, id, drop) : appended
+    decks = state.decks.map((d) => (d === target ? { ...d, columns } : d))
+  }
+  return removeColumn({ ...state, decks, active: destination.id }, origin, id)
 }
 
 // Apply each command to the latest committed state, never to a renderer's copy.
@@ -210,11 +253,8 @@ export function applyChange(state: State, target: string, change: Change): State
           change.to,
         ),
       }
-    case 'remove-deck': {
-      const decks = state.decks.filter((d) => d.id !== change.id)
-      if (!decks.length) throw Error('Cannot remove the last deck')
-      return { ...state, decks, active: state.active === change.id ? decks[0].id : state.active }
-    }
+    case 'remove-deck':
+      return removeDeck(state, change.id)
     case 'add-column': {
       const tile = { ...change.column, stack: undefined, height: undefined }
       const appended = [...columns, tile]
@@ -257,7 +297,7 @@ export function applyChange(state: State, target: string, change: Change): State
       return edit({ columns: placeTile(columns, change.id, { target: dest.id, side }) })
     }
     case 'remove-column':
-      return edit({ columns: removeTiles(columns, (c) => c.id === change.id) })
+      return removeColumn(state, deck, change.id)
     default:
       throw Error('Unknown change')
   }

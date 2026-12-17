@@ -1195,6 +1195,9 @@ kbd {
   --cover: 44px;
   --selection-top-clip: 0px;
 }
+.surface.reordering:has(> .empty) {
+  box-shadow: inset 3px 0 var(--accent);
+}
 .column.drag-source {
   --marker-left: 3px;
   --marker-right: 3px;

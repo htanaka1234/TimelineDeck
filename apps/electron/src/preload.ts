@@ -1,11 +1,18 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { createDeckClient } from '@timelinedeck/core/deck'
+import { createDeckClient, type TilePoint } from '@timelinedeck/core/deck'
 import { subscribe } from './subscribe'
 
 const api = createDeckClient({
   boot: () => ipcRenderer.invoke('boot'),
   seed: (state) => ipcRenderer.invoke('seed', state),
   change: (deck, change) => ipcRenderer.invoke('change', deck, change),
+  dragTile: (deck, point) => ipcRenderer.send('drag-tile', deck, point),
+  onTileDrag: (listener) =>
+    subscribe('tile-drag', (point: TilePoint | null, request?: string) => {
+      const drop = listener(point, !!request)
+      if (request) ipcRenderer.send('tile-slot-' + request, drop)
+    }),
+  dropTile: (deck, tile, point) => ipcRenderer.invoke('drop-tile', deck, tile, point),
   navigate: (id, separate = false) => ipcRenderer.invoke('navigate', id, separate),
   panel: (panel) => ipcRenderer.invoke('panel', panel),
   demo: (post, action) => ipcRenderer.invoke('demo', post, action),

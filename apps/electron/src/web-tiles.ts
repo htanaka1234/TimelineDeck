@@ -14,6 +14,7 @@ import { clipView } from './view-bounds'
 import { installToolbar, trackToolbar } from './toolbar'
 
 type WebTile = {
+  owner: WebTiles
   actions?: ReturnType<typeof trackToolbar>
   view: WebContentsView
   host: View
@@ -93,6 +94,7 @@ export class WebTiles {
     host.addChildView(view)
     this.win.contentView.addChildView(host)
     const tile: WebTile = {
+      owner: this,
       view,
       host,
       requested: '',
@@ -101,13 +103,18 @@ export class WebTiles {
       nextReloadAt: 0,
     }
     this.tiles.set(key, tile)
-    const wc = view.webContents
-    tile.actions = trackToolbar(wc, () => this.report(key, tile))
+    WebTiles.observe(key, tile)
+    return tile
+  }
+
+  private static observe(key: string, tile: WebTile) {
+    const wc = tile.view.webContents
+    tile.actions = trackToolbar(wc, () => tile.owner.report(key, tile))
     const shift = trackShift(wc)
     wc.setWindowOpenHandler(({ url, referrer, postBody }) => {
       if (!webUrl(url)) return { action: 'deny' }
-      if (shift()) void this.open(url, undefined, { type: 'preferred', shift: true, tile: key })
-      else if (!tile.blockNewWindows) void this.open(url)
+      if (shift()) void tile.owner.open(url, undefined, { type: 'preferred', shift: true, tile: key })
+      else if (!tile.blockNewWindows) void tile.owner.open(url)
       else {
         const boundary = postBody?.boundary ? '; boundary=' + postBody.boundary : ''
         void wc
@@ -128,15 +135,18 @@ export class WebTiles {
       allowWeb(event)
       if (event.isMainFrame && !webUrl(event.url)) {
         tile.failedUrl = tile.requested
-        this.report(key, tile)
+        tile.owner.report(key, tile)
       }
     })
     wc.on('context-menu', (_event, { linkURL, selectionText, mediaType, srcURL }) =>
-      this.menu({ link: linkURL, text: selectionText, image: mediaType === 'image' ? srcURL : undefined }, key),
+      tile.owner.menu(
+        { link: linkURL, text: selectionText, image: mediaType === 'image' ? srcURL : undefined },
+        key,
+      ),
     )
     const navigated = () => {
       tile.failedUrl = undefined
-      this.report(key, tile)
+      tile.owner.report(key, tile)
     }
     wc.on('did-navigate', navigated)
     wc.on('did-navigate-in-page', (_event, _url, main) => {
@@ -145,23 +155,34 @@ export class WebTiles {
     wc.on('did-finish-load', () => {
       tile.nextReloadAt = performance.now() + tile.reloadIntervalMs
     })
-    wc.on('did-stop-loading', () => this.report(key, tile))
+    wc.on('did-stop-loading', () => tile.owner.report(key, tile))
     wc.on('did-fail-load', (_event, code, _msg, url, main) => {
       if (!main || code === -3) return
       tile.failedUrl = webUrl(url)?.href || tile.requested
-      this.report(key, tile)
+      tile.owner.report(key, tile)
     })
-    wc.on('focus', () => this.signal(key, 'focus'))
+    wc.on('focus', () => tile.owner.signal(key, 'focus'))
     wc.on('before-input-event', (event, input) => {
       if (input.key === 'Control' && !input.isAutoRepeat)
-        this.signal(key, 'tile-numbers', input.type === 'keyUp' ? '0' : '1')
+        tile.owner.signal(key, 'tile-numbers', input.type === 'keyUp' ? '0' : '1')
       if (input.type !== 'keyDown' || input.alt || input.isComposing) return
       if ((input.control || input.meta) && /^[1-9]$/.test(input.key)) {
         event.preventDefault()
-        this.signal(key, 'key', input.key)
+        tile.owner.signal(key, 'key', input.key)
       }
     })
-    return tile
+  }
+
+  transfer(key: string, target: WebTiles) {
+    const tile = this.tiles.get(key)
+    if (!tile) return false
+    this.tiles.delete(key)
+    tile.host.setVisible(false)
+    this.win.contentView.removeChildView(tile.host)
+    tile.owner = target
+    target.tiles.set(key, tile)
+    target.win.contentView.addChildView(tile.host)
+    return true
   }
 
   contents(key: string) {
@@ -177,7 +198,7 @@ export class WebTiles {
     if (!wc.isDestroyed()) void wc.loadURL(url).catch(() => {})
   }
 
-  sync({ mounts, left }: ViewLayout, session?: Session) {
+  sync({ mounts, left }: ViewLayout, arriving: ReadonlySet<string>, session?: Session) {
     const web = session ? mounts.filter((m) => m.mode === 'web') : []
     for (const key of this.tiles.keys()) if (!web.some((m) => m.key === key && m.url)) this.remove(key)
     for (const spec of web) {
@@ -190,6 +211,7 @@ export class WebTiles {
         tile.nextReloadAt = performance.now() + interval
       }
       if (spec.url !== tile.requested) this.navigate(spec.key, spec.url)
+      if (arriving.has(spec.key)) this.report(spec.key, tile)
       this.position(spec.box, left, tile)
     }
   }

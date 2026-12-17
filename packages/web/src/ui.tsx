@@ -391,6 +391,8 @@ function App({ boot }: { boot: Boot }) {
   const resizeStart = useRef<{ right: string; id: string; width: number } | null>(null)
   const [sizing, setSizing] = useState<{ id: string; width: number }>()
   const [insertion, setInsertion] = useState<Insertion | null>(null)
+  const [incoming, setIncoming] = useState(false)
+  const outside = useRef(false)
   const [numbers, setNumbers] = useState(false)
   const [guarded, setGuarded] = useState(false)
   const [resized, setResized] = useState<Column[]>()
@@ -736,57 +738,85 @@ function App({ boot }: { boot: Boot }) {
     if (moved && width !== left.width) void change({ type: 'edit-column', id: left.id, patch: { width } })
     stopResize()
   }
-  function dragHandlers(key: string, fromRail = false): React.HTMLAttributes<HTMLElement> {
-    function slotAt(x: number, y: number): Insertion | null {
-      const nav = fromRail && rail.current?.querySelector('.rail-nav')
-      if (nav) {
-        const box = nav.getBoundingClientRect()
-        if (x >= box.left && x <= box.right) {
-          if (y < box.top || y > box.bottom) return null
-          if (y < box.top + 20) nav.scrollTop -= 16
-          if (y > box.bottom - 20) nav.scrollTop += 16
-          for (const row of nav.querySelectorAll<HTMLElement>('[data-column]')) {
-            const r = row.getBoundingClientRect()
-            const target = row.dataset.column!
-            if (y < r.top && row.dataset.groupStart) return { target, side: 'before' }
-            if (y > r.bottom) continue
-            const group = groupOf(target)
-            const first = group[0].id
-            const last = group.at(-1)!.id
-            // Give each internal seam a comfortable hit area on both sides.
-            // Elsewhere, the two halves address the ends of the whole stack.
-            if (target !== first && y <= r.top + 6) return { target, side: 'above' }
-            if (target !== last && y >= r.bottom - 6) return { target, side: 'below' }
-            return x < r.left + r.width / 2
-              ? { target: first, side: 'above', edge: 'left' }
-              : { target: last, side: 'below', edge: 'right' }
-          }
-          return { target: columns.at(-1)!.id, side: 'after' }
+  function slotAt(x: number, y: number, fromRail: boolean, scroll = true): Insertion | null {
+    if (!columns.length || expanded || !surface.current) return null
+    const nav = fromRail && navigation === 'columns' && rail.current?.querySelector('.rail-nav')
+    if (nav) {
+      const box = nav.getBoundingClientRect()
+      if (x >= box.left && x <= box.right) {
+        if (y < box.top || y > box.bottom) return null
+        if (scroll && y < box.top + 20) nav.scrollTop -= 16
+        if (scroll && y > box.bottom - 20) nav.scrollTop += 16
+        for (const row of nav.querySelectorAll<HTMLElement>('[data-column]')) {
+          const r = row.getBoundingClientRect()
+          const target = row.dataset.column!
+          if (y < r.top && row.dataset.groupStart) return { target, side: 'before' }
+          if (y > r.bottom) continue
+          const group = groupOf(target)
+          const first = group[0].id
+          const last = group.at(-1)!.id
+          // Give each internal seam a comfortable hit area on both sides.
+          // Elsewhere, the two halves address the ends of the whole stack.
+          if (target !== first && y <= r.top + 6) return { target, side: 'above' }
+          if (target !== last && y >= r.bottom - 6) return { target, side: 'below' }
+          return x < r.left + r.width / 2
+            ? { target: first, side: 'above', edge: 'left' }
+            : { target: last, side: 'below', edge: 'right' }
         }
+        return { target: columns.at(-1)!.id, side: 'after' }
       }
-      const node = surface.current!
-      const area = node.getBoundingClientRect()
-      if (x < area.left || x > area.right || y < area.top || y > area.bottom) return null
-      if (x < area.left + 20) node.scrollLeft -= 16
-      if (x > area.right - 20) node.scrollLeft += 16
-      // Hit-test the whole column first. A stack of locked tiles can end
-      // well above the bottom of the window, leaving a blank drop area.
-      for (const stack of node.querySelectorAll<HTMLElement>('.tile-stack')) {
-        const r = stack.getBoundingClientRect()
-        if (x < r.left || x >= r.right) continue
-        const target = stack.dataset.first!
-        if (x < r.left + 18) return { target, side: 'before' }
-        if (x >= r.right - 18) return { target, side: 'after' }
-        for (const tile of stack.querySelectorAll<HTMLElement>('.column')) {
-          const box = tile.getBoundingClientRect()
-          if (y < box.bottom)
-            return { target: tile.id.slice(4), side: y < box.top + box.height / 2 ? 'above' : 'below' }
-        }
-        return { target: stack.lastElementChild!.id.slice(4), side: 'below' }
-      }
-      const last = columns.at(-1)!
-      return x >= getElement(last.id)!.getBoundingClientRect().right ? { target: last.id, side: 'after' } : null
     }
+    const node = surface.current
+    const area = node.getBoundingClientRect()
+    if (x < area.left || x > area.right || y < area.top || y > area.bottom) return null
+    if (scroll && x < area.left + 20) node.scrollLeft -= 16
+    if (scroll && x > area.right - 20) node.scrollLeft += 16
+    // Hit-test the whole column first. A stack of locked tiles can end
+    // well above the bottom of the window, leaving a blank drop area.
+    for (const stack of node.querySelectorAll<HTMLElement>('.tile-stack')) {
+      const r = stack.getBoundingClientRect()
+      if (x < r.left || x >= r.right) continue
+      const target = stack.dataset.first!
+      if (x < r.left + 18) return { target, side: 'before' }
+      if (x >= r.right - 18) return { target, side: 'after' }
+      for (const tile of stack.querySelectorAll<HTMLElement>('.column')) {
+        const box = tile.getBoundingClientRect()
+        if (y < box.bottom)
+          return { target: tile.id.slice(4), side: y < box.top + box.height / 2 ? 'above' : 'below' }
+      }
+      return { target: stack.lastElementChild!.id.slice(4), side: 'below' }
+    }
+    const last = columns.at(-1)!
+    return x >= getElement(last.id)!.getBoundingClientRect().right ? { target: last.id, side: 'after' } : null
+  }
+  useLayoutEffect(() => {
+    if (panel) return
+    let preview: { x: number; y: number; slot: Insertion | null } | undefined
+    return window.deck.onTileDrag((point, finish) => {
+      const slot =
+        point &&
+        (finish && preview?.x === point.x && preview.y === point.y
+          ? preview.slot
+          : slotAt(point.x, point.y, drawer, !finish))
+      preview = point && !finish ? { ...point, slot } : undefined
+      setIncoming(!!point && !finish && (!!slot || !columns.length))
+      setInsertion((previous) => {
+        if (finish || !slot) return null
+        if (previous?.target === slot.target && previous.side === slot.side && previous.edge === slot.edge)
+          return previous
+        return slot
+      })
+      return slot && { target: slot.target, side: slot.side }
+    })
+  }, [panel, columns, drawer, expanded, navigation])
+  function clearRemoteDrag() {
+    if (outside.current) window.deck.dragTile(state.active, null)
+    outside.current = false
+  }
+  function dragHandlers(column: Column, fromRail = false): React.HTMLAttributes<HTMLElement> {
+    const key = column.id
+    const beyond = (e: React.PointerEvent) =>
+      e.clientX < 0 || e.clientY < 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight
     return {
       onPointerDown(e) {
         dragged.current = false
@@ -806,13 +836,33 @@ function App({ boot }: { boot: Boot }) {
         if (!dragged.current && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 5) return
         dragged.current = true
         setDrag(key)
-        setInsertion(slotAt(e.clientX, e.clientY))
+        if (beyond(e)) {
+          outside.current = true
+          setInsertion(null)
+          window.deck.dragTile(state.active, { tile: key, x: Math.round(e.screenX), y: Math.round(e.screenY) })
+        } else {
+          clearRemoteDrag()
+          setInsertion(slotAt(e.clientX, e.clientY, fromRail))
+        }
       },
       onPointerUp(e) {
         if (grab?.key !== key || grab.pointer !== e.pointerId) return
         if (dragged.current) {
-          const slot = slotAt(e.clientX, e.clientY)
-          if (slot) void change({ type: 'place-tile', id: key, drop: { target: slot.target, side: slot.side } })
+          const { clientX, clientY, screenX, screenY } = e
+          if (beyond(e)) {
+            void window.deck
+              .dropTile(state.active, key, {
+                x: Math.round(screenX),
+                y: Math.round(screenY),
+                title: title(column),
+              })
+              .catch(() => {
+                notify(t('タイルを移動できませんでした', 'Could not move tile'))
+              })
+          } else {
+            const slot = slotAt(clientX, clientY, fromRail)
+            if (slot) void change({ type: 'place-tile', id: key, drop: { target: slot.target, side: slot.side } })
+          }
           setTitleState('hidden')
           if (fromRail && !pointerOver(e, '.drawer-zone')) setPreview(false)
         }
@@ -830,6 +880,8 @@ function App({ boot }: { boot: Boot }) {
     target?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' })
   }, [grab, drag, insertion])
   function stopDrag() {
+    clearRemoteDrag()
+    setIncoming(false)
     setGrab(null)
     setDrag('')
     setInsertion(null)
@@ -1719,7 +1771,7 @@ function App({ boot }: { boot: Boot }) {
         onPointerLeave={() => cancelReveal(c.id)}
       >
         {numbers && !expanded && <span className="tile-number">{i + 1}</span>}
-        {row > 0 && !expanded && !drag && (
+        {row > 0 && !expanded && !drag && !incoming && (
           <div
             className="tile-divider"
             role="separator"
@@ -1736,7 +1788,7 @@ function App({ boot }: { boot: Boot }) {
             onDoubleClick={() => void change({ type: 'equalize', lower: c.id })}
           />
         )}
-        {stackIndex > 0 && !expanded && !drag && (
+        {stackIndex > 0 && !expanded && !drag && !incoming && (
           <div
             className="resize-grip"
             aria-hidden="true"
@@ -1772,7 +1824,7 @@ function App({ boot }: { boot: Boot }) {
           onPointerLeave={() => {
             if (!offline) command(c.id, 'header-leave')
           }}
-          {...dragHandlers(c.id)}
+          {...dragHandlers(c)}
           onClick={() => go(c.id)}
           onDoubleClick={(e) => {
             if (!(e.target as Element).closest('button')) reload(c.id)
@@ -2275,7 +2327,7 @@ function App({ boot }: { boot: Boot }) {
                         data-stacked={!!c.stack || undefined}
                         data-moving={drag === c.id || undefined}
                         data-insert={railMarker(c)}
-                        {...dragHandlers(c.id, true)}
+                        {...dragHandlers(c, true)}
                         onDoubleClick={(e) => {
                           if (!(e.target as Element).closest('.icon')) reload(c.id)
                         }}
@@ -2373,7 +2425,7 @@ function App({ boot }: { boot: Boot }) {
           ref={surface}
           data-guarded={guarded || undefined}
           data-wide-posts={prefs.widePostText || undefined}
-          className={drag ? 'surface reordering' : titlesVisible ? 'surface show-head' : 'surface'}
+          className={drag || incoming ? 'surface reordering' : titlesVisible ? 'surface show-head' : 'surface'}
           onPointerLeave={(e) => {
             if (titlesVisible && !drag && !pointerOver(e, '.col-head')) setTitleState('hidden')
           }}

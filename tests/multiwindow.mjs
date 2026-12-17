@@ -719,7 +719,19 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     console.log(
       'Tray residency, native menu order, settings without decks, individual and exact group restore passed',
     )
-    await testClosedColumns(app, single, clickTray)
+    for (const tile of b.columns) {
+      await single.evaluate(
+        ({ deck, id }) => {
+          void window.deck.change(deck, { type: 'remove-column', id })
+        },
+        { deck: b.id, id: tile.id },
+      )
+    }
+    await until(() => single.isClosed(), 'Removing the last tile reused the only open window')
+    await clickTray()
+    const survivor = await deckPage(app, a)
+    assert.ok(!(await boot(survivor)).state.decks.some((deck) => deck.id === b.id))
+    await testClosedColumns(app, survivor, clickTray)
   } finally {
     await app.close()
   }

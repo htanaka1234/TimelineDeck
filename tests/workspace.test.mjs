@@ -14,7 +14,88 @@ import {
   validState,
   webAddress,
 } from '@timelinedeck/core/model'
-import { applyChange, deckOptions, minimumWidth, planLink } from '@timelinedeck/core/workspace'
+import { applyChange, deckOptions, minimumWidth, planLink, transferTile } from '@timelinedeck/core/workspace'
+
+test('detaching the only tile replaces the deck and inherits its primary, independent of the tile account', () => {
+  const a = { name: 'A', handle: 'one', badge: 'A', color: '#3388cc', id: id() }
+  const b = { ...a, id: id(), handle: 'two' }
+  const state = register(register(initialState(), a), b)
+  const tile = makeColumn(a, 'home', defaults)
+  state.decks[0].primary = b.id
+  state.decks[0].columns = [tile]
+  const target = id()
+  const next = transferTile(state, state.active, tile.id, { type: 'new', id: target, title: 'Home' })
+  assert.ok(validState(next))
+  assert.equal(next.active, target)
+  assert.equal(next.decks.length, 1)
+  assert.equal(next.decks[0].primary, b.id)
+  assert.equal(next.decks[0].columns[0].profile, a.id)
+  assert.equal(next.decks[0].columns[0].id, tile.id)
+  const empty = applyChange(next, target, { type: 'remove-column', id: tile.id })
+  assert.equal(empty.decks.length, 1)
+  assert.deepEqual(empty.decks[0].columns, [])
+  assert.ok(validState(empty))
+})
+
+test('moving out of a stack repairs both decks and stale drops never lose or duplicate a tile', () => {
+  const state = initialState()
+  const source = state.active
+  const [first, second] = state.decks[0].columns
+  const stacked = applyChange(state, source, {
+    type: 'place-tile',
+    id: second.id,
+    drop: { target: first.id, side: 'below' },
+  })
+  const destination = { type: 'deck', id: id() }
+  assert.deepEqual(transferTile(stacked, source, first.id, destination), stacked)
+  const ready = applyChange(stacked, source, { type: 'create-deck', id: destination.id, title: 'Work' })
+  const moved = transferTile(ready, source, first.id, destination)
+  assert.ok(validState(moved))
+  assert.equal(moved.decks[0].columns[0].id, second.id)
+  assert.equal(moved.decks[0].columns[0].stack, undefined)
+  assert.equal(moved.decks[1].columns[0].stack, undefined)
+  assert.equal(moved.decks[1].columns[0].id, first.id)
+  assert.deepEqual(transferTile(moved, source, first.id, destination), moved)
+  const closed = applyChange(moved, destination.id, { type: 'remove-column', id: first.id })
+  assert.deepEqual(closed.decks, [moved.decks[0]])
+  assert.equal(closed.active, source)
+})
+
+test('a cross-deck drop inserts at a stack seam and rejects a missing anchor', () => {
+  const state = initialState()
+  const [top, bottom, right, tile] = state.decks[0].columns
+  state.decks[0].columns = [top, bottom, right]
+  const source = id()
+  state.decks.push({ id: source, title: 'Source', primary: '', columns: [{ ...tile, width: 480 }] })
+  const ready = applyChange(state, state.active, {
+    type: 'place-tile',
+    id: bottom.id,
+    drop: { target: top.id, side: 'below' },
+  })
+  const move = (target, side) =>
+    transferTile(ready, source, tile.id, {
+      type: 'deck',
+      id: state.active,
+      drop: { target, side },
+    })
+  assert.deepEqual(move(id(), 'above'), ready)
+  const inserted = move(bottom.id, 'above')
+  assert.ok(validState(inserted))
+  assert.equal(inserted.decks.length, 1)
+  assert.deepEqual(
+    inserted.decks[0].columns.map((c) => c.id),
+    [top.id, tile.id, bottom.id, right.id],
+  )
+  assert.equal(inserted.decks[0].columns[1].stack, top.id)
+  assert.equal(inserted.decks[0].columns[1].width, top.width)
+  const beside = move(top.id, 'after')
+  assert.deepEqual(
+    beside.decks[0].columns.map((c) => c.id),
+    [top.id, bottom.id, tile.id, right.id],
+  )
+  assert.equal(beside.decks[0].columns[2].width, 480)
+  assert.ok(validState(beside))
+})
 
 test('web links reuse the first browser tile or add a column at the chosen destination', () => {
   let state = initialState()
