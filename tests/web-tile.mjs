@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { setTimeout as wait } from 'node:timers/promises'
 import path from 'node:path'
 import { initialState } from '@timelinedeck/core/model'
 import { _electron } from 'playwright-core'
@@ -65,10 +66,15 @@ try {
     path.join(extension, 'options.js'),
     "chrome.runtime.sendMessage('load').then(title => document.querySelector('h1').textContent = title)",
   )
-  const server = createServer((_, res) => {
+  let secondPageLoads = 0
+  const server = createServer((req, res) => {
+    if (req.url === '/second') secondPageLoads++
+    res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Content-Type', 'text/html')
+    if (req.url === '/frame') return res.end('<meta http-equiv="refresh" content="1">')
     res.end(
-      '<a href="/second">Second page</a><a target="_blank" href="/popup" style="position:fixed;inset:0">New window</a>',
+      (req.url === '/second' ? '<iframe src="/frame"></iframe>' : '') +
+        '<a href="/second">Second page</a><a target="_blank" href="/popup" style="position:fixed;inset:0">New window</a>',
     )
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -76,7 +82,7 @@ try {
     const base = 'http://127.0.0.1:' + server.address().port
     const state = initialState()
     state.decks[0].columns = []
-    state.prefs = { ...state.prefs, preferredBrowser: 'web' }
+    state.prefs = { ...state.prefs, preferredBrowser: 'web', idleMinutes: 0 }
     assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
     await page.reload()
     await page.locator('.app').waitFor()
@@ -108,12 +114,30 @@ try {
     await at(base + '/first')
     await tile.getByRole('button', { name: '進む', exact: true }).click()
     await at(base + '/second')
+    const openTileSettings = async () => {
+      await tile.locator('.col-head').hover()
+      await tile.getByRole('button', { name: 'タイル設定' }).click()
+      return panelWindow(app, 'edit')
+    }
+    const refreshInterval = (panel) => panel.getByRole('spinbutton', { name: /自動更新間隔/ })
+    const refresh = refreshInterval(await openTileSettings())
+    assert.equal(await refresh.inputValue(), '0')
+    const beforeReload = secondPageLoads
+    await refresh.fill('5')
+    await closePanel(app, '適用', 'edit')
+    await until(() => secondPageLoads > beforeReload, 'Auto refresh did not reload the current page')
+    await at(base + '/second')
+    const refreshAgain = refreshInterval(await openTileSettings())
+    assert.equal(await refreshAgain.inputValue(), '5')
+    await refreshAgain.fill('0')
+    await closePanel(app, '適用', 'edit')
+    const beforeDisabled = secondPageLoads
+    await wait(7000)
+    assert.equal(secondPageLoads, beforeDisabled, 'Auto refresh reloaded after it was disabled')
     await open()
     await at(base + '/first')
     assert.equal(await tile.count(), 1)
-    await tile.locator('.col-head').hover()
-    await tile.getByRole('button', { name: 'タイル設定' }).click()
-    const panel = await panelWindow(app, 'edit')
+    const panel = await openTileSettings()
     const toggle = panel.getByRole('switch', { name: 'Web test' })
     assert.equal(await toggle.isChecked(), false)
     await toggle.click()
@@ -380,7 +404,7 @@ try {
     await page.evaluate((url) => window.deck.link(url), base + '/ordinary')
     await install.waitFor({ state: 'detached' })
     console.log(
-      'Web tile history, popup routing, Shift-click, isolation, extension options and store controls passed',
+      'Web tile history, auto refresh, popup routing, Shift-click, isolation, extension options and store controls passed',
     )
   } finally {
     server.close()

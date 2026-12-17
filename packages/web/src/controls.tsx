@@ -572,14 +572,15 @@ export function DisplayFields({
               change={(showReposts) => set({ ...v, showReposts })}
             />
           )}
-          {!defaults && (
-            <RefreshInterval
-              value={v.refreshSeconds}
-              notifications={notifications}
-              change={(refreshSeconds) => set({ ...v, refreshSeconds })}
-            />
-          )}
         </>
+      )}
+      {!defaults && (
+        <RefreshInterval
+          value={v.refreshSeconds}
+          notifications={notifications}
+          web={kind === 'web'}
+          change={(refreshSeconds) => set({ ...v, refreshSeconds })}
+        />
       )}
     </>
   )
@@ -589,13 +590,24 @@ export function RefreshInterval({
   change,
   defaults = false,
   notifications = false,
+  web = false,
 }: {
   value: number
   change: (seconds: number) => void
   defaults?: boolean
   notifications?: boolean
+  web?: boolean
 }) {
   const t = useText()
+  const pageDetail = web
+    ? t(
+        '5〜86400 秒、0 で無効。表示中のページを再読み込みします。タイルの非表示時や離席時は一時停止します。',
+        '5–86400 seconds, 0 to disable. Reloads the current page and pauses when the tile is hidden or the app is idle.',
+      )
+    : t(
+        '5〜86400 秒、0 で無効。閲覧中・入力中は一時停止',
+        '5–86400 seconds, 0 to disable. Pauses while reading or typing.',
+      )
   return (
     <label className="line">
       <span>
@@ -608,10 +620,7 @@ export function RefreshInterval({
               )
             : defaults
               ? t('新しいタイルに適用。5〜86400 秒、0 で無効', 'For new tiles. 5–86400 seconds, 0 to disable.')
-              : t(
-                  '5〜86400 秒、0 で無効。閲覧中・入力中は一時停止',
-                  '5–86400 seconds, 0 to disable. Pauses while reading or typing.',
-                )}
+              : pageDetail}
         </small>
       </span>
       <input

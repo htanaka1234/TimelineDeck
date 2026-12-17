@@ -367,6 +367,7 @@ export class Views {
       // Local focus events alone can miss an OS foreground change.
       this.updateActivation()
       this.checkIdle()
+      if (!this.paused && !this.idle) this.web.refresh(this.exposed)
       // Suspended/covered guests do not send renderer ticks. Advance only
       // their paused clocks, without asking X for data or waking the page.
       for (const pane of this.panes.values()) {

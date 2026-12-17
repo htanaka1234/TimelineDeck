@@ -1,6 +1,13 @@
 import { session, View, WebContentsView, type BrowserWindow, type Session } from 'electron'
 import path from 'node:path'
-import { webUrl, type Mount, type PostMenuTarget, type Signal, type WebNavigation } from '@timelinedeck/core/model'
+import {
+  webUrl,
+  type Box,
+  type Mount,
+  type PostMenuTarget,
+  type Signal,
+  type WebNavigation,
+} from '@timelinedeck/core/model'
 import type { ViewLayout } from '@timelinedeck/core/layout'
 import type { LinkDestination } from '@timelinedeck/core/workspace'
 import { clipView } from './view-bounds'
@@ -12,6 +19,8 @@ type WebTile = {
   host: View
   requested: string
   blockNewWindows: boolean
+  reloadIntervalMs: number
+  nextReloadAt: number
   failedUrl?: string
 }
 
@@ -83,7 +92,14 @@ export class WebTiles {
     host.setVisible(false)
     host.addChildView(view)
     this.win.contentView.addChildView(host)
-    const tile: WebTile = { view, host, requested: '', blockNewWindows: true }
+    const tile: WebTile = {
+      view,
+      host,
+      requested: '',
+      blockNewWindows: true,
+      reloadIntervalMs: 0,
+      nextReloadAt: 0,
+    }
     this.tiles.set(key, tile)
     const wc = view.webContents
     tile.actions = trackToolbar(wc, () => this.report(key, tile))
@@ -126,6 +142,9 @@ export class WebTiles {
     wc.on('did-navigate-in-page', (_event, _url, main) => {
       if (main) navigated()
     })
+    wc.on('did-finish-load', () => {
+      tile.nextReloadAt = performance.now() + tile.reloadIntervalMs
+    })
     wc.on('did-stop-loading', () => this.report(key, tile))
     wc.on('did-fail-load', (_event, code, _msg, url, main) => {
       if (!main || code === -3) return
@@ -165,8 +184,30 @@ export class WebTiles {
       if (!spec.url) continue
       const tile = this.tiles.get(spec.key) ?? this.create(spec.key, session!)
       tile.blockNewWindows = spec.blockNewWindows ?? true
+      const interval = spec.display.refreshSeconds * 1000
+      if (tile.reloadIntervalMs !== interval) {
+        tile.reloadIntervalMs = interval
+        tile.nextReloadAt = performance.now() + interval
+      }
       if (spec.url !== tile.requested) this.navigate(spec.key, spec.url)
       this.position(spec.box, left, tile)
+    }
+  }
+
+  refresh(exposed: (box: Box) => boolean) {
+    const now = performance.now()
+    for (const [key, tile] of this.tiles) {
+      if (
+        !tile.reloadIntervalMs ||
+        now < tile.nextReloadAt ||
+        !tile.host.getVisible() ||
+        !exposed(tile.host.getBounds())
+      )
+        continue
+      const wc = tile.view.webContents
+      if (wc.isDestroyed() || wc.isLoadingMainFrame()) continue
+      tile.nextReloadAt = now + tile.reloadIntervalMs
+      this.command(key, 'reload')
     }
   }
 
