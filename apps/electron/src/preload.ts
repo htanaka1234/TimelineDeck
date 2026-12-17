@@ -20,10 +20,10 @@ const api = createDeckClient({
   command: (key, action) => ipcRenderer.send('command', key, action),
   postMenu: (selection, body, author, tile) => ipcRenderer.send('post-menu', selection, body, author, tile),
   onSignal: (listener) => subscribe('signal', listener),
-  link: (url, profile) => ipcRenderer.invoke('open', url, profile),
-  webAddress: (tile, url) => ipcRenderer.invoke('web-address', tile, url),
+  link: (...args) => ipcRenderer.invoke('open', ...args),
+  webAddress: (...args) => ipcRenderer.invoke('web-address', ...args),
   extensionPopup: (tile, key, anchor) => ipcRenderer.invoke('extension-popup', tile, key, anchor),
-  tools: (action) => ipcRenderer.invoke('tools', action),
+  tools: (...args) => ipcRenderer.invoke('tools', ...args),
   extensions: (cmd) => ipcRenderer.invoke('extensions', cmd),
 })
 contextBridge.exposeInMainWorld('deck', api)

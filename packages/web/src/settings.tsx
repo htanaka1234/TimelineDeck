@@ -54,7 +54,7 @@ import {
 } from '@timelinedeck/core/model'
 import { WebAddonControls, useAddons } from './web-addons'
 
-function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: () => void }) {
+function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: (shift: boolean) => void }) {
   const t = useText()
   const [url, setUrl] = useState('')
   const [store, setStore] = useState('')
@@ -72,7 +72,7 @@ function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: () =>
         {t('拡張機能フォルダー', 'Extensions folder')}
       </button>
       <h3>{t('Chrome ウェブストアから追加', 'Install from Chrome Web Store')}</h3>
-      <button className="secondary" onClick={openStore}>
+      <button className="secondary" onClick={(event) => openStore(event.shiftKey)}>
         {t('Chromeウェブストアを開く', 'Open Chrome Web Store')}
       </button>
       <div className="row">
@@ -165,17 +165,23 @@ function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: () =>
           />
           <div className="row">
             {i.homepage && (
-              <button className="link" onClick={() => window.deck.link(i.homepage!)}>
+              <button
+                className="link"
+                onClick={(event) => window.deck.link(i.homepage!, undefined, event.shiftKey)}
+              >
                 {t('ホームページ', 'Homepage')}
               </button>
             )}
             {i.store && (
-              <button className="link" onClick={() => window.deck.link(i.store!)}>
+              <button className="link" onClick={(event) => window.deck.link(i.store!, undefined, event.shiftKey)}>
                 Chrome Web Store
               </button>
             )}
             {i.repo && (
-              <button className="link" onClick={() => window.deck.link('https://github.com/' + i.repo)}>
+              <button
+                className="link"
+                onClick={(event) => window.deck.link('https://github.com/' + i.repo, undefined, event.shiftKey)}
+              >
                 {i.repo}
               </button>
             )}
@@ -516,11 +522,11 @@ export function Settings({
       }),
     [],
   )
-  async function tool(k: string) {
+  async function tool(k: string, shift = false) {
     try {
       if (k === 'portable') setUpdate('downloading')
       if (k === 'updates') setUpdate('checking')
-      const result = await window.deck.tools(k)
+      const result = await window.deck.tools(k, shift)
       if (k === 'chrome-store') return close()
       if (result === 'saved') notify(t('設定を保存しました', 'Settings exported'))
       else if (result === 'copied') notify(t('環境情報をコピーしました', 'System details copied'))
@@ -1035,7 +1041,7 @@ export function Settings({
             open={open}
           />
         )}
-        {page === 4 && <Addons profiles={state.profiles} openStore={() => tool('chrome-store')} />}
+        {page === 4 && <Addons profiles={state.profiles} openStore={(shift) => tool('chrome-store', shift)} />}
         {page === 5 && (
           <>
             <h3>{t('設定ファイル', 'Settings')}</h3>
@@ -1118,13 +1124,19 @@ export function Settings({
             {info.repository && (
               <button
                 className="link"
-                onClick={() => window.deck.link('https://github.com/' + info.repository + '/releases')}
+                onClick={(event) =>
+                  window.deck.link(
+                    'https://github.com/' + info.repository + '/releases',
+                    undefined,
+                    event.shiftKey,
+                  )
+                }
               >
                 {t('リリースページを開く', 'Open releases')}
               </button>
             )}
             <div className="line">
-              <button className="link" onClick={() => tool('feedback')}>
+              <button className="link" onClick={(event) => tool('feedback', event.shiftKey)}>
                 {info.repository
                   ? t('フィードバックを書く', 'Report an issue')
                   : t('不具合報告用に環境情報をコピー', 'Copy system info for feedback')}

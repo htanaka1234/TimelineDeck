@@ -24,6 +24,20 @@ export function browsingSession() {
   return isolated
 }
 
+export function trackShift(wc: Electron.WebContents) {
+  let shift = false
+  wc.ipc.on('web-shift', (_, down) => {
+    shift = down === true
+  })
+  wc.on('blur', () => {
+    shift = false
+  })
+  wc.on('before-input-event', (_, input) => {
+    shift = input.key === 'Shift' ? input.type !== 'keyUp' : input.shift
+  })
+  return () => shift
+}
+
 export class WebTiles {
   private tiles = new Map<string, WebTile>()
 
@@ -73,16 +87,10 @@ export class WebTiles {
     this.tiles.set(key, tile)
     const wc = view.webContents
     tile.actions = trackToolbar(wc, () => this.report(key, tile))
-    let shift = false
-    wc.ipc.on('web-shift', (_, down) => {
-      shift = down === true
-    })
-    wc.on('blur', () => {
-      shift = false
-    })
+    const shift = trackShift(wc)
     wc.setWindowOpenHandler(({ url, referrer, postBody }) => {
       if (!webUrl(url)) return { action: 'deny' }
-      if (shift) void this.open(url, undefined, { type: 'external' })
+      if (shift()) void this.open(url, undefined, { type: 'preferred', shift: true, tile: key })
       else if (!tile.blockNewWindows) void this.open(url)
       else {
         const boundary = postBody?.boundary ? '; boundary=' + postBody.boundary : ''
@@ -126,7 +134,6 @@ export class WebTiles {
     })
     wc.on('focus', () => this.signal(key, 'focus'))
     wc.on('before-input-event', (event, input) => {
-      shift = input.key === 'Shift' ? input.type !== 'keyUp' : input.shift
       if (input.key === 'Control' && !input.isAutoRepeat)
         this.signal(key, 'tile-numbers', input.type === 'keyUp' ? '0' : '1')
       if (input.type !== 'keyDown' || input.alt || input.isComposing) return

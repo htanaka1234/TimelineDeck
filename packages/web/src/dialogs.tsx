@@ -91,9 +91,11 @@ export function AuthMethods({ methods, choose }: { methods: string[]; choose: (m
       ))}
       <button
         className="link"
-        onClick={() =>
+        onClick={(event) =>
           window.deck.link(
             'https://help.x.com/' + t('ja', 'en') + '/managing-your-account/issues-with-login-authentication',
+            undefined,
+            event.shiftKey,
           )
         }
       >

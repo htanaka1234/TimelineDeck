@@ -168,18 +168,70 @@ try {
         },
         { url: base + '/manual', shift },
       )
+    const prefer = (preferredBrowser) =>
+      page.evaluate(
+        ([deck, preferredBrowser]) =>
+          window.deck.change(deck, { type: 'preferences', patch: { preferredBrowser } }),
+        [state.active, preferredBrowser],
+      )
+    async function checkNewTile(path) {
+      await until(
+        async () =>
+          (await tile.count()) === 3 && (await tile.nth(2).getByLabel('アドレス').inputValue()) === base + path,
+        'Expected a new tile on the right',
+      )
+      assert.equal(await next.inputValue(), base + '/manual')
+      assert.equal(await app.evaluate(() => globalThis.opened), undefined)
+      await page.evaluate(async () => {
+        const { state } = await window.deck.boot()
+        const id = state.decks[0].columns[2].id
+        await window.deck.change(state.active, { type: 'remove-column', id })
+      })
+      await until(async () => (await tile.count()) === 2, 'Extra tile not removed')
+    }
+    await popup(true)
+    await checkNewTile('/popup')
+    await next.fill(base + '/shift-enter')
+    await next.press('Shift+Enter')
+    await checkNewTile('/shift-enter')
+    await app.evaluate(({ Menu, webContents }, base) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === base + '/manual')
+      const original = Menu.prototype.popup
+      try {
+        Menu.prototype.popup = function () {
+          this.items.find((i) => i.label === 'リンクをブラウザタイルで開く').click()
+          this.emit('menu-will-close')
+        }
+        wc.emit('context-menu', {}, { linkURL: base + '/from-menu' })
+      } finally {
+        Menu.prototype.popup = original
+      }
+    }, base)
+    await until(
+      async () => (await tile.first().getByLabel('アドレス').inputValue()) === base + '/from-menu',
+      'Browser tile menu did not reuse the first tile',
+    )
+    assert.equal(await next.inputValue(), base + '/manual')
+    assert.equal(await app.evaluate(() => globalThis.opened), undefined)
+    await tile.nth(1).getByRole('button', { name: '外部ブラウザーで開く' }).click()
+    await until(
+      () => app.evaluate((_, url) => globalThis.opened === url, base + '/manual'),
+      'Toolbar external button did not use the external browser',
+    )
+    await prefer('default')
     await popup(true)
     await until(
       () => app.evaluate((_, url) => globalThis.opened === url, base + '/popup'),
       'Shift did not open externally',
     )
     assert.equal(await next.inputValue(), base + '/manual')
+    await prefer('web')
     await popup(false)
     await until(
       async () => (await next.inputValue()) === base + '/popup',
       'New window did not stay in its source tile',
     )
-    assert.equal(await tile.first().getByLabel('アドレス').inputValue(), '')
+    assert.equal(await tile.first().getByLabel('アドレス').inputValue(), base + '/from-menu')
     await tile.last().locator('.col-head').hover()
     await tile.last().getByRole('button', { name: 'タイル設定' }).click()
     const edit = await panelWindow(app, 'edit')
@@ -309,12 +361,6 @@ try {
       )
       globalThis.fetch = async () => new Response('unsigned')
     })
-    const prefer = (preferredBrowser) =>
-      page.evaluate(
-        ([deck, preferredBrowser]) =>
-          window.deck.change(deck, { type: 'preferences', patch: { preferredBrowser } }),
-        [state.active, preferredBrowser],
-      )
     await prefer('default')
     await page.evaluate(() => window.deck.panel({ mode: 'settings', page: 4 }))
     const settings = await panelWindow(app, 'settings')

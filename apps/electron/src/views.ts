@@ -27,7 +27,6 @@ import {
   webUrl,
   xUrl,
   type Box,
-  type Deck,
   type Mount,
   type Signal,
   type State,
@@ -50,11 +49,12 @@ import { watchVisibility } from './visibility'
 import { TileLifecycle } from './tile-lifecycle'
 import { activateOnFirstClick, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeline-heads'
-import { WebTiles } from './web-tiles'
+import { trackShift, WebTiles } from './web-tiles'
 import { clipView } from './view-bounds'
 
 type RefreshMethod = 'capture' | 'home' | 'notice' | 'tab'
 type Pane = RefreshTarget & {
+  shift: () => boolean
   owner?: Views
   list?: { id: string; name: string }
   heads?: Head[]
@@ -324,7 +324,7 @@ export class Views {
     private win: BrowserWindow,
     private sessions: ViewSessions,
     private open: (url: string, profile?: string, destination?: LinkDestination) => Promise<boolean>,
-    private decks: () => Deck[],
+    private state: () => State,
     private prepareWeb: () => Promise<Electron.Session>,
     private saveMedia: (format: string, data: unknown) => Promise<string>,
     test = false,
@@ -591,7 +591,7 @@ export class Views {
       if (!id) return
       pane.list = { id, name: value }
       this.report(pane, type, JSON.stringify(pane.list))
-    } else if (type === 'external' && xUrl(value)) void this.open(xUrl(value), pane.spec.profile)
+    } else if (type === 'external' && xUrl(value)) this.openFromPane(pane, xUrl(value))
     else if (type === 'quote-video' && pane.viewer) pane.quoteVideo = value === '1'
     else if (type === 'expand' && pane.spec.mode === 'column') {
       pane.viewer = value === '1'
@@ -671,6 +671,9 @@ export class Views {
       if (!pressed && this.clearMenuGuard === clear) timeout = setTimeout(clear, 350)
     })
   }
+  private openFromPane(pane: Pane, url: string) {
+    void this.open(url, pane.spec.profile, { type: 'preferred', shift: pane.shift(), tile: pane.spec.key })
+  }
   postMenu(target: PostMenuTarget, pane?: Pane, source = pane?.spec.key) {
     if (this.paused) return
     const en = this.layout?.en
@@ -691,18 +694,40 @@ export class Views {
     if (typeof body === 'string' && body.length <= 65536 && body.trim())
       items.push({ label: en ? 'Copy post text' : '本文をコピー', click: () => clipboard.writeText(body) })
     const targets: { label: string; url: string }[] = []
-    const openItem = (label: string, raw: unknown) => {
+    const web = this.state().prefs.preferredBrowser === 'web'
+    const openItem = (raw: unknown, subject?: string) => {
       if (typeof raw !== 'string') return
       const url = webUrl(raw)
       if (!url) return
-      targets.push({ label, url: url.href })
-      items.push({ label, click: () => void this.open(url.href, pane?.spec.profile) })
+      const label = subject
+        ? en
+          ? `Open ${subject} in browser`
+          : `${subject}をブラウザで開く`
+        : en
+          ? 'Search the web'
+          : 'Webで検索'
+      const split = web && subject
+      targets.push({ label: split || label, url: url.href })
+      items.push({
+        label: split ? (en ? `Open ${subject} in browser tile` : `${subject}をブラウザタイルで開く`) : label,
+        click: (_item, _win, event) =>
+          void this.open(url.href, pane?.spec.profile, {
+            type: split ? 'web' : 'preferred',
+            tile: source,
+            shift: event?.shiftKey,
+          }),
+      })
+      if (split)
+        items.push({
+          label: en ? `Open ${subject} in external browser` : `${subject}を外部ブラウザで開く`,
+          click: () => void this.open(url.href, pane?.spec.profile, { type: 'external' }),
+        })
     }
     if (hasText) {
       items.push({ label: en ? 'Search X' : 'Xで検索', click: () => search(text) })
       const url = new URL('https://www.google.com/search')
       url.searchParams.set('q', text)
-      openItem(en ? 'Search the web' : 'Webで検索', url.href)
+      openItem(url.href)
     }
     if (typeof author === 'string' && isHandle(author))
       items.push({
@@ -710,11 +735,9 @@ export class Views {
         click: () => search('@' + author),
       })
     if (typeof target.post === 'string' && target.post.length <= 8192)
-      openItem(en ? 'Open post in browser' : 'ポストをブラウザで開く', postUrl(target.post))
-    if (target.link && target.link.length <= 8192)
-      openItem(en ? 'Open link in browser' : 'リンクをブラウザで開く', target.link)
-    if (target.image && target.image.length <= 8192)
-      openItem(en ? 'Open image in browser' : '画像をブラウザで開く', target.image)
+      openItem(postUrl(target.post), en ? 'post' : 'ポスト')
+    if (target.link && target.link.length <= 8192) openItem(target.link, en ? 'link' : 'リンク')
+    if (target.image && target.image.length <= 8192) openItem(target.image, en ? 'image' : '画像')
     if (targets.length) {
       items.push({ type: 'separator' })
       const destinationItem = (label: string, destination: LinkDestination): MenuItemConstructorOptions => {
@@ -729,7 +752,7 @@ export class Views {
       items.push(
         destinationItem(en ? 'Open in a new tile' : '新しいタイルで開く', { type: 'adjacent', tile: source }),
       )
-      for (const deck of this.decks()) {
+      for (const deck of this.state().decks) {
         const name = (deck.title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&')
         items.push(destinationItem(en ? `Open in ${name}` : `${name}に開く`, { type: 'deck', id: deck.id }))
       }
@@ -856,6 +879,7 @@ export class Views {
     view.setBackgroundColor('#10151c')
     const wc = view.webContents
     const pane: Pane = {
+      shift: trackShift(wc),
       owner: this,
       spec,
       host,
@@ -918,13 +942,13 @@ export class Views {
       owner.configure()
     }
     wc.setWindowOpenHandler(({ url }) => {
-      if (webUrl(url)) void pane.owner?.open(url, spec.profile)
+      if (webUrl(url)) pane.owner?.openFromPane(pane, url)
       return { action: 'deny' }
     })
     wc.on('will-navigate', (e, url) => {
       if (isXPage(url)) return
       e.preventDefault()
-      if (webUrl(url)) void pane.owner?.open(url, spec.profile)
+      if (webUrl(url)) pane.owner?.openFromPane(pane, url)
     })
     wc.on('will-redirect', (e, url, _inPlace, main) => {
       if (main && !isXPage(url)) {

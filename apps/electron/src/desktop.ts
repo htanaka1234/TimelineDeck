@@ -207,7 +207,7 @@ export class Desktop {
         win,
         this.sessions,
         (url, profile, destination) => this.openLink(surface, url, profile, destination),
-        () => this.state.decks,
+        () => this.state,
         () => this.prepareWeb(),
         (format, data) => this.saveMedia(win, format, data),
         this.test,
@@ -563,7 +563,7 @@ export class Desktop {
       return
     return this.extensions.popup(key, sender.win, sender.views?.webContentsForTile(tile), anchor)
   }
-  webAddress(sender: Surface, tile: string, raw: string) {
+  webAddress(sender: Surface, tile: string, raw: string, shift = false) {
     if (this.quitting || sender.panel || typeof raw !== 'string') return false
     const url = webAddress(raw)
     if (
@@ -573,6 +573,8 @@ export class Desktop {
       )
     )
       return false
+    if (shift && this.state.prefs.preferredBrowser === 'web')
+      return this.openLink(sender, url, undefined, { type: 'adjacent', tile })
     this.save(applyChange(this.state, sender.deck, { type: 'edit-column', id: tile, patch: { url } }))
     this.publish()
     sender.views?.navigateWeb(tile, url)

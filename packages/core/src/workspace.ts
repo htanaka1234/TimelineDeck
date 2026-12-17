@@ -264,8 +264,7 @@ export function applyChange(state: State, target: string, change: Change): State
 }
 
 export type LinkDestination =
-  | { type: 'preferred' }
-  | { type: 'web' }
+  | { type: 'preferred' | 'web'; shift?: boolean; tile?: string }
   | { type: 'external' }
   | { type: 'adjacent'; tile?: string }
   | { type: 'deck'; id: string }
@@ -281,7 +280,17 @@ export function planLink(
   const origin = state.decks.find((d) => d.id === source)
   if (!url || !origin) return
   if (destination.type === 'external') return { url, profile: origin.primary }
-  if (destination.type === 'preferred' && state.prefs.preferredBrowser !== 'web') return { url, profile }
+  if (destination.type === 'preferred' && state.prefs.preferredBrowser !== 'web') {
+    const { tile, shift } = destination
+    const fromWeb = shift && origin.columns.some((c) => c.id === tile && c.kind === 'web')
+    return { url, profile: fromWeb ? origin.primary : profile }
+  }
+  if (
+    (destination.type === 'preferred' || destination.type === 'web') &&
+    destination.shift &&
+    state.prefs.preferredBrowser === 'web'
+  )
+    destination = { type: 'adjacent', tile: destination.tile }
 
   const deck = destination.type === 'deck' ? state.decks.find((d) => d.id === destination.id) : origin
   if (!deck) return

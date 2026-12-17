@@ -606,9 +606,9 @@ function App({ boot }: { boot: Boot }) {
       },
     })
   }
-  function compose(reply?: Post) {
+  function compose(reply?: Post, shift = false, tile?: string) {
     if (!offline && prefs.outsideCompose) {
-      void window.deck.link(composeUrl, postingAccount)
+      void window.deck.link(composeUrl, postingAccount, shift, tile)
       return
     }
     setPanel({ mode: 'compose', profile: postingAccount, deck: deck.id, primary: deck.primary, reply })
@@ -1601,9 +1601,13 @@ function App({ boot }: { boot: Boot }) {
         {!offline && away && (
           <IconButton
             icon={ExternalLink}
-            label={t('外部で開く', 'Open externally')}
+            label={
+              prefs.preferredBrowser === 'web'
+                ? t('ブラウザタイルで開く', 'Open in browser tile')
+                : t('外部で開く', 'Open externally')
+            }
             size={16}
-            onClick={() => window.deck.link(currentUrl, c.profile)}
+            onClick={(event) => window.deck.link(currentUrl, c.profile, event.shiftKey, c.id)}
           />
         )}
         <IconButton
@@ -1814,7 +1818,7 @@ function App({ boot }: { boot: Boot }) {
                 </header>
               )}
               {c.composer && c.kind === 'home' && (
-                <button className="inline-compose" onClick={() => compose()}>
+                <button className="inline-compose" onClick={(event) => compose(undefined, event.shiftKey, c.id)}>
                   {t('いまどうしてる？', 'What’s happening?')}
                 </button>
               )}
@@ -1970,7 +1974,7 @@ function App({ boot }: { boot: Boot }) {
               ref={composeButton}
               type="button"
               className="primary write"
-              onClick={() => compose()}
+              onClick={(event) => compose(undefined, event.shiftKey)}
               title={t('新規ポスト', 'Compose') + ' · Ctrl+N'}
             >
               <Feather size={16} />

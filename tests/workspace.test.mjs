@@ -45,6 +45,14 @@ test('web links reuse the first browser tile or add a column at the chosen desti
   assert.equal(reused.tile, adjacent.tile)
   change(reused.deck, reused.change)
   assert.equal(state.decks[0].columns[2].url, newUrl)
+  const shifted = planLink(state, source, url, 'author', { type: 'preferred', shift: true, tile: below.id })
+  assert.notEqual(shifted.tile, adjacent.tile)
+  change(source, shifted.change)
+  assert.deepEqual(
+    state.decks[0].columns.slice(1, 4).map((c) => c.id),
+    [below.id, shifted.tile, adjacent.tile],
+  )
+  assert.equal(state.decks[0].columns[3].url, newUrl)
   assert.deepEqual(planLink(state, source, url, 'author', { type: 'external' }), { url, profile: '' })
   assert.equal(planLink(state, source, 'file:///unavailable'), undefined)
 })

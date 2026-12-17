@@ -42,17 +42,20 @@ export function WebTile({
   const [draft, setDraft] = useState<string>()
   const [invalid, setInvalid] = useState(false)
   const address = draft ?? (navigation?.url || url)
+  async function submit(shift = false) {
+    const opened = await window.deck.webAddress(id, address, shift).catch(() => false)
+    setInvalid(!opened)
+    if (opened) setDraft(undefined)
+  }
   const actions = addons.filter((item) => item.webAction)
   const t = (ja: string, english: string) => (en ? english : ja)
   return (
     <>
       <form
         className="web-toolbar"
-        onSubmit={async (event) => {
+        onSubmit={(event) => {
           event.preventDefault()
-          const opened = await window.deck.webAddress(id, address).catch(() => false)
-          setInvalid(!opened)
-          if (opened) setDraft(undefined)
+          void submit()
         }}
       >
         <IconButton
@@ -88,6 +91,10 @@ export function WebTile({
             setInvalid(false)
           }}
           onKeyDown={(event) => {
+            if (event.key === 'Enter' && event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              void submit(true)
+            }
             if (event.key === 'Escape' && draft !== undefined) {
               event.stopPropagation()
               setDraft(undefined)

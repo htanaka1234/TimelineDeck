@@ -34,10 +34,10 @@ export interface DeckHost {
   command(key: string, action: string): void
   postMenu(selection: string, body: string, author: string, tile?: string): void
   onSignal: Subscribe<Signal>
-  link(url: string, profile?: string): Promise<boolean>
-  webAddress(tile: string, url: string): Promise<boolean>
+  link(url: string, profile?: string, shift?: boolean, tile?: string): Promise<boolean>
+  webAddress(tile: string, url: string, shift?: boolean): Promise<boolean>
   extensionPopup(tile: string, key: string, anchor: Box): Promise<void>
-  tools(action: string): Promise<string | void>
+  tools(action: string, shift?: boolean): Promise<string | void>
   extensions(cmd: AddonCommand): Promise<Addon[]>
 }
 
@@ -98,10 +98,10 @@ export function createDeckClient(host: DeckHost): DeckClient {
     command: (key, action) => host.command(key, action),
     postMenu: (selection, body, author, tile) => host.postMenu(selection, body, author, tile),
     onSignal: (listener) => host.onSignal(listener),
-    link: (url, profile) => host.link(url, profile),
-    webAddress: (tile, url) => host.webAddress(tile, url),
+    link: (...args) => host.link(...args),
+    webAddress: (...args) => host.webAddress(...args),
     extensionPopup: (tile, key, anchor) => host.extensionPopup(tile, key, anchor),
-    tools: (action) => host.tools(action),
+    tools: (...args) => host.tools(...args),
     extensions: (cmd) => host.extensions(cmd),
     onSnapshot: snapshots.listen,
     onPanel: panels.listen,

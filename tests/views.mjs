@@ -493,6 +493,20 @@ try {
   await opened(2, 'https://x.com/sample/photo/1')
   await opened(3, 'https://pbs.twimg.com/media/another')
   await opened(1, permalink)
+  const preferBrowser = (preferredBrowser) =>
+    page.evaluate(async (preferredBrowser) => {
+      const { state } = await window.deck.boot()
+      return window.deck.change(state.active, { type: 'preferences', patch: { preferredBrowser } })
+    }, preferredBrowser)
+  await preferBrowser('web')
+  const splitItems = ['ポスト', 'リンク', '画像'].flatMap((subject) => [
+    subject + 'をブラウザタイルで開く',
+    subject + 'を外部ブラウザで開く',
+  ])
+  assert.deepEqual(await menu(false, '#linked'), menuItems([copyBody, ...splitItems], 'ポスト', 'リンク', '画像'))
+  await opened(4, 'https://x.com/sample/photo/1')
+  await preferBrowser('default')
+  await menu(false, '#linked')
   await menuClick(0)
   assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
   assert.deepEqual(await menu(false, '#no-web'), postItems)

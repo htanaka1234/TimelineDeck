@@ -1,4 +1,5 @@
 import { ipcRenderer } from 'electron'
+import './web-input'
 import { subscribe } from './subscribe'
 import { startGuest } from '@timelinedeck/web/guest'
 

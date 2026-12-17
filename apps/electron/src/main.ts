@@ -346,18 +346,20 @@ async function launch() {
   handle('navigate', (sender, id, separate) => manager.navigate(sender, id, separate))
   handle('panel', (sender, panel) => manager.panel(sender, panel))
   handle('demo', (sender, post, action) => manager.demo(sender, post, action))
-  handle('open', (sender, url, profile) => manager.openLink(sender, url, profile))
-  handle('web-address', (sender, tile, url) => manager.webAddress(sender, tile, url))
+  handle('open', (sender, url, profile, shift, tile) =>
+    manager.openLink(sender, url, profile, { type: 'preferred', shift, tile }),
+  )
+  handle('web-address', (sender, tile, url, shift) => manager.webAddress(sender, tile, url, shift))
   handle('extension-popup', (sender, tile, key, anchor) => manager.extensionPopup(sender, tile, key, anchor))
   handle('extensions', (sender, cmd: AddonCommand) => manager.addons(cmd, english(), sender.win))
-  handle('tools', async (sender, action: string) => {
+  handle('tools', async (sender, action: string, shift?: boolean) => {
     const { win, placement } = sender
     if (action === 'chrome-store') {
       const opened = await manager.openLink(
         sender,
         'https://chromewebstore.google.com/category/extensions',
         undefined,
-        { type: 'web' },
+        { type: 'web', shift },
       )
       if (!opened) throw Error('Could not open Chrome Web Store')
       return
@@ -398,6 +400,8 @@ async function launch() {
         await manager.openLink(
           sender,
           'https://github.com/' + repository + '/issues/new?body=' + encodeURIComponent(text + '\n\n'),
+          undefined,
+          { type: 'preferred', shift },
         )
       return 'copied'
     }
