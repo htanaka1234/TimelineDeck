@@ -2,7 +2,32 @@ import assert from 'node:assert/strict'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import test from 'node:test'
 import { chromeStoreId } from '@timelinedeck/core/model'
-import { verifyStoreCrx } from '@timelinedeck/platform/chrome-store'
+import { permissionScope, verifyStoreCrx } from '@timelinedeck/platform/chrome-store'
+
+test('feedback survives reordered grants but not changes to permission types or site access', () => {
+  const script = { matches: ['https://example.org/*'], exclude_matches: ['https://example.org/private/*'] }
+  const installed = {
+    permissions: ['storage', 'declarativeNetRequest'],
+    optional_permissions: ['tabs'],
+    host_permissions: ['https://example.org/*'],
+    optional_host_permissions: ['https://example.net/*'],
+    content_scripts: [script],
+  }
+  const scope = permissionScope(installed)
+  assert.equal(
+    scope,
+    permissionScope({ ...installed, version: '2', permissions: ['declarativeNetRequest', 'storage', 'storage'] }),
+  )
+  for (const change of [
+    { permissions: [...installed.permissions, 'tabs'], optional_permissions: [] },
+    { optional_permissions: [] },
+    { host_permissions: ['<all_urls>'] },
+    { optional_host_permissions: [] },
+    { content_scripts: [{ ...script, exclude_matches: [] }] },
+    { content_scripts: [{ ...script, all_frames: true }] },
+  ])
+    assert.notEqual(scope, permissionScope({ ...installed, ...change }))
+})
 
 test('only Chrome Web Store detail URLs identify an extension', () => {
   const id = 'ddkjiahejlhfcafbddmgiahcphecmpfh'

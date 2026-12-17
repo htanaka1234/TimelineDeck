@@ -3,6 +3,44 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { extract, fetchBytes } from './archive.ts'
 
+// Compare each grant separately. Moving an optional permission to required
+// changes access even when the combined list in the install dialog is identical.
+export function permissionScope(m: {
+  permissions?: string[]
+  optional_permissions?: string[]
+  host_permissions?: string[]
+  optional_host_permissions?: string[]
+  content_scripts?: {
+    matches: string[]
+    exclude_matches?: string[]
+    include_globs?: string[]
+    exclude_globs?: string[]
+    all_frames?: boolean
+    match_about_blank?: boolean
+    match_origin_as_fallback?: boolean
+  }[]
+}) {
+  const unique = (items?: string[]) => [...new Set(items)].sort()
+  const scripts = m.content_scripts?.map((s) =>
+    JSON.stringify([
+      unique(s.matches),
+      unique(s.exclude_matches),
+      unique(s.include_globs),
+      unique(s.exclude_globs),
+      !!s.all_frames,
+      !!s.match_about_blank,
+      !!s.match_origin_as_fallback,
+    ]),
+  )
+  return JSON.stringify([
+    unique(m.permissions),
+    unique(m.optional_permissions),
+    unique(m.host_permissions),
+    unique(m.optional_host_permissions),
+    unique(scripts),
+  ])
+}
+
 // Chromium components/crx_file/crx_verifier.cc, kPublisherKeyHash (production).
 const publisher = '61f7f2a6bfcf74cd0bc1fe2497cc9b04254c658f79f2145392867ea8366367cf'
 

@@ -2,7 +2,7 @@ import { BrowserWindow, dialog, shell, type Session } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { extract, fetchBytes, githubRepo } from '@timelinedeck/platform/archive'
-import { unpackStore } from '@timelinedeck/platform/chrome-store'
+import { permissionScope, unpackStore } from '@timelinedeck/platform/chrome-store'
 import { showPopup, webAction } from './extension-popup'
 import {
   chromeStoreId,
@@ -46,6 +46,7 @@ function manifest(dir: string) {
   }
   return {
     name,
+    scope: permissionScope(m),
     canCount:
       !!m.key &&
       !!m.background?.service_worker &&
@@ -246,13 +247,18 @@ export class Extensions {
         unpacked = await extract(await fetchBytes(asset.file.browser_download_url, 48 * 1024 * 1024), unpacked)
       }
       const info = manifest(unpacked)
+      const state = this.options(key)
+      let keepFeedback = false
       if (storeId && update) {
-        const previous = manifest(dir).version.split('.').map(Number)
+        const installed = manifest(dir)
+        const previous = installed.version.split('.').map(Number)
         const next = info.version.split('.').map(Number)
         const delta = [0, 1, 2, 3].map((i) => (next[i] ?? 0) - (previous[i] ?? 0))
         const newer = (delta.find((v) => v !== 0) ?? 0) > 0
         this.available.set(key, newer ? info.version : '')
         if (check || !newer) return
+        keepFeedback =
+          !!state.feedback && state.storeId === storeId && info.canCount && installed.scope === info.scope
       }
       const cancel = en ? 'Cancel' : 'キャンセル'
       if (owner.isDestroyed()) return
@@ -266,7 +272,12 @@ export class Extensions {
           '\n\n' +
           (en
             ? 'Extensions can read pages and access your session where enabled. Only install trusted code.'
-            : '拡張機能は有効にした閲覧先の内容やログイン状態にアクセスできます。配布元と権限を確認してください。'),
+            : '拡張機能は有効にした閲覧先の内容やログイン状態にアクセスできます。配布元と権限を確認してください。') +
+          (state.feedback && !keepFeedback
+            ? en
+              ? '\n\nThis update will reset permission for per-extension block counts.'
+              : '\n\nこの更新で拡張機能別の遮断件数の許可は解除されます。'
+            : ''),
         checkboxLabel:
           storeId && !update
             ? en
@@ -278,19 +289,22 @@ export class Extensions {
         defaultId: 0,
       })
       if (decision.response !== 1) return
-      if (update) {
-        this.unload(key)
-        fs.renameSync(dir, path.join(tmp, 'previous-version'))
-      }
+      const replacement = keepFeedback ? await this.createFeedbackCopy(unpacked) : undefined
+      const backup = path.join(tmp, 'previous-version')
       try {
+        if (update) {
+          this.unload(key)
+          fs.renameSync(dir, backup)
+        }
         fs.renameSync(unpacked, dir)
       } catch (e) {
-        if (update) fs.renameSync(path.join(tmp, 'previous-version'), dir)
+        await this.removeCopy(replacement)
+        if (fs.existsSync(backup)) fs.renameSync(backup, dir)
+        if (update) for (const profile of this.sessions.keys()) await this.apply(key, profile)
         throw e
       }
-      const state = this.options(key)
       const previous = state.feedback
-      delete state.feedback
+      state.feedback = replacement
       if (storeId && !update) {
         state.defaultOn = false
         state.profiles = { [webExtensionProfile]: decision.checkboxChecked }
@@ -320,13 +334,16 @@ export class Extensions {
         ? 'Allow per-extension block counts for ' + info.name + '?'
         : info.name + ' に遮断件数の集計を許可しますか？',
       detail: en
-        ? 'This extension will be able to read URLs and other request details that match its rules in all Web browsing tiles. A separate copy with declarativeNetRequestFeedback will be used until you turn this off or update the extension.'
-        : 'この拡張機能は、すべてのWebブラウジングタイルでルールに一致した通信のURLなどを取得できるようになります。オフにするか拡張機能を更新するまで、専用コピーに declarativeNetRequestFeedback 権限を付与します。',
+        ? 'This extension will be able to read URLs and other request details that match its rules in all Web browsing tiles. A separate copy gets declarativeNetRequestFeedback. Updates retain this grant only if requested permissions stay the same.'
+        : 'この拡張機能は、すべてのWebブラウジングタイルでルールに一致した通信のURLなどを取得できるようになります。専用コピーに declarativeNetRequestFeedback 権限を付与し、更新時は要求権限に変更がない場合のみ許可を引き継ぎます。',
       buttons: en ? ['Cancel', 'Allow'] : ['キャンセル', '許可'],
       defaultId: 0,
       cancelId: 0,
     })
     if (response !== 1) return
+    state.feedback = await this.createFeedbackCopy(dir)
+  }
+  private async createFeedbackCopy(dir: string) {
     const copy = await fs.promises.mkdtemp(path.join(this.root, '.feedback-'))
     try {
       await fs.promises.cp(dir, copy, {
@@ -338,7 +355,7 @@ export class Extensions {
       m.permissions.push('declarativeNetRequestFeedback')
       m.optional_permissions = m.optional_permissions?.filter((p: string) => p !== 'declarativeNetRequestFeedback')
       await fs.promises.writeFile(file, JSON.stringify(m))
-      state.feedback = path.basename(copy)
+      return path.basename(copy)
     } catch (e) {
       await fs.promises.rm(copy, { recursive: true, force: true })
       throw e
