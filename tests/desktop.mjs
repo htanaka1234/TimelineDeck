@@ -510,15 +510,21 @@ try {
   await page.waitForSelector('#navigation')
   await app.evaluate(({ Menu }) => {
     Menu.prototype.popup = function () {
-      globalThis.postItems = this.items.map((i) => i.label)
+      globalThis.postItems = this.items.map((i) =>
+        i.submenu ? [i.label, ...i.submenu.items.map((j) => j.label)] : i.label,
+      )
     }
   })
-  await home.locator('.text').first().click({ button: 'right' })
+  const firstPost = home.locator('.post').first()
+  const author = await firstPost.locator('.handle').textContent()
+  await firstPost.locator('.text').click({ button: 'right' })
   await until(() => app.evaluate(() => !!globalThis.postItems), 'Post menu did not open')
-  assert.deepEqual((await app.evaluate(() => globalThis.postItems)).slice(0, 3), [
+  assert.deepEqual(await app.evaluate(() => globalThis.postItems), [
     '本文をコピー',
     'Xで検索',
-    'Webで検索',
+    author + ' を検索',
+    '',
+    ['Webで検索', '外部ブラウザ（既定）', 'ブラウザタイル', '新しいタイル', '', '仕事'],
   ])
   for (const on of [true, false]) {
     await edit(home)

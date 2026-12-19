@@ -214,25 +214,41 @@ try {
     await next.fill(base + '/shift-enter')
     await next.press('Shift+Enter')
     await checkNewTile('/shift-enter')
-    await app.evaluate(({ Menu, webContents }, base) => {
-      const wc = webContents.getAllWebContents().find((w) => w.getURL() === base + '/manual')
-      const original = Menu.prototype.popup
-      try {
-        Menu.prototype.popup = function () {
-          this.items.find((i) => i.label === 'リンクをブラウザタイルで開く').click()
-          this.emit('menu-will-close')
-        }
-        wc.emit('context-menu', {}, { linkURL: base + '/from-menu' })
-      } finally {
-        Menu.prototype.popup = original
-      }
-    }, base)
+    const linkMenu = (path, destination) =>
+      app.evaluate(
+        ({ Menu, webContents }, [source, linkURL, destination]) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === source)
+          const original = Menu.prototype.popup
+          let labels
+          try {
+            Menu.prototype.popup = function () {
+              labels = this.items.map((i) =>
+                i.submenu ? [i.label, ...i.submenu.items.map((j) => j.label)] : i.label,
+              )
+              this.items
+                .find((i) => i.label === 'リンクを開く')
+                .submenu.items.find((i) => i.label === destination)
+                .click()
+              this.emit('menu-will-close')
+            }
+            wc.emit('context-menu', {}, { linkURL })
+          } finally {
+            Menu.prototype.popup = original
+          }
+          return labels
+        },
+        [base + '/manual', base + path, destination],
+      )
+    const linkItems = [['リンクを開く', '外部ブラウザ', 'ブラウザタイル（既定）', '新しいタイル']]
+    assert.deepEqual(await linkMenu('/from-menu', 'ブラウザタイル（既定）'), linkItems)
     await until(
       async () => (await tile.first().getByLabel('アドレス').inputValue()) === base + '/from-menu',
       'Browser tile menu did not reuse the first tile',
     )
     assert.equal(await next.inputValue(), base + '/manual')
     assert.equal(await app.evaluate(() => globalThis.opened), undefined)
+    assert.deepEqual(await linkMenu('/new-from-menu', '新しいタイル'), linkItems)
+    await checkNewTile('/new-from-menu')
     await tile.nth(1).getByRole('button', { name: '外部ブラウザーで開く' }).click()
     await until(
       () => app.evaluate((_, url) => globalThis.opened === url, base + '/manual'),

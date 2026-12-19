@@ -424,31 +424,32 @@ try {
       ),
     )
   }
-  const menuClick = (index) =>
-    app.evaluate((_, i) => {
-      globalThis.testMenu.items[i].click()
-      globalThis.testMenu.emit('menu-will-close')
-    }, index)
+  const menuClick = (index, destination) =>
+    app.evaluate(
+      (_, [index, destination]) => {
+        const item = globalThis.testMenu.items[index]
+        const action = destination === undefined ? item : item.submenu.items[destination]
+        action.click()
+        globalThis.testMenu.emit('menu-will-close')
+      },
+      [index, destination],
+    )
   const copyBody = '本文をコピー'
-  const openPost = 'ポストをブラウザで開く'
-  const menuItems = (items, ...targets) => [
-    ...items,
-    '',
-    ...['新しいタイルで開く', 'メインデッキに開く'].map((label) =>
-      targets.length > 1 ? [label, ...targets] : label,
-    ),
-  ]
-  const postItems = menuItems([copyBody, openPost], openPost)
-  const textItems = menuItems([copyBody, 'Xで検索', 'Webで検索', openPost], 'Webで検索', openPost)
+  const openPost = 'ポストを開く'
+  const openLink = 'リンクを開く'
+  const openImage = '画像を開く'
+  const external = ['外部ブラウザ（既定）', 'ブラウザタイル', '新しいタイル']
+  const browserTile = ['外部ブラウザ', 'ブラウザタイル（既定）', '新しいタイル']
+  const menuItems = (items, ...targets) => [...items, '', ...targets.map((label) => [label, ...external])]
+  const postItems = menuItems([copyBody], openPost)
+  const textItems = menuItems([copyBody, 'Xで検索'], 'Webで検索', openPost)
   const selectedItems = ['コピー', ...textItems]
-  const openLink = 'リンクをブラウザで開く'
-  const openImage = '画像をブラウザで開く'
   const permalink = await guest('home', 'document.querySelector("article time").closest("a").href')
   const opened = async (index, expected) => {
     await app.evaluate(() => {
       globalThis.opened = undefined
     })
-    await menuClick(index)
+    await menuClick(index, 0)
     assert.equal(await app.evaluate(() => globalThis.opened), expected)
   }
   await page.waitForSelector('.app.quiet')
@@ -459,9 +460,9 @@ try {
   await menuClick(0)
   await page.waitForSelector('.app.quiet')
   assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
-  await opened(3, permalink)
+  await opened(4, permalink)
   assert.deepEqual(await menu(false, 'article time'), postItems)
-  await opened(1, permalink)
+  await opened(2, permalink)
   await guest(
     'home',
     `(() => {
@@ -479,32 +480,26 @@ try {
     document.querySelector("article").prepend(box)
   })()`,
   )
-  assert.deepEqual(
-    await menu(false, '#nested-link'),
-    menuItems([copyBody, openPost, openLink], openPost, openLink),
-  )
-  await opened(2, 'https://x.com/sample?q=one&f=live')
-  assert.deepEqual(await menu(false, '#unlinked'), menuItems([copyBody, openPost, openImage], openPost, openImage))
-  await opened(2, 'https://pbs.twimg.com/media/photo?format=jpg&name=large')
-  assert.deepEqual(
-    await menu(false, '#linked'),
-    menuItems([copyBody, openPost, openLink, openImage], openPost, openLink, openImage),
-  )
-  await opened(2, 'https://x.com/sample/photo/1')
-  await opened(3, 'https://pbs.twimg.com/media/another')
-  await opened(1, permalink)
+  assert.deepEqual(await menu(false, '#nested-link'), menuItems([copyBody], openPost, openLink))
+  await opened(3, 'https://x.com/sample?q=one&f=live')
+  assert.deepEqual(await menu(false, '#unlinked'), menuItems([copyBody], openPost, openImage))
+  await opened(3, 'https://pbs.twimg.com/media/photo?format=jpg&name=large')
+  assert.deepEqual(await menu(false, '#linked'), menuItems([copyBody], openPost, openLink, openImage))
+  await opened(3, 'https://x.com/sample/photo/1')
+  await opened(4, 'https://pbs.twimg.com/media/another')
+  await opened(2, permalink)
   const preferBrowser = (preferredBrowser) =>
     page.evaluate(async (preferredBrowser) => {
       const { state } = await window.deck.boot()
       return window.deck.change(state.active, { type: 'preferences', patch: { preferredBrowser } })
     }, preferredBrowser)
   await preferBrowser('web')
-  const splitItems = ['ポスト', 'リンク', '画像'].flatMap((subject) => [
-    subject + 'をブラウザタイルで開く',
-    subject + 'を外部ブラウザで開く',
+  assert.deepEqual(await menu(false, '#linked'), [
+    copyBody,
+    '',
+    ...[openPost, openLink, openImage].map((label) => [label, ...browserTile]),
   ])
-  assert.deepEqual(await menu(false, '#linked'), menuItems([copyBody, ...splitItems], 'ポスト', 'リンク', '画像'))
-  await opened(4, 'https://x.com/sample/photo/1')
+  await opened(3, 'https://x.com/sample/photo/1')
   await preferBrowser('default')
   await menu(false, '#linked')
   await menuClick(0)
@@ -536,7 +531,7 @@ try {
   assert.equal(await app.evaluate(() => globalThis.copied), '東京 & 海')
   await menuClick(1)
   assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
-  await menuClick(3)
+  await menuClick(4, 0)
   const web = new URL(await app.evaluate(() => globalThis.opened))
   assert.equal(web.origin, 'https://www.google.com')
   assert.equal(web.searchParams.get('q'), '東京 & 海')

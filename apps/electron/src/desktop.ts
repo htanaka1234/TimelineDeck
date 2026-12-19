@@ -222,6 +222,7 @@ export class Desktop {
         this.sessions,
         (url, profile, destination) => this.openLink(surface, url, profile, destination),
         () => this.state,
+        () => surface.deck,
         () => this.prepareWeb(),
         (format, data) => this.saveMedia(win, format, data),
         this.test,

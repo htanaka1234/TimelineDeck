@@ -333,6 +333,7 @@ export class Views {
     private sessions: ViewSessions,
     private open: (url: string, profile?: string, destination?: LinkDestination) => Promise<boolean>,
     private state: () => State,
+    private deckId: () => string,
     private prepareWeb: () => Promise<Electron.Session>,
     private saveMedia: (format: string, data: unknown) => Promise<string>,
     test = false,
@@ -711,79 +712,67 @@ export class Views {
       items.push({ label: en ? 'Copy' : 'コピー', click: () => clipboard.writeText(text) })
     if (typeof body === 'string' && body.length <= 65536 && body.trim())
       items.push({ label: en ? 'Copy post text' : '本文をコピー', click: () => clipboard.writeText(body) })
-    const targets: { label: string; url: string }[] = []
-    const web = this.state().prefs.preferredBrowser === 'web'
-    const openItem = (raw: unknown, subject?: string) => {
-      if (typeof raw !== 'string') return
-      const url = webUrl(raw)
-      if (!url) return
-      const label = subject
-        ? en
-          ? `Open ${subject} in browser`
-          : `${subject}をブラウザで開く`
-        : en
-          ? 'Search the web'
-          : 'Webで検索'
-      const split = web && subject
-      targets.push({ label: split || label, url: url.href })
-      items.push({
-        label: split ? (en ? `Open ${subject} in browser tile` : `${subject}をブラウザタイルで開く`) : label,
-        click: (_item, _win, event) =>
-          void this.open(url.href, pane?.spec.profile, {
-            type: split ? 'web' : 'preferred',
-            tile: source,
-            shift: event?.shiftKey,
-          }),
-      })
-      if (split)
-        items.push({
-          label: en ? `Open ${subject} in external browser` : `${subject}を外部ブラウザで開く`,
-          click: () => void this.open(url.href, pane?.spec.profile, { type: 'external' }),
-        })
-    }
-    if (hasText) {
-      items.push({ label: en ? 'Search X' : 'Xで検索', click: () => search(text) })
-      const url = new URL('https://www.google.com/search')
-      url.searchParams.set('q', text)
-      openItem(url.href)
-    }
+    if (hasText) items.push({ label: en ? 'Search X' : 'Xで検索', click: () => search(text) })
     if (typeof author === 'string' && isHandle(author))
       items.push({
         label: en ? 'Search @' + author : '@' + author + ' を検索',
         click: () => search('@' + author),
       })
-    if (typeof target.post === 'string' && target.post.length <= 8192)
-      openItem(postUrl(target.post), en ? 'post' : 'ポスト')
-    if (target.link && target.link.length <= 8192) openItem(target.link, en ? 'link' : 'リンク')
-    if (target.image && target.image.length <= 8192) openItem(target.image, en ? 'image' : '画像')
-    if (targets.length) {
-      items.push({ type: 'separator' })
-      const destinationItem = (label: string, destination: LinkDestination): MenuItemConstructorOptions => {
-        const open = (url: string) => {
+
+    const { prefs, decks } = this.state()
+    const deckId = this.deckId()
+    const otherDecks = decks.filter((deck) => deck.id !== deckId)
+    const web = prefs.preferredBrowser === 'web'
+    const defaultSuffix = en ? ' (default)' : '（既定）'
+    const opening: MenuItemConstructorOptions[] = []
+    const openItem = (raw: unknown, label: string) => {
+      const url = typeof raw === 'string' && webUrl(raw)
+      if (!url) return
+      const destinationItem = (label: string, destination: LinkDestination): MenuItemConstructorOptions => ({
+        label,
+        click: () => {
           this.clearMenuGuard?.()
-          void this.open(url, pane?.spec.profile, destination)
-        }
-        return targets.length === 1
-          ? { label, click: () => open(targets[0].url) }
-          : { label, submenu: targets.map(({ label, url }) => ({ label, click: () => open(url) })) }
-      }
-      items.push(
-        destinationItem(en ? 'Open in a new tile' : '新しいタイルで開く', { type: 'adjacent', tile: source }),
-      )
-      for (const deck of this.state().decks) {
+          void this.open(url.href, pane?.spec.profile, destination)
+        },
+      })
+      const submenu = [
+        destinationItem((en ? 'External browser' : '外部ブラウザ') + (web ? '' : defaultSuffix), {
+          type: web ? 'external' : 'preferred',
+        }),
+        destinationItem((en ? 'Browser tile' : 'ブラウザタイル') + (web ? defaultSuffix : ''), { type: 'web' }),
+        destinationItem(en ? 'New tile' : '新しいタイル', { type: 'adjacent', tile: source }),
+      ]
+      if (otherDecks.length) submenu.push({ type: 'separator' })
+      for (const deck of otherDecks) {
         const name = (deck.title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&')
-        items.push(destinationItem(en ? `Open in ${name}` : `${name}に開く`, { type: 'deck', id: deck.id }))
+        submenu.push(destinationItem(name, { type: 'deck', id: deck.id }))
       }
+      opening.push({ label, submenu })
     }
+    if (hasText) {
+      const url = new URL('https://www.google.com/search')
+      url.searchParams.set('q', text)
+      openItem(url.href, en ? 'Search the web' : 'Webで検索')
+    }
+    if (typeof target.post === 'string' && target.post.length <= 8192)
+      openItem(postUrl(target.post), en ? 'Open post' : 'ポストを開く')
+    if (target.link && target.link.length <= 8192) openItem(target.link, en ? 'Open link' : 'リンクを開く')
+    if (target.image && target.image.length <= 8192) openItem(target.image, en ? 'Open image' : '画像を開く')
+    if (items.length && opening.length) items.push({ type: 'separator' })
+    items.push(...opening)
     if (!items.length) return
     const menu = Menu.buildFromTemplate(
-      items.map((item) => ({
-        ...item,
-        click: (...args) => {
-          this.clearMenuGuard?.()
-          item.click?.(...args)
-        },
-      })),
+      items.map((item) => {
+        const click = item.click
+        if (!click) return item
+        return {
+          ...item,
+          click: (...args) => {
+            this.clearMenuGuard?.()
+            click(...args)
+          },
+        }
+      }),
     )
     const owner = this.win
     menu.once('menu-will-show', () => this.guardMenuDismissal(menu, owner))
