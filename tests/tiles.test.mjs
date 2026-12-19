@@ -34,6 +34,7 @@ test('legacy decks, stack insertion, shared width and new rightmost tiles keep r
   move(1, 0, 'below')
   assert.deepEqual(layout(), [[2, 0, 1], [3]])
   apply({ type: 'edit-column', id: ids[0], patch: { width: 355 } })
+  assert.deepEqual(tiles()[0].overrides.active, {})
   assert.deepEqual(
     tiles().map((t) => t.width),
     [355, 355, 355, 0],
@@ -102,7 +103,15 @@ test('resetting widths restores auto sizing for every tile in the active deck', 
   const reset = applyChange(state, active, { type: 'reset-widths' })
   assert.ok(validState(reset))
   assert.deepEqual(state, saved)
-  for (const column of saved.decks[0].columns) column.width = 0
+  for (const column of saved.decks[0].columns) {
+    column.width = 0
+    column.overrides.active.display = {
+      width: 0,
+      sidebar: column.sidebar,
+      header: column.header,
+      composer: column.composer,
+    }
+  }
   assert.deepEqual(reset, saved)
   assert.deepEqual(applyChange(reset, active, { type: 'reset-widths' }), reset)
 })

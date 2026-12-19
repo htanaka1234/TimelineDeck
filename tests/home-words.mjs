@@ -1,3 +1,4 @@
+import { override } from './windows.mjs'
 import { executablePath } from './executable.mjs'
 import { _electron } from 'playwright-core'
 import { mkdtemp } from 'node:fs/promises'
@@ -249,6 +250,7 @@ try {
     return [photo.offsetWidth,photo.offsetHeight,blurred(photo.lastChild),blurred(document.getElementById('movie'))].join()
   })()`)
   const media = await editor()
+  await override(media, 'images').check()
   await media.getByRole('switch', { name: '画像を縮小' }).check()
   await media.getByRole('switch', { name: '画像をぼかす' }).check()
   await closePanel(app, '適用', 'edit')

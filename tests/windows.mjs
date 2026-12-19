@@ -79,6 +79,9 @@ export async function closePanel(app, name, kind) {
   ])
 }
 
+export const override = (panel, key) => panel.locator('[data-setting="' + key + '"] .individual-toggle input')
+export const master = (panel) => panel.getByRole('switch', { name: '個別設定をまとめて切り替え' })
+
 export const panelSwitch = async (app, name, on) =>
   (await panelWindow(app)).getByRole('switch', { name }).setChecked(on)
 

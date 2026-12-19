@@ -1,5 +1,6 @@
+import { displayOptions, overridesOf, resolveDisplay, type Overrides } from '@timelinedeck/core/inheritance'
 import { validHeight, minimumHeight, maximumHeight, type TileHeight } from '@timelinedeck/core/tiles'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,6 +23,7 @@ import {
 } from 'lucide-react'
 import {
   DisplayFields,
+  OverrideSwitch,
   FilterFields,
   ImageFields,
   IconButton,
@@ -38,6 +40,7 @@ import {
   isHandle,
   kindOf,
   validDisplay,
+  tileDefaults,
   makeColumn,
   makeWebTile,
   webAddress,
@@ -127,7 +130,8 @@ export function AddColumn({
   const [latest, setLatest] = useState(true)
   const [error, setError] = useState('')
   function choose(k: Kind) {
-    if (k === 'web') return add(makeWebTile(state.prefs.defaults.width), below)
+    if (k === 'web')
+      return add(makeWebTile(state.prefs.defaults.width, '', '', state.prefs.defaults.refreshSeconds), below)
     setKind(k)
     setInput('')
     setError('')
@@ -274,22 +278,34 @@ export function EditColumn({
   const [choices, choose] = useState<Record<string, boolean>>({})
   const checked = (id: string) => choices[id] ?? !!column.wordIds?.includes(id)
   const wordIds = [...words, ...allowed].filter((w) => checked(w.id)).map((w) => w.id)
-  // A global overwrite also updates open editors without discarding other inputs.
-  useEffect(() => set((current) => ({ ...current, filter: column.filter })), [JSON.stringify(column.filter)])
-  useEffect(() => set((current) => ({ ...current, images: column.images })), [JSON.stringify(column.images)])
-  useEffect(() => set((current) => ({ ...current, width: column.width })), [column.width])
-  useEffect(() => set((current) => ({ ...current, sidebar: column.sidebar })), [column.sidebar])
-  useEffect(() => set((current) => ({ ...current, composer: column.composer })), [column.composer])
-  useEffect(() => set((current) => ({ ...current, header: column.header })), [column.header])
-  useEffect(
-    () => set((current) => ({ ...current, refreshSeconds: column.refreshSeconds })),
-    [column.refreshSeconds],
-  )
+  const [draft, setDraft] = useState<Overrides>()
+  const local = {
+    values: draft ?? overridesOf(column),
+    save: (next: Overrides) => {
+      if (!validDisplay({ ...defaults, width: next.paused.display?.width ?? 0 }))
+        next.paused.display = displayOptions(tileDefaults(defaults, owner))
+      if (!validDisplay({ ...defaults, refreshSeconds: next.paused.refreshSeconds ?? 0 }))
+        next.paused.refreshSeconds = tileDefaults(defaults, owner).refreshSeconds
+      setDraft(next)
+    },
+  }
+  const owner = profiles.find((p) => p.id === v.profile)
+  const effective = resolveDisplay(tileDefaults(defaults, owner), local.values.active)
   const [confirm, setConfirm] = useState(false)
   const web = column.kind === 'web'
   const url = web ? v.url.trim() && webAddress(v.url) : xUrl(v.url)
   const notifications = !web && !!url && kindOf(url) === 'notifications'
-  const settings = notifications ? { ...v, refreshSeconds: column.refreshSeconds } : v
+  const settings = {
+    ...v,
+    width: effective.width,
+    sidebar: effective.sidebar,
+    composer: effective.composer,
+    header: effective.header,
+    refreshSeconds: notifications ? column.refreshSeconds : effective.refreshSeconds,
+    overrides: local.values,
+    images: undefined,
+    filter: undefined,
+  }
   const valid =
     validSize &&
     validDisplay(settings) &&
@@ -302,11 +318,17 @@ export function EditColumn({
     wordIds: !web && wordIds.length ? wordIds : undefined,
   })
   const changeUrl = (value: string) => set({ ...v, self: false, url: value })
-  const owner = profiles.find((p) => p.id === v.profile)
-  const inherited = { images: owner?.images ?? defaults.images, filter: owner?.filter ?? defaults.filter }
   return (
     <Modal
       title={t('タイル設定', 'Tile settings')}
+      headingAction={
+        <OverrideSwitch
+          local={local}
+          display={effective}
+          kind={web || !url ? v.kind : kindOf(url)}
+          notifications={notifications}
+        />
+      }
       close={close}
       footer={
         confirm ? (
@@ -349,16 +371,19 @@ export function EditColumn({
                         case 'height':
                         case 'stack':
                           return false
-                        case 'filter':
-                        case 'wordIds':
+                        case 'overrides':
+                          return !!draft
                         case 'images':
+                        case 'filter':
+                          return !!draft && column[field] !== undefined
+                        case 'wordIds':
                           return JSON.stringify(value) !== JSON.stringify(column[field])
                         case 'width':
                         case 'sidebar':
                         case 'composer':
                         case 'header':
                         case 'refreshSeconds':
-                          return value !== column[field]
+                          return false
                         default:
                           return value !== original[field as keyof Column]
                       }
@@ -496,10 +521,18 @@ export function EditColumn({
         </small>
       )}
       <DisplayFields
-        value={v}
+        local={local}
+        value={settings}
         kind={web || !url ? v.kind : kindOf(url)}
         notifications={notifications}
-        set={(d) => set({ ...v, ...d })}
+        set={(d) => {
+          if (d.showReposts !== v.showReposts) return set({ ...v, showReposts: d.showReposts })
+          const patch =
+            d.refreshSeconds !== settings.refreshSeconds
+              ? { refreshSeconds: d.refreshSeconds }
+              : { display: displayOptions(d) }
+          setDraft({ ...local.values, active: { ...local.values.active, ...patch } })
+        }}
       />
       {web && (
         <>
@@ -517,12 +550,7 @@ export function EditColumn({
       )}
       {!web && (
         <>
-          <ImageFields
-            level="column"
-            value={v.images ?? inherited.images}
-            set={(images) => set({ ...v, images })}
-            reset={v.images ? () => set({ ...v, images: undefined }) : undefined}
-          />
+          <ImageFields level="column" local={local} value={effective.images} />
           {[words, allowed].map((list, index) => (
             <section className="column-words" key={index}>
               <div className="row">
@@ -550,12 +578,7 @@ export function EditColumn({
               ))}
             </section>
           ))}
-          <FilterFields
-            level="column"
-            value={v.filter ?? inherited.filter}
-            set={(filter) => set({ ...v, filter })}
-            reset={v.filter ? () => set({ ...v, filter: undefined }) : undefined}
-          />
+          <FilterFields level="column" local={local} value={effective.filter} />
         </>
       )}
     </Modal>

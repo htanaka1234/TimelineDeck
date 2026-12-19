@@ -57,6 +57,7 @@ import {
   searchesFor,
   shortcut,
   snoozedTopicsOf,
+  tileDefaults,
   xUrl,
   type Boot,
   type Column,
@@ -1567,9 +1568,10 @@ function App({ boot }: { boot: Boot }) {
                   ? 'away'
                   : reported
     const enableSeconds =
-      (web
-        ? prefs.defaults.refreshSeconds
-        : (account(state, c.profile).refreshSeconds ?? prefs.defaults.refreshSeconds)) || defaults.refreshSeconds
+      tileDefaults(
+        prefs.defaults,
+        state.profiles.find((p) => p.id === c.profile),
+      ).refreshSeconds || defaults.refreshSeconds
     const interval = timer?.interval ?? base
     const timed = !web && !offline && !enlarged && interval > 0 && !p.error
     const remaining = timer?.remaining ?? interval
@@ -2375,7 +2377,7 @@ function App({ boot }: { boot: Boot }) {
                           onClick={() => {
                             add(
                               kind === 'web'
-                                ? makeWebTile(prefs.defaults.width)
+                                ? makeWebTile(prefs.defaults.width, '', '', prefs.defaults.refreshSeconds)
                                 : makeColumn(profile, kind, prefs.defaults),
                             )
                             setNavigation('columns')

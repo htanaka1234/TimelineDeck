@@ -1,3 +1,4 @@
+import { overridesOf, resolveDisplay, type Overrides, type Values } from './inheritance.ts'
 import { removeTiles, validStacks, type TileHeight } from './tiles.ts'
 import { filtersBy, validFilter, type TimelineFilter } from './filters.ts'
 import { validWord, type WordRule } from './words.ts'
@@ -24,6 +25,7 @@ export const snoozeTopics = {
 export type Topic = keyof typeof snoozeTopics
 
 export interface Profile {
+  overrides?: Overrides
   id: string
   name: string
   badge: string
@@ -89,6 +91,7 @@ export type Column = Tile
 // none (normal), those opened in its deck, or those opened in any deck.
 export type LinkPriority = 'normal' | 'deck' | 'all'
 export interface Tile extends Display {
+  overrides?: Overrides
   blockNewWindows?: boolean
   linkPriority?: Exclude<LinkPriority, 'normal'>
   stack?: string
@@ -225,17 +228,15 @@ export function searchesFor(state: State, profile: string) {
   if (!state.profiles.length && profile === demo.id) return state.searches
   return state.profiles.find((p) => p.id === profile)?.searches ?? []
 }
-export function inheritedDisplay(state: State, profile: string): Pick<Display, 'images' | 'filter'> {
-  const p = state.profiles.find((a) => a.id === profile)
-  return { images: p?.images ?? state.prefs.defaults.images, filter: p?.filter ?? state.prefs.defaults.filter }
-}
 export function columnDisplay(state: State, column: Column): Column {
   if (column.kind === 'web') return column
-  const inherited = inheritedDisplay(state, column.profile)
-  return { ...column, images: column.images ?? inherited.images, filter: column.filter ?? inherited.filter }
+  const owner = state.profiles.find((p) => p.id === column.profile)
+  const base = tileDefaults(state.prefs.defaults, owner)
+  const { images, filter } = resolveDisplay(base, overridesOf(column).active)
+  return { ...column, images: column.images ?? images, filter: column.filter ?? filter }
 }
 export function snoozedTopicsOf(state: State, profile: Profile) {
-  return profile.snoozedTopics ?? state.prefs.defaultSnoozedTopics
+  return overridesOf(profile).active.snoozedTopics ?? state.prefs.defaultSnoozedTopics
 }
 export function browserFor(state: State, profile?: string) {
   return state.profiles.find((p) => p.id === profile)?.edge ?? state.prefs.edge
@@ -270,18 +271,7 @@ export function followsTimeline(url: string, refreshSeconds: number) {
   return refreshSeconds > 0 && incrementalTimeline(url)
 }
 export function tileDefaults(base: Display, profile?: Profile): Display {
-  if (!profile) return base
-  const { width, sidebar, composer, header } = profile.display ?? base
-  return {
-    ...base,
-    width,
-    sidebar,
-    composer,
-    header,
-    refreshSeconds: profile.refreshSeconds ?? base.refreshSeconds,
-    images: profile.images ?? base.images,
-    filter: profile.filter ?? base.filter,
-  }
+  return profile ? resolveDisplay(base, overridesOf(profile).active) : base
 }
 
 export function makeColumn(profile: Profile, kind: Exclude<Kind, 'web'>, display: Display, value = ''): Column {
@@ -291,6 +281,7 @@ export function makeColumn(profile: Profile, kind: Exclude<Kind, 'web'>, display
   const { images, filter, ...initial } = tileDefaults(display, profile)
   return {
     ...initial,
+    overrides: { active: {}, paused: {} },
     id: id(),
     profile: profile.id,
     kind: value ? kindOf(url) : kind,
@@ -299,10 +290,26 @@ export function makeColumn(profile: Profile, kind: Exclude<Kind, 'web'>, display
     title: '',
   }
 }
-export function makeWebTile(width: number, value = '', profile = ''): Tile {
+export function makeWebTile(
+  width: number,
+  value = '',
+  profile = '',
+  refreshSeconds = defaults.refreshSeconds,
+): Tile {
   const url = value ? webUrl(value)?.href : ''
   if (url === undefined) throw Error('Web URL')
-  return { ...defaults, width, refreshSeconds: 0, id: id(), profile, kind: 'web', url, title: '', self: false }
+  return {
+    ...defaults,
+    width,
+    refreshSeconds,
+    overrides: { active: {}, paused: {} },
+    id: id(),
+    profile,
+    kind: 'web',
+    url,
+    title: '',
+    self: false,
+  }
 }
 export function columnUrl(column: Column, profile: Profile) {
   if (column.kind !== 'web' && column.self && personal.includes(column.kind)) {
@@ -393,6 +400,32 @@ function validTopics(topics: Topic[]) {
     topics.every((id) => typeof id === 'string' && Object.hasOwn(snoozeTopics, id))
   )
 }
+function validOverrides(value?: Overrides) {
+  if (value === undefined) return true
+  if (!value || !value.active || !value.paused) return false
+  const valid = (v: Values) =>
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    Object.keys(v).every((key) =>
+      ['display', 'refreshSeconds', 'images', 'filter', 'snoozedTopics'].includes(key),
+    ) &&
+    (v.display === undefined || validLayout(v.display)) &&
+    (v.refreshSeconds === undefined || validRefreshSeconds(v.refreshSeconds)) &&
+    validImages(v.images) &&
+    (v.filter === undefined || validFilter(v.filter)) &&
+    (v.snoozedTopics === undefined || validTopics(v.snoozedTopics))
+  return (
+    valid(value.active) &&
+    valid(value.paused) &&
+    !Object.keys(value.active).some((k) => Object.hasOwn(value.paused, k)) &&
+    (value.resume === undefined ||
+      (Object.keys(value.active).length === 0 &&
+        Array.isArray(value.resume) &&
+        value.resume.length > 0 &&
+        new Set(value.resume).size === value.resume.length &&
+        value.resume.every((k) => typeof k === 'string' && Object.hasOwn(value.paused, k))))
+  )
+}
 export function validState(s: State) {
   try {
     const seen = new Set<string>()
@@ -418,6 +451,7 @@ export function validState(s: State) {
           (p.edge === undefined || typeof p.edge === 'string') &&
           (p.display === undefined || validLayout(p.display)) &&
           (p.refreshSeconds === undefined || validRefreshSeconds(p.refreshSeconds)) &&
+          validOverrides(p.overrides) &&
           validImages(p.images) &&
           (p.filter === undefined || validFilter(p.filter)) &&
           (p.searches === undefined || (Array.isArray(p.searches) && p.searches.every((url) => !!xUrl(url)))) &&
@@ -435,6 +469,7 @@ export function validState(s: State) {
           d.columns.every(
             (c) =>
               once(c.id) &&
+              validOverrides(c.overrides) &&
               validDisplay(c) &&
               (!c.wordIds || c.wordIds.every((key) => wordIds.has(key))) &&
               typeof c.title === 'string' &&

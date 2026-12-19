@@ -1,3 +1,4 @@
+import { override, master } from './windows.mjs'
 import { executablePath } from './executable.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -528,6 +529,7 @@ try {
   ])
   for (const on of [true, false]) {
     await edit(home)
+    if (on) await master(await panelWindow(app, 'edit')).check()
     await toggle('X のサイドバー', on)
     await toggle('ホームの投稿ボックス', on)
     await toggle('X のページヘッダー', !on)
@@ -761,8 +763,9 @@ try {
   assert.equal((await titles()).at(-1), '富士山')
   await edit(columns.last())
   await snap('column')
+  await override(await panelWindow(app, 'edit'), 'display').check()
   await toggle('X のページヘッダー', false)
-  await (await panelWindow(app, 'edit')).locator('dialog input').first().fill('静岡')
+  await (await panelWindow(app, 'edit')).getByRole('textbox', { name: 'タイル名', exact: true }).fill('静岡')
   await closePanel(app, '適用')
   assert.equal((await titles()).at(-1), '静岡')
   assert.equal(await columns.last().locator('.demo-page-header').isVisible(), false)
@@ -773,7 +776,13 @@ try {
   assert.deepEqual(await titles(), [...original, original[2]])
   assert.notEqual(await columns.nth(2).getAttribute('id'), await columns.last().getAttribute('id'))
   await edit(columns.last())
-  await (await panelWindow(app, 'edit')).locator('dialog input').first().fill('複製した検索')
+  await (
+    await panelWindow(app, 'edit')
+  )
+    .getByRole('textbox', { name: 'タイル名', exact: true })
+    .fill('複製した検索')
+  await override(await panelWindow(app, 'edit'), 'display').check()
+  await override(await panelWindow(app, 'edit'), 'display').check()
   await (await panelWindow(app, 'edit')).locator('input[min="300"]').fill('360')
   await toggle('X のページヘッダー', false)
   await closePanel(app, '適用')
@@ -940,7 +949,7 @@ try {
   assert.equal(await again.page.getByRole('button', { name: 'Auto-hide toolbar' }).isVisible(), true)
   await again.page.waitForSelector('#navigation.narrow')
   assert.equal(await again.page.locator('.column').last().locator('.demo-page-header').isVisible(), false)
-  assert.equal(await again.page.locator('.column').nth(2).locator('.demo-page-header').isVisible(), true)
+  assert.equal(await again.page.locator('.column').nth(2).locator('.demo-page-header').isVisible(), false)
   console.log('Restored settings and deck')
   if (process.platform === 'win32' || process.platform === 'darwin') {
     const checkTitle = async (maximized) => {

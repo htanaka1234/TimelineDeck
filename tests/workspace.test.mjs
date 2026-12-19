@@ -1,3 +1,4 @@
+import { toggleAll, toggleOverride, overridesOf } from '@timelinedeck/core/inheritance'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -445,117 +446,57 @@ test('sidebar and on-top options apply to every deck', () => {
   assert.ok(validState(next))
 })
 
-test('display and interval apply separately to web, home and notification tiles', () => {
+test('new tiles follow defaults across decks while legacy settings stay explicit', () => {
   const state = initialState()
-  const [deck] = state.decks
-  const [home, notifications] = deck.columns
-  const web = makeWebTile(320, 'https://example.com')
-  deck.columns = [home, notifications, web]
-  const display = { width: 480, sidebar: true, composer: true, header: false }
-  state.prefs = { ...state.prefs, defaults: { ...defaults, ...display, refreshSeconds: 15 } }
-  const shown = applyChange(state, state.active, { type: 'apply-display' })
-  assert.deepEqual(shown.decks[0].columns, [
-    { ...home, ...display },
-    { ...notifications, ...display },
-    { ...web, width: 480 },
-  ])
-  const refreshed = applyChange(shown, state.active, { type: 'apply-refresh' })
-  assert.deepEqual(refreshed.decks[0].columns, [
-    { ...home, ...display, refreshSeconds: 15 },
-    { ...notifications, ...display },
-    { ...web, width: 480, refreshSeconds: 15 },
-  ])
-  assert.ok(validState(refreshed))
+  const [home, legacy] = state.decks[0].columns
+  delete legacy.overrides
+  legacy.images = { blur: true, shrink: false }
+  const web = makeWebTile(0)
+  state.decks.push({ ...state.decks[0], id: id(), columns: [web] })
+  const next = applyChange(state, state.active, {
+    type: 'preferences',
+    patch: { defaults: { ...defaults, width: 401, refreshSeconds: 90, images: { blur: false, shrink: true } } },
+  })
+  assert.ok(validState(next))
+  assert.deepEqual(next.decks[0].columns[1], legacy)
+  assert.equal(columnDisplay(next, legacy).images.blur, true)
+  assert.equal(columnDisplay(next, home).images.shrink, true)
+  for (const tile of next.decks.map((d) => d.columns[0])) {
+    assert.equal(tile.width, 401)
+    assert.equal(tile.refreshSeconds, 90)
+    assert.deepEqual(overridesOf(tile).active, {})
+  }
 })
 
-test('account display and refresh defaults apply on creation and respect mixed stacks', () => {
-  const display = { width: 420, sidebar: true, composer: true, header: false }
-  const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc', display, refreshSeconds: 0 }
-  const b = { ...a, id: id(), handle: 'two', display: undefined, refreshSeconds: 75 }
-  const state = register(register(initialState(), a), b)
-  const home = makeColumn(a, 'home', defaults)
-  const other = makeColumn(b, 'home', defaults)
-  assert.equal(home.width, 420)
-  assert.equal(home.refreshSeconds, 0)
-  assert.equal(other.width, defaults.width)
-  const shared = { ...home, ...defaults, stack: home.id }
-  const neighbour = { ...other, stack: home.id }
-  const single = { ...home, ...defaults, id: id() }
-  state.decks[0].columns = [shared, neighbour, single]
-  const shown = applyChange(state, state.active, { type: 'apply-display', profile: a.id })
-  const updated = applyChange(shown, state.active, { type: 'apply-refresh', profile: a.id })
-  assert.deepEqual(updated.decks[0].columns, [
-    { ...shared, ...display, width: neighbour.width, refreshSeconds: 0 },
-    neighbour,
-    { ...single, ...display, refreshSeconds: 0 },
-  ])
-  assert.ok(validState(updated))
-  const reset = applyChange(updated, state.active, { type: 'apply-refresh' })
-  assert.ok(reset.profiles.every((p) => p.refreshSeconds === undefined))
-  assert.deepEqual(reset.profiles[0].display, display)
-  const all = applyChange(reset, state.active, { type: 'apply-display' })
-  assert.ok(all.profiles.every((p) => p.display === undefined))
-  assert.ok(
-    all.decks[0].columns.every((c) => c.width === defaults.width && c.refreshSeconds === defaults.refreshSeconds),
-  )
-})
-
-test('applying global account defaults preserves tile overrides and unrelated account settings', () => {
-  const a = {
+test('section switches restore only the previously active sections after a save and reload', () => {
+  const account = {
     id: id(),
     name: 'A',
     handle: 'one',
     badge: 'A',
     color: '#3388cc',
-    images: { shrink: true, blur: false },
-    refreshSeconds: 35,
+    refreshSeconds: 0,
+    images: { blur: true, shrink: false },
   }
-  const b = { ...a, id: id(), handle: 'two' }
-  const state = register(register(initialState(), a), b)
-  const own = { ...makeColumn(a, 'home', defaults), images: { shrink: false, blur: true } }
-  const inherited = makeColumn(b, 'home', defaults)
-  state.decks[0].columns = [own, inherited]
-  const next = applyChange(state, state.active, { type: 'apply-account-defaults', section: 'images' })
-  assert.deepEqual(next.decks, state.decks)
-  assert.ok(next.profiles.every((p) => p.images === undefined && p.refreshSeconds === 35))
-  assert.deepEqual(columnDisplay(next, own).images, own.images)
-  assert.deepEqual(columnDisplay(next, inherited).images, state.prefs.defaults.images)
-  assert.ok(validState(next))
-})
-
-test('applying images or filters stores the value at its level and clears every override below it', () => {
-  const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
-  const b = { ...a, id: id(), handle: 'two' }
-  let state = register(register(initialState(), a), b)
-  const shrink = { shrink: true, blur: false }
-  const blur = { shrink: false, blur: true }
-  const jp = { regions: ['JP'], languages: [], showRegion: false }
-  state.profiles[1] = { ...state.profiles[1], images: blur, filter: jp }
-  state.decks[0].columns = [
-    { ...makeColumn(a, 'home', defaults), images: blur, filter: jp },
-    { ...makeColumn(b, 'home', defaults), images: shrink },
-  ]
-  const account = applyChange(state, state.active, { type: 'apply-images', profile: b.id, images: shrink })
-  assert.deepEqual(account.profiles[1].images, shrink)
-  assert.deepEqual(account.decks[0].columns[0].images, blur)
-  assert.equal(account.decks[0].columns[1].images, undefined)
-  const inherit = applyChange(state, state.active, {
-    type: 'apply-filters',
-    profile: b.id,
-    filter: jp,
-    inherit: true,
-  })
-  assert.ok(!('filter' in inherit.profiles[1]))
-  const all = applyChange(state, state.active, { type: 'apply-filters', filter: jp })
-  assert.deepEqual(all.prefs.defaults.filter, jp)
-  assert.ok(all.profiles.every((p) => !('filter' in p)))
-  assert.ok(all.decks[0].columns.every((c) => !('filter' in c)))
-  assert.deepEqual(all.profiles[1].images, blur)
-  assert.deepEqual(columnDisplay(all, all.decks[0].columns[1]).filter, jp)
-  assert.ok(validState(all))
-  state.profiles[0].snoozedTopics = ['ai']
-  const topics = applyChange(state, state.active, { type: 'apply-account-defaults', section: 'snoozedTopics' })
-  assert.ok(topics.profiles.every((p) => !('snoozedTopics' in p)))
+  const state = register(initialState(), account)
+  const home = makeColumn(account, 'home', defaults)
+  const web = planLink(state, state.active, 'https://example.org/', account.id, { type: 'web' }).change.column
+  assert.equal(web.refreshSeconds, 0)
+  assert.deepEqual(web.overrides.active, {})
+  state.decks[0].columns = [home]
+  const change = (s, overrides) =>
+    applyChange(s, state.active, { type: 'profile', id: account.id, patch: { overrides } })
+  const partial = toggleOverride(overridesOf(account), 'images', account.images)
+  const off = change(state, toggleAll(partial, {}))
+  assert.equal(off.decks[0].columns[0].refreshSeconds, defaults.refreshSeconds)
+  const loaded = JSON.parse(JSON.stringify(off))
+  assert.ok(validState(loaded))
+  const on = change(loaded, toggleAll(overridesOf(loaded.profiles[0]), {}))
+  assert.deepEqual(on.profiles[0].overrides, partial)
+  assert.equal(on.decks[0].columns[0].refreshSeconds, 0)
+  assert.equal(columnDisplay(on, home).images, undefined)
+  loaded.profiles[0].overrides.paused.refreshSeconds = -1
+  assert.equal(validState(loaded), false)
 })
 
 test('a late editor cannot restore a removed column, a deleted deck or a previous primary account', () => {

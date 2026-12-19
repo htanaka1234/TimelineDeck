@@ -1,3 +1,4 @@
+import { override } from './windows.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -228,8 +229,11 @@ try {
       return panelWindow(app, 'edit')
     }
     const refreshInterval = (panel) => panel.getByRole('spinbutton', { name: /自動更新間隔/ })
-    const refresh = refreshInterval(await openTileSettings())
-    assert.equal(await refresh.inputValue(), '0')
+    const webEditor = await openTileSettings()
+    const refresh = refreshInterval(webEditor)
+    assert.equal(await refresh.inputValue(), '60')
+    assert.ok(await refresh.isDisabled())
+    await override(webEditor, 'refreshSeconds').check()
     const beforeReload = secondPageLoads
     await refresh.fill('5')
     await closePanel(app, '適用', 'edit')

@@ -1,3 +1,4 @@
+import { displayOptions, overridesOf, type Values } from './inheritance.ts'
 import {
   editTile,
   equalize,
@@ -25,13 +26,11 @@ import {
   type Column,
   type Deck,
   type DeckOptions,
-  type ImageOptions,
   type LinkPriority,
   type Preferences,
   type Profile,
   type State,
 } from './model.ts'
-import type { TimelineFilter } from './filters.ts'
 
 // The window options apply to every deck.
 export function deckOptions(prefs: Preferences): Required<DeckOptions> {
@@ -48,21 +47,15 @@ export function minimumWidth(deck: Pick<Deck, 'columns'>, prefs: Preferences) {
   return Math.max(column + 204, Math.min(column + 240, Math.ceil((column * 100) / 83)))
 }
 
-export type DefaultSection = 'display' | 'refreshSeconds' | 'images' | 'filter' | 'snoozedTopics'
-
 export type Change =
   | { type: 'preferences'; patch: Omit<Partial<Preferences>, keyof DeckOptions> }
   | { type: 'window'; patch: DeckOptions }
   | { type: 'register'; profile: Profile }
   | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
   | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id' | 'searches'>> }
-  | { type: 'apply-account-defaults'; section: DefaultSection }
-  | { type: 'apply-display' | 'apply-refresh'; profile?: string }
   | { type: 'save-word'; word: WordRule; list: WordList }
   | { type: 'remove-word'; id: string }
   | { type: 'apply-word'; id: string; enabled: boolean }
-  | { type: 'apply-filters'; filter: TimelineFilter; profile?: string; inherit?: boolean }
-  | { type: 'apply-images'; images: ImageOptions; profile?: string; inherit?: boolean }
   | { type: 'posted'; deck: string; primary: string; profile: string }
   | { type: 'saved-search'; profile: string; previous?: string; url?: string }
   | { type: 'create-deck'; id: string; title: string; primary?: string }
@@ -141,6 +134,51 @@ export function transferTile(
   return removeColumn({ ...state, decks, active: destination.id }, origin, id)
 }
 
+function syncLayouts(state: State): State {
+  const base = state.prefs.defaults
+  const accounts = new Map(state.profiles.map((p) => [p.id, tileDefaults(base, p)]))
+  return {
+    ...state,
+    decks: state.decks.map((deck) => ({
+      ...deck,
+      columns: stacks(deck.columns).flatMap((group) => {
+        const sizes = group.map((c) => {
+          const inherited = accounts.get(c.profile) ?? base
+          const { display, refreshSeconds } = overridesOf(c).active
+          return {
+            ...displayOptions(display ?? inherited),
+            refreshSeconds: refreshSeconds ?? inherited.refreshSeconds,
+          }
+        })
+        // Stacked tiles share one width. A custom width must not enable the other tiles' display sections.
+        const custom = group.findIndex((c) => overridesOf(c).active.display !== undefined)
+        const width = sizes[Math.max(0, custom)].width
+        return group.map((c, i) => ({ ...c, ...sizes[i], width }))
+      }),
+    })),
+  }
+}
+
+function setLocal(tile: Column, patch: Partial<Column>) {
+  const { active, paused } = overridesOf(tile)
+  const next: Values = { ...active }
+  const saved = { ...paused }
+  if (patch.refreshSeconds !== undefined) {
+    next.refreshSeconds = patch.refreshSeconds
+    delete saved.refreshSeconds
+  }
+  if (
+    patch.width !== undefined ||
+    patch.sidebar !== undefined ||
+    patch.composer !== undefined ||
+    patch.header !== undefined
+  ) {
+    next.display = displayOptions({ ...tile, ...patch })
+    delete saved.display
+  }
+  return { active: next, paused: saved }
+}
+
 // Apply each command to the latest committed state, never to a renderer's copy.
 // The main process supplies the originating deck, even for detached editors.
 export function applyChange(state: State, target: string, change: Change): State {
@@ -152,8 +190,10 @@ export function applyChange(state: State, target: string, change: Change): State
   })
   const { columns } = deck
   switch (change.type) {
-    case 'preferences':
-      return { ...state, prefs: { ...state.prefs, ...change.patch } }
+    case 'preferences': {
+      const next = { ...state, prefs: { ...state.prefs, ...change.patch } }
+      return change.patch.defaults ? syncLayouts(next) : next
+    }
     case 'window':
       return { ...state, prefs: { ...state.prefs, ...change.patch } }
     case 'primary':
@@ -172,39 +212,12 @@ export function applyChange(state: State, target: string, change: Change): State
       return removeProfile(state, change.id)
     case 'default-profile':
       return { ...state, primary: change.id }
-    case 'profile':
-      return {
+    case 'profile': {
+      const next = {
         ...state,
         profiles: state.profiles.map((p) => (p.id === change.id ? { ...p, ...change.patch } : p)),
       }
-    case 'apply-display':
-    case 'apply-refresh': {
-      const profile = state.profiles.find((p) => p.id === change.profile)
-      if (change.profile !== undefined && !profile) return state
-      const { width, sidebar, composer, header, refreshSeconds } = tileDefaults(state.prefs.defaults, profile)
-      const display = change.type === 'apply-display'
-      const matches = (tile: Column) => !profile || (tile.kind !== 'web' && tile.profile === profile.id)
-      return {
-        ...state,
-        profiles: profile
-          ? state.profiles
-          : state.profiles.map((p) => {
-              const { [display ? 'display' : 'refreshSeconds']: _, ...rest } = p
-              return rest
-            }),
-        decks: state.decks.map((d) => ({
-          ...d,
-          columns: stacks(d.columns).flatMap((group) => {
-            const resize = group.every(matches)
-            return group.map((c) => {
-              if (!matches(c)) return c
-              if (!display) return c.kind === 'notifications' ? c : { ...c, refreshSeconds }
-              if (c.kind === 'web') return { ...c, width }
-              return { ...c, width: resize ? width : c.width, sidebar, composer, header }
-            })
-          }),
-        })),
-      }
+      return syncLayouts(next)
     }
     case 'save-word': {
       const words = state.prefs[change.list] ?? []
@@ -237,39 +250,6 @@ export function applyChange(state: State, target: string, change: Change): State
         })),
       }
     }
-    // Store the value at the chosen level and make every column below it inherit again.
-    case 'apply-filters':
-    case 'apply-images': {
-      const field = change.type === 'apply-images' ? 'images' : 'filter'
-      const value = change.type === 'apply-images' ? change.images : change.filter
-      const inherit = <T extends Profile | Column>(item: T): T => {
-        const { [field]: _, ...rest } = item
-        return rest as T
-      }
-      return {
-        ...state,
-        prefs: change.profile
-          ? state.prefs
-          : { ...state.prefs, defaults: { ...state.prefs.defaults, [field]: value } },
-        profiles: state.profiles.map((p) =>
-          !change.profile
-            ? inherit(p)
-            : p.id !== change.profile
-              ? p
-              : change.inherit
-                ? inherit(p)
-                : { ...p, [field]: value },
-        ),
-        decks: state.decks.map((d) => ({
-          ...d,
-          columns: d.columns.map((c) =>
-            c.kind !== 'web' && (!change.profile || c.profile === change.profile) ? inherit(c) : c,
-          ),
-        })),
-      }
-    }
-    case 'apply-account-defaults':
-      return { ...state, profiles: state.profiles.map(({ [change.section]: _, ...p }) => p) }
     case 'saved-search':
       return editSearch(state, change.profile, change.url, change.previous)
     case 'create-deck':
@@ -315,14 +295,37 @@ export function applyChange(state: State, target: string, change: Change): State
     case 'edit-column': {
       // Only link-priority keeps each level unique.
       const { linkPriority: _, ...patch } = change.patch as Partial<Column>
-      return edit({ columns: editTile(columns, change.id, patch) })
+      const tile = columns.find((c) => c.id === change.id)
+      if (!tile) return state
+      if (
+        !patch.overrides &&
+        (patch.refreshSeconds !== undefined ||
+          patch.width !== undefined ||
+          patch.sidebar !== undefined ||
+          patch.composer !== undefined ||
+          patch.header !== undefined)
+      )
+        patch.overrides = setLocal(tile, patch)
+      let changed = editTile(columns, change.id, patch)
+      const width = patch.overrides?.active.display?.width
+      if (tile.stack && width !== undefined && width !== tile.width) {
+        changed = changed.map((c) =>
+          c.stack === tile.stack && c.id !== tile.id && overridesOf(c).active.display
+            ? { ...c, overrides: setLocal(c, { width }) }
+            : c,
+        )
+      }
+      const next = edit({ columns: changed })
+      return patch.overrides || patch.profile !== undefined ? syncLayouts(next) : next
     }
     case 'link-priority':
       return setLinkPriority(state, target, change.id, change.level)
     case 'place-tile':
       return edit({ columns: placeTile(columns, change.id, change.drop) })
     case 'reset-widths':
-      return edit({ columns: columns.map((column) => ({ ...column, width: 0 })) })
+      return edit({
+        columns: columns.map((column) => ({ ...column, width: 0, overrides: setLocal(column, { width: 0 }) })),
+      })
     case 'equalize':
       return edit({ columns: change.lower ? matchPair(columns, change.lower) : equalize(columns) })
     case 'resize-tiles': {
@@ -428,7 +431,8 @@ export function planLink(
   const sourceTile = destination.tile
   const from = origin.columns.find((c) => c.id === sourceTile)
   const account = from?.profile ?? profile
-  const webProfile = state.profiles.find((p) => p.id === account)?.id ?? ''
+  const owner = state.profiles.find((p) => p.id === account)
+  const webProfile = owner?.id ?? ''
   const unchosen = (destination.type === 'web' || (destination.type === 'preferred' && web)) && !destination.shift
   const target = unchosen && linkTarget(state, source, webProfile)
   if (target) {
@@ -448,8 +452,9 @@ export function planLink(
   const deck = destination.type === 'deck' ? state.decks.find((d) => d.id === destination.id) : origin
   if (!deck) return
   // Without a link tile, the new tile becomes this deck's link tile when browser tiles are preferred.
+  const { width, refreshSeconds } = tileDefaults(state.prefs.defaults, owner)
   const tile: Column = {
-    ...makeWebTile(state.prefs.defaults.width, url, webProfile),
+    ...makeWebTile(width, url, webProfile, refreshSeconds),
     ...(unchosen && web && { linkPriority: 'deck' }),
   }
   const change: Change = {

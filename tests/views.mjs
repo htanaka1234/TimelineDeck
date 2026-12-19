@@ -1,3 +1,4 @@
+import { override, master } from './windows.mjs'
 import { executablePath } from './executable.mjs'
 // Real Electron views and isolated sessions, with all X traffic served by a local fixture.
 import assert from 'node:assert/strict'
@@ -603,6 +604,7 @@ try {
   await visible('home', '[data-testid=tweetTextarea_0]', false)
   for (const on of [true, false]) {
     await click('タイル設定')
+    if (on) await master(await panelWindow(app, 'edit')).check()
     await toggle('X のサイドバー', on)
     await toggle('ホームの投稿ボックス', on)
     await toggle('X のページヘッダー', !on)
@@ -1146,6 +1148,7 @@ try {
   assert.equal(await setup.getByRole('switch', { name: '投稿者の国・地域を表示' }).isChecked(), false)
   const initialTopic = setup.getByRole('checkbox', { name: 'AI', exact: true })
   assert.ok(await initialTopic.isChecked())
+  await override(setup, 'snoozedTopics').check()
   await initialTopic.uncheck()
   // Neither completion action should overwrite a change in Settings.
   await panelClick(app, 'タイルの既定値', 'settings')
@@ -1158,7 +1161,7 @@ try {
   const picker = await panelWindow(app, 'add')
   const addedAccount = await savedState()
   assert.deepEqual(addedAccount.prefs.defaultSnoozedTopics, ['ai'])
-  assert.deepEqual(addedAccount.profiles.at(-1).snoozedTopics, [])
+  assert.deepEqual(addedAccount.profiles.at(-1).overrides.active.snoozedTopics, [])
   assert.equal(addedAccount.prefs.defaults.refreshSeconds, 81)
   assert.equal(addedAccount.decks[0].columns.length, 1)
   assert.equal(addedAccount.decks[0].columns[0].refreshSeconds, 60)
@@ -1374,6 +1377,7 @@ try {
   await until(() => guest(list, '!!document.querySelector("h2")'), 'List page did not return')
   await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
+  await override(await panelWindow(app, 'edit'), 'display').check()
   await toggle('X のページヘッダー', false)
   await click('適用')
   await visible(list, 'header h2', false)
@@ -1391,7 +1395,7 @@ try {
   await until(async () => (await title()) === '鉄道🚃情報', 'Hidden list heading or emoji missing')
   await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
-  await (await panelWindow(app, 'edit')).locator('dialog input').first().fill('手動名')
+  await (await panelWindow(app, 'edit')).getByRole('textbox', { name: 'タイル名', exact: true }).fill('手動名')
   await click('適用')
   await guest(list, 'document.title="新しい名前 / X"')
   await wait(500)

@@ -1973,30 +1973,54 @@ footer .profile-trigger[aria-expanded='true'] .lucide-chevron-down {
   border: none;
   overflow: hidden;
 }
-.settings .default-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
+.override-heading,
+.override-all {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-.default-actions .link {
-  margin-right: auto;
+.override-heading {
+  margin-top: 20px;
 }
-.settings .confirm-defaults[open] {
-  position: fixed;
-  margin: auto;
-  width: min(420px, 90vw);
-  height: fit-content;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+.settings-body .override-heading h2 {
+  margin: 0;
 }
-.confirm-defaults::backdrop {
-  background: rgb(0 0 0 / 50%);
+.override-all {
+  margin-left: auto;
+  -webkit-app-region: no-drag;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
 }
-.settings-body .confirm-defaults h3 {
-  margin: 20px 21px 0;
+[data-setting] .override-heading {
+  justify-content: space-between;
 }
-.settings-body .confirm-defaults p {
-  margin: 12px 21px 20px;
-  line-height: 1.6;
+[data-setting] .override-heading h3 {
+  margin: 0;
+}
+[data-setting] > fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+[data-setting] > fieldset:disabled {
+  opacity: 0.7;
+}
+[data-setting] > fieldset:disabled input {
+  cursor: default;
+}
+.individual-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 8px 0;
+  cursor: pointer;
+}
+.individual-toggle:has(:checked) {
+  color: var(--accent);
 }
 .panel-window .modal-body {
   flex: 1;

@@ -199,7 +199,7 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 **Hide ads in timelines and replies** is off by default. When enabled, it hides posts identified by X’s ad labels. Some ads may remain depending on X’s layout and language.
 
-**Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header for new tiles unless an account has its own defaults. Choose **Apply to all tiles** to update just this section across all decks, including closed decks. Only the width applies to web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
+**Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header. Only the width applies to web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
 ### Choose a Home tab and control reposts
 
@@ -218,29 +218,13 @@ Turn off **Show reposts** to hide ordinary reposts in that tile. Quote posts rem
 
 ### How defaults work
 
-Use **Settings → Tile defaults** for global settings and **Settings → Accounts → Edit** for one account. Both save changes immediately. Display and refresh defaults apply to new tiles.
+Set global defaults in **Settings → Tile defaults**. New accounts inherit global defaults and new tiles inherit their account’s defaults. Changes reach all tiles that follow those defaults, including tiles in closed decks.
 
-Each bulk action affects only the selected section. Choose **Overwrite** to confirm. **Cancel** or Esc cancels the bulk action and keeps any defaults you already changed.
+In **Settings → Accounts → Edit** or **Tile settings**, turn on **Override** for the section you want to customize. For example, overriding Display lets you change width and visibility together while continuing to inherit Auto refresh. Snoozes apply to the whole account. Account changes save immediately. Choose **Apply** to save tile changes.
 
-- **Apply to all account defaults** makes every account follow the global defaults. Individual tile overrides stay in place.
-- **Apply to all tiles** also overwrites existing tiles in all decks, including closed decks.
-- **Apply to all tiles for this account** updates only this account’s tiles. Columns shared with other accounts or web tiles keep their width.
+Turn off a section to inherit its settings while keeping your custom values for later. Turn off **Overrides** in the main heading to inherit every section. Turning it back on restores the previously enabled sections and their values.
 
-Snoozed topics apply to the whole account, so there is no separate tile action.
-
-Attached images, regions and languages inherit settings from **Tile defaults → Account → Tile**. Changing a default immediately updates any level that still follows it.
-
-| Where | Inherited value | Bulk action |
-| --- | --- | --- |
-| Settings → Tile defaults | Global default | **Apply to all tiles** clears account and tile overrides for this group, including in closed decks. |
-| Settings → Accounts → Edit | **Using tile defaults** | **Apply to all tiles for this account** clears tile overrides for this account across decks. |
-| Tile settings | **Using account settings** | — |
-
-Changing a switch or checkbox creates an override at that level. **Use tile defaults** or **Use account settings** removes it. Confirm tile overrides with **Apply**.
-
-Applying image settings leaves regions and languages alone, and vice versa. Neither action affects column widths or refresh intervals.
-
-Older tiles retain their original copied values as overrides. To make them follow defaults, use the appropriate bulk action above.
+Older tiles keep saved settings such as width and refresh interval as overrides. Turn off the overrides to follow defaults.
 
 ### Hide posts with blocked words
 
@@ -293,9 +277,7 @@ Ad and language filters run while the tile is visible. At startup, a tile with r
 
 Choose **Settings → Tile defaults → Default snoozed topics**. Changes immediately apply to accounts following the defaults. Initially no topics are selected.
 
-- When adding an account, review the choices in **Account setup** after signing in. Editing them creates an account override.
-- For an existing account, use the pencil in **Settings → Accounts**, select topics and the changes take effect immediately. **Use tile defaults** clears the override.
-- **Apply to all account defaults** clears every account’s snooze selection and uses the default. Applying an empty default selection stops automatic renewal everywhere.
+To choose topics for one account, turn on **Override** for snoozed topics in **Account setup** after sign-in or in **Settings → Accounts → Edit**. Turn it off to follow the global selection.
 
 Snoozes affect X’s **For you** feed and carry over to other devices using the account.
 
@@ -333,9 +315,9 @@ Buttons appear only in directions with a destination. Each jump is instant. Hist
 
 When the first notification becomes visible, TimelineDeck marks notifications as read on X. Hidden tiles and replacement pages still loading in the background skip this step.
 
-**Other X tiles** refresh every 60 seconds by default. New web tiles start with auto refresh off.
+Other X tiles and web tiles refresh every 60 seconds by default.
 
-- Set the interval for new X tiles in **Settings → Tile defaults → Auto refresh**. **Apply to all tiles** updates existing tiles except Notifications. A nonzero interval also reloads existing web tiles periodically.
+- Set the interval in **Settings → Tile defaults → Auto refresh**. Web tiles reload the current page.
 - For an existing tile, choose 5–86400 seconds under **Tile settings**. Set zero to disable automatic refresh.
 - The countdown shows the time to the next refresh. Hover over the pause icon beside the title to see why a tile is paused. When automatic refresh is off, press the play button in the tile title bar or sidebar to enable it at the default interval, or 60 seconds if the default is zero.
 

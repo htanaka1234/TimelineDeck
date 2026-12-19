@@ -1,3 +1,4 @@
+import { override, master } from './windows.mjs'
 import { executablePath } from './executable.mjs'
 // The real Electron views run against a local snooze menu and notifications in an isolated account.
 import { closePanel, paintHiddenWindow, panelWindow, panelClick, setIdleSeconds, until } from './windows.mjs'
@@ -168,16 +169,17 @@ try {
   const selections = async () =>
     page.evaluate(async () => {
       const { profiles, prefs } = (await window.deck.boot()).state
-      return profiles.map((p) => [!!p.snoozedTopics, (p.snoozedTopics ?? prefs.defaultSnoozedTopics).join()])
+      return profiles.map((p) => {
+        const own = p.overrides ? p.overrides.active.snoozedTopics : p.snoozedTopics
+        return [!!own, (own ?? prefs.defaultSnoozedTopics).join()]
+      })
     })
-  const applyButton = settings
-    .getByRole('region', { name: 'スヌーズするトピックの既定値' })
-    .getByRole('button', { name: '全アカウントの既定値に適用' })
-  const applyAll = async () => {
-    await applyButton.click()
-    const confirmation = settings.getByRole('dialog', { name: '全アカウントの既定値に適用しますか？' })
-    assert.match(await confirmation.innerText(), /全アカウント.*スヌーズ/)
-    await confirmation.getByRole('button', { name: '上書きする' }).click()
+  const inherit = async (index) => {
+    await panelClick(app, 'アカウント', 'settings')
+    await settings.getByRole('button', { name: '編集', exact: true }).nth(index).click()
+    await master(settings).uncheck()
+    await panelClick(app, '保存', 'settings')
+    await panelClick(app, 'タイルの既定値', 'settings')
   }
   assert.equal(await settings.locator('.topics input').count(), 9)
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).check()
@@ -191,7 +193,7 @@ try {
       ]),
     'The account without a selection did not follow the default',
   )
-  await applyAll()
+  await inherit(1)
   await until(
     async () => (await selections()).every(([own, topics]) => !own && topics === 'sports,ai'),
     'Defaults did not replace all account selections',
@@ -214,6 +216,7 @@ try {
   await until(finished, 'Renewal view not released')
   await panelClick(app, 'アカウント', 'settings')
   await settings.getByRole('button', { name: '編集', exact: true }).first().click()
+  await override(settings, 'snoozedTopics').check()
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
   await panelClick(app, '保存', 'settings')
@@ -226,7 +229,7 @@ try {
   assert.equal(await settings.locator('.topics input:checked').count(), 2)
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
-  await applyAll()
+  await inherit(0)
   await until(
     async () => (await selections()).every(([own, topics]) => !own && topics === ''),
     'An empty default did not clear all selections',
