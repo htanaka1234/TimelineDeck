@@ -213,6 +213,7 @@ aside button,
   font-weight: 550;
 }
 .drawer-brand,
+.tile-footer,
 .drawer-tools {
   display: flex;
   align-items: center;
@@ -232,7 +233,8 @@ aside button,
   margin-inline: 3px;
   border-left: 1px solid var(--line);
 }
-.drawer-brand .icon[aria-pressed='true'] {
+.drawer-brand .icon[aria-pressed='true'],
+.tile-footer .icon[aria-pressed='true'] {
   color: var(--accent);
   background: var(--tint);
 }
@@ -542,8 +544,11 @@ aside.narrow .rail-number {
   justify-self: center;
   margin: 0;
 }
-.rail-column:not(:hover, :has(:focus-visible)) > :is(.head-actions, .icon, .auto-status) {
+.rail-column:not(:hover, :has(:focus-visible)) > :is(.head-actions, .icon:not(.rail-close), .auto-status) {
   display: none;
+}
+.rail-column .rail-close {
+  color: var(--accent);
 }
 .rail-column > .icon,
 .rail-column .head-actions .icon {
@@ -609,7 +614,15 @@ aside.narrow .rail-number {
 .deck-row [aria-current] {
   background: var(--tint);
 }
-.rail-nav .add-button,
+.tile-footer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.tile-footer .add-button {
+  flex: 1;
+  color: var(--accent);
+}
 .rail-nav .more-columns {
   color: var(--accent);
 }

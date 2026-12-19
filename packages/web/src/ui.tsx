@@ -7,6 +7,8 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  CircleCheck,
+  CircleMinus,
   CloudOff,
   Columns3,
   ExternalLink,
@@ -318,11 +320,13 @@ function App({ boot }: { boot: Boot }) {
   }
   useEffect(() => keepDrawer, [state.active])
   const narrow = preferNarrow && !preview
-  const [navigation, setNavigation] = useState<'columns' | 'add' | 'decks'>('columns')
+  const [navigation, setNavigation] = useState<'columns' | 'close' | 'add' | 'decks'>('columns')
+  const closingTiles = navigation === 'close'
+  const showingTiles = navigation === 'columns' || closingTiles
   const drawer = sidebar || preview
   useEffect(() => {
-    if (!drawer || narrow) setNavigation('columns')
-  }, [drawer, narrow])
+    if (!drawer || narrow || (closingTiles && !deck.columns.length)) setNavigation('columns')
+  }, [drawer, narrow, closingTiles, deck.columns.length])
   useLayoutEffect(() => {
     const snapshot = window.deck.onSnapshot(setSnapshot)
     const updates = window.deck.onPanel((next) => {
@@ -746,7 +750,7 @@ function App({ boot }: { boot: Boot }) {
   }
   function slotAt(x: number, y: number, fromRail: boolean, scroll = true): Insertion | null {
     if (!columns.length || expanded || !surface.current) return null
-    const nav = fromRail && navigation === 'columns' && rail.current?.querySelector('.rail-nav')
+    const nav = fromRail && showingTiles && rail.current?.querySelector('.rail-nav')
     if (nav) {
       const box = nav.getBoundingClientRect()
       if (x >= box.left && x <= box.right) {
@@ -2276,7 +2280,7 @@ function App({ boot }: { boot: Boot }) {
                   </button>
                 )}
               </div>
-              {navigation === 'columns' && (
+              {showingTiles && (
                 <div className="tile-tools">
                   <button
                     className="reload-all"
@@ -2410,23 +2414,30 @@ function App({ boot }: { boot: Boot }) {
                           {!narrow && <span>{title(c)}</span>}
                           {numbers && !expanded && <kbd className="rail-number">{i + 1}</kbd>}
                         </button>
-                        {!narrow && (
+                        {!narrow && !closingTiles && (
                           <>
                             {back}
                             {autoStatus}
                             {buttons}
-                            <IconButton
-                              icon={X}
-                              size={16}
-                              label={t('タイルを閉じる', 'Close tile')}
-                              onClick={() => void change({ type: 'remove-column', id: c.id })}
-                            />
                           </>
+                        )}
+                        {closingTiles && (
+                          <IconButton
+                            className="rail-close"
+                            icon={X}
+                            size={16}
+                            label={t('タイルを閉じる', 'Close tile')}
+                            onClick={() => void change({ type: 'remove-column', id: c.id })}
+                          />
                         )}
                         {progress}
                       </div>
                     )
                   })}
+                </nav>
+              )}
+              {showingTiles && (
+                <div className="tile-footer">
                   <button
                     className="add-button"
                     title={addTitle}
@@ -2444,7 +2455,19 @@ function App({ boot }: { boot: Boot }) {
                       </>
                     )}
                   </button>
-                </nav>
+                  {!narrow && (
+                    <>
+                      <span className="drawer-divider" aria-hidden="true" />
+                      <IconButton
+                        icon={closingTiles ? CircleCheck : CircleMinus}
+                        label={closingTiles ? t('完了', 'Done') : t('タイルを閉じるモード', 'Close tiles')}
+                        aria-pressed={closingTiles}
+                        disabled={!columns.length}
+                        onClick={() => setNavigation(closingTiles ? 'columns' : 'close')}
+                      />
+                    </>
+                  )}
+                </div>
               )}
               {!offline && (
                 <AccountMenu
