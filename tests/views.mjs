@@ -60,7 +60,7 @@ try {
     }
     let i = 0
     app.on('session-created', (ses) => {
-      const handle = 'demo_' + ++i
+      let handle
       ses.protocol.handle('https', async (req) => {
         const url = new URL(req.url)
         if (
@@ -75,6 +75,7 @@ try {
             { headers: { 'content-type': 'image/png', 'access-control-allow-origin': '*' } },
           )
         if (url.hostname !== 'x.com') return new Response('Denied', { status: 403 })
+        handle ??= 'demo_' + ++i
         if (handle === 'demo_1' && url.pathname === '/i/flow/login')
           return new Response(
             `<!doctype html><meta charset="utf-8"><h1>セキュリティキーまたはパスキーを使用</h1>
@@ -463,6 +464,21 @@ try {
   await opened(4, permalink)
   assert.deepEqual(await menu(false, 'article time'), postItems)
   await opened(2, permalink)
+  await guest('home', 'document.cookie = "viewer=timeline; path=/"')
+  assert.deepEqual(await menu(false, 'article time'), postItems)
+  await menuClick(2, 1)
+  await page.locator('.web-column').waitFor()
+  const postPath = new URL(permalink).pathname.slice(1)
+  await until(() => guest(postPath, 'document.readyState === "complete"'), 'Browser tile did not load the post')
+  assert.match(await guest(postPath, 'document.cookie'), /\bviewer=timeline\b/)
+  const withPost = await savedState()
+  const postTile = withPost.decks[0].columns.find((c) => c.kind === 'web')
+  assert.equal(postTile.profile, firstAccount.profiles[0].id)
+  await page.evaluate(
+    ([deck, id]) => window.deck.change(deck, { type: 'remove-column', id }),
+    [withPost.active, postTile.id],
+  )
+  await page.locator('.web-column').waitFor({ state: 'detached' })
   await guest(
     'home',
     `(() => {

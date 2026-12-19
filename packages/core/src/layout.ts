@@ -87,8 +87,8 @@ export function resolveLayout(
     ...layout,
     mounts: mounts.map((m) => {
       if (m.mode !== 'web') return m
-      const { url, blockNewWindows } = deck.columns.find((c) => c.id === m.key)!
-      return { ...m, url, blockNewWindows }
+      const { url, profile, blockNewWindows } = deck.columns.find((c) => c.id === m.key)!
+      return { ...m, url, profile, blockNewWindows }
     }),
     prefs,
     watched,

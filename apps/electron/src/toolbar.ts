@@ -4,12 +4,25 @@ import type { ToolbarState } from '@timelinedeck/core/model'
 import { popupTarget, webAction } from './extension-popup'
 
 type States = Map<string, ToolbarState & { popup?: string }>
-const defaults: States = new Map()
-const tabs = new Map<number, { states: States; counts: Map<string, number>; since: number; refresh(): void }>()
-const counting = new Set<string>()
+type ToolbarEvent = Electron.IpcMainEvent | Electron.IpcMainServiceWorkerEvent
+type Tab = { states: States; counts: Map<string, number>; since: number; refresh(): void }
+const toolbars = new WeakMap<
+  Session,
+  {
+    defaults: States
+    counting: Set<string>
+    tabs: Map<number, Tab>
+    receive(event: ToolbarEvent, tabId: number | undefined, field: string, value: unknown): void
+  }
+>()
 
-export function actionPopup(id: string, tab?: WebContents) {
-  return (tab && tabs.get(tab.id)?.states.get(id)?.popup) ?? defaults.get(id)?.popup
+ipcMain.on('toolbar-update', (event, tabId, field, value) => {
+  toolbars.get(event.sender.session)?.receive(event, tabId, field, value)
+})
+
+export function actionPopup(session: Session, id: string, tab?: WebContents) {
+  const toolbar = toolbars.get(session)
+  return (tab && toolbar?.tabs.get(tab.id)?.states.get(id)?.popup) ?? toolbar?.defaults.get(id)?.popup
 }
 
 function bytes(value: unknown, size: number): value is number[] {
@@ -18,7 +31,7 @@ function bytes(value: unknown, size: number): value is number[] {
   )
 }
 
-function counterFor(session: Session) {
+function counterFor(session: Session, counting: Set<string>) {
   if (counting.size !== 1) return
   const [id] = counting
   const blockers = session.extensions
@@ -40,6 +53,10 @@ function counterFor(session: Session) {
 }
 
 export function installToolbar(session: Session) {
+  const defaults: States = new Map()
+  const counting = new Set<string>()
+  const tabs = new Map<number, Tab>()
+  toolbars.set(session, { defaults, counting, tabs, receive })
   for (const type of ['frame', 'service-worker'] as const)
     session.registerPreloadScript({
       type,
@@ -59,12 +76,7 @@ export function installToolbar(session: Session) {
       tab.refresh()
     }
   })
-  function receive(
-    event: Electron.IpcMainEvent | Electron.IpcMainServiceWorkerEvent,
-    tabId: number | undefined,
-    field: string,
-    value: unknown,
-  ) {
+  function receive(event: ToolbarEvent, tabId: number | undefined, field: string, value: unknown) {
     const worker = event.type === 'service-worker'
     if ((worker ? event.session : event.sender.session) !== session) return
     const source = worker ? event.serviceWorker?.scriptURL : event.senderFrame?.url
@@ -125,7 +137,6 @@ export function installToolbar(session: Session) {
     if (tab) tab.refresh()
     else for (const item of tabs.values()) item.refresh()
   }
-  ipcMain.on('toolbar-update', receive)
   session.serviceWorkers.on('running-status-changed', ({ versionId, runningStatus }) => {
     if (runningStatus !== 'starting' && runningStatus !== 'running') return
     const worker = session.serviceWorkers.getWorkerFromVersionID(versionId)
@@ -135,13 +146,14 @@ export function installToolbar(session: Session) {
     ) {
       worker.ipc.on('toolbar-update', receive)
       worker.ipc.handle('popup-target', () =>
-        popupTarget(session.extensions.getExtension(new URL(worker.scriptURL).hostname)),
+        popupTarget(session, session.extensions.getExtension(new URL(worker.scriptURL).hostname)),
       )
     }
   })
 }
 
 export function trackToolbar(wc: WebContents, report: () => void) {
+  const { defaults, counting, tabs } = toolbars.get(wc.session)!
   const states: States = new Map()
   let counter: string | undefined
   let count = 0
@@ -157,7 +169,7 @@ export function trackToolbar(wc: WebContents, report: () => void) {
   // Electron reports an empty action badge for DNR. Only attribute client blocks
   // when there is a single candidate. Never forward request URLs to extensions.
   function refresh() {
-    const next = counterFor(wc.session)
+    const next = counterFor(wc.session, counting)
     if (next !== counter) {
       count = 0
       counter = next

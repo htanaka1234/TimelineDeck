@@ -28,12 +28,14 @@ function StoreInstall({ url, en }: { url: string; en: boolean }) {
 
 export function WebTile({
   id,
+  profile,
   url,
   navigation,
   addons,
   en,
 }: {
   id: string
+  profile: string
   url: string
   navigation?: WebNavigation
   addons: Addon[]
@@ -47,7 +49,10 @@ export function WebTile({
     setInvalid(!opened)
     if (opened) setDraft(undefined)
   }
-  const actions = addons.filter((item) => item.webAction)
+  const actions = addons.flatMap(({ key, name, options, webAction, accountActions }) => {
+    const action = profile ? accountActions?.[profile] : webAction
+    return action ? [{ key, name, options, action }] : []
+  })
   const t = (ja: string, english: string) => (en ? english : ja)
   return (
     <>
@@ -104,9 +109,9 @@ export function WebTile({
         />
         {actions.length > 0 && (
           <div className="web-actions">
-            {actions.map(({ key, name, webAction, options }) => {
-              const state = webAction && navigation?.actions?.[webAction.id]
-              const icon = state?.icon ?? webAction?.icon
+            {actions.map(({ key, name, action, options }) => {
+              const state = navigation?.actions?.[action.id]
+              const icon = state?.icon ?? action.icon
               return (
                 <button
                   key={key}
@@ -115,12 +120,17 @@ export function WebTile({
                   title={state?.text ? name + ' · ' + state.text : name}
                   aria-label={name}
                   aria-description={state?.text || undefined}
-                  aria-haspopup={webAction?.popup ? 'dialog' : undefined}
-                  disabled={!webAction?.popup && !options}
+                  aria-haspopup={action.popup ? 'dialog' : undefined}
+                  disabled={!action.popup && !options}
                   onClick={(event) => {
                     const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-                    if (webAction?.popup) void window.deck.extensionPopup(id, key, { x, y, width, height })
-                    else void window.deck.extensions({ action: 'options', key, profile: webExtensionProfile })
+                    if (action.popup) void window.deck.extensionPopup(id, key, { x, y, width, height })
+                    else
+                      void window.deck.extensions({
+                        action: 'options',
+                        key,
+                        profile: profile || webExtensionProfile,
+                      })
                   }}
                 >
                   {icon ? <img width={16} height={16} src={icon} alt="" /> : <Puzzle size={16} />}

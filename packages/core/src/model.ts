@@ -299,10 +299,10 @@ export function makeColumn(profile: Profile, kind: Exclude<Kind, 'web'>, display
     title: '',
   }
 }
-export function makeWebTile(width: number, value = ''): Tile {
+export function makeWebTile(width: number, value = '', profile = ''): Tile {
   const url = value ? webUrl(value)?.href : ''
   if (url === undefined) throw Error('Web URL')
-  return { ...defaults, width, refreshSeconds: 0, id: id(), profile: '', kind: 'web', url, title: '', self: false }
+  return { ...defaults, width, refreshSeconds: 0, id: id(), profile, kind: 'web', url, title: '', self: false }
 }
 export function columnUrl(column: Column, profile: Profile) {
   if (column.kind !== 'web' && column.self && personal.includes(column.kind)) {
@@ -440,7 +440,7 @@ export function validState(s: State) {
               typeof c.title === 'string' &&
               typeof c.self === 'boolean' &&
               (c.kind === 'web'
-                ? c.profile === '' &&
+                ? (c.profile === '' || has(c.profile)) &&
                   !c.self &&
                   (c.url === '' || !!webUrl(c.url)) &&
                   (c.blockNewWindows === undefined || typeof c.blockNewWindows === 'boolean') &&
@@ -570,10 +570,12 @@ export function chromeStoreId(value: string) {
   return url.pathname.slice(prefix.length).match(/^\/detail\/(?:[^/]+\/)?([a-p]{32})\/?$/)?.[1]
 }
 
+export type ExtensionAction = { id: string; icon?: string; popup: boolean }
 export type Addon = {
   autoUpdate?: boolean
   feedback?: boolean
-  webAction?: { id: string; icon?: string; popup: boolean }
+  webAction?: ExtensionAction
+  accountActions?: Record<string, ExtensionAction>
   key: string
   name: string
   version: string

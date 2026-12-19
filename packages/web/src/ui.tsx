@@ -1625,7 +1625,7 @@ function App({ boot }: { boot: Boot }) {
     const kindIcon = (
       <span className="column-kind">
         <Icon className="kind-icon" size={20} />
-        {!web && state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
+        {c.profile && state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
       </span>
     )
     const reason = t('自動更新を一時停止中', 'Auto refresh paused') + ' · ' + (statusLabel[status] ?? reloadLabel)
@@ -1737,7 +1737,8 @@ function App({ boot }: { boot: Boot }) {
             ' (acts as normal while another tile takes every deck’s links)',
           )
         : ''
-    const label = labels[stored] + paused
+    const profile = c.profile ? ' · ' + account(state, c.profile).name : ''
+    const label = labels[stored] + profile + paused
     return (
       <button
         type="button"
@@ -1913,6 +1914,7 @@ function App({ boot }: { boot: Boot }) {
           <WebTile
             key={c.url}
             id={c.id}
+            profile={c.profile}
             url={c.url}
             navigation={c.url ? page(c.id).web : undefined}
             en={en}

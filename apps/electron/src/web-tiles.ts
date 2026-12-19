@@ -18,6 +18,7 @@ import { fullscreenKey } from './windows'
 
 type WebTile = {
   owner: WebTiles
+  profile: string
   actions?: ReturnType<typeof trackToolbar>
   view: WebContentsView
   host: View
@@ -80,7 +81,7 @@ export class WebTiles {
     this.signal(key, 'web-navigation', JSON.stringify(state))
   }
 
-  private create(key: string, session: Session) {
+  private create(key: string, profile: string, session: Session) {
     const view = new WebContentsView({
       webPreferences: {
         session,
@@ -99,6 +100,7 @@ export class WebTiles {
     this.win.contentView.addChildView(host)
     const tile: WebTile = {
       owner: this,
+      profile,
       view,
       host,
       requested: '',
@@ -119,7 +121,7 @@ export class WebTiles {
     wc.setWindowOpenHandler(({ url, referrer, postBody }) => {
       if (!webUrl(url)) return { action: 'deny' }
       if (shift()) void tile.owner.open(url, undefined, { type: 'preferred', shift: true, tile: key })
-      else if (!tile.blockNewWindows) void tile.owner.open(url)
+      else if (!tile.blockNewWindows) void tile.owner.open(url, undefined, { type: 'preferred', tile: key })
       else {
         const boundary = postBody?.boundary ? '; boundary=' + postBody.boundary : ''
         void wc
@@ -204,12 +206,13 @@ export class WebTiles {
     if (!wc.isDestroyed()) void wc.loadURL(url).catch(() => {})
   }
 
-  sync({ mounts, left }: ViewLayout, arriving: ReadonlySet<string>, session?: Session) {
-    const web = session ? mounts.filter((m) => m.mode === 'web') : []
-    for (const key of this.tiles.keys()) if (!web.some((m) => m.key === key && m.url)) this.remove(key)
+  sync({ mounts, left }: ViewLayout, arriving: ReadonlySet<string>, sessions: ReadonlyMap<string, Session>) {
+    const web = mounts.filter((m) => m.mode === 'web' && m.url && sessions.has(m.profile))
+    for (const [key, tile] of this.tiles)
+      if (!web.some((m) => m.key === key && m.profile === tile.profile)) this.remove(key)
     for (const spec of web) {
-      if (!spec.url) continue
-      const tile = this.tiles.get(spec.key) ?? this.create(spec.key, session!)
+      const session = sessions.get(spec.profile)!
+      const tile = this.tiles.get(spec.key) ?? this.create(spec.key, spec.profile, session)
       tile.blockNewWindows = spec.blockNewWindows ?? true
       const interval = spec.display.refreshSeconds * 1000
       if (tile.reloadIntervalMs !== interval) {
@@ -285,6 +288,10 @@ export class WebTiles {
     this.tiles.delete(key)
     if (!this.win.isDestroyed()) this.win.contentView.removeChildView(host)
     if (!view.webContents.isDestroyed()) view.webContents.close()
+  }
+
+  forget(profile: string) {
+    for (const [key, tile] of this.tiles) if (tile.profile === profile) this.remove(key)
   }
 
   clear() {

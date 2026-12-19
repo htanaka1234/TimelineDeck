@@ -139,6 +139,7 @@ export class Desktop {
         }
       },
       () => this.loadOrder(),
+      () => this.state.prefs.language,
     )
     this.sessions.limits.setReservePercent(this.state.prefs.rateReservePercent)
     // A suspended machine can sleep past a closed column's deadline.
@@ -616,12 +617,16 @@ export class Desktop {
     return true
   }
   extensionPopup(sender: Surface, tile: string, key: string, anchor: Box) {
-    if (
-      sender.panel ||
-      !this.state.decks.find((d) => d.id === sender.deck)?.columns.some((c) => c.id === tile && c.kind === 'web')
+    if (sender.panel) return
+    const column = this.state.decks.find((d) => d.id === sender.deck)?.columns.find((c) => c.id === tile)
+    if (column?.kind !== 'web') return
+    return this.extensions.popup(
+      column.profile || webExtensionProfile,
+      key,
+      sender.win,
+      sender.views?.webContentsForTile(tile),
+      anchor,
     )
-      return
-    return this.extensions.popup(key, sender.win, sender.views?.webContentsForTile(tile), anchor)
   }
   webAddress(sender: Surface, tile: string, raw: string, shift = false) {
     if (this.quitting || sender.panel || typeof raw !== 'string') return false

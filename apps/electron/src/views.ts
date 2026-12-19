@@ -11,6 +11,7 @@ import {
   webContents,
   WebContentsView,
   type MenuItemConstructorOptions,
+  type Session,
   type WebContents,
 } from 'electron'
 import path from 'node:path'
@@ -26,6 +27,7 @@ import {
   validId,
   webUrl,
   type Box,
+  type Language,
   type Mount,
   type Signal,
   type State,
@@ -50,6 +52,8 @@ import { TimelineLoads } from './timeline-loads'
 import { activateOnFirstClick, fullscreenKey, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeline-heads'
 import { trackShift, WebTiles } from './web-tiles'
+import { installToolbar } from './toolbar'
+import { handleDownload, isWebTile } from './downloads'
 import { linguistId, translationFor, type Translation } from './linguist'
 import { clipView } from './view-bounds'
 import { isMac } from '@timelinedeck/platform/native'
@@ -124,6 +128,7 @@ export class ViewSessions {
     readonly avatar: (profile: string, value: string) => void,
     private readonly limitsChanged: () => void,
     loadOrder: () => Iterable<Views>,
+    private language: () => Language,
   ) {
     this.loads = new TimelineLoads(function* () {
       for (const views of loadOrder()) yield* views.timelinePanes()
@@ -228,8 +233,9 @@ export class ViewSessions {
     const ses = this.sessionFor(profile)
     if (!this.configured.has(profile)) {
       this.configured.add(profile)
-      ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'))
-      ses.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen')
+      ses.setPermissionRequestHandler((wc, permission, cb) => cb(permission === 'fullscreen' && !isWebTile(wc)))
+      ses.setPermissionCheckHandler((wc, permission) => permission === 'fullscreen' && !isWebTile(wc))
+      installToolbar(ses)
       const filter = { urls: ['https://*.x.com/*', 'https://*.twitter.com/*'] }
       const finish = (details: { id: number; url: string }) => {
         const operation = timelineOperation(new URL(details.url).pathname)
@@ -288,7 +294,7 @@ export class ViewSessions {
         }
         respond({ cancel })
       })
-      ses.on('will-download', (e) => e.preventDefault())
+      ses.on('will-download', (event, item, wc) => handleDownload(event, item, wc, this.language()))
       ses.setUserAgent(ses.getUserAgent().replace(/\s(?:Electron|TimelineDeck)\/[^\s]+/gi, ''))
     }
     if (login) {
@@ -753,13 +759,16 @@ export class Views {
         destinationItem((en ? 'External browser' : '外部ブラウザ') + (web ? '' : defaultSuffix), {
           type: web ? 'external' : 'preferred',
         }),
-        destinationItem((en ? 'Browser tile' : 'ブラウザタイル') + (web ? defaultSuffix : ''), { type: 'web' }),
+        destinationItem((en ? 'Browser tile' : 'ブラウザタイル') + (web ? defaultSuffix : ''), {
+          type: 'web',
+          tile: source,
+        }),
         destinationItem(en ? 'New tile' : '新しいタイル', { type: 'adjacent', tile: source }),
       ]
       if (otherDecks.length) submenu.push({ type: 'separator' })
       for (const deck of otherDecks) {
         const name = (deck.title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&')
-        submenu.push(destinationItem(name, { type: 'deck', id: deck.id }))
+        submenu.push(destinationItem(name, { type: 'deck', id: deck.id, tile: source }))
       }
       opening.push({ label, submenu })
     }
@@ -1433,12 +1442,20 @@ export class Views {
     if (idleChanged) this.checkIdle()
     if (this.paused) return
     const mounts = data.mounts.filter((m) => m.mode !== 'web' && validId(m.profile) && isXPage(m.url))
-    const [web] = await Promise.all([
-      data.mounts.some((m) => m.mode === 'web' && m.url) ? this.prepareWeb() : undefined,
+    const webProfiles = new Set(data.mounts.filter((m) => m.mode === 'web' && m.url).map((m) => m.profile))
+    const webSessions = new Map<string, Session>()
+    await Promise.all([
+      ...[...webProfiles].map(async (profile) => {
+        if (!profile) webSessions.set(profile, await this.prepareWeb())
+        else {
+          await this.sessions.prepare(profile)
+          webSessions.set(profile, this.sessions.sessionFor(profile))
+        }
+      }),
       ...mounts.map((m) => this.sessions.prepare(m.profile, m.mode === 'login')),
     ])
     if (ticket !== this.sequence || this.win.isDestroyed()) return
-    this.web.sync(data, this.arriving, web)
+    this.web.sync(data, this.arriving, webSessions)
     for (const [key, p] of this.panes) {
       if (!mounts.some((m) => key === m.key && p.spec.url === m.url && p.spec.profile === m.profile))
         this.remove(key)
@@ -1573,6 +1590,7 @@ export class Views {
   }
   forget(id: string) {
     ++this.sequence
+    this.web.forget(id)
     for (const [key, p] of this.panes) if (p.spec.profile === id) this.remove(key)
     this.configure()
   }

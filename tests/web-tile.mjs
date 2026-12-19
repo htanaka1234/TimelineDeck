@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { setTimeout as wait } from 'node:timers/promises'
 import path from 'node:path'
-import { initialState } from '@timelinedeck/core/model'
+import { id, initialState, register } from '@timelinedeck/core/model'
 import { _electron } from 'playwright-core'
 import { PNG } from 'pngjs'
 import { executablePath } from './executable.mjs'
@@ -78,7 +78,9 @@ try {
     "chrome.runtime.sendMessage('load').then(title => document.querySelector('h1').textContent = title)",
   )
   let secondPageLoads = 0
+  const viewers = new Map()
   const server = createServer((req, res) => {
+    if (req.url.startsWith('/viewer/')) viewers.set(req.url, req.headers.cookie)
     if (req.url === '/approved') {
       res.setHeader('Content-Disposition', 'attachment; filename="approved.txt"')
       return res.end('from browser tile')
@@ -595,6 +597,44 @@ try {
     )
     await page.evaluate((url) => window.deck.link(url), base + '/ordinary')
     await install.waitFor({ state: 'detached' })
+    const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
+    const b = { ...a, id: id(), name: 'B', handle: 'two', badge: 'B' }
+    const accounts = register(register(state, a), b)
+    assert.ok(await page.evaluate((s) => window.deck.seed(s), accounts))
+    await page.reload()
+    await page.locator('.app').waitFor()
+    for (const profile of [a, b]) {
+      await app.evaluate(
+        ({ session }, [url, profile]) =>
+          session
+            .fromPartition('persist:deck-' + profile.id)
+            .cookies.set({ url, name: 'viewer', value: profile.name }),
+        [base, profile],
+      )
+      const path = '/viewer/' + profile.name
+      await page.evaluate(([url, id]) => window.deck.link(url, id), [base + path, profile.id])
+      await until(() => viewers.has(path), 'Missing request for ' + path)
+      assert.equal(viewers.get(path), 'viewer=' + profile.name)
+    }
+    assert.equal(await tile.count(), 2)
+    const firstAddress = tile.first().getByLabel('アドレス')
+    assert.equal(await firstAddress.inputValue(), base + '/viewer/A')
+    await firstAddress.fill(base + '/viewer/child')
+    await firstAddress.press('Shift+Enter')
+    await until(() => viewers.has('/viewer/child'), 'Missing request from the new adjacent tile')
+    assert.equal(viewers.get('/viewer/child'), 'viewer=A')
+    assert.equal(await tile.count(), 3)
+    await page.evaluate(
+      (profile) => window.deck.extensions({ action: 'toggle', key: 'web-test', profile, value: false }),
+      b.id,
+    )
+    await until(async () => (await icons.count()) === 2, 'Expected extension buttons only for account A')
+    assert.equal(await tile.last().getByRole('button', { name: 'Web test', exact: true }).count(), 0)
+    await icons.nth(1).click()
+    const childPopup = () => app.windows().find((w) => w.url().endsWith('/popup.html'))
+    await until(() => !!childPopup(), 'Account extension popup did not open')
+    await childPopup().locator('output:not(:empty)').waitFor()
+    assert.equal(await childPopup().locator('output').innerText(), base + '/viewer/child')
     console.log(
       'Web tile history, auto refresh, popup routing, Shift-click, isolation, extension options and store controls passed',
     )

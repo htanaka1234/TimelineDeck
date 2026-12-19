@@ -32,10 +32,10 @@ export function webAction(extension: Extension, override?: unknown) {
   return { popup }
 }
 
-let activePopup: { extension: Extension; tabId: number; windowId: number } | undefined
+let activePopup: { session: Session; extension: Extension; tabId: number; windowId: number } | undefined
 
-export function popupTarget(extension: Extension | null | undefined) {
-  if (activePopup && activePopup.extension.id === extension?.id)
+export function popupTarget(session: Session, extension: Extension | null | undefined) {
+  if (activePopup?.session === session && activePopup.extension.id === extension?.id)
     return { id: activePopup.tabId, windowId: activePopup.windowId }
 }
 
@@ -79,7 +79,7 @@ export function showPopup(
   const wc = win.webContents
   const page = tab && !tab.isDestroyed() && tab.session === session && webUrl(tab.getURL())
   const activeTab = page && m.permissions?.includes('activeTab')
-  const target = tab && page ? { extension, tabId: tab.id, windowId: owner.id } : undefined
+  const target = tab && page ? { session, extension, tabId: tab.id, windowId: owner.id } : undefined
   const storeAction = activeTab && storeId === extension.id && m.permissions.includes('scripting')
   const fullPage = storeAction && storeId === 'fdpohaocaechififmbbbbbknoalclacl' && url.pathname === '/popup.html'
   const downloader =

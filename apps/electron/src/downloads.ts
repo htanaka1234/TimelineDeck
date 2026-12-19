@@ -43,6 +43,8 @@ export async function downloads(win: BrowserWindow, action: DownloadAction) {
 type Tile = { owner: () => BrowserWindow; click?: number; prompting?: boolean }
 const tiles = new WeakMap<Electron.WebContents, Tile>()
 
+export const isWebTile = (wc: Electron.WebContents | null) => wc !== null && tiles.has(wc)
+
 // Only browser tiles register here. Extension pages share their session.
 export function trackDownloads(wc: Electron.WebContents, owner: () => BrowserWindow) {
   const tile: Tile = { owner }

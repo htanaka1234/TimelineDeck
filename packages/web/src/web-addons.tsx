@@ -32,14 +32,17 @@ export function WebAddonControls({
   busy,
   run,
   settings = false,
+  profile = webExtensionProfile,
 }: {
   item: Addon
   busy: boolean
   run: (cmd: AddonCommand) => void
   settings?: boolean
+  profile?: string
 }) {
   const t = useText()
-  const checked = item.profiles[webExtensionProfile] ?? false
+  const independent = profile === webExtensionProfile
+  const checked = item.profiles[profile] ?? (!independent && item.defaultOn)
   return (
     <>
       <div className="row">
@@ -47,7 +50,7 @@ export function WebAddonControls({
           label={settings ? t('Webブラウジング', 'Web browsing') : item.name}
           checked={checked}
           disabled={busy}
-          change={(value) => run({ action: 'toggle', profile: webExtensionProfile, value, key: item.key })}
+          change={(value) => run({ action: 'toggle', profile, value, key: item.key })}
         />
         {item.options && (
           <button
@@ -55,13 +58,13 @@ export function WebAddonControls({
             className="secondary"
             disabled={busy || !checked}
             aria-label={t(item.name + ' の設定', item.name + ' options')}
-            onClick={() => run({ action: 'options', profile: webExtensionProfile, key: item.key })}
+            onClick={() => run({ action: 'options', profile, key: item.key })}
           >
             {t('設定', 'Options')}
           </button>
         )}
       </div>
-      {item.feedback !== undefined && (checked || item.feedback) && (
+      {independent && item.feedback !== undefined && (checked || item.feedback) && (
         <Switch
           label={t('拡張機能別の遮断件数を許可', 'Allow per-extension block counts')}
           checked={item.feedback}
@@ -73,7 +76,7 @@ export function WebAddonControls({
   )
 }
 
-export function WebTileAddons() {
+export function WebTileAddons({ profile }: { profile: string }) {
   const t = useText()
   const { items, busy, error, run } = useAddons()
   return (
@@ -81,10 +84,16 @@ export function WebTileAddons() {
       <h3>{t('拡張機能', 'Extensions')}</h3>
       {!!items.length && (
         <p className="hint">
-          {t(
-            '設定はすべての Web ブラウジングタイルに適用されます。拡張機能は閲覧したページの内容にアクセスできます。',
-            'These settings apply to all web browsing tiles. Extensions can read pages you visit.',
-          )}
+          {profile
+            ? t(
+                'このアカウントのタイムラインとブラウザタイルに適用されます。',
+                'These settings apply to this account’s timelines and browser tiles.',
+              )
+            : t(
+                'アカウントを共有しないブラウザタイルに適用されます。',
+                'These settings apply to browser tiles without an account.',
+              )}
+          {t('拡張機能は閲覧したページの内容にアクセスできます。', ' Extensions can read pages you visit.')}
         </p>
       )}
       {error && (
@@ -96,7 +105,13 @@ export function WebTileAddons() {
         <p className="hint">{t('拡張機能がありません', 'No extensions installed')}</p>
       )}
       {items.map((item) => (
-        <WebAddonControls key={item.key} item={item} busy={busy} run={run} />
+        <WebAddonControls
+          key={item.key}
+          item={item}
+          busy={busy}
+          run={run}
+          profile={profile || webExtensionProfile}
+        />
       ))}
     </section>
   )

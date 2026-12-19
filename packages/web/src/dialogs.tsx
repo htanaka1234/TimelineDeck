@@ -512,7 +512,7 @@ export function EditColumn({
               'Open in this tile when on, or in the preferred browser when off. Hold Shift to open externally.',
             )}
           />
-          <WebTileAddons />
+          <WebTileAddons profile={v.profile} />
         </>
       )}
       {!web && (

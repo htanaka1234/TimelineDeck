@@ -153,6 +153,47 @@ test('web links open in the deck link tile, adding one when missing, or at the c
   assert.equal(planLink(state, source, 'file:///unavailable'), undefined)
 })
 
+test('browser links reuse only the source profile’s tile, including across decks', () => {
+  const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
+  const b = { ...a, id: id(), handle: 'two' }
+  let state = register(register(initialState(), a), b)
+  const deck = state.active
+  const other = id()
+  state = applyChange(state, deck, { type: 'create-deck', id: other, title: 'Other' })
+  state = applyChange(state, deck, { type: 'preferences', patch: { preferredBrowser: 'web' } })
+  const open = (profile, path, destination) => {
+    const route = planLink(state, deck, 'https://x.com/user/status/' + path, profile, destination)
+    state = applyChange(state, route.deck, route.change)
+    assert.ok(validState(state))
+    return route.tile
+  }
+  const independent = open(undefined, 1)
+  const first = open(a.id, 2)
+  const second = open(b.id, 3)
+  assert.deepEqual(
+    state.decks[0].columns.map((c) => [c.profile, c.url]),
+    [
+      ['', 'https://x.com/user/status/1'],
+      [a.id, 'https://x.com/user/status/2'],
+      [b.id, 'https://x.com/user/status/3'],
+    ],
+  )
+  assert.equal(open(a.id, 4), first)
+  const global = open(a.id, 5, { type: 'deck', id: other })
+  state = applyChange(state, other, { type: 'link-priority', id: global, level: 'all' })
+  assert.equal(open(a.id, 6), global)
+  assert.equal(open(b.id, 7, { type: 'web' }), second)
+  assert.equal(open(undefined, 8), independent)
+  assert.equal(effectiveLinkPriority(state, state.decks[0].columns[2]), 'deck')
+  assert.equal(state.decks[1].columns[0].profile, a.id)
+  state = applyChange(state, deck, { type: 'remove-profile', id: a.id })
+  assert.ok(validState(state))
+  assert.deepEqual(
+    state.decks.flatMap((d) => d.columns.map((c) => c.id)),
+    [independent, second],
+  )
+})
+
 test('an external preferred browser keeps links even with a link tile', () => {
   let state = initialState()
   const deck = state.active

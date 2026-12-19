@@ -114,8 +114,9 @@ export function transferTile(
   const tile = origin?.columns.find((c) => c.id === id)
   if (!origin || !tile || source === destination.id) return state
   const target = state.decks.find((d) => d.id === destination.id)
-  // The destination deck keeps its own link tile.
-  const keepsDeckLinks = tile.linkPriority === 'deck' && target?.columns.some((c) => c.linkPriority === 'deck')
+  const keepsDeckLinks =
+    tile.linkPriority === 'deck' &&
+    target?.columns.some((c) => c.linkPriority === 'deck' && c.profile === tile.profile)
   const detached = {
     ...tile,
     stack: undefined,
@@ -182,7 +183,7 @@ export function applyChange(state: State, target: string, change: Change): State
       if (change.profile !== undefined && !profile) return state
       const { width, sidebar, composer, header, refreshSeconds } = tileDefaults(state.prefs.defaults, profile)
       const display = change.type === 'apply-display'
-      const matches = (tile: Column) => !profile || tile.profile === profile.id
+      const matches = (tile: Column) => !profile || (tile.kind !== 'web' && tile.profile === profile.id)
       return {
         ...state,
         profiles: profile
@@ -355,24 +356,23 @@ export function applyChange(state: State, target: string, change: Change): State
   }
 }
 
-// The tile that takes a deck's links when no other destination is chosen:
-// the one tile for all decks, otherwise the deck's own link tile.
-export function linkTarget(state: State, deck: string) {
+export function linkTarget(state: State, deck: string, profile = '') {
   for (const d of state.decks) {
-    const tile = d.columns.find((c) => c.kind === 'web' && c.linkPriority === 'all')
+    const tile = d.columns.find((c) => c.kind === 'web' && c.profile === profile && c.linkPriority === 'all')
     if (tile) return { deck: d.id, tile }
   }
   const tile = state.decks
     .find((d) => d.id === deck)
-    ?.columns.find((c) => c.kind === 'web' && c.linkPriority === 'deck')
+    ?.columns.find((c) => c.kind === 'web' && c.profile === profile && c.linkPriority === 'deck')
   return tile && { deck, tile }
 }
 
-// A deck's link tile acts like a normal one while a tile takes every deck's links.
 export function effectiveLinkPriority(state: State, column: Column): LinkPriority {
   const level = column.kind === 'web' ? (column.linkPriority ?? 'normal') : 'normal'
   if (level !== 'deck') return level
-  return state.decks.some((d) => d.columns.some((c) => c.kind === 'web' && c.linkPriority === 'all'))
+  return state.decks.some((d) =>
+    d.columns.some((c) => c.kind === 'web' && c.profile === column.profile && c.linkPriority === 'all'),
+  )
     ? 'normal'
     : level
 }
@@ -380,12 +380,9 @@ export function effectiveLinkPriority(state: State, column: Column): LinkPriorit
 export const nextLinkPriority = (level: LinkPriority = 'normal'): LinkPriority =>
   level === 'normal' ? 'deck' : level === 'deck' ? 'all' : 'normal'
 
-// The last tile switched to a level keeps it. Another deck link tile in the
-// same deck becomes normal; another all-decks tile becomes its deck's link
-// tile unless that deck already has one.
 function setLinkPriority(state: State, deck: string, id: string, level: LinkPriority): State {
-  if (!state.decks.some((d) => d.id === deck && d.columns.some((c) => c.id === id && c.kind === 'web')))
-    return state
+  const selected = state.decks.find((d) => d.id === deck)?.columns.find((c) => c.id === id && c.kind === 'web')
+  if (!selected) return state
   const set = (c: Column, next: LinkPriority): Column => {
     const { linkPriority: _, ...rest } = c
     return next === 'normal' ? rest : { ...rest, linkPriority: next }
@@ -395,10 +392,13 @@ function setLinkPriority(state: State, deck: string, id: string, level: LinkPrio
     decks: state.decks.map((d) => ({
       ...d,
       columns: d.columns.map((c, _, columns) => {
-        if (c.id === id) return set(c, level)
+        if (c === selected) return set(c, level)
+        if (c.profile !== selected.profile) return c
         if (level === 'deck' && d.id === deck && c.linkPriority === 'deck') return set(c, 'normal')
         if (level !== 'all' || c.linkPriority !== 'all') return c
-        const deckTile = columns.some((t) => t.id !== c.id && t.id !== id && t.linkPriority === 'deck')
+        const deckTile = columns.some(
+          (t) => t !== selected && t.profile === c.profile && t.linkPriority === 'deck',
+        )
         return set(c, deckTile ? 'normal' : 'deck')
       }),
     })),
@@ -409,7 +409,7 @@ export type LinkDestination =
   | { type: 'preferred' | 'web'; shift?: boolean; tile?: string }
   | { type: 'external' }
   | { type: 'adjacent'; tile?: string }
-  | { type: 'deck'; id: string }
+  | { type: 'deck'; id: string; tile?: string }
 
 export function planLink(
   state: State,
@@ -425,16 +425,18 @@ export function planLink(
   // A link tile takes links that name no other destination. With an external browser preferred,
   // only links the user sends to a browser tile reach it.
   const web = state.prefs.preferredBrowser === 'web'
+  const sourceTile = destination.tile
+  const from = origin.columns.find((c) => c.id === sourceTile)
+  const account = from?.profile ?? profile
+  const webProfile = state.profiles.find((p) => p.id === account)?.id ?? ''
   const unchosen = (destination.type === 'web' || (destination.type === 'preferred' && web)) && !destination.shift
-  const target = unchosen && linkTarget(state, source)
+  const target = unchosen && linkTarget(state, source, webProfile)
   if (target) {
     const change: Change = { type: 'edit-column', id: target.tile.id, patch: { url } }
     return { url, deck: target.deck, tile: target.tile.id, change }
   }
   if (destination.type === 'preferred' && state.prefs.preferredBrowser !== 'web') {
-    const { tile, shift } = destination
-    const fromWeb = shift && origin.columns.some((c) => c.id === tile && c.kind === 'web')
-    return { url, profile: fromWeb ? origin.primary : profile }
+    return { url, profile: destination.shift && from?.kind === 'web' ? origin.primary : profile }
   }
   if (
     (destination.type === 'preferred' || destination.type === 'web') &&
@@ -447,7 +449,7 @@ export function planLink(
   if (!deck) return
   // Without a link tile, the new tile becomes this deck's link tile when browser tiles are preferred.
   const tile: Column = {
-    ...makeWebTile(state.prefs.defaults.width, url),
+    ...makeWebTile(state.prefs.defaults.width, url, webProfile),
     ...(unchosen && web && { linkPriority: 'deck' }),
   }
   const change: Change = {

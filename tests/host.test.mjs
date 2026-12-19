@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDeckClient } from '@timelinedeck/core/deck'
 import { guestConfig, isXPage, resolveLayout } from '@timelinedeck/core/layout'
-import { defaults, demo, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
+import { defaults, demo, id, initialState, makeColumn, makeWebTile, register } from '@timelinedeck/core/model'
 import { tickRefresh } from '@timelinedeck/core/auto-refresh'
 import { RateLimits, RefreshClock } from '@timelinedeck/core/refresh'
 
@@ -103,6 +103,19 @@ test('stale tiles disappear and only open decks trigger unread checks for their 
   const replacement = guestConfig(mount, resolve(), { ...flags, staging: true })
   assert.equal(replacement.watchNotifications, true)
   assert.equal(replacement.paused, false)
+})
+
+test('a stale browser layout cannot pair a URL with another account’s session', () => {
+  const a = { ...demo, id: id() }
+  const b = { ...a, id: id(), handle: 'second' }
+  const state = register(register(initialState(), a), b)
+  const tile = makeWebTile(320, 'https://x.com/one/status/123', a.id)
+  state.decks[0].columns = [tile]
+  const stale = { mode: 'web', key: tile.id, profile: b.id, url: 'https://example.org/' }
+  const layout = { deck: state.active, mounts: [stale] }
+  const [mount] = resolveLayout(state, layout, undefined, new Set([state.active]), false).mounts
+  assert.equal(mount.profile, a.id)
+  assert.equal(mount.url, tile.url)
 })
 
 test('a login may mount only for its pending account and a closed search cannot remount', () => {

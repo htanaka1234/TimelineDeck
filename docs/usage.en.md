@@ -131,7 +131,7 @@ To override the choice, open **Settings → Accounts → Edit**, select a browse
 | Browser or file name | The browser selected from the list or with **Browse…** |
 | Edge · profile name | The specified Edge profile |
 
-Links, posts, images and web searches use the account for the tile or search results. The browser uses its own signed-in session.
+Links, posts, images and web searches use the account for the tile or search results. Browser tiles share the source account’s sign-in session. Links leave other accounts’ tiles unchanged. Tiles added manually or created in earlier versions share a separate session. External browsers use their own sign-in sessions.
 
 ### Manage saved searches
 
@@ -183,9 +183,9 @@ Under **Tile settings**, the default **%** unit divides the space left after loc
 | Post | Select **Compose** to the right of search. Check the account, then use the X post button or **Ctrl + Enter**. Attach images or schedule a post in the X composer. |
 | Copy or search text | Right-click a post and choose **Copy post text** for all visible body text. Choose **Copy** for the selection. **Search X** and **Search the web** use selected text first. **Search X** uses the tile account. For **Search the web**, choose where to open the Google results. |
 | Choose what to open | Right-click anywhere in a post and choose **Open post**. Links and images also offer **Open link** and **Open image**, respectively. A linked image offers both choices. |
-| Choose where to open it | The menu marks your preferred browser as the default. **External browser** opens the page outside the app. **Browser tile** uses the green tile, then this deck's blue tile if there is no green tile. If neither exists, it creates a tile. **New tile** adds a tile to the right of the current one. To add a tile to another deck, choose its name below the separator. |
+| Choose where to open it | The menu marks your preferred browser as the default. **External browser** opens the page outside the app. **Browser tile** looks only at tiles for the source account. It uses the green tile, then this deck's blue tile if there is no green tile. If neither exists, it creates a tile. **New tile** adds a tile to the right of the current one. To add a tile to another deck, choose its name below the separator. |
 | Use an external browser | The browser that opens from the right-click menu can be [chosen per account](#choose-a-browser-per-account). |
-| Choose the browser tile for links | Click the dot in a browser tile's title bar to cycle through three levels. An outlined dot is normal, blue opens this deck's links, and green opens links from every deck. Each deck can have one blue tile. Only one tile can be green across all decks. The last tile you select keeps the colour. While a green tile exists, a blue tile acts and looks normal. A regular click uses your preferred browser. If you prefer the Web browsing tile and neither colour is available, a link opens a new blue tile. Choosing **Browser tile** from the context menu respects tile priority even when the external browser is the default. Shift-clicking or choosing a deck by name bypasses tile priority. |
+| Choose the browser tile for links | Click the dot in a browser tile's title bar to cycle through three levels. An outlined dot is normal, blue opens this deck's links, and green opens links from every deck. Each account can have one blue tile per deck and one green tile across all decks. The last tile you select keeps the colour. While a green tile exists, blue tiles for the same account act and look normal. A regular click uses your preferred browser. If you prefer the Web browsing tile and neither colour is available, a link opens a new blue tile. Choosing **Browser tile** from the context menu respects tile priority even when the external browser is the default. Shift-clicking or choosing a deck by name bypasses tile priority. |
 
 Notifications and Mentions open at the first notification. TimelineDeck stops correcting the initial scroll position when you start scrolling, clicking or otherwise interacting with the tile.
 
