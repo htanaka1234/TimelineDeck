@@ -1978,6 +1978,14 @@ function App({ boot }: { boot: Boot }) {
       </section>
     )
   }
+  const fullscreenButton = (
+    <IconButton
+      icon={fullscreen ? Minimize2 : Maximize2}
+      aria-keyshortcuts="F11"
+      label={fullscreen ? t('全画面表示を終了', 'Exit fullscreen') : t('全画面表示', 'Enter fullscreen')}
+      onClick={() => window.deck.tools('fullscreen')}
+    />
+  )
   const addTitle = t('タイルを追加', 'Add tile')
   const deckTitle = deck.title || t('メインデッキ', 'Main deck')
   const settingsTitle = t('設定', 'Settings')
@@ -2150,13 +2158,16 @@ function App({ boot }: { boot: Boot }) {
                     label={t('このデッキを最小化', 'Minimize this deck')}
                     onClick={() => window.deck.tools('minimize')}
                   />
-                  <IconButton
-                    icon={maximized ? Copy : Square}
-                    size={13}
-                    disabled={fullscreen}
-                    label={maximized ? t('元に戻す', 'Restore window') : t('最大化', 'Maximize')}
-                    onClick={() => window.deck.tools('maximize')}
-                  />
+                  {fullscreen ? (
+                    fullscreenButton
+                  ) : (
+                    <IconButton
+                      icon={maximized ? Copy : Square}
+                      size={13}
+                      label={maximized ? t('元に戻す', 'Restore window') : t('最大化', 'Maximize')}
+                      onClick={() => window.deck.tools('maximize')}
+                    />
+                  )}
                   <IconButton
                     icon={X}
                     size={17}
@@ -2222,14 +2233,7 @@ function App({ boot }: { boot: Boot }) {
                       label={t('ショートカット', 'Shortcuts')}
                       onClick={() => setPanel({ mode: 'help' })}
                     />
-                    <IconButton
-                      icon={fullscreen ? Minimize2 : Maximize2}
-                      aria-keyshortcuts="F11"
-                      label={
-                        fullscreen ? t('全画面表示を終了', 'Exit fullscreen') : t('全画面表示', 'Enter fullscreen')
-                      }
-                      onClick={() => window.deck.tools('fullscreen')}
-                    />
+                    {fullscreenButton}
                     <span className="drawer-divider" aria-hidden="true" />
                     <IconButton
                       icon={Pin}
