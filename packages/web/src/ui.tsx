@@ -461,7 +461,9 @@ function App({ boot }: { boot: Boot }) {
   const siteStyle = { fontFamily: siteFontFamily(prefs) }
   const profile = account(state, deck.primary)
   const postingAccount = prefs.reset ? profile.id : deck.lastPoster || profile.id
-  const toolbar = maximized || !!prefs.pinToolbar || postMenuOpen || revealed || !columns.length
+  const toolbarLocked = maximized || fullscreen
+  const toolbarPinned = toolbarLocked || !!prefs.pinToolbar
+  const toolbar = toolbarPinned || postMenuOpen || revealed || !columns.length
   const hideLater = useCallback((delay = 160) => {
     overToolbar.current = false
     window.clearTimeout(hideTimer.current)
@@ -2127,14 +2129,16 @@ function App({ boot }: { boot: Boot }) {
               <IconButton
                 icon={Pin}
                 size={16}
-                disabled={maximized}
-                aria-pressed={maximized || !!prefs.pinToolbar}
+                disabled={toolbarLocked}
+                aria-pressed={toolbarPinned}
                 label={
-                  maximized
-                    ? t('最大化中は常に表示', 'Always visible while maximized')
-                    : prefs.pinToolbar
-                      ? t('操作バーを自動で隠す', 'Auto-hide toolbar')
-                      : t('操作バーを常に表示', 'Pin toolbar')
+                  fullscreen
+                    ? t('全画面表示中は常に表示', 'Always visible in fullscreen')
+                    : maximized
+                      ? t('最大化中は常に表示', 'Always visible while maximized')
+                      : prefs.pinToolbar
+                        ? t('操作バーを自動で隠す', 'Auto-hide toolbar')
+                        : t('操作バーを常に表示', 'Pin toolbar')
                 }
                 onClick={() => change({ type: 'preferences', patch: { pinToolbar: !prefs.pinToolbar } })}
               />
