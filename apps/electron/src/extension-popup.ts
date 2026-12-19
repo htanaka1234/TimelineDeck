@@ -2,6 +2,7 @@ import { BrowserWindow, nativeImage, screen, type Extension, type Session, type 
 import fs from 'node:fs'
 import path from 'node:path'
 import { webUrl, type Box } from '@timelinedeck/core/model'
+import { fullScreenshot, imageList, saveImages, showCapture } from './tile-images'
 
 export function webAction(extension: Extension, override?: unknown) {
   const m = extension.manifest
@@ -31,17 +32,26 @@ export function webAction(extension: Extension, override?: unknown) {
   return { popup }
 }
 
+let activePopup: { extension: Extension; tabId: number; windowId: number } | undefined
+
+export function popupTarget(extension: Extension | null | undefined) {
+  if (activePopup && activePopup.extension.id === extension?.id)
+    return { id: activePopup.tabId, windowId: activePopup.windowId }
+}
+
 export function showPopup(
   owner: BrowserWindow,
   session: Session,
   extension: Extension,
   tab: WebContents | undefined,
   anchor: Box,
+  popup: string | undefined,
+  storeId: string | undefined,
   options: () => void,
 ) {
   const m = extension.manifest
   const action = m.action ?? m.browser_action ?? m.page_action
-  const url = new URL(action.default_popup, extension.url)
+  const url = new URL(popup ?? action.default_popup, extension.url)
   if (url.protocol !== 'chrome-extension:' || url.hostname !== extension.id) throw Error('Invalid popup URL')
   const bounds = owner.getContentBounds()
   const zoom = owner.webContents.getZoomFactor()
@@ -67,17 +77,102 @@ export function showPopup(
     },
   })
   const wc = win.webContents
+  const page = tab && !tab.isDestroyed() && tab.session === session && webUrl(tab.getURL())
+  const activeTab = page && m.permissions?.includes('activeTab')
+  const target = tab && page ? { extension, tabId: tab.id, windowId: owner.id } : undefined
+  const storeAction = activeTab && storeId === extension.id && m.permissions.includes('scripting')
+  const fullPage = storeAction && storeId === 'fdpohaocaechififmbbbbbknoalclacl' && url.pathname === '/popup.html'
+  const downloader =
+    storeAction &&
+    storeId === 'cnpniohnfphhjihaiiggeabnkjhpaldj' &&
+    url.pathname === '/src/Popup/index.html' &&
+    m.permissions.includes('downloads')
+  let saving = false
+  activePopup = target
   wc.ipc.on('popup-tab', (event) => {
-    if (!tab || tab.isDestroyed()) {
-      event.returnValue = { id: -1 }
+    if (!tab || tab.isDestroyed() || event.senderFrame !== wc.mainFrame || wc.getURL() !== url.href) {
+      event.returnValue = { id: -1, windowId: owner.id }
       return
     }
-    const page = webUrl(tab.getURL())
+    const current = { id: tab.id, windowId: owner.id }
     event.returnValue =
-      page && m.permissions?.includes('activeTab')
-        ? { id: tab.id, url: page.href, title: tab.getTitle() }
-        : { id: tab.id }
+      activeTab && page
+        ? { ...current, url: page.href, title: tab.getTitle(), fullPage: !!fullPage, downloader: !!downloader }
+        : current
   })
+  if (activeTab && tab && page) {
+    const check = (event: Electron.IpcMainInvokeEvent) => {
+      if (
+        wc.isDestroyed() ||
+        event.senderFrame !== wc.mainFrame ||
+        wc.getURL() !== url.href ||
+        tab.isDestroyed() ||
+        tab.getURL() !== page.href ||
+        activePopup !== target
+      )
+        throw Error('No active tile')
+    }
+    if (downloader) {
+      let images = new Set<string>()
+      wc.ipc.handle('popup-images', async (event) => {
+        check(event)
+        const list = await imageList(tab)
+        check(event)
+        images = new Set(list.allImages)
+        return list
+      })
+      wc.ipc.handle('save-images', async (event, urls) => {
+        check(event)
+        if (
+          saving ||
+          !Array.isArray(urls) ||
+          !urls.length ||
+          urls.length > images.size ||
+          !urls.every((url) => images.has(url))
+        )
+          throw Error('Invalid selection')
+        saving = true
+        try {
+          await saveImages(win, tab, [...new Set<string>(urls)], () => check(event))
+        } finally {
+          saving = false
+        }
+      })
+    }
+    let captured = false
+    if (fullPage)
+      wc.ipc.handle('popup-result', (event, value) => {
+        check(event)
+        const result = new URL(value)
+        if (
+          !captured ||
+          result.username ||
+          result.password ||
+          result.protocol !== 'chrome-extension:' ||
+          result.host !== extension.id ||
+          result.pathname !== '/capture.html'
+        )
+          throw Error('Invalid capture result')
+        showCapture(owner, session, extension.id, result.href)
+        captured = false
+      })
+    wc.ipc.handle('popup-capture', async (event, windowId, format, quality) => {
+      check(event)
+      if (windowId !== owner.id && windowId !== -2) throw Error('No active tile')
+      if (fullPage) {
+        const data = await fullScreenshot(tab)
+        check(event)
+        captured = true
+        return data
+      }
+      const image = await tab.capturePage()
+      check(event)
+      if (image.isEmpty()) throw Error('Capture failed')
+      if (format === 'png') return image.toDataURL()
+      const q = Number.isInteger(quality) && quality >= 0 && quality <= 100 ? quality : 92
+      return 'data:image/jpeg;base64,' + image.toJPEG(q).toString('base64')
+    })
+  }
   const dismiss = () => {
     if (!win.isDestroyed()) win.destroy()
   }
@@ -90,13 +185,16 @@ export function showPopup(
   tab?.once('destroyed', dismiss)
   tab?.once('did-navigate', dismiss)
   win.once('closed', () => {
+    if (activePopup === target) activePopup = undefined
     session.extensions.off('extension-unloaded', unload)
     owner.off('move', dismiss)
     owner.off('resize', dismiss)
     tab?.off('destroyed', dismiss)
     tab?.off('did-navigate', dismiss)
   })
-  win.once('blur', dismiss)
+  win.on('blur', () => {
+    if (!saving) dismiss()
+  })
   wc.on('before-input-event', (_, input) => {
     if (input.key === 'Escape' && input.type === 'keyDown') dismiss()
   })

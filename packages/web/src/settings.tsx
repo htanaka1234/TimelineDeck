@@ -53,6 +53,69 @@ import {
   type Theme,
 } from '@timelinedeck/core/model'
 import { WebAddonControls, useAddons } from './web-addons'
+import type { DownloadAction, DownloadSettings } from '@timelinedeck/core/deck'
+
+function Downloads() {
+  const t = useText()
+  const [settings, setSettings] = useState<DownloadSettings>()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  async function update(action: DownloadAction) {
+    setBusy(true)
+    if (settings && (action === 'ask' || action === 'direct')) setSettings({ ...settings, ask: action === 'ask' })
+    try {
+      setSettings(await window.deck.downloads(action))
+      setFailed(false)
+    } catch {
+      setSettings(settings)
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => {
+    void update('get')
+  }, [])
+  return (
+    <>
+      <h3>{t('ダウンロード', 'Downloads')}</h3>
+      <p className="hint">
+        {t(
+          'ブラウザタイルと、GoFullPage・Image Downloader で共通の保存先です。',
+          'Browser tiles, GoFullPage and Image Downloader share this location.',
+        )}
+      </p>
+      {settings && (
+        <>
+          <div className="row">
+            <strong>{settings.system ? t('システム既定', 'System default') : t('保存先', 'Location')}</strong>
+            <button className="secondary" disabled={busy} onClick={() => update('choose')}>
+              {t('保存先を変更', 'Change location')}
+            </button>
+            {!settings.system && (
+              <button className="secondary" disabled={busy} onClick={() => update('reset')}>
+                {t('システム既定に戻す', 'Use system default')}
+              </button>
+            )}
+          </div>
+          <p className="hint path">{settings.folder}</p>
+          <Switch
+            label={t(
+              'ダウンロード前に各ファイルの保存場所を確認する',
+              'Ask where to save each file before downloading',
+            )}
+            disabled={busy}
+            checked={settings.ask}
+            change={(ask) => update(ask ? 'ask' : 'direct')}
+          />
+        </>
+      )}
+      {failed && (
+        <p role="alert">{t('ダウンロード設定を更新できませんでした。', 'Could not update download settings.')}</p>
+      )}
+    </>
+  )
+}
 
 function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: (shift: boolean) => void }) {
   const t = useText()
@@ -690,6 +753,7 @@ export function Settings({
                 'External pages use the account signed in to your browser.',
               )}
             </p>
+            <Downloads />
           </>
         )}
         {page === 1 && (

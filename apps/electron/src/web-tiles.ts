@@ -2,6 +2,7 @@ import { session, View, WebContentsView, type BrowserWindow, type Session } from
 import path from 'node:path'
 import {
   webUrl,
+  type Language,
   type Box,
   type Mount,
   type PostMenuTarget,
@@ -12,6 +13,7 @@ import type { ViewLayout } from '@timelinedeck/core/layout'
 import type { LinkDestination } from '@timelinedeck/core/workspace'
 import { clipView } from './view-bounds'
 import { installToolbar, trackToolbar } from './toolbar'
+import { handleDownload, trackDownloads } from './downloads'
 
 type WebTile = {
   owner: WebTiles
@@ -25,12 +27,12 @@ type WebTile = {
   failedUrl?: string
 }
 
-export function browsingSession() {
+export function browsingSession(language: () => Language) {
   const isolated = session.fromPartition('persist:web-tiles')
   installToolbar(isolated)
   isolated.setPermissionCheckHandler(() => false)
   isolated.setPermissionRequestHandler((_wc, _permission, reply) => reply(false))
-  isolated.on('will-download', (event) => event.preventDefault())
+  isolated.on('will-download', (event, item, wc) => handleDownload(event, item, wc, language()))
   return isolated
 }
 
@@ -110,6 +112,7 @@ export class WebTiles {
   private static observe(key: string, tile: WebTile) {
     const wc = tile.view.webContents
     tile.actions = trackToolbar(wc, () => tile.owner.report(key, tile))
+    trackDownloads(wc, () => tile.owner.win)
     const shift = trackShift(wc)
     wc.setWindowOpenHandler(({ url, referrer, postBody }) => {
       if (!webUrl(url)) return { action: 'deny' }

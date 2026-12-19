@@ -33,6 +33,8 @@ Electron 版で先に試作します。利用者から見た動作や権限が�
 
 ## 検証と配布
 
+Web タイルの拡張機能は、ビルド後に `node tests/web-tile.mjs` で検証します。`npm run test:extensions` は [Chrome ウェブストアの 10 種](store-extensions.md)を取得し、一時プロファイルで実行します。外部通信が必要です。
+
 変更後は `npm run check` と `npm test` を実行し、画面テストは一つずつ実行します。パッケージ版は `npm run package` の後、[CI](../.github/workflows/ci.yml) の `--packaged` 付きコマンドを順に実行します。プロファイルと画面キャプチャは `.test-*` に残ります。実際の X に接続する `npm run test:login` は CI の対象外です。認証情報は入力しません。
 
 インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup](https://jrsoftware.org/inno-setup/downloads/verify) を取得し、SHA-256 と発行元の署名を確認してから展開します。サイレントインストールでは設定の復元と自動起動を省略します。インストールテストは既存の登録や同名のショートカットがあると中止します。

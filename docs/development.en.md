@@ -43,6 +43,8 @@ npm run test:mac
 
 ## Windows verification and distribution
 
+After building, run `node tests/web-tile.mjs` for offline extension checks. The optional `npm run test:extensions` command downloads and runs [ten Chrome Web Store extensions](store-extensions.md) in a temporary profile. It sends a fixed German sentence to Google Translate. The image tests simulate the save dialog response and verify the saved PNG files.
+
 Run `npm run check` and `npm test` after implementation changes. Run UI checks sequentially. For a packaged build, run `npm run package` and follow the `--packaged` commands in [CI](../.github/workflows/ci.yml) in order. Profiles and screenshots remain in `.test-*`. The separate `npm run test:login` command connects to the live X sign-in form without entering credentials.
 
 The first installer build uses PowerShell 7 to download [Inno Setup](https://jrsoftware.org/inno-setup/downloads/verify) and verify its SHA-256 and publisher signature before extraction. Silent installation skips settings restoration and automatic launch. The installer check stops if it finds an existing registration or conflicting shortcut.

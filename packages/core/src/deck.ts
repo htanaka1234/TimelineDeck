@@ -17,6 +17,8 @@ import type {
 
 type Subscribe<T> = (listener: (data: T) => void) => () => void
 export type TilePoint = { x: number; y: number }
+export type DownloadSettings = { folder: string; system: boolean; ask: boolean }
+export type DownloadAction = 'get' | 'choose' | 'reset' | 'ask' | 'direct'
 
 export interface DeckHost {
   boot(): Promise<Boot>
@@ -33,6 +35,7 @@ export interface DeckHost {
   onPosts: Subscribe<Post[]>
   pickSettings(): Promise<RestorePreview | 'invalid' | null>
   pickDirectory(): Promise<string | null>
+  downloads(action: DownloadAction): Promise<DownloadSettings>
   pickBrowser(): Promise<string | null>
   applyStorage(paths: StoragePaths, restore?: string): Promise<boolean>
   sync(layout: Layout): void
@@ -100,6 +103,7 @@ export function createDeckClient(host: DeckHost): DeckClient {
     demo: (post, action) => host.demo(post, action),
     pickSettings: () => host.pickSettings(),
     pickDirectory: () => host.pickDirectory(),
+    downloads: (action) => host.downloads(action),
     pickBrowser: () => host.pickBrowser(),
     applyStorage: (paths, restore) => host.applyStorage(paths, restore),
     sync: (layout) => host.sync(layout),

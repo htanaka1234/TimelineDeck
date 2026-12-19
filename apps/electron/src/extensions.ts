@@ -4,6 +4,7 @@ import path from 'node:path'
 import { extract, fetchBytes, githubRepo } from '@timelinedeck/platform/archive'
 import { permissionChanges, unpackStore } from '@timelinedeck/platform/chrome-store'
 import { showPopup, webAction } from './extension-popup'
+import { actionPopup } from './toolbar'
 import {
   chromeStoreId,
   webExtensionProfile,
@@ -76,7 +77,10 @@ export class Extensions {
     const extension = id && session?.extensions.getExtension(id)
     if (!session || !extension || !this.actions.get(key)?.popup) return
     if (this.currentPopup && !this.currentPopup.isDestroyed()) this.currentPopup.destroy()
-    this.currentPopup = showPopup(owner, session, extension, tab, anchor, () => {
+    const popup = actionPopup(extension.id, tab)
+    if (popup === '') return
+    const storeId = this.config[key]?.storeId
+    this.currentPopup = showPopup(owner, session, extension, tab, anchor, popup, storeId, () => {
       if (extension.manifest.options_ui || extension.manifest.options_page)
         void this.run({ action: 'options', key, profile }, true, owner).catch(console.error)
     })

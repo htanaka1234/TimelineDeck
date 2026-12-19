@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { setTimeout as wait } from 'node:timers/promises'
 import path from 'node:path'
 import { initialState } from '@timelinedeck/core/model'
 import { _electron } from 'playwright-core'
+import { PNG } from 'pngjs'
 import { executablePath } from './executable.mjs'
 import { closePanel, paintHiddenWindow, panelWindow, until } from './windows.mjs'
 
@@ -28,7 +29,7 @@ try {
       short_name: 'uBO Lite',
       author: 'Raymond Hill',
       version: '1',
-      permissions: ['activeTab'],
+      permissions: ['activeTab', 'webNavigation', 'scripting', 'downloads'],
       action: { default_popup: 'popup.html', default_icon: 'icon.png' },
       background: { service_worker: 'worker.js', type: 'module' },
       options_page: 'options.html',
@@ -42,6 +43,7 @@ try {
     ),
   )
   await writeFile(path.join(extension, 'popup.html'), '<output></output><script src="popup.js"></script>')
+  await writeFile(path.join(extension, 'detected.html'), '<p>Detected</p>')
   await writeFile(
     path.join(extension, 'popup.js'),
     `chrome.tabs.query({active:true,currentWindow:true}, tabs => {
@@ -58,8 +60,17 @@ try {
     path.join(extension, 'worker.js'),
     `const api = self.browser || self.chrome
      api.commands.onCommand.addListener(() => {})
-     api.action.setBadgeText({text:'OK'})
-     api.runtime.onMessage.addListener((message, sender, reply) => reply('Web test options'))`,
+     chrome.windows.onFocusChanged.addListener(() => {})
+     chrome.webNavigation.onHistoryStateUpdated.addListener(() => {})
+     api.webNavigation.onCommitted.addListener(() => {})
+     chrome.extension.isAllowedFileSchemeAccess(allowed => {
+       api.action.setBadgeText({text:allowed === false ? 'OK' : 'ERR'})
+     })
+     api.runtime.onMessage.addListener((message, sender, reply) => {
+       if (message === 'load') return reply('Web test options')
+       chrome.tabs.query({active:true,lastFocusedWindow:true,windowType:'normal'}, tabs => reply(tabs[0]?.id))
+       return true
+     })`,
   )
   await writeFile(path.join(extension, 'options.html'), '<h1></h1><script src="options.js"></script>')
   await writeFile(
@@ -68,12 +79,26 @@ try {
   )
   let secondPageLoads = 0
   const server = createServer((req, res) => {
+    if (req.url === '/approved') {
+      res.setHeader('Content-Disposition', 'attachment; filename="approved.txt"')
+      return res.end('from browser tile')
+    }
+    if (req.url === '/file' || req.url === '/script') {
+      res.setHeader(
+        'Content-Disposition',
+        req.url === '/file' ? 'attachment; filename="example.txt"' : 'attachment; filename="script.js"',
+      )
+      return res.end('from browser tile')
+    }
     if (req.url === '/second') secondPageLoads++
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Content-Type', 'text/html')
     if (req.url === '/frame') return res.end('<meta http-equiv="refresh" content="1">')
     res.end(
-      (req.url === '/second' ? '<iframe src="/frame"></iframe>' : '') +
+      '<style>body { background: ' +
+        (req.url === '/popup' ? 'blue' : 'red') +
+        ' }</style>' +
+        (req.url === '/second' ? '<iframe src="/frame"></iframe>' : '') +
         '<a href="/second">Second page</a><a target="_blank" href="/popup" style="position:fixed;inset:0">New window</a>',
     )
   })
@@ -103,6 +128,87 @@ try {
         ),
       'Web tile did not load',
     )
+    const folder = path.join(dir, 'Downloads')
+    const custom = path.join(dir, 'custom')
+    await mkdir(folder)
+    await mkdir(custom)
+    await app.evaluate(
+      ({ app, dialog, webContents }, { folder, custom, url }) => {
+        app.setPath('downloads', folder)
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [custom] })
+        const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+        globalThis.downloads = []
+        let prompt = ''
+        dialog.showSaveDialogSync = (_, options) => {
+          globalThis.promptOptions = options
+          prompt = options.defaultPath
+          if (!globalThis.acceptNext) return undefined
+          globalThis.acceptNext = false
+          return prompt
+        }
+        wc.session.on('will-download', (event, item) => {
+          globalThis.downloads.push([event.defaultPrevented, prompt, item.hasUserGesture()])
+          prompt = ''
+        })
+        return wc.executeJavaScript(`const link = document.createElement('a')
+        link.href = '/file'
+        link.style = 'position:fixed;inset:0;z-index:999'
+        document.body.append(link)
+        link.click()`)
+      },
+      { folder, custom, url: base + '/first' },
+    )
+    const download = async (n) => {
+      if (n)
+        await app.evaluate(({ webContents }, url) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          wc.focus()
+          for (const type of ['mouseDown', 'mouseUp'])
+            wc.sendInputEvent({ type, button: 'left', x: 30, y: 30, clickCount: 1 })
+        }, base + '/first')
+      await until(() => app.evaluate((_, n) => globalThis.downloads.length > n, n), 'Missing download event')
+      return app.evaluate((_, n) => globalThis.downloads[n], n)
+    }
+    assert.deepEqual(await download(0), [true, path.join(folder, 'example.txt'), false])
+    const prompt = await app.evaluate(() => globalThis.promptOptions)
+    assert.equal(prompt.buttonLabel, '保存する')
+    assert.ok(prompt.title.includes(base))
+    assert.deepEqual(await readdir(folder), [])
+    await writeFile(path.join(folder, 'example.txt'), 'keep')
+    assert.deepEqual(await download(1), [false, '', true])
+    const saved = (file) =>
+      until(async () => (await readFile(file, 'utf8').catch(() => '')) === 'from browser tile', file)
+    await saved(path.join(folder, 'example (1).txt'))
+    assert.equal(await readFile(path.join(folder, 'example.txt'), 'utf8'), 'keep')
+    await page.evaluate(() => window.deck.downloads('choose'))
+    assert.deepEqual(await download(2), [false, '', true])
+    await saved(path.join(custom, 'example.txt'))
+    const setLink = (href) =>
+      app.evaluate(
+        ({ webContents }, { url, href }) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          return wc.executeJavaScript('link.href = ' + JSON.stringify(href))
+        },
+        { url: base + '/first', href },
+      )
+    await setLink('/script')
+    assert.deepEqual(await download(3), [true, path.join(custom, 'script.js'), true])
+    await setLink('/file')
+    await page.evaluate(() => window.deck.downloads('ask'))
+    assert.deepEqual(await download(4), [true, path.join(custom, 'example.txt'), true])
+    assert.deepEqual(await readdir(custom), ['example.txt'])
+    await page.evaluate(() => window.deck.downloads('direct'))
+    await app.evaluate(({ webContents }, url) => {
+      globalThis.acceptNext = true
+      const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+      return wc.executeJavaScript("link.href = '/approved'; link.click()")
+    }, base + '/first')
+    await saved(path.join(custom, 'approved.txt'))
+    assert.deepEqual(await app.evaluate(() => globalThis.downloads[5]), [
+      false,
+      path.join(custom, 'approved.txt'),
+      false,
+    ])
     await app.evaluate(async ({ webContents }, url) => {
       const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
       if (await wc.executeJavaScript('!!window.deck || !!window.require')) throw Error('Exposed app API')
@@ -345,6 +451,25 @@ try {
       const popup = popupWindow()
       await popup.locator('output:not(:empty)').waitFor()
       assert.equal(await popup.locator('output').innerText(), base + path)
+      const result = await popup.evaluate(async () => {
+        if (window.tileImages || window.saveTileImages || window.showCapture)
+          throw Error('An unpacked extension received store-only image access')
+        const win = await new Promise((resolve) => chrome.windows.getCurrent(resolve))
+        const [tab] = await chrome.tabs.query({ active: true, windowId: win.id })
+        if ((await chrome.runtime.sendMessage('active')) !== tab.id)
+          throw Error('Worker targeted a different tile')
+        const other = await chrome.tabs.query({ active: true, windowId: win.id + 1 })
+        const image = await chrome.tabs.captureVisibleTab(win.id, { format: 'png' })
+        const denied = await chrome.tabs.captureVisibleTab(win.id + 1).then(
+          () => false,
+          () => true,
+        )
+        return { url: tab.url, sameWindow: tab.windowId === win.id, other: other.length, image, denied }
+      })
+      const { image, ...target } = result
+      assert.deepEqual(target, { url: base + path, sameWindow: true, other: 0, denied: true })
+      const png = PNG.sync.read(Buffer.from(image.split(',')[1], 'base64'))
+      assert.deepEqual([...png.data.subarray(0, 3)], index === 0 ? [255, 0, 0] : [0, 0, 255])
       const button = icons.nth(index)
       await until(async () => (await button.textContent()) === '42', 'Popup badge missing')
       assert.equal(
@@ -358,6 +483,8 @@ try {
       assert.equal(await icons.nth(1 - index).textContent(), 'OK')
       await popup.evaluate(async () => {
         const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
+        if (tab.url.endsWith('/preferred'))
+          await chrome.action.setPopup({ tabId: tab.id, popup: chrome.runtime.getURL('detected.html') })
         await chrome.action.setBadgeText({ tabId: tab.id, text: null })
       })
       await until(async () => (await button.textContent()) === 'OK', 'Badge did not revert')
@@ -369,6 +496,10 @@ try {
       )
       await until(() => popup.isClosed(), 'Escape did not dismiss the popup')
     }
+    await icons.first().click()
+    const detected = () => app.windows().find((w) => w.url().endsWith('/detected.html'))
+    await until(() => !!detected(), 'Tile-specific popup was ignored')
+    await detected().close()
     await page.evaluate(() =>
       window.deck.extensions({ action: 'toggle', key: 'web-test', profile: 'web', value: false }),
     )
@@ -383,11 +514,12 @@ try {
           manifest_version: 3,
           name: key,
           version: '1',
-          action: {},
+          action: key === 'alpha' ? { default_popup: 'limited.html' } : {},
           background: { service_worker: 'worker.js' },
           permissions: ['declarativeNetRequest', 'declarativeNetRequestFeedback'],
         }),
       )
+      if (key === 'alpha') await writeFile(path.join(folder, 'limited.html'), '<p>Limited</p>')
       await writeFile(
         path.join(folder, 'worker.js'),
         `
@@ -404,6 +536,11 @@ try {
     }
     const badges = (i) => tile.nth(i).locator('.web-actions button').allTextContents()
     await until(async () => (await badges(0)).join() === '0,0', 'Blockers did not initialize')
+    await tile.first().getByRole('button', { name: 'alpha', exact: true }).click()
+    const limited = () => app.windows().find((w) => w.url().endsWith('/limited.html'))
+    await until(() => !!limited(), 'Limited popup did not open')
+    assert.equal(await limited().evaluate(() => typeof window.captureTile), 'undefined')
+    await limited().close()
     const request = (name) =>
       app.evaluate(
         ({ webContents }, [url, name]) =>

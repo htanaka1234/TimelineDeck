@@ -21,6 +21,7 @@ const api = createDeckClient({
   onPosts: (listener) => subscribe('posts', listener),
   pickSettings: () => ipcRenderer.invoke('pick-settings'),
   pickDirectory: () => ipcRenderer.invoke('pick-directory'),
+  downloads: (action) => ipcRenderer.invoke('downloads', action),
   pickBrowser: () => ipcRenderer.invoke('pick-browser'),
   applyStorage: (paths, restore) => ipcRenderer.invoke('apply-storage', paths, restore),
   sync: (layout) => ipcRenderer.send('sync', layout),

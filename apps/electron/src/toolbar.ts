@@ -1,12 +1,16 @@
 import { ipcMain, nativeImage, type Session, type WebContents } from 'electron'
 import path from 'node:path'
 import type { ToolbarState } from '@timelinedeck/core/model'
-import { webAction } from './extension-popup'
+import { popupTarget, webAction } from './extension-popup'
 
-type States = Map<string, ToolbarState>
+type States = Map<string, ToolbarState & { popup?: string }>
 const defaults: States = new Map()
 const tabs = new Map<number, { states: States; counts: Map<string, number>; since: number; refresh(): void }>()
 const counting = new Set<string>()
+
+export function actionPopup(id: string, tab?: WebContents) {
+  return (tab && tabs.get(tab.id)?.states.get(id)?.popup) ?? defaults.get(id)?.popup
+}
 
 function bytes(value: unknown, size: number): value is number[] {
   return (
@@ -87,6 +91,11 @@ export function installToolbar(session: Session) {
       else state.text = value.slice(0, 64)
     } else if ((field === 'color' || field === 'background') && bytes(value, 4)) {
       state[field] = `rgba(${value[0]},${value[1]},${value[2]},${value[3] / 255})`
+    } else if (field === 'popup' && typeof value === 'string') {
+      if (!URL.canParse(value, ext.url)) return
+      const url = new URL(value, ext.url)
+      if (url.protocol !== 'chrome-extension:' || url.hostname !== id) return
+      state.popup = value && url.href
     } else if (field === 'path' && value) {
       const icon = webAction(ext, value).icon
       if (!icon) return
@@ -123,8 +132,12 @@ export function installToolbar(session: Session) {
     if (
       worker?.scope.startsWith('chrome-extension://') &&
       !worker.ipc.listeners('toolbar-update').includes(receive)
-    )
+    ) {
       worker.ipc.on('toolbar-update', receive)
+      worker.ipc.handle('popup-target', () =>
+        popupTarget(session.extensions.getExtension(new URL(worker.scriptURL).hostname)),
+      )
+    }
   })
 }
 

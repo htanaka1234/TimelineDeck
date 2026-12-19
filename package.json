@@ -18,6 +18,7 @@
     "specs": "node scripts/specs.mjs",
     "check": "npm run specs && npm run check --workspaces",
     "test": "npm run build && node --test tests/*.test.mjs",
+    "test:extensions": "npm run build && node tests/store-extensions.mjs",
     "test:freeze": "electron tests/freeze.cjs --test-deck --test-tray",
     "test:ui": "npm run build && npm run test:freeze && node tests/desktop.mjs && node tests/tiles.mjs && node tests/web-tile.mjs && node tests/scaling.mjs && node tests/multiwindow.mjs && node tests/timeline-loads.mjs && node tests/views.mjs && node tests/accounts.mjs && node tests/topics.mjs && node tests/filters.mjs && node tests/home-words.mjs && node tests/incremental.mjs",
     "test:login": "npm run build && node tests/login.mjs",

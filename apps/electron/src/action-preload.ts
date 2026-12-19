@@ -1,10 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
+import { installActiveTab } from './active-tab'
+
 type Details = {
   tabId?: number
   text?: string | null
   color?: string | number[]
   path?: string | Record<string, string>
+  popup?: string
   imageData?: ImageData | Record<string, ImageData>
   displayActionCountAsBadgeText?: boolean
 }
@@ -28,6 +31,10 @@ type API = {
 }
 
 if (typeof location === 'undefined' || location.protocol === 'chrome-extension:') {
+  if (typeof document === 'undefined') {
+    contextBridge.exposeInMainWorld('popupTarget', () => ipcRenderer.invoke('popup-target'))
+    contextBridge.executeInMainWorld({ func: installActiveTab, args: [null] })
+  }
   contextBridge.exposeInMainWorld('sendToolbarUpdate', (tab: number | undefined, field: string, value: unknown) =>
     ipcRenderer.send('toolbar-update', tab, field, value),
   )
@@ -89,6 +96,7 @@ if (typeof location === 'undefined' || location.protocol === 'chrome-extension:'
                 if (typeof details.displayActionCountAsBadgeText === 'boolean')
                   send('count', details.displayActionCountAsBadgeText)
               } else if (name === 'setBadgeText') send('text', details.text)
+              else if (name === 'setPopup') send('popup', details.popup)
               else if (name === 'setIcon') {
                 if (path) send('path', path)
                 else if (imageData) {
@@ -121,7 +129,7 @@ if (typeof location === 'undefined' || location.protocol === 'chrome-extension:'
       }
       for (const api of [world.chrome, world.browser]) {
         for (const action of [api?.action, api?.browserAction])
-          observe(action, ['setIcon', 'setBadgeText', 'setBadgeBackgroundColor', 'setBadgeTextColor'])
+          observe(action, ['setIcon', 'setPopup', 'setBadgeText', 'setBadgeBackgroundColor', 'setBadgeTextColor'])
         observe(api?.declarativeNetRequest, ['setExtensionActionOptions'])
       }
     },

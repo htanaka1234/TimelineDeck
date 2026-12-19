@@ -206,7 +206,7 @@ export class Desktop {
   }
   private prepareWeb() {
     return (this.webSession ??= (async () => {
-      const session = browsingSession()
+      const session = browsingSession(() => this.state.prefs.language)
       await this.extensions.attach(webExtensionProfile, session)
       return session
     })())

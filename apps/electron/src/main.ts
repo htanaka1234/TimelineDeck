@@ -6,6 +6,7 @@ import { findWinGet, launchDetached } from '@timelinedeck/platform/launch'
 import { isMac, isWindows } from '@timelinedeck/platform/native'
 import { nativeResources } from './environment'
 import { Browsers } from '@timelinedeck/platform/browsers'
+import { downloads } from './downloads'
 import {
   initialState,
   webUrl,
@@ -295,6 +296,7 @@ async function launch() {
     desktop.signal({ type: 'browsers', key: '', value: JSON.stringify(browsers.choices()) })
     return id
   })
+  handle('downloads', ({ win }, action) => downloads(win, action))
   handle('pick-directory', async ({ win }) => {
     const selected = await dialog.showOpenDialog(win, {
       properties: ['openDirectory', 'createDirectory'],

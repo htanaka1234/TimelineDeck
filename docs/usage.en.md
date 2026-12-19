@@ -423,3 +423,13 @@ Directly accessible images and MP4s can be saved as files. Where the browser sup
 In **Settings → Extensions**, open the extensions folder and place a separate folder for each extension directly inside it. The app loads them at the next start. You can also choose a ZIP or CRX from a public GitHub release, extract it, review permissions and add it. You can enable extensions per account, check for updates, replace them or remove them.
 
 Only install extensions from trusted sources. They can access X pages and your signed-in session. [Electron limits the available extension APIs](https://www.electronjs.org/docs/latest/api/extensions).
+
+Install GoFullPage or Image Downloader from the Chrome Web Store and enable it in Web tiles. In GoFullPage, select **Download image** in the preview. In Image Downloader, hover over an image and select **Download**. Image Downloader cannot save images whose pixels the page cannot read, including some cross-origin images.
+
+### Downloads from browser tiles and extensions
+
+Browser tiles and PNG downloads from GoFullPage and Image Downloader share the system Downloads folder by default. TimelineDeck adds a number to duplicate names, such as `image (1).png`.
+
+In **Settings → General → Downloads**, just below the external browser settings, select **Change location** or **Use system default**. Turn on **Ask where to save each file before downloading** to choose a location and filename each time. These preferences stay in the local profile and are excluded from settings exports.
+
+Browser tiles support HTTP and HTTPS downloads. When a page starts a download automatically, or for certain file types such as executables, a save dialog always opens. Check the source and filename, then select **Save** or **Cancel**.

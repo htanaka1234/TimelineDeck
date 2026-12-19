@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { paintHiddenWindow, panelClick, panelWindow } from './windows.mjs'
+import { paintHiddenWindow, panelClick, panelWindow, steadySwitch } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp, mkdir, writeFile, readFile, readdir, lstat } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
@@ -180,6 +180,31 @@ await run(false, async ({ app, page, click, snapshot }) => {
   await page.keyboard.press('F9')
   await click('設定')
   const settings = await panelWindow(app, 'settings')
+  await panelClick(app, '全般', 'settings')
+  const downloads = await app.evaluate(({ app }) => app.getPath('downloads'))
+  const custom = path.join(root, '画像')
+  await mkdir(custom)
+  await settings.getByText(downloads, { exact: true }).waitFor()
+  await app.evaluate(({ dialog }) => {
+    dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
+  })
+  await panelClick(app, '保存先を変更', 'settings')
+  assert.deepEqual(await page.evaluate(() => window.deck.downloads('get')), {
+    folder: downloads,
+    system: true,
+    ask: false,
+  })
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] })
+  }, custom)
+  await panelClick(app, '保存先を変更', 'settings')
+  await settings.getByText(custom, { exact: true }).waitFor()
+  await panelClick(app, 'システム既定に戻す', 'settings')
+  await settings.getByText(downloads, { exact: true }).waitFor()
+  await panelClick(app, '保存先を変更', 'settings')
+  await settings.getByText(custom, { exact: true }).waitFor()
+  await steadySwitch(settings, 'ダウンロード前に各ファイルの保存場所を確認する', true)
+  await settings.screenshot({ path: path.join(root, 'downloads.png'), animations: 'disabled' })
   await panelClick(app, 'データ管理', 'settings')
   assert.equal(await settings.locator('.settings .path').textContent(), file)
   await app.evaluate(({ dialog, clipboard, shell }) => {
@@ -242,6 +267,11 @@ await installation?.replace()
 await run(false, async ({ app, page }) => {
   await page.waitForSelector('.app')
   assert.equal(await page.evaluate(async () => (await window.deck.boot()).state.prefs.theme), 'light')
+  assert.deepEqual(await page.evaluate(() => window.deck.downloads('get')), {
+    folder: path.join(root, '画像'),
+    system: false,
+    ask: true,
+  })
   const value = await app.evaluate(async ({ session }, partition) => {
     const [item] = await session.fromPartition(partition).cookies.get({ name: 'test-deck' })
     return item?.value
