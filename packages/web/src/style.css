@@ -614,8 +614,13 @@ aside.narrow .rail-number {
 .deck-row [aria-current] {
   background: var(--tint);
 }
+.rail-nav:has(+ .tile-footer) {
+  flex: 0 1 auto;
+  padding-bottom: 8px;
+}
 .tile-footer {
   flex-shrink: 0;
+  margin-bottom: auto;
   border-top: 1px solid var(--line);
   padding-top: 4px;
 }

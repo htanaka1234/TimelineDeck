@@ -2029,6 +2029,10 @@ function App({ boot }: { boot: Boot }) {
           role="toolbar"
           aria-label={t('操作バー', 'Toolbar')}
           onPointerEnter={hoverToolbar}
+          onDoubleClick={(e) => {
+            if (fullscreen && !(e.target as Element).closest('button, .searchbox'))
+              void window.deck.tools('fullscreen')
+          }}
           onPointerDown={(e) => {
             if (!info.clientCaption || fullscreen || e.button !== 0 || !e.isPrimary) return
             caption.current = null

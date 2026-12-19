@@ -297,6 +297,8 @@ try {
   const rail = page.getByRole('navigation', { name: 'タイル', exact: true })
   const home = rail.getByRole('button', { name: 'ホーム', exact: true })
   const notifications = rail.getByRole('group', { name: '通知', exact: true })
+  const addTile = page.locator('.add-button')
+  const beforeClose = await addTile.boundingBox()
   await home.click()
   assert.equal(await home.getAttribute('aria-current'), 'page')
   await notifications.hover()
@@ -314,6 +316,10 @@ try {
   await notifications.waitFor({ state: 'detached' })
   assert.deepEqual(await layout(), [['#写真部'], ['ホーム']])
   assert.equal(await home.getAttribute('aria-current'), 'page')
+  const last = await rows.last().boundingBox()
+  const afterClose = await addTile.boundingBox()
+  assert.ok(afterClose.y < beforeClose.y)
+  assert.ok(afterClose.y >= last.y + last.height && afterClose.y < last.y + 2 * last.height)
   const closeButtons = rail.getByRole('button', { name: 'タイルを閉じる', exact: true })
   assert.equal(await closeButtons.count(), 2)
   await page.getByRole('button', { name: '完了', exact: true }).click()
@@ -352,14 +358,18 @@ try {
   await equalizeWidths.waitFor()
   assert.ok(await equalizeWidths.isDisabled())
 
-  state.decks[0].columns = Array.from({ length: 20 }, () => ({ ...state.decks[0].columns[0], id: id() }))
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  const account = { id: id(), handle: 'test', name: 'Test', color: '#0066cc', badge: 'T' }
+  const longList = register(state, account)
+  longList.decks[0].columns = Array.from({ length: 20 }, () => makeWebTile(310))
+  assert.ok(await page.evaluate((s) => window.deck.seed(s), longList))
   await page.reload()
   await rows.last().waitFor()
-  const addTile = page.locator('.add-button')
   const footer = await addTile.boundingBox()
   const list = await rail.boundingBox()
   assert.ok(footer.y >= list.y + list.height)
+  const accountButton = await page.locator('.drawer-account').boundingBox()
+  const gap = accountButton.y - footer.y - footer.height
+  assert.ok(gap >= 0 && gap < 10)
   await rail.evaluate((el) => (el.scrollTop = el.scrollHeight))
   assert.ok(await rail.evaluate((el) => el.scrollTop > 0))
   assert.deepEqual(await addTile.boundingBox(), footer)
@@ -369,7 +379,6 @@ try {
   await addTile.click()
   await page.getByRole('navigation', { name: 'タイルを追加' }).waitFor()
 
-  const account = { id: id(), handle: 'test', name: 'Test', color: '#0066cc', badge: 'T' }
   const native = register(initialState(), account)
   native.prefs = { ...native.prefs, pinSidebar: false, pageZoom: 80 }
   native.decks[0].columns = [1, 2, 3].map((n) =>
