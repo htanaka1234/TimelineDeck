@@ -293,6 +293,19 @@ try {
   await page.keyboard.press('Tab')
   assert.ok(await closeTile.evaluate((el) => el === document.activeElement))
 
+  const rail = page.getByRole('navigation', { name: 'タイル', exact: true })
+  const home = rail.getByRole('button', { name: 'ホーム', exact: true })
+  const notifications = rail.getByRole('group', { name: '通知', exact: true })
+  await home.click()
+  assert.equal(await home.getAttribute('aria-current'), 'page')
+  await notifications.hover()
+  const closeFromRail = notifications.getByRole('button', { name: 'タイルを閉じる', exact: true })
+  assert.equal(await closeFromRail.isEnabled(), true)
+  await closeFromRail.click()
+  await notifications.waitFor({ state: 'detached' })
+  assert.deepEqual(await layout(), [['#写真部'], ['ホーム']])
+  assert.equal(await home.getAttribute('aria-current'), 'page')
+
   const account = { id: id(), handle: 'test', name: 'Test', color: '#0066cc', badge: 'T' }
   const native = register(initialState(), account)
   native.prefs = { ...native.prefs, pinSidebar: false, pageZoom: 80 }
@@ -490,7 +503,7 @@ async function testDeckTransfers() {
 
     const closing = await detach()
     await showTitleBar(closing.locator('.column'))
-    const close = closing.getByRole('button', { name: 'タイルを閉じる', exact: true })
+    const close = closing.locator('.column').getByRole('button', { name: 'タイルを閉じる', exact: true })
     await close.hover()
     await until(() => close.isEnabled(), 'Detached tile close button stayed disabled')
     await removeLastTile(closing, () => close.click())

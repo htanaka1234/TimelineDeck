@@ -2392,6 +2392,12 @@ function App({ boot }: { boot: Boot }) {
                             {back}
                             {autoStatus}
                             {buttons}
+                            <IconButton
+                              icon={X}
+                              size={16}
+                              label={t('タイルを閉じる', 'Close tile')}
+                              onClick={() => void change({ type: 'remove-column', id: c.id })}
+                            />
                           </>
                         )}
                         {progress}
