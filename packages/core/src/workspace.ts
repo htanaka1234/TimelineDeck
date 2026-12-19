@@ -71,6 +71,7 @@ export type Change =
   | { type: 'edit-column'; id: string; patch: Partial<Omit<Column, 'id' | 'linkPriority'>> }
   | { type: 'link-priority'; id: string; level: LinkPriority }
   | { type: 'place-tile'; id: string; drop: Drop }
+  | { type: 'reset-widths' }
   | { type: 'equalize'; lower?: string }
   | { type: 'resize-tiles'; sizes: { id: string; height: TileHeight }[] }
   | { type: 'move-column'; id: string; to: number }
@@ -310,6 +311,8 @@ export function applyChange(state: State, target: string, change: Change): State
       return setLinkPriority(state, target, change.id, change.level)
     case 'place-tile':
       return edit({ columns: placeTile(columns, change.id, change.drop) })
+    case 'reset-widths':
+      return edit({ columns: columns.map((column) => ({ ...column, width: 0 })) })
     case 'equalize':
       return edit({ columns: change.lower ? matchPair(columns, change.lower) : equalize(columns) })
     case 'resize-tiles': {

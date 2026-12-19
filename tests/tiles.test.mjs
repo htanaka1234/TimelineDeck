@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { initialState, validState, id, keyAction, register, makeColumn, defaults } from '@timelinedeck/core/model'
+import {
+  initialState,
+  validState,
+  id,
+  keyAction,
+  register,
+  makeColumn,
+  makeWebTile,
+  defaults,
+} from '@timelinedeck/core/model'
 import { applyChange } from '@timelinedeck/core/workspace'
 import { stacks, dragPair } from '@timelinedeck/core/tiles'
 
@@ -70,6 +79,32 @@ test('a late resize cannot undo a new height lock or target a reordered stack', 
   const reordered = structuredClone(tiles())
   resize()
   assert.deepEqual(tiles(), reordered)
+})
+
+test('resetting widths restores auto sizing for every tile in the active deck', () => {
+  let state = initialState()
+  const active = state.active
+  const first = state.decks[0].columns[0].id
+  const other = id()
+  const web = makeWebTile(340, 'https://example.org/')
+  state = applyChange(state, active, { type: 'add-column', column: web, below: first })
+  state = applyChange(state, active, { type: 'edit-column', id: first, patch: { width: 380 } })
+  state = applyChange(state, active, {
+    type: 'edit-column',
+    id: web.id,
+    patch: { height: { unit: 'px', value: 172 } },
+  })
+  state = applyChange(state, active, { type: 'add-column', column: makeWebTile(410) })
+  state = applyChange(state, active, { type: 'create-deck', id: other, title: 'Other' })
+  state = applyChange(state, other, { type: 'add-column', column: makeWebTile(490) })
+
+  const saved = structuredClone(state)
+  const reset = applyChange(state, active, { type: 'reset-widths' })
+  assert.ok(validState(reset))
+  assert.deepEqual(state, saved)
+  for (const column of saved.decks[0].columns) column.width = 0
+  assert.deepEqual(reset, saved)
+  assert.deepEqual(applyChange(reset, active, { type: 'reset-widths' }), reset)
 })
 
 test('height locks survive equalization, moving between stacks, and adjacent drags', () => {

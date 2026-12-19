@@ -8,6 +8,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   CloudOff,
+  Columns3,
   ExternalLink,
   Feather,
   Keyboard,
@@ -347,6 +348,7 @@ function App({ boot }: { boot: Boot }) {
         'move-column',
         'place-tile',
         'resize-tiles',
+        'reset-widths',
         'equalize',
         'primary',
         'default-profile',
@@ -2273,12 +2275,20 @@ function App({ boot }: { boot: Boot }) {
                     {!narrow && <span>{reloadTitle}</span>}
                   </button>
                   {!narrow && (
-                    <IconButton
-                      icon={Rows3}
-                      label={t('固定していないタイルの高さを均等にする', 'Equalize unlocked tile heights')}
-                      disabled={!groups.some((g) => g.filter((t) => !fixed(t)).length > 1)}
-                      onClick={() => change({ type: 'equalize' })}
-                    />
+                    <>
+                      <IconButton
+                        icon={Columns3}
+                        label={t('カラムの幅を揃える', 'Equalize column widths')}
+                        disabled={columns.every((column) => column.width === 0)}
+                        onClick={() => change({ type: 'reset-widths' })}
+                      />
+                      <IconButton
+                        icon={Rows3}
+                        label={t('固定していないタイルの高さを均等にする', 'Equalize unlocked tile heights')}
+                        disabled={!groups.some((g) => g.filter((t) => !fixed(t)).length > 1)}
+                        onClick={() => change({ type: 'equalize' })}
+                      />
+                    </>
                   )}
                 </div>
               )}

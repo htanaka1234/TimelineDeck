@@ -208,7 +208,8 @@ try {
   assert.equal((await heights())[1], 247)
   await showTitleBar(tiles.nth(1))
   await lock(1).click()
-  await page.locator('.tile-tools .icon').click()
+  const equalizeHeights = page.getByRole('button', { name: '固定していないタイルの高さを均等にする' })
+  await equalizeHeights.click()
   await until(async () => {
     const [a, b, c] = await heights()
     return a === pinned - 36 && closeTo(b, c)
@@ -305,6 +306,35 @@ try {
   await notifications.waitFor({ state: 'detached' })
   assert.deepEqual(await layout(), [['#写真部'], ['ホーム']])
   assert.equal(await home.getAttribute('aria-current'), 'page')
+
+  const equalizeWidths = page.getByRole('button', { name: 'カラムの幅を揃える' })
+  assert.ok(await equalizeWidths.isDisabled())
+  assert.ok(
+    await equalizeWidths.evaluate(
+      (button) =>
+        button.nextElementSibling?.getAttribute('aria-label') === '固定していないタイルの高さを均等にする',
+    ),
+  )
+  const widths = () => groups.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))
+  const column = await groups.first().getAttribute('data-first')
+  assert.ok(
+    await page.evaluate(
+      ({ deck, column }) => window.deck.change(deck, { type: 'edit-column', id: column, patch: { width: 355 } }),
+      { deck: state.active, column },
+    ),
+  )
+  await until(async () => {
+    const [a, b] = await widths()
+    return closeTo(a, 355) && !closeTo(a, b)
+  }, 'Custom column width did not render')
+  await equalizeWidths.click()
+  await until(async () => {
+    const [a, b] = await widths()
+    return closeTo(a, b) && (await equalizeWidths.isDisabled())
+  }, 'Width reset did not restore automatic sizing')
+  await page.reload()
+  await equalizeWidths.waitFor()
+  assert.ok(await equalizeWidths.isDisabled())
 
   const account = { id: id(), handle: 'test', name: 'Test', color: '#0066cc', badge: 'T' }
   const native = register(initialState(), account)

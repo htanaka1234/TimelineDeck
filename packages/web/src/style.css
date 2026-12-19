@@ -458,6 +458,13 @@ aside button:hover,
 }
 .tile-tools .reload-all {
   flex: 1;
+  padding-right: 0;
+}
+.tile-tools .icon {
+  width: 28px;
+}
+.tile-tools .reload-all span {
+  font-size: 12px;
 }
 .rail-column[data-group-start]:not(:first-child) {
   margin-top: 7px;

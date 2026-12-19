@@ -152,12 +152,14 @@ Each timeline occupies a tile. New tiles open in their own column on the right. 
 - **In the sidebar**, drag over the left half of an entry to see a vertical line along the left edge of the whole group. Drop there to insert at the top of the column. The right edge marks the bottom. A horizontal line between two entries in a group inserts the tile there. A horizontal line in the wider gap between groups creates a new column.
 - **Numbering** runs from top to bottom in each column, starting on the left. Hold **Ctrl** to highlight the selected tile’s outline and its sidebar row in bright blue. Matching numbers appear in the upper-right corner of each tile and in the sidebar while you hold the key. In the narrow sidebar, numbers temporarily replace the tile icons.
 
-### Adjust tile heights
+### Adjust column widths and tile heights
 
-Tiles in a column share its width. Under **Tile settings**, the default **%** unit divides the space left after locked heights and adjusts to the window. You can also drag the divider between two tiles.
+Tiles in a column share its width. In the sidebar, click **Equalize column widths** next to **Reload all tiles** to reset every tile in the current deck to automatic width.
+
+Under **Tile settings**, the default **%** unit divides the space left after locked heights and adjusts to the window. You can also drag the divider between two tiles.
 
 - Double-click a divider to give the two adjoining unlocked tiles equal heights.
-- The button to the right of **Reload all tiles** in the sidebar distributes space equally among unlocked tiles in each column of the deck.
+- Click **Equalize unlocked tile heights** to the right of **Equalize column widths** to distribute space equally among unlocked tiles in each column.
 - Choose **px** or click the pin in a tile’s title bar to lock its height. Only a direct divider drag or an explicit setting can change a locked height. Click the pin again to unlock it.
 - A single tile fills its column and hides the pin. Stacking tiles again restores the saved height setting.
 - Each tile needs at least 96 px. If a stack is taller than the window, use the scrollbar on its right edge or navigate by keyboard.
