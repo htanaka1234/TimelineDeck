@@ -172,10 +172,10 @@ try {
     })
   const applyButton = settings
     .getByRole('region', { name: 'スヌーズするトピックの既定値' })
-    .getByRole('button', { name: '全タイルに適用' })
+    .getByRole('button', { name: '全アカウントの既定値に適用' })
   const applyAll = async () => {
     await applyButton.click()
-    const confirmation = settings.getByRole('dialog', { name: '全タイルに適用しますか？' })
+    const confirmation = settings.getByRole('dialog', { name: '全アカウントの既定値に適用しますか？' })
     assert.match(await confirmation.innerText(), /全アカウント.*スヌーズ/)
     await confirmation.getByRole('button', { name: '上書きする' }).click()
   }

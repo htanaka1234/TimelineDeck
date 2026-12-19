@@ -732,47 +732,19 @@ function FilterChoices({
 export type SettingLevel = 'default' | 'account' | 'column'
 
 // Shows where an inherited value comes from and how to return to it.
-function InheritLine({ level, reset, apply }: { level: SettingLevel; reset?: () => void; apply?: () => void }) {
+function InheritLine({ level, reset }: { level: SettingLevel; reset?: () => void }) {
   const t = useText()
   return (
     <div className="line">
-      {level === 'default' ? (
-        <small>
-          {t(
-            '個別設定がないアカウントやタイルには変更がすぐに反映されます。全タイルに適用すると、この項目の個別設定を解除します。',
-            'Accounts and tiles without their own settings follow changes immediately. Applying to all clears account and tile overrides for this section.',
-          )}
-        </small>
-      ) : (
-        <button type="button" className="link" disabled={!reset} onClick={reset}>
-          {level === 'account'
-            ? reset
-              ? t('「タイルの既定値」に戻す', 'Use tile defaults')
-              : t('「タイルの既定値」を使用中', 'Using tile defaults')
-            : reset
-              ? t('アカウントの設定に戻す', 'Use account settings')
-              : t('アカウントの設定を使用中', 'Using account settings')}
-        </button>
-      )}
-      {apply && (
-        <button
-          type="button"
-          className="secondary"
-          title={
-            level === 'account'
-              ? t(
-                  'このアカウントのタイルの個別設定を解除し、この設定を使います。',
-                  'Clear tile settings for this account and use these settings.',
-                )
-              : undefined
-          }
-          onClick={apply}
-        >
-          {level === 'account'
-            ? t('このアカウントの全タイルに適用', 'Apply to all tiles for this account')
-            : t('全タイルに適用', 'Apply to all tiles')}
-        </button>
-      )}
+      <button type="button" className="link" disabled={!reset} onClick={reset}>
+        {level === 'account'
+          ? reset
+            ? t('「タイルの既定値」に戻す', 'Use tile defaults')
+            : t('「タイルの既定値」を使用中', 'Using tile defaults')
+          : reset
+            ? t('アカウントの設定に戻す', 'Use account settings')
+            : t('アカウントの設定を使用中', 'Using account settings')}
+      </button>
     </div>
   )
 }
@@ -781,13 +753,13 @@ export function ImageFields({
   value = originalImages,
   set,
   level,
-  apply,
+  children,
   reset,
 }: {
   value?: ImageOptions
   set: (options: ImageOptions) => void
   level: SettingLevel
-  apply?: (options: ImageOptions) => void
+  children?: React.ReactNode
   reset?: () => void
 }) {
   const t = useText()
@@ -811,7 +783,7 @@ export function ImageFields({
         checked={value.blur}
         change={(blur) => set({ ...value, blur })}
       />
-      <InheritLine level={level} reset={reset} apply={apply && (() => apply(value))} />
+      {children ?? <InheritLine level={level} reset={reset} />}
     </section>
   )
 }
@@ -820,13 +792,13 @@ export function FilterFields({
   value = allPosts,
   set,
   level,
-  apply,
+  children,
   reset,
 }: {
   value?: TimelineFilter
   set: (v: TimelineFilter) => void
   level: SettingLevel
-  apply?: (v: TimelineFilter) => void
+  children?: React.ReactNode
   reset?: () => void
 }) {
   const t = useText()
@@ -892,7 +864,7 @@ export function FilterFields({
           'Showing or filtering by region loads X’s About this account pages. Unavailable values count as Unknown.',
         )}
       </small>
-      <InheritLine level={level} reset={reset} apply={apply && (() => apply(value))} />
+      {children ?? <InheritLine level={level} reset={reset} />}
     </section>
   )
 }
@@ -996,17 +968,11 @@ export function BrowserSelect({
 export function ProfileFields({
   value: p,
   set,
-  defaults,
-  topics,
-  applyFilter,
-  applyImages,
+  setup,
 }: {
   value: Profile
   set: (v: Profile) => void
-  defaults: Display
-  topics: Topic[]
-  applyFilter?: (v: TimelineFilter) => void
-  applyImages?: (v: ImageOptions) => void
+  setup?: { defaults: Display; topics: Topic[] }
 }) {
   const t = useText()
   return (
@@ -1032,32 +998,37 @@ export function ProfileFields({
         </label>
       </div>
       <BrowserSelect inherit value={p.edge} change={(v) => set({ ...p, edge: v === 'inherit' ? undefined : v })} />
-      <h3>{t('スヌーズするトピック', 'Snoozed topics')}</h3>
-      <SnoozeTopics value={p.snoozedTopics ?? topics} set={(snoozedTopics) => set({ ...p, snoozedTopics })} />
-      <div className="line">
-        <button
-          type="button"
-          className="link"
-          disabled={!p.snoozedTopics}
-          onClick={() => set({ ...p, snoozedTopics: undefined })}
-        >
-          {p.snoozedTopics ? t('既定値に戻す', 'Use defaults') : t('既定値を使用中', 'Using defaults')}
-        </button>
-      </div>
-      <ImageFields
-        level="account"
-        value={p.images ?? defaults.images}
-        set={(images) => set({ ...p, images })}
-        reset={p.images ? () => set({ ...p, images: undefined }) : undefined}
-        apply={applyImages}
-      />
-      <FilterFields
-        level="account"
-        value={p.filter ?? defaults.filter}
-        set={(filter) => set({ ...p, filter })}
-        reset={p.filter ? () => set({ ...p, filter: undefined }) : undefined}
-        apply={applyFilter}
-      />
+      {setup && (
+        <>
+          <h3>{t('スヌーズするトピック', 'Snoozed topics')}</h3>
+          <SnoozeTopics
+            value={p.snoozedTopics ?? setup.topics}
+            set={(snoozedTopics) => set({ ...p, snoozedTopics })}
+          />
+          <div className="line">
+            <button
+              type="button"
+              className="link"
+              disabled={!p.snoozedTopics}
+              onClick={() => set({ ...p, snoozedTopics: undefined })}
+            >
+              {p.snoozedTopics ? t('既定値に戻す', 'Use defaults') : t('既定値を使用中', 'Using defaults')}
+            </button>
+          </div>
+          <ImageFields
+            level="account"
+            value={p.images ?? setup.defaults.images}
+            set={(images) => set({ ...p, images })}
+            reset={p.images ? () => set({ ...p, images: undefined }) : undefined}
+          />
+          <FilterFields
+            level="account"
+            value={p.filter ?? setup.defaults.filter}
+            set={(filter) => set({ ...p, filter })}
+            reset={p.filter ? () => set({ ...p, filter: undefined }) : undefined}
+          />
+        </>
+      )}
     </>
   )
 }

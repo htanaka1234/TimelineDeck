@@ -349,6 +349,7 @@ function App({ boot }: { boot: Boot }) {
     const immediate =
       [
         'preferences',
+        'profile',
         'window',
         'move-column',
         'place-tile',
@@ -1563,7 +1564,10 @@ function App({ boot }: { boot: Boot }) {
                 : away
                   ? 'away'
                   : reported
-    const enableSeconds = prefs.defaults.refreshSeconds || defaults.refreshSeconds
+    const enableSeconds =
+      (web
+        ? prefs.defaults.refreshSeconds
+        : (account(state, c.profile).refreshSeconds ?? prefs.defaults.refreshSeconds)) || defaults.refreshSeconds
     const interval = timer?.interval ?? base
     const timed = !web && !offline && !enlarged && interval > 0 && !p.error
     const remaining = timer?.remaining ?? interval

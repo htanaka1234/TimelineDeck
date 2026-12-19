@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsPage } from '@timelinedeck/core/panels'
 import { WordSettings } from './word-settings'
-import { deckOptions, type Change } from '@timelinedeck/core/workspace'
+import { allPosts } from '@timelinedeck/core/filters'
+import { deckOptions, type Change, type DefaultSection } from '@timelinedeck/core/workspace'
 import {
   UserRound,
   Globe,
@@ -40,6 +41,8 @@ import {
 } from './controls'
 import {
   siteFonts,
+  originalImages,
+  tileDefaults,
   validDisplay,
   searchesFor,
   queryUrl,
@@ -530,24 +533,136 @@ function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' |
   )
 }
 
-function TileDefaults({ state, change, notify }: Pick<SettingsProps, 'state' | 'change' | 'notify'>) {
+function TileDefaults({
+  state,
+  change,
+  notify,
+  profile,
+}: Pick<SettingsProps, 'state' | 'change' | 'notify'> & { profile?: Profile }) {
   const t = useText()
-  const { defaults, defaultSnoozedTopics } = state.prefs
+  const defaults = tileDefaults(state.prefs.defaults, profile)
   const [width, setWidth] = useState<number>()
   const [interval, setIntervalSeconds] = useState<number>()
   const display = { ...defaults, width: width ?? defaults.width }
-  const displayTitle = t('表示', 'Display')
-  const refreshTitle = t('自動更新', 'Auto refresh')
-  const topicsTitle = t('スヌーズするトピックの既定値', 'Default snoozed topics')
-  const applyAll = t('全タイルに適用', 'Apply to all tiles')
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [pending, setPending] = useState<{ action: Change; warning: string; message: string }>()
-  function confirmApply(action: Change, warning: string, message: string) {
-    setPending({ action, warning, message })
+  const level = profile ? 'account' : 'default'
+  const applyLabel = profile
+    ? t('このアカウントの全タイルに適用', 'Apply to all tiles for this account')
+    : t('全タイルに適用', 'Apply to all tiles')
+  const titles = {
+    display: t('表示', 'Display'),
+    refreshSeconds: t('自動更新', 'Auto refresh'),
+    images: t('添付画像', 'Attached images'),
+    filter: t('国・地域と言語', 'Regions and languages'),
+    snoozedTopics: t('スヌーズするトピックの既定値', 'Default snoozed topics'),
   }
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [pending, setPending] = useState<{ action: Change; title: string; warning: string }>()
   useLayoutEffect(() => {
     if (pending) dialog.current?.showModal()
   }, [pending])
+
+  function save(patch: Pick<Profile, DefaultSection>) {
+    if (profile) return change({ type: 'profile', id: profile.id, patch })
+    const { display, snoozedTopics, ...rest } = patch
+    return change({
+      type: 'preferences',
+      patch: snoozedTopics
+        ? { defaultSnoozedTopics: snoozedTopics }
+        : { defaults: { ...defaults, ...display, ...rest } },
+    })
+  }
+
+  function actions(section: DefaultSection, action?: Change, disabled = false) {
+    const label = titles[section]
+    const topics = section === 'snoozedTopics'
+    const custom = profile?.[section] !== undefined
+    const accountTitle = t('全アカウントの既定値に適用しますか？', 'Apply to all account defaults?')
+    const target = profile && (profile.handle ? '@' + profile.handle : profile.name)
+    const title = target
+      ? t(target + ' の全タイルに適用しますか？', 'Apply to all tiles for ' + target + '?')
+      : t('全タイルに適用しますか？', 'Apply to all tiles?')
+    let warning = profile
+      ? t(
+          'このアカウントの全タイルで「' + label + '」の個別設定を上書きします。',
+          'This will overwrite individual settings for “' + label + '” on this account’s tiles in every deck.',
+        )
+      : t(
+          '「' + label + '」の既定値を全アカウントに適用し、全デッキのタイルの個別設定も上書きします。',
+          'This will replace all account defaults and tile overrides for “' + label + '” in every deck.',
+        )
+    if (section === 'display')
+      warning += profile
+        ? t(
+            '他のアカウントや Web タイルと共有する列の幅は変わりません。',
+            ' Columns shared with other accounts or web tiles keep their width.',
+          )
+        : t('Web タイルは幅だけが変わります。', ' Only the width changes for web tiles.')
+    if (section === 'refreshSeconds')
+      warning += profile
+        ? t('通知タイルは対象外です。', ' Notification tiles are excluded.')
+        : t(
+            '通知タイルは対象外です。Web タイルの自動更新間隔も変わります。',
+            ' Notification tiles are excluded. Web tiles will also use this interval.',
+          )
+    return (
+      <div className="line default-actions">
+        {profile ? (
+          <button
+            type="button"
+            className="link"
+            disabled={!custom && !disabled}
+            onClick={() => {
+              if (section === 'display') setWidth(undefined)
+              if (section === 'refreshSeconds') setIntervalSeconds(undefined)
+              void save({ [section]: undefined })
+            }}
+          >
+            {custom || disabled
+              ? t('「タイルの既定値」に戻す', 'Use tile defaults')
+              : t('「タイルの既定値」を使用中', 'Using tile defaults')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="secondary"
+            disabled={disabled || !state.profiles.length}
+            onClick={() =>
+              setPending({
+                action: { type: 'apply-account-defaults', section },
+                title: accountTitle,
+                warning: topics
+                  ? t(
+                      '全アカウントで、スヌーズするトピックの個別設定を上書きします。以後はグローバルの既定値に従います。',
+                      'All accounts will use the global snoozed topics instead of their individual selections.',
+                    )
+                  : t(
+                      '全アカウントの「' +
+                        label +
+                        '」の既定値を上書きします。個別設定のあるタイルはそのままです。既定値に従うタイルには変更が反映されます。',
+                      'All accounts will follow the global defaults for “' +
+                        label +
+                        '”. Tiles that inherit these settings will update. Individual tile overrides will be kept.',
+                    ),
+              })
+            }
+          >
+            {t('全アカウントの既定値に適用', 'Apply to all account defaults')}
+          </button>
+        )}
+        {action && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={disabled}
+            onClick={() => setPending({ action, title, warning })}
+          >
+            {applyLabel}
+          </button>
+        )}
+      </div>
+    )
+  }
+
   return (
     <>
       <dialog
@@ -560,7 +675,7 @@ function TileDefaults({ state, change, notify }: Pick<SettingsProps, 'state' | '
         }}
         onClose={() => setPending(undefined)}
       >
-        <h3 id="overwrite-title">{t('全タイルに適用しますか？', 'Apply to all tiles?')}</h3>
+        <h3 id="overwrite-title">{pending?.title}</h3>
         <p id="overwrite-warning">{pending?.warning}</p>
         <footer>
           <button type="button" className="secondary" onClick={() => dialog.current?.close()}>
@@ -571,15 +686,27 @@ function TileDefaults({ state, change, notify }: Pick<SettingsProps, 'state' | '
             className="danger"
             onClick={async () => {
               dialog.current?.close()
-              if (pending && (await change(pending.action))) notify(pending.message)
+              if (pending && (await change(pending.action))) notify(t('既定値を適用しました', 'Defaults applied'))
             }}
           >
             {t('上書きする', 'Overwrite')}
           </button>
         </footer>
       </dialog>
-      <section aria-label={displayTitle}>
-        <h3>{displayTitle}</h3>
+
+      <p className="hint">
+        {profile
+          ? t(
+              'このアカウントのタイルの既定値は、変更するとすぐに保存されます。',
+              'Changes to this account’s tile defaults are saved immediately.',
+            )
+          : t(
+              '既定値は変更するとすぐに保存されます。全タイルに適用すると、全アカウントの既定値も上書きします。',
+              'Changes are saved immediately. Applying to all tiles also replaces all account defaults.',
+            )}
+      </p>
+      <section aria-label={titles.display}>
+        <h3>{titles.display}</h3>
         <DisplayFields
           defaults
           value={display}
@@ -589,10 +716,8 @@ function TileDefaults({ state, change, notify }: Pick<SettingsProps, 'state' | '
               setWidth(valid ? undefined : next.width)
               if (!valid) return
             }
-            void change({
-              type: 'preferences',
-              patch: { defaults: valid ? next : { ...next, width: defaults.width } },
-            })
+            const { sidebar, composer, header } = next
+            void save({ display: { width: valid ? next.width : defaults.width, sidebar, composer, header } })
           }}
         />
         {width !== undefined && (
@@ -600,42 +725,23 @@ function TileDefaults({ state, change, notify }: Pick<SettingsProps, 'state' | '
             {t('幅は自動または 300〜1600 px で指定してください。', 'Use auto or 300–1600 px for width.')}
           </small>
         )}
-        <div className="line">
-          <small>
-            {t(
-              '新しいタイルの表示に使います。全タイルに適用すると、既存のタイルの表示設定も上書きします。Web タイルには幅だけを適用します。',
-              'New tiles start with these settings. Applying to all overwrites display settings on existing tiles. Only width applies to web tiles.',
-            )}
-          </small>
-          <button
-            type="button"
-            className="secondary"
-            disabled={width !== undefined}
-            onClick={() =>
-              confirmApply(
-                { type: 'apply-display' },
-                t(
-                  '全デッキでタイルごとの表示設定を上書きします。Web タイルは幅だけが変わります。',
-                  'This will overwrite individual display settings in all decks. Only the width will change for web tiles.',
-                ),
-                t('全タイルに表示設定を適用しました', 'Applied display settings to all tiles'),
-              )
-            }
-          >
-            {applyAll}
-          </button>
-        </div>
+        <small className="hint">
+          {t(
+            '新しいタイルに適用します。既存のタイルの表示を変更するには「' + applyLabel + '」を押します。',
+            'Used for new tiles. Choose “' + applyLabel + '” to update existing ones.',
+          )}
+        </small>
+        {actions('display', { type: 'apply-display', profile: profile?.id }, width !== undefined)}
       </section>
-      <section aria-label={refreshTitle}>
-        <h3>{refreshTitle}</h3>
+      <section aria-label={titles.refreshSeconds}>
+        <h3>{titles.refreshSeconds}</h3>
         <RefreshInterval
           defaults
           value={interval ?? defaults.refreshSeconds}
           change={(refreshSeconds) => {
-            const next = { ...defaults, refreshSeconds }
-            if (validDisplay(next)) {
+            if (validDisplay({ ...defaults, refreshSeconds })) {
               setIntervalSeconds(undefined)
-              void change({ type: 'preferences', patch: { defaults: next } })
+              void save({ refreshSeconds })
             } else setIntervalSeconds(refreshSeconds)
           }}
         />
@@ -644,93 +750,31 @@ function TileDefaults({ state, change, notify }: Pick<SettingsProps, 'state' | '
             {t('間隔は 0 または 5〜86400 秒で指定してください。', 'Use 0 or 5–86400 seconds for the interval.')}
           </small>
         )}
-        <div className="line">
-          <small>
-            {t(
-              '全タイルに適用すると、既存の Web タイルもこの間隔でページを再読み込みします。通知タイルは未読数が増えたときに更新します。',
-              'Applying to all also makes existing web tiles reload their pages at this interval. Notification tiles refresh when their unread count increases.',
-            )}
-          </small>
-          <button
-            type="button"
-            className="secondary"
-            disabled={interval !== undefined}
-            onClick={() =>
-              confirmApply(
-                { type: 'apply-refresh' },
-                t(
-                  '通知を除く全タイルの自動更新間隔を上書きします。Web タイルの個別設定も対象です。',
-                  'This will overwrite individual refresh intervals in all decks, including web tiles. Notification tiles are excluded.',
-                ),
-                t('自動更新間隔を適用しました', 'Applied the auto refresh interval'),
-              )
-            }
-          >
-            {applyAll}
-          </button>
-        </div>
+        {actions('refreshSeconds', { type: 'apply-refresh', profile: profile?.id }, interval !== undefined)}
       </section>
-      <ImageFields
-        level="default"
-        value={defaults.images}
-        set={(images) => change({ type: 'preferences', patch: { defaults: { ...defaults, images } } })}
-        apply={(images) =>
-          confirmApply(
-            { type: 'apply-images', images },
-            t(
-              '全アカウントと全タイルの添付画像の個別設定を上書きします。以後は既定値に従います。',
-              'This will overwrite attached image settings for all accounts and tiles. They will follow the defaults.',
-            ),
-            t('全タイルに画像設定を適用しました', 'Applied image settings to all tiles'),
-          )
-        }
-      />
-      <FilterFields
-        level="default"
-        value={defaults.filter}
-        set={(filter) => change({ type: 'preferences', patch: { defaults: { ...defaults, filter } } })}
-        apply={(filter) =>
-          confirmApply(
-            { type: 'apply-filters', filter },
-            t(
-              '全アカウントと全タイルの国・地域と言語の個別設定を上書きします。以後は既定値に従います。',
-              'This will overwrite region and language settings for all accounts and tiles. They will follow the defaults.',
-            ),
-            t('全タイルに国・地域と言語の設定を適用しました', 'Updated regions and languages in all tiles'),
-          )
-        }
-      />
-      <section aria-label={topicsTitle}>
-        <h3>{topicsTitle}</h3>
+      <ImageFields level={level} value={defaults.images} set={(images) => save({ images })}>
+        {actions('images', {
+          type: 'apply-images',
+          images: defaults.images ?? originalImages,
+          profile: profile?.id,
+          inherit: !profile?.images,
+        })}
+      </ImageFields>
+      <FilterFields level={level} value={defaults.filter} set={(filter) => save({ filter })}>
+        {actions('filter', {
+          type: 'apply-filters',
+          filter: defaults.filter ?? allPosts,
+          profile: profile?.id,
+          inherit: !profile?.filter,
+        })}
+      </FilterFields>
+      <section aria-label={titles.snoozedTopics}>
+        <h3>{titles.snoozedTopics}</h3>
         <SnoozeTopics
-          value={defaultSnoozedTopics}
-          set={(defaultSnoozedTopics) => change({ type: 'preferences', patch: { defaultSnoozedTopics } })}
+          value={profile?.snoozedTopics ?? state.prefs.defaultSnoozedTopics}
+          set={(snoozedTopics) => save({ snoozedTopics })}
         />
-        <div className="line">
-          <small>
-            {t(
-              '個別に設定していないアカウントには変更がすぐに反映されます。全タイルに適用すると、すべてのアカウントのトピックの個別設定を解除します。',
-              'Accounts without their own selection follow changes immediately. Applying to all clears each account’s topic selection so its Home tiles use these defaults.',
-            )}
-          </small>
-          <button
-            type="button"
-            className="secondary"
-            disabled={!state.profiles.length}
-            onClick={() =>
-              confirmApply(
-                { type: 'apply-topics' },
-                t(
-                  '全アカウントでスヌーズするトピックの個別設定を上書きします。以後は既定値に従います。',
-                  'This will overwrite individual snoozed topic selections for all accounts. They will follow the defaults.',
-                ),
-                t('全アカウントにスヌーズ設定を適用しました', 'Applied snooze settings to all accounts'),
-              )
-            }
-          >
-            {applyAll}
-          </button>
-        </div>
+        {actions('snoozedTopics')}
       </section>
     </>
   )
@@ -1141,26 +1185,13 @@ export function Settings({
                 </>
               ) : (
                 <>
-                  <ProfileFields
-                    value={edit}
-                    set={setEdit}
-                    defaults={p.defaults}
-                    topics={p.defaultSnoozedTopics}
-                    applyImages={async (images) => {
-                      if (await change({ type: 'apply-images', profile: edit.id, images, inherit: !edit.images }))
-                        notify(
-                          t(
-                            'このアカウントの全タイルに画像設定を適用しました',
-                            'Applied image settings to this account’s tiles',
-                          ),
-                        )
-                    }}
-                    applyFilter={async (filter) => {
-                      if (await change({ type: 'apply-filters', profile: edit.id, filter, inherit: !edit.filter }))
-                        notify(
-                          t('このアカウントの全タイルに適用しました', 'Applied to all tiles for this account'),
-                        )
-                    }}
+                  <ProfileFields value={edit} set={setEdit} />
+                  <h2>{t('タイルの既定値', 'Tile defaults')}</h2>
+                  <TileDefaults
+                    state={state}
+                    change={change}
+                    notify={notify}
+                    profile={state.profiles.find((p) => p.id === edit.id) ?? edit}
                   />
                   <SavedSearches key={edit.id} state={state} profile={edit.id} change={change} />
                   <button className="link danger-text remove-account" onClick={() => setDeleting(true)}>
@@ -1330,12 +1361,12 @@ export function Settings({
             className="primary"
             disabled={!edit.name.trim()}
             onClick={async () => {
-              const { name, badge, color, edge, snoozedTopics, filter, images } = edit
+              const { name, badge, color, edge } = edit
               if (
                 await change({
                   type: 'profile',
                   id: edit.id,
-                  patch: { name, badge, color, edge, snoozedTopics, filter, images },
+                  patch: { name, badge, color, edge },
                 })
               )
                 setEdit(undefined)

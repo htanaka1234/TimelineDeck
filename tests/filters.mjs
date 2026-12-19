@@ -25,6 +25,7 @@ try {
   const [deck] = state.decks
   const col = (kind) => makeColumn(account, kind, { ...defaults, refreshSeconds: 0 })
   deck.columns = [col('home'), col('bookmarks')]
+  deck.columns[0].images = { shrink: false, blur: false }
   state.decks.push({ ...deck, id: id(), columns: [col('likes'), makeColumn(other, 'home', defaults)] })
   await app.evaluate(({ session }, profile) => {
     globalThis.testDeck.setContentSize(1100, 700)
@@ -222,7 +223,7 @@ try {
   await confirmation.waitFor({ state: 'hidden' })
   assert.deepEqual(await tiles(), original)
   await apply('表示').click()
-  await overwrite('表示設定')
+  await overwrite('表示')
   await until(async () => (await tiles()).every((c) => c.width === 401), 'Display defaults missed a deck')
   assert.deepEqual(
     await tiles(),
@@ -244,9 +245,37 @@ try {
   assert.equal((await saved()).decks[0].columns[0].filter, undefined)
   await button(settings, 'アカウント').click()
   await button(settings, '編集').first().click()
+  const accountDialog = settings.getByRole('dialog', { name: '@fixture の全タイルに適用しますか？', exact: true })
+  const applyAccount = async (section, label) => {
+    await button(section, 'このアカウントの全タイルに適用').click()
+    assert.ok((await accountDialog.innerText()).includes(label))
+    await button(accountDialog, '上書きする').click()
+  }
+  const displaySection = settings.getByRole('region', { name: '表示', exact: true })
+  const refreshSection = settings.getByRole('region', { name: '自動更新', exact: true })
+  await width.fill('416')
+  await interval.fill('95')
+  await until(async () => (await saved()).profiles[0].refreshSeconds === 95, 'Account defaults not saved')
+  assert.ok((await tiles()).every((tile) => tile.width === 401 && tile.refreshSeconds === 90))
+  await applyAccount(displaySection, '表示')
+  await applyAccount(refreshSection, '自動更新')
+  await until(async () => (await tiles())[0].refreshSeconds === 95, 'Account refresh not applied')
+  assert.deepEqual(
+    (await tiles()).map((c) => [c.width, c.refreshSeconds]),
+    [
+      [416, 95],
+      [416, 95],
+      [416, 95],
+      [401, 90],
+    ],
+  )
   const language = await choices(settings, 1)
   await check(language, '英語')
   await button(filterBox, 'このアカウントの全タイルに適用').click()
+  await button(accountDialog, 'キャンセル').click()
+  assert.deepEqual((await saved()).profiles[0].filter.languages, ['en'])
+  assert.ok(await language.getByRole('checkbox', { name: '英語', exact: true }).isChecked())
+  await applyAccount(filterBox, '国・地域と言語')
   await expectPosts(left, 'p3:')
   await expectPosts(right, 'p3:')
   const after = await saved()
@@ -258,7 +287,7 @@ try {
   )
   assert.equal(makeColumn(after.profiles[0], 'home', after.prefs.defaults).filter, undefined)
   await button(filterBox, '「タイルの既定値」に戻す').click()
-  await button(filterBox, 'このアカウントの全タイルに適用').click()
+  await applyAccount(filterBox, '国・地域と言語')
   await expectPosts(left, all)
   assert.equal((await saved()).profiles[0].filter, undefined)
   const images = settings.locator('.image-settings')
@@ -267,7 +296,14 @@ try {
   assert.ok(!(await blur.isChecked()) && !(await shrink.isChecked()))
   await blur.check()
   await button(images, 'このアカウントの全タイルに適用').click()
-  await until(async () => (await saved()).profiles[0].images?.blur, 'Image preference not saved')
+  await accountDialog.waitFor()
+  await settings.keyboard.press('Escape')
+  await accountDialog.waitFor({ state: 'hidden' })
+  assert.ok((await saved()).profiles[0].images.blur)
+  assert.ok(await blur.isChecked())
+  assert.equal((await tiles())[0].images.blur, false)
+  await applyAccount(images, '添付画像')
+  await until(async () => !(await tiles())[0].images, 'Account image settings did not replace tile override')
   const scoped = await saved()
   assert.deepEqual(
     scoped.decks[1].columns.map((c) => columnDisplay(scoped, c).images?.blur),
@@ -275,6 +311,19 @@ try {
   )
   await button(settings, '保存').click()
   await button(settings, 'タイルの既定値').click()
+  const resetAccounts = button(displaySection, '全アカウントの既定値に適用')
+  const accountDefaults = settings.getByRole('dialog', { name: '全アカウントの既定値に適用しますか？' })
+  await resetAccounts.click()
+  await button(accountDefaults, 'キャンセル').click()
+  assert.equal((await saved()).profiles[0].display.width, 416)
+  await resetAccounts.click()
+  await button(accountDefaults, '上書きする').click()
+  await until(async () => !(await saved()).profiles[0].display, 'Account display override not cleared')
+  assert.equal((await saved()).profiles[0].refreshSeconds, 95)
+  assert.deepEqual(
+    await tiles(),
+    scoped.decks.flatMap((d) => d.columns),
+  )
   await shrink.check()
   await until(async () => (await saved()).prefs.defaults.images?.shrink, 'Missing image default')
   const before = await saved()

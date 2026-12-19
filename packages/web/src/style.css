@@ -1968,6 +1968,13 @@ footer .profile-trigger[aria-expanded='true'] .lucide-chevron-down {
   border: none;
   overflow: hidden;
 }
+.settings .default-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.default-actions .link {
+  margin-right: auto;
+}
 .settings .confirm-defaults[open] {
   position: fixed;
   margin: auto;

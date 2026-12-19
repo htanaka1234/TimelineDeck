@@ -427,6 +427,61 @@ test('display and interval apply separately to web, home and notification tiles'
   assert.ok(validState(refreshed))
 })
 
+test('account display and refresh defaults apply on creation and respect mixed stacks', () => {
+  const display = { width: 420, sidebar: true, composer: true, header: false }
+  const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc', display, refreshSeconds: 0 }
+  const b = { ...a, id: id(), handle: 'two', display: undefined, refreshSeconds: 75 }
+  const state = register(register(initialState(), a), b)
+  const home = makeColumn(a, 'home', defaults)
+  const other = makeColumn(b, 'home', defaults)
+  assert.equal(home.width, 420)
+  assert.equal(home.refreshSeconds, 0)
+  assert.equal(other.width, defaults.width)
+  const shared = { ...home, ...defaults, stack: home.id }
+  const neighbour = { ...other, stack: home.id }
+  const single = { ...home, ...defaults, id: id() }
+  state.decks[0].columns = [shared, neighbour, single]
+  const shown = applyChange(state, state.active, { type: 'apply-display', profile: a.id })
+  const updated = applyChange(shown, state.active, { type: 'apply-refresh', profile: a.id })
+  assert.deepEqual(updated.decks[0].columns, [
+    { ...shared, ...display, width: neighbour.width, refreshSeconds: 0 },
+    neighbour,
+    { ...single, ...display, refreshSeconds: 0 },
+  ])
+  assert.ok(validState(updated))
+  const reset = applyChange(updated, state.active, { type: 'apply-refresh' })
+  assert.ok(reset.profiles.every((p) => p.refreshSeconds === undefined))
+  assert.deepEqual(reset.profiles[0].display, display)
+  const all = applyChange(reset, state.active, { type: 'apply-display' })
+  assert.ok(all.profiles.every((p) => p.display === undefined))
+  assert.ok(
+    all.decks[0].columns.every((c) => c.width === defaults.width && c.refreshSeconds === defaults.refreshSeconds),
+  )
+})
+
+test('applying global account defaults preserves tile overrides and unrelated account settings', () => {
+  const a = {
+    id: id(),
+    name: 'A',
+    handle: 'one',
+    badge: 'A',
+    color: '#3388cc',
+    images: { shrink: true, blur: false },
+    refreshSeconds: 35,
+  }
+  const b = { ...a, id: id(), handle: 'two' }
+  const state = register(register(initialState(), a), b)
+  const own = { ...makeColumn(a, 'home', defaults), images: { shrink: false, blur: true } }
+  const inherited = makeColumn(b, 'home', defaults)
+  state.decks[0].columns = [own, inherited]
+  const next = applyChange(state, state.active, { type: 'apply-account-defaults', section: 'images' })
+  assert.deepEqual(next.decks, state.decks)
+  assert.ok(next.profiles.every((p) => p.images === undefined && p.refreshSeconds === 35))
+  assert.deepEqual(columnDisplay(next, own).images, own.images)
+  assert.deepEqual(columnDisplay(next, inherited).images, state.prefs.defaults.images)
+  assert.ok(validState(next))
+})
+
 test('applying images or filters stores the value at its level and clears every override below it', () => {
   const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
   const b = { ...a, id: id(), handle: 'two' }
@@ -458,7 +513,7 @@ test('applying images or filters stores the value at its level and clears every 
   assert.deepEqual(columnDisplay(all, all.decks[0].columns[1]).filter, jp)
   assert.ok(validState(all))
   state.profiles[0].snoozedTopics = ['ai']
-  const topics = applyChange(state, state.active, { type: 'apply-topics' })
+  const topics = applyChange(state, state.active, { type: 'apply-account-defaults', section: 'snoozedTopics' })
   assert.ok(topics.profiles.every((p) => !('snoozedTopics' in p)))
 })
 

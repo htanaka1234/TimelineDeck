@@ -626,7 +626,7 @@ export function Setup({
           />
         </label>
       )}
-      <ProfileFields value={p} set={setP} defaults={defaults} topics={topics} />
+      <ProfileFields value={p} set={setP} setup={{ defaults, topics }} />
     </Modal>
   )
 }

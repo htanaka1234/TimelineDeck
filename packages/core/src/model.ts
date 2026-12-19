@@ -33,6 +33,8 @@ export interface Profile {
   snoozedTopics?: Topic[]
   // Missing inherits General, an empty string explicitly selects the OS default.
   edge?: string
+  display?: Pick<Display, 'width' | 'sidebar' | 'composer' | 'header'>
+  refreshSeconds?: number
   images?: ImageOptions
   searches?: string[]
   filter?: TimelineFilter
@@ -267,12 +269,26 @@ export function incrementalTimeline(url: string) {
 export function followsTimeline(url: string, refreshSeconds: number) {
   return refreshSeconds > 0 && incrementalTimeline(url)
 }
-// New columns inherit images and filters from their account until edited.
+export function tileDefaults(base: Display, profile?: Profile): Display {
+  if (!profile) return base
+  const { width, sidebar, composer, header } = profile.display ?? base
+  return {
+    ...base,
+    width,
+    sidebar,
+    composer,
+    header,
+    refreshSeconds: profile.refreshSeconds ?? base.refreshSeconds,
+    images: profile.images ?? base.images,
+    filter: profile.filter ?? base.filter,
+  }
+}
+
 export function makeColumn(profile: Profile, kind: Exclude<Kind, 'web'>, display: Display, value = ''): Column {
   const self = !value && personal.includes(kind)
   const url = value || x + (self ? '/' + profile.handle : '') + destinations[kind]
   if (!xUrl(url)) throw new Error('X URL')
-  const { images, filter, ...initial } = display
+  const { images, filter, ...initial } = tileDefaults(display, profile)
   return {
     ...initial,
     id: id(),
@@ -347,6 +363,16 @@ export function register(state: State, p: Profile): State {
     primary: state.primary || p.id,
   }
 }
+function validRefreshSeconds(seconds: number) {
+  return Number.isInteger(seconds) && (seconds === 0 || (seconds >= 5 && seconds <= 86400))
+}
+function validLayout(d: NonNullable<Profile['display']>) {
+  return (
+    Number.isInteger(d.width) &&
+    (d.width === 0 || (d.width >= 300 && d.width <= 1600)) &&
+    [d.header, d.sidebar, d.composer].every((v) => typeof v === 'boolean')
+  )
+}
 export function validDisplay(d: Display) {
   return (
     d &&
@@ -356,11 +382,8 @@ export function validDisplay(d: Display) {
     (d.wordIds === undefined ||
       (Array.isArray(d.wordIds) && d.wordIds.every(validId) && new Set(d.wordIds).size === d.wordIds.length)) &&
     (d.filter === undefined || validFilter(d.filter)) &&
-    Number.isInteger(d.width) &&
-    (d.width === 0 || (d.width >= 300 && d.width <= 1600)) &&
-    Number.isInteger(d.refreshSeconds) &&
-    (d.refreshSeconds === 0 || (d.refreshSeconds >= 5 && d.refreshSeconds <= 86400)) &&
-    [d.header, d.sidebar, d.composer].every((v) => typeof v === 'boolean')
+    validLayout(d) &&
+    validRefreshSeconds(d.refreshSeconds)
   )
 }
 function validTopics(topics: Topic[]) {
@@ -393,6 +416,8 @@ export function validState(s: State) {
           typeof p.handle === 'string' &&
           (!p.handle || isHandle(p.handle)) &&
           (p.edge === undefined || typeof p.edge === 'string') &&
+          (p.display === undefined || validLayout(p.display)) &&
+          (p.refreshSeconds === undefined || validRefreshSeconds(p.refreshSeconds)) &&
           validImages(p.images) &&
           (p.filter === undefined || validFilter(p.filter)) &&
           (p.searches === undefined || (Array.isArray(p.searches) && p.searches.every((url) => !!xUrl(url)))) &&

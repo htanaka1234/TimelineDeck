@@ -14,6 +14,7 @@ import type { WordList, WordRule } from './words.ts'
 import {
   demo,
   makeWebTile,
+  tileDefaults,
   move,
   register,
   removeProfile,
@@ -47,15 +48,16 @@ export function minimumWidth(deck: Pick<Deck, 'columns'>, prefs: Preferences) {
   return Math.max(column + 204, Math.min(column + 240, Math.ceil((column * 100) / 83)))
 }
 
+export type DefaultSection = 'display' | 'refreshSeconds' | 'images' | 'filter' | 'snoozedTopics'
+
 export type Change =
   | { type: 'preferences'; patch: Omit<Partial<Preferences>, keyof DeckOptions> }
   | { type: 'window'; patch: DeckOptions }
   | { type: 'register'; profile: Profile }
   | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
   | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id' | 'searches'>> }
-  | { type: 'apply-topics' }
-  | { type: 'apply-display' }
-  | { type: 'apply-refresh' }
+  | { type: 'apply-account-defaults'; section: DefaultSection }
+  | { type: 'apply-display' | 'apply-refresh'; profile?: string }
   | { type: 'save-word'; word: WordRule; list: WordList }
   | { type: 'remove-word'; id: string }
   | { type: 'apply-word'; id: string; enabled: boolean }
@@ -174,25 +176,32 @@ export function applyChange(state: State, target: string, change: Change): State
         ...state,
         profiles: state.profiles.map((p) => (p.id === change.id ? { ...p, ...change.patch } : p)),
       }
-    case 'apply-display': {
-      const { width, sidebar, composer, header } = state.prefs.defaults
-      return {
-        ...state,
-        decks: state.decks.map((d) => ({
-          ...d,
-          columns: d.columns.map((c) =>
-            c.kind === 'web' ? { ...c, width } : { ...c, width, sidebar, composer, header },
-          ),
-        })),
-      }
-    }
+    case 'apply-display':
     case 'apply-refresh': {
-      const { refreshSeconds } = state.prefs.defaults
+      const profile = state.profiles.find((p) => p.id === change.profile)
+      if (change.profile !== undefined && !profile) return state
+      const { width, sidebar, composer, header, refreshSeconds } = tileDefaults(state.prefs.defaults, profile)
+      const display = change.type === 'apply-display'
+      const matches = (tile: Column) => !profile || tile.profile === profile.id
       return {
         ...state,
+        profiles: profile
+          ? state.profiles
+          : state.profiles.map((p) => {
+              const { [display ? 'display' : 'refreshSeconds']: _, ...rest } = p
+              return rest
+            }),
         decks: state.decks.map((d) => ({
           ...d,
-          columns: d.columns.map((c) => (c.kind === 'notifications' ? c : { ...c, refreshSeconds })),
+          columns: stacks(d.columns).flatMap((group) => {
+            const resize = group.every(matches)
+            return group.map((c) => {
+              if (!matches(c)) return c
+              if (!display) return c.kind === 'notifications' ? c : { ...c, refreshSeconds }
+              if (c.kind === 'web') return { ...c, width }
+              return { ...c, width: resize ? width : c.width, sidebar, composer, header }
+            })
+          }),
         })),
       }
     }
@@ -258,8 +267,8 @@ export function applyChange(state: State, target: string, change: Change): State
         })),
       }
     }
-    case 'apply-topics':
-      return { ...state, profiles: state.profiles.map(({ snoozedTopics, ...p }) => p) }
+    case 'apply-account-defaults':
+      return { ...state, profiles: state.profiles.map(({ [change.section]: _, ...p }) => p) }
     case 'saved-search':
       return editSearch(state, change.profile, change.url, change.previous)
     case 'create-deck':

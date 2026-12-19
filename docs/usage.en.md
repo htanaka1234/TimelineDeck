@@ -109,12 +109,12 @@ Use the double arrow at the top to switch between wide and icon-only modes. Widt
 Select the account name or picture at the bottom of the sidebar.
 
 - Select an account to make it the primary account for this deck. It applies to the next new post, title bar search and tile. Existing tiles and drafts keep their accounts.
-- Use the gear beside an account to edit its name, badge, color, browser, snoozed topics, image and region/language defaults, and saved searches without changing the primary account. You can also remove the account here. Changes apply wherever this account is used.
+- Use the gear beside an account to edit its name, badge, color, browser, tile defaults, and saved searches without changing the primary account. You can also remove the account here. Changes apply wherever this account is used.
 - **Manage accounts** opens **Settings → Accounts**. Choose **Add X account** to register another one.
 
 **Default account** in **Settings → Accounts** applies to new decks. Existing decks keep their primary accounts. When importing older settings, each deck inherits the previous primary account.
 
-Check the account at the bottom of the editor and select **Save** at the bottom right. It stays in place as you scroll. Changes to saved searches and **Apply to all tiles for this account** take effect immediately.
+Choose **Save** at the bottom right to save the account name, badge, color and browser. Changes to tile defaults and saved searches take effect immediately.
 
 With multiple accounts, a small account picture appears at the bottom right of each tile type icon in the sidebar and tile title bar. If X cannot supply a picture, you see the badge or display initial.
 
@@ -199,7 +199,7 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 **Hide ads in timelines and replies** is off by default. When enabled, it hides posts identified by X’s ad labels. Some ads may remain depending on X’s layout and language.
 
-**Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header for future tiles across all accounts. Choose **Apply to all tiles** to update just this section across all decks, including closed decks. Only the width applies to web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
+**Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header for new tiles unless an account has its own defaults. Choose **Apply to all tiles** to update just this section across all decks, including closed decks. Only the width applies to web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
 ### Choose a Home tab and control reposts
 
@@ -218,15 +218,25 @@ Turn off **Show reposts** to hide ordinary reposts in that tile. Quote posts rem
 
 ### How defaults work
 
+Use **Settings → Tile defaults** for global settings and **Settings → Accounts → Edit** for one account. Both save changes immediately. Display and refresh defaults apply to new tiles.
+
+Each bulk action affects only the selected section. Choose **Overwrite** to confirm. **Cancel** or Esc cancels the bulk action and keeps any defaults you already changed.
+
+- **Apply to all account defaults** makes every account follow the global defaults. Individual tile overrides stay in place.
+- **Apply to all tiles** also overwrites existing tiles in all decks, including closed decks.
+- **Apply to all tiles for this account** updates only this account’s tiles. Columns shared with other accounts or web tiles keep their width.
+
+Snoozed topics apply to the whole account, so there is no separate tile action.
+
 Attached images, regions and languages inherit settings from **Tile defaults → Account → Tile**. Changing a default immediately updates any level that still follows it.
 
 | Where | Inherited value | Bulk action |
 | --- | --- | --- |
 | Settings → Tile defaults | Global default | **Apply to all tiles** clears account and tile overrides for this group, including in closed decks. |
-| Settings → Accounts → Edit | **Using tile defaults** | **Apply to all tiles for this account** saves the account value and clears tile overrides for this account across decks. |
+| Settings → Accounts → Edit | **Using tile defaults** | **Apply to all tiles for this account** clears tile overrides for this account across decks. |
 | Tile settings | **Using account settings** | — |
 
-Changing a switch or checkbox creates an override at that level. **Use tile defaults** or **Use account settings** removes it. Confirm account overrides with **Save** and tile overrides with **Apply**. In each section of **Tile defaults**, **Apply to all tiles** shows which overrides will change. Choose **Overwrite** to confirm or **Cancel** to keep the overrides.
+Changing a switch or checkbox creates an override at that level. **Use tile defaults** or **Use account settings** removes it. Confirm tile overrides with **Apply**.
 
 Applying image settings leaves regions and languages alone, and vice versa. Neither action affects column widths or refresh intervals.
 
@@ -284,8 +294,8 @@ Ad and language filters run while the tile is visible. At startup, a tile with r
 Choose **Settings → Tile defaults → Default snoozed topics**. Changes immediately apply to accounts following the defaults. Initially no topics are selected.
 
 - When adding an account, review the choices in **Account setup** after signing in. Editing them creates an account override.
-- For an existing account, use the pencil in **Settings → Accounts**, select topics and choose **Save**. **Use defaults** clears the override.
-- **Apply to all tiles** clears every account’s snooze selection and uses the default. Applying an empty default selection stops automatic renewal everywhere.
+- For an existing account, use the pencil in **Settings → Accounts**, select topics and the changes take effect immediately. **Use tile defaults** clears the override.
+- **Apply to all account defaults** clears every account’s snooze selection and uses the default. Applying an empty default selection stops automatic renewal everywhere.
 
 Snoozes affect X’s **For you** feed and carry over to other devices using the account.
 
