@@ -50,6 +50,7 @@ import { TimelineLoads } from './timeline-loads'
 import { activateOnFirstClick, fullscreenKey, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeline-heads'
 import { trackShift, WebTiles } from './web-tiles'
+import { linguistId, translationFor, type Translation } from './linguist'
 import { clipView } from './view-bounds'
 import { isMac } from '@timelinedeck/platform/native'
 import { parseGuestSignal } from '@timelinedeck/core/guest-signals'
@@ -339,7 +340,20 @@ export class Views {
     test = false,
     private readonly toggleFullscreen?: () => void,
   ) {
-    this.web = new WebTiles(win, open, (target, key) => this.postMenu(target, undefined, key), toggleFullscreen)
+    this.web = new WebTiles(
+      win,
+      open,
+      async (target, key) => {
+        const tab = this.web.contents(key)
+        if (!tab || tab.isDestroyed()) return
+        const url = tab.getURL()
+        const translation =
+          tab.session.extensions.getExtension(linguistId) && webUrl(url) ? await translationFor(tab) : undefined
+        if (!tab.isDestroyed() && tab.getURL() === url && this.web.contents(key) === tab)
+          this.postMenu(target, undefined, key, translation)
+      },
+      toggleFullscreen,
+    )
     this.sessions.windows.add(this)
     win.once('closed', () => {
       this.sessions.windows.delete(this)
@@ -693,7 +707,7 @@ export class Views {
   private openFromPane(pane: Pane, url: string) {
     void this.open(url, pane.spec.profile, { type: 'preferred', shift: pane.shift(), tile: pane.spec.key })
   }
-  postMenu(target: PostMenuTarget, pane?: Pane, source = pane?.spec.key) {
+  postMenu(target: PostMenuTarget, pane?: Pane, source = pane?.spec.key, translation?: Translation) {
     if (this.paused) return
     const en = this.layout?.en
     const { text, body, author } = target
@@ -760,6 +774,19 @@ export class Views {
     if (target.image && target.image.length <= 8192) openItem(target.image, en ? 'Open image' : '画像を開く')
     if (items.length && opening.length) items.push({ type: 'separator' })
     items.push(...opening)
+    if (translation) {
+      if (items.length) items.push({ type: 'separator' })
+      items.push({
+        label: translation.translated
+          ? en
+            ? 'Show original'
+            : '原文を表示'
+          : en
+            ? 'Translate to Japanese'
+            : '日本語に翻訳',
+        click: translation.toggle,
+      })
+    }
     if (!items.length) return
     const menu = Menu.buildFromTemplate(
       items.map((item) => {

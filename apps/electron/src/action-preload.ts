@@ -1,6 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
 import { installActiveTab } from './active-tab'
+import { linguistId } from './linguist'
+
+type SendToTab = (id: number, message: object) => Promise<{ isTranslated: boolean } | undefined>
+type LinguistWorker = {
+  chrome: { runtime: { id: string }; tabs: { sendMessage: SendToTab } }
+  connectLinguist(send: SendToTab): void
+}
 
 type Details = {
   tabId?: number
@@ -32,6 +39,24 @@ type API = {
 
 if (typeof location === 'undefined' || location.protocol === 'chrome-extension:') {
   if (typeof document === 'undefined') {
+    if (
+      contextBridge.executeInMainWorld({
+        func: () => (globalThis as unknown as LinguistWorker).chrome?.runtime?.id,
+      }) === linguistId
+    ) {
+      contextBridge.exposeInMainWorld('connectLinguist', (send: SendToTab) => {
+        ipcRenderer.on('linguist', async (_, id, message, reply) => {
+          const state = await send(id, message).catch(() => undefined)
+          if (reply) ipcRenderer.send(reply, state?.isTranslated)
+        })
+      })
+      contextBridge.executeInMainWorld({
+        func: () => {
+          const world = globalThis as unknown as LinguistWorker
+          world.connectLinguist((id: number, message: object) => world.chrome.tabs.sendMessage(id, message))
+        },
+      })
+    }
     contextBridge.exposeInMainWorld('popupTarget', () => ipcRenderer.invoke('popup-target'))
     contextBridge.executeInMainWorld({ func: installActiveTab, args: [null] })
   }

@@ -18,6 +18,7 @@ const extensions = {
   VideoSpeedController: 'nffaoalbilbmmfgbnbgppjihopabppdk',
   Stylus: 'clngdbkpkpeebahjckkjfobafhncgmne',
   GoogleTranslate: 'aapbdbdomjkkjkaonfhkkikfgjllcleb',
+  Linguist: 'gbefmodhlophhakmoecijeppjblibmie',
   ReactDevTools: 'fmkadmapgofadopljbjfkapdkoienihi',
   GoFullPage: 'fdpohaocaechififmbbbbbknoalclacl',
   PrivacyBadger: 'pkehgijcmpdhfbdbbnkijodmdjhbjlgp',
@@ -151,6 +152,45 @@ try {
         }, 'Document-start script did not activate')
       }
       await until(() => guest('document.querySelector("main")?.innerText==="Hello"'), 'Test page did not render')
+      if (name === 'Linguist') {
+        const menu = (label) =>
+          app.evaluate(
+            async ({ Menu, webContents }, [url, label]) => {
+              const tile = webContents.getAllWebContents().find((w) => w.getURL() === url)
+              const original = Menu.prototype.popup
+              try {
+                return await new Promise((resolve) => {
+                  const timeout = setTimeout(() => resolve([]), 2000)
+                  Menu.prototype.popup = function () {
+                    clearTimeout(timeout)
+                    const labels = this.items.map((item) => item.label)
+                    this.items.find((item) => item.label === label)?.click()
+                    this.emit('menu-will-close')
+                    resolve(labels)
+                  }
+                  if (!label) tile.emit('context-menu', {}, { linkURL: url })
+                  else
+                    for (const type of ['mouseDown', 'mouseUp'])
+                      tile.sendInputEvent({ type, button: 'right', x: 20, y: 15, clickCount: 1 })
+                })
+              } finally {
+                Menu.prototype.popup = original
+              }
+            },
+            [base + '/', label],
+          )
+        const original = 'The library opens at nine every morning.'
+        await guest(`document.querySelector('main').textContent = "${original}"`)
+        const content = () => guest('document.querySelector("main").innerText')
+        await until(async () => (await menu()).includes('日本語に翻訳'), 'Missing translation action')
+        assert.deepEqual(await menu('日本語に翻訳'), ['日本語に翻訳'])
+        await until(async () => /[ぁ-んァ-ン一-龯]/.test(await content()), 'No Japanese translation')
+        assert.deepEqual(await menu('原文を表示'), ['原文を表示'])
+        await until(async () => (await content()) === original, 'Original text not restored')
+        await toggle(false)
+        assert.deepEqual(await menu(), ['リンクを開く'])
+        return
+      }
       if (name === 'Vimium') {
         await guest('scrollTo(0,0)')
         await until(async () => {
