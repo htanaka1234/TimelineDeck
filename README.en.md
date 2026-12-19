@@ -2,7 +2,7 @@
 
 [日本語](README.md) · **English**
 
-Read timelines from the [official X website](https://x.com/) in a desktop app that lets you arrange tiles side by side or stack them vertically. You can sign in with your X account without an API key.
+TimelineDeck is a tiling browser designed specifically for browsing [X](https://x.com/).
 
 - **Fit more posts on screen.** Tile controls appear when you need them, leaving more room for text and media.
 - **Arrange decks across windows.** Keep Home and Notifications on one monitor and work lists and searches on another.
