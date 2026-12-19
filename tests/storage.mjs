@@ -38,9 +38,9 @@ async function run(setup, test) {
     const page = await app.firstWindow({ timeout: 15000 })
     await paintHiddenWindow(app, page, '.app, .setup-window')
     const click = (name) => page.getByRole('button', { name, exact: true }).first().click()
-    const snapshot = async (name) => {
-      const image = await app.evaluate(async ({ BrowserWindow }) => {
-        const wc = BrowserWindow.getAllWindows()[0].webContents
+    const snapshot = async (name, target = page) => {
+      const win = await app.browserWindow(target)
+      const image = await win.evaluate(async ({ webContents: wc }) => {
         wc.invalidate()
         await wc.executeJavaScript(
           'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))',
@@ -204,7 +204,7 @@ await run(false, async ({ app, page, click, snapshot }) => {
   await panelClick(app, '保存先を変更', 'settings')
   await settings.getByText(custom, { exact: true }).waitFor()
   await steadySwitch(settings, 'ダウンロード前に各ファイルの保存場所を確認する', true)
-  await settings.screenshot({ path: path.join(root, 'downloads.png'), animations: 'disabled' })
+  await snapshot('downloads', settings)
   await panelClick(app, 'データ管理', 'settings')
   assert.equal(await settings.locator('.settings .path').textContent(), file)
   await app.evaluate(({ dialog, clipboard, shell }) => {
@@ -252,8 +252,9 @@ await run(false, async ({ app, page, click, snapshot }) => {
   assert.deepEqual(await load(exported), await load(file))
   assert.equal((await readFile(exported, 'utf8')).includes('一時デモ投稿'), false)
   await panelClick(app, '保存先と設定の復元')
-  await (await panelWindow(app, 'storage')).locator('#profile').waitFor()
-  await snapshot('storage')
+  const storage = await panelWindow(app, 'storage')
+  await storage.locator('#profile').waitFor()
+  await snapshot('storage', storage)
   await panelClick(app, 'キャンセル')
   await panelClick(app, '表示')
   await settings.locator('dialog select').first().selectOption('light')
