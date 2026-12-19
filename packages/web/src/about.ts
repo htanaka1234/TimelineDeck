@@ -52,10 +52,23 @@ export function watchProfile(report: (preview: ProfilePreview) => void) {
     const action = profileControl(main, account)?.action
     const partial = !following || !followers
     if (partial && !action && !previous?.action) return
-    const counts = [following, followers].filter(Boolean).join(' · ')
-    const text = [read('[data-testid=UserDescription]'), counts].filter(Boolean).join('\n').slice(0, 600)
-    if (previous?.text === text && previous.action === action && previous.partial === partial) return
-    previous = { text, action, partial }
+    const counts = [following, followers].filter(Boolean).join(' · ').slice(0, 120)
+    const text = read('[data-testid=UserDescription]').slice(0, 600)
+    const heading = read('[data-testid=UserName]')
+    const label = account.test(heading) ? heading.split(account)[0].trim().slice(0, 100) : undefined
+    const image = main.querySelector<HTMLImageElement>(
+      `[data-testid="UserAvatar-Container-${handle}" i] img, a[href="/${handle}/photo" i] img`,
+    )?.src
+    if (
+      previous?.text === text &&
+      previous.counts === counts &&
+      previous.action === action &&
+      previous.partial === partial &&
+      previous.label === label &&
+      previous.image === image
+    )
+      return
+    previous = { text, counts, label, image, action, partial }
     report(previous)
   }
   window.addEventListener(
@@ -65,7 +78,7 @@ export function watchProfile(report: (preview: ProfilePreview) => void) {
         childList: true,
         subtree: true,
         characterData: true,
-        attributeFilter: ['aria-label', 'data-testid', 'aria-disabled', 'disabled', 'href', 'hidden'],
+        attributeFilter: ['aria-label', 'data-testid', 'aria-disabled', 'disabled', 'href', 'hidden', 'src'],
       })
       readProfile()
     },

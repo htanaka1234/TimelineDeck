@@ -25,7 +25,14 @@ export type GuestConfig = Omit<Mount, 'box' | 'tileNumber'> & {
 }
 
 export type ProfileAction = 'follow' | 'unfollow'
-export type ProfilePreview = { text: string; action?: ProfileAction | 'pending'; partial?: boolean }
+export type ProfilePreview = {
+  text: string
+  counts?: string
+  label?: string
+  image?: string
+  action?: ProfileAction | 'pending'
+  partial?: boolean
+}
 
 export interface GuestMessages {
   'tile-number': [number?: number]

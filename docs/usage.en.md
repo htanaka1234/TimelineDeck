@@ -301,15 +301,15 @@ Snoozes affect X’s **For you** feed and carry over to other devices using the 
 
 While the relevant Home tile is visible, TimelineDeck checks X settings in a temporary page using the same session. It renews only selected snoozes that have expired. It checks when settings change, about every 15 minutes and near expiry for snoozes it set. If a snooze expires while paused, the next check runs when the tile becomes visible again. Unchecking a topic stops renewal. Its current snooze lasts until X expires it.
 
-### Preview an author’s profile
+### Preview a profile
 
-Hover over the author’s picture or name on a post or a quoted post. In narrow tiles, if X does not show its own profile card, TimelineDeck shows a compact card after about 650 ms. Move the pointer away or press **Esc** to close it.
+Hover over the author’s picture or name on a post or a quoted post, or over an `@username` link in the post text or reply header. In narrow tiles, if X does not show its own profile card, TimelineDeck shows a compact card after about 650 ms. Move the pointer away or press **Esc** to close it.
 
-The compact card shows a spinner while it loads the author’s X profile using the tile’s signed-in account. It shows the bio and following and follower counts when available. The button appears as soon as the card can verify the author’s follow status, even if the counts are still loading.
+The compact card shows a spinner while it loads the linked X profile using the tile’s signed-in account. It shows the bio and following and follower counts when available. The button appears as soon as the card can verify the follow status, even if the counts are still loading.
 
 If the profile does not load within 12 seconds and the card is still open, TimelineDeck retries once. If X limits profile requests, the card reports that it could not verify the status and skips the retry.
 
-When the card can verify the author’s follow status, select **Follow** to follow them with the tile’s account. To unfollow, hover over **Following** and select **Unfollow**. Check the handle, then select **Unfollow** or **Cancel**.
+When the card can verify the follow status, select **Follow** to follow that person with the tile’s account. To unfollow, hover over **Following** and select **Unfollow**. Check the handle, then select **Unfollow** or **Cancel**.
 
 TimelineDeck reuses profile details in memory for five minutes, separately for each login. When you use a cached card, TimelineDeck checks the current status on X before it changes anything.
 

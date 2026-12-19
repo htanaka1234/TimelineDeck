@@ -15,6 +15,8 @@ export function accountPage(
   const view = new WebContentsView({
     webPreferences: {
       session: source.session,
+      // X only inserts the profile photo once the page has painted.
+      offscreen: handler[0] === 'profile-preview',
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -49,7 +51,15 @@ export function accountPage(
       value.text.length <= 600 &&
       [undefined, 'follow', 'unfollow', 'pending'].includes(value.action)
     ) {
-      receive({ text: value.text, action: value.action, partial: value.partial === true })
+      const counts = typeof value.counts === 'string' ? value.counts.slice(0, 120) : undefined
+      const label = typeof value.label === 'string' ? value.label.slice(0, 100) : undefined
+      const image =
+        typeof value.image === 'string' &&
+        value.image.length <= 1024 &&
+        value.image.startsWith('https://pbs.twimg.com/profile_images/')
+          ? value.image
+          : undefined
+      receive({ text: value.text, counts, label, image, action: value.action, partial: value.partial === true })
     }
   })
   void wc.loadURL(url).catch(() => {

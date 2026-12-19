@@ -15,6 +15,10 @@ export async function testProfileCard(app, page) {
     globalThis.studioRequests = 0
     ses.protocol.handle('https', (req) => {
       const path = new URL(req.url).pathname
+      if (path === '/profile_images/789/umi.jpg')
+        return new Response('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"/>', {
+          headers: { 'content-type': 'image/svg+xml' },
+        })
       if (path.endsWith('/CreatorStudioTabBarItemQuery')) {
         globalThis.studioRequests++
         return new Response('', { status: 429 })
@@ -36,9 +40,11 @@ export async function testProfileCard(app, page) {
         '<button data-testid="456-follow" aria-label="Follow @Ao2" onclick="localStorage.actions+=\'other\'">Follow</button>'
       if (path === '/umi')
         return new Response(
-          '<main>' +
+          '<meta charset="utf-8"><main>' +
             other +
             '<script>fetch("/i/api/graphql/fixture/CreatorStudioTabBarItemQuery").catch(()=>{})</script>' +
+            '<div data-testid="UserName"><div>海の写真</div><div>@Umi</div></div>' +
+            '<div data-testid="UserAvatar-Container-Umi"><img src="https://pbs.twimg.com/profile_images/789/umi.jpg"></div>' +
             '<button data-testid="789-unfollow" aria-label="Following @Umi">Following</button>' +
             '<div data-testid="UserDescription">Ocean views</div><a href="/umi/following">42 following</a></main>',
           { headers: { 'content-type': 'text/html' } },
@@ -144,6 +150,14 @@ export async function testProfileCard(app, page) {
     )
     assert.match(text, /青空写真館[\s\S]*@Ao[\s\S]*鉄道と旅/)
     assert.ok(x > 0 && right < 262)
+    assert.deepEqual(
+      await guest(`(() => {
+        const bio = document.querySelector('.deck-profile .deck-bio')
+        const counts = bio.querySelector('strong')
+        return [counts.innerText, getComputedStyle(counts).fontWeight, getComputedStyle(bio).fontWeight]
+      })()`),
+      ['23 フォロー中 · 123 フォロワー', '700', '400'],
+    )
     await leaveCard()
     await guest('true', [92, 80])
     await until(
@@ -151,7 +165,7 @@ export async function testProfileCard(app, page) {
       'Missing cached profile',
     )
     await guest(
-      `document.body.insertAdjacentHTML('beforeend','<div data-testid="HoverCard" style="position:fixed;top:100px;left:80px;width:300px">Native</div>')`,
+      `document.body.insertAdjacentHTML('beforeend','<div data-testid="HoverCard" style="position:fixed;top:100px;left:80px;width:300px"><a href="/Ao/followers"><span style="font-weight:400">123 Followers</span></a></div>')`,
     )
     await until(
       () =>
@@ -159,6 +173,10 @@ export async function testProfileCard(app, page) {
           "!document.querySelector('.deck-profile') && document.querySelector('[data-testid=HoverCard]').getBoundingClientRect().right<=262",
         ),
       'X card duplicated or clipped',
+    )
+    assert.equal(
+      await guest("getComputedStyle(document.querySelector('[data-testid=HoverCard] span')).fontWeight"),
+      '700',
     )
     assert.deepEqual(await app.evaluate(() => globalThis.previews), ['/ao'])
     await guest('true', [14, 400])
@@ -233,7 +251,35 @@ export async function testProfileCard(app, page) {
     assert.match(await guest("document.querySelector('.deck-profile').innerText"), /Ocean views/)
     assert.equal(await app.evaluate(() => globalThis.studioRequests), 1)
     await leaveCard()
-    await guest('true', [30, 80])
+    await guest(`document.querySelector('[role=link] [data-testid=tweetText]').innerHTML =
+      '<a id="mention" href="/umi?ref_src=twsrc"><span>@</span>Umi</a> ' +
+      '<a id="mismatch" href="/Ao">@Umi</a> <a id="external" href="https://example.org/Umi">@Umi</a>'
+      document.querySelector('#mention').addEventListener('click', e => {
+        window.clickedMention = !e.defaultPrevented && e.currentTarget.pathname
+        e.preventDefault()
+      })`)
+    await hover('#mention span')
+    await expectButton('unfollow', 'フォロー中')
+    assert.equal(await guest("document.querySelector('.deck-profile a').pathname.toLowerCase()"), '/umi')
+    assert.match(
+      await guest("document.querySelector('.deck-profile a').innerText"),
+      /^海の写真[\s\S]*@Umi[\s\S]*Ocean views/,
+    )
+    await until(
+      () => guest("document.querySelector('.deck-profile img')?.naturalWidth === 48"),
+      'Missing mention avatar',
+    )
+    await hover('#mention', true)
+    await until(() => guest("window.clickedMention === '/umi'"), 'Mention click was intercepted')
+    await leaveCard()
+    for (const selector of ['#mismatch', '#external']) {
+      await hover(selector)
+      await guest('new Promise(resolve=>setTimeout(resolve,800))')
+      assert.equal(await guest("!!document.querySelector('.deck-profile')"), false, selector)
+    }
+    await guest(`document.querySelector('article').insertAdjacentHTML('beforeend',
+      '返信先 <a id="reply" href="/Ao">@Ao</a>')`)
+    await hover('#reply')
     await expectButton('follow', 'フォロー')
     await hover(action('follow'), true)
     await until(() => guest("localStorage.actions === 'follow '"), 'Follow did not reach @Ao')

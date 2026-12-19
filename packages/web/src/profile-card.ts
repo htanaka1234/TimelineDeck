@@ -6,6 +6,7 @@ export const profileStyles = `
 @media (max-width:360px) {
   [data-testid="HoverCard" i], [data-testid="HoverCard" i] > div {min-width:0!important;max-width:calc(100vw - 12px)!important;box-sizing:border-box!important;overflow-wrap:anywhere}
   [data-testid="HoverCard" i] {translate:var(--deck-card-x,0) 0;max-height:calc(100vh - 12px)!important;overflow:auto;overscroll-behavior:contain}
+  [data-testid="HoverCard" i] a:is([href$="/following"],[href$="/followers"],[href$="/verified_followers"]) {font-weight:700!important; & *{font-weight:inherit!important}}
 }
 .deck-profile{position:fixed;left:50%;transform:translateX(-50%);width:min(300px,calc(100vw - 12px));z-index:9997;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;padding:12px 14px;border-radius:14px;background:Canvas;color:CanvasText;border:1px solid #8998a84d;box-shadow:0 3px 14px #0003;text-decoration:none;overflow-wrap:anywhere;font:14px/1.45 system-ui,sans-serif}
 .deck-profile a{display:block;color:inherit;text-decoration:none}
@@ -14,7 +15,8 @@ export const profileStyles = `
 .deck-profile b,.deck-profile span{display:block}
 .deck-profile span{font-size:13px;opacity:.75}
 .deck-profile .deck-bio:not(:empty){clear:both;padding-top:8px;white-space:pre-line}
-.deck-profile .deck-actions{float:right;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:100%;margin:0 0 6px 6px}
+.deck-profile .deck-bio strong{font-weight:700}
+.deck-profile .deck-actions{position:relative;z-index:1;float:right;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:100%;margin:0 0 6px 6px}
 .deck-profile .deck-actions:empty{display:none}
 .deck-profile .deck-actions strong{width:100%;text-align:center;font-size:14px}
 .deck-profile button{font:600 13px/18px system-ui,sans-serif;padding:6px 12px;border-radius:999px;border:1px solid #8998a880;background:transparent;color:inherit;cursor:pointer}
@@ -30,11 +32,28 @@ export const profileStyles = `
 const header = '[data-testid=User-Name]'
 const avatar = '[data-testid=Tweet-User-Avatar],[data-testid^=UserAvatar],img[src*="/profile_images/"]'
 
-// X frequently makes the entire quote one link. Resolve its unlinked author
-// inside that quote only, never from a surrounding post or a body mention.
-function authorAt(target: Element) {
+function mentionName(link: Element) {
+  if (!(link instanceof HTMLAnchorElement) || link.origin !== location.origin) return
+  const text = link.textContent.trim()
+  if (!text.startsWith('@')) return
+  const name = text.slice(1)
+  if (isHandle(name) && link.pathname.replace(/\/$/, '').toLowerCase() === '/' + name.toLowerCase()) return name
+}
+
+function authorPart(target: Element) {
   const part = target.closest(header + ',' + avatar)
-  if (!part || !part.closest('article')) return
+  if (part?.closest('article') && !target.closest('[data-testid=tweetText]')) return part
+}
+
+function profileAt(target: Element) {
+  const part = authorPart(target)
+  if (!part) {
+    const name = mentionName(target)
+    if (name) return { post: target.closest(postScope) ?? target.parentElement ?? target, name }
+    return
+  }
+  // X frequently makes the entire quote one link. Resolve its unlinked author
+  // inside that quote only, never from a surrounding post or a body mention.
   const post = part.closest(postScope)
   if (!post) return
   const local = <T extends Element>(selector: string) =>
@@ -67,7 +86,7 @@ function authorAt(target: Element) {
 }
 
 // X's compact layout can omit its hover card. Only start a lookup after
-// the pointer has settled on a post author and X has had time to respond.
+// the pointer has settled on an author or mention and X has had time to respond.
 export function profileCard(
   enabled: () => boolean,
   lookup: (handle: string) => void,
@@ -75,7 +94,15 @@ export function profileCard(
   en: () => boolean,
 ) {
   let anchor: Element | undefined
-  let card: { root: HTMLDivElement; name: string; actions: HTMLDivElement; bio: HTMLDivElement } | undefined
+  let card:
+    | {
+        root: HTMLDivElement
+        name: string
+        actions: HTMLDivElement
+        bio: HTMLDivElement
+        profile: HTMLAnchorElement
+      }
+    | undefined
   let timer = 0
   let leave = 0
 
@@ -148,9 +175,22 @@ export function profileCard(
     if (Math.abs(delta) > 0.1) el.style.setProperty('--deck-card-x', shift + delta + 'px')
     return true
   }
+  function identity(profile: HTMLAnchorElement, label?: string, image?: string) {
+    if (label && !label.startsWith('@') && !profile.querySelector('b')) {
+      const title = document.createElement('b')
+      title.textContent = label
+      profile.querySelector('span')?.before(title)
+    }
+    if (image?.startsWith('https://pbs.twimg.com/profile_images/') && !profile.querySelector('img')) {
+      const avatar = new Image(48, 48)
+      avatar.src = image
+      avatar.alt = ''
+      profile.prepend(avatar)
+    }
+  }
   function show(link: Element) {
     if (!enabled() || !link.isConnected || nativeCard() || !link.matches(':hover')) return dismiss()
-    const info = authorAt(link)
+    const info = profileAt(link)
     if (!info) return dismiss()
     const { post, author, name, label, image } = info
     const el = document.createElement('div')
@@ -174,23 +214,13 @@ export function profileCard(
     }
     el.style.color = getComputedStyle(post.querySelector('[data-testid=tweetText]') ?? author ?? post).color
     el.style.setProperty('--deck-fg', el.style.color)
-    if (image?.currentSrc.startsWith('https://pbs.twimg.com/')) {
-      const avatar = new Image(48, 48)
-      avatar.src = image.currentSrc
-      avatar.alt = ''
-      profile.append(avatar)
-    }
-    if (label && !label.startsWith('@')) {
-      const title = document.createElement('b')
-      title.textContent = label
-      profile.append(title)
-    }
     const user = document.createElement('span')
     user.textContent = '@' + name
     profile.append(user, bio)
+    identity(profile, label, image?.currentSrc)
     el.append(actions, profile)
     document.body.append(el)
-    card = { root: el, name, actions, bio }
+    card = { root: el, name, actions, bio, profile }
     lookup(name)
   }
   window.addEventListener(
@@ -202,11 +232,17 @@ export function profileCard(
         return
       }
       if (card) leaveSoon()
-      if (innerWidth > 360 || !enabled() || e.target.closest('time,button,[role=button],[data-testid=tweetText]'))
+      if (
+        innerWidth > 360 ||
+        !enabled() ||
+        e.target.closest('time,button,[role=button],[data-testid="HoverCard" i]')
+      )
         return
-      const part = e.target.closest(header + ',' + avatar)
-      if (!part) return
-      const link = e.target.closest('a[href],span,b,' + header + ',' + avatar) ?? part
+      const author = authorPart(e.target)
+      const link = author
+        ? e.target.closest('a[href],span,b,' + header + ',' + avatar)
+        : e.target.closest('a[href]')
+      if (!link || (!author && !mentionName(link))) return
       dismiss()
       anchor = link
       timer = window.setTimeout(() => show(link), 650)
@@ -249,14 +285,19 @@ export function profileCard(
     fill(handle: string, data?: ProfilePreview) {
       if (!card || card.name.toLowerCase() !== handle || nativeCard()) return
       const { name, actions, bio } = card
-      if (data) bio.textContent = data.text
-      else
-        bio.textContent = [
-          bio.textContent,
-          en() ? 'Could not verify status.' : 'フォロー状態を確認できませんでした。',
-        ]
-          .filter(Boolean)
-          .join('\n')
+      if (data) {
+        identity(card.profile, data.label, data.image)
+        bio.textContent = data.text
+        if (data.counts) {
+          const counts = document.createElement('strong')
+          counts.textContent = data.counts
+          if (data.text) bio.append('\n')
+          bio.append(counts)
+        }
+      } else {
+        if (bio.textContent) bio.append('\n')
+        bio.append(en() ? 'Could not verify status.' : 'フォロー状態を確認できませんでした。')
+      }
       if (data?.action === 'unfollow' && actions.querySelector('[data-action=confirm]')) return
       controls(name, actions, data?.action)
     },
