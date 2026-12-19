@@ -163,14 +163,22 @@ try {
   await page.keyboard.press('F9')
   await page.getByRole('button', { name: '設定', exact: true }).first().click()
   const settings = await panelWindow(app, 'settings')
-  await panelClick(app, 'アカウント', 'settings')
+  await panelClick(app, 'タイルの既定値', 'settings')
   // Accounts without their own selection follow the default as it changes.
   const selections = async () =>
     page.evaluate(async () => {
       const { profiles, prefs } = (await window.deck.boot()).state
       return profiles.map((p) => [!!p.snoozedTopics, (p.snoozedTopics ?? prefs.defaultSnoozedTopics).join()])
     })
-  const applyAll = settings.getByRole('button', { name: '全アカウントに適用' })
+  const applyButton = settings
+    .getByRole('region', { name: 'スヌーズするトピックの既定値' })
+    .getByRole('button', { name: '全タイルに適用' })
+  const applyAll = async () => {
+    await applyButton.click()
+    const confirmation = settings.getByRole('dialog', { name: '全タイルに適用しますか？' })
+    assert.match(await confirmation.innerText(), /全アカウント.*スヌーズ/)
+    await confirmation.getByRole('button', { name: '上書きする' }).click()
+  }
   assert.equal(await settings.locator('.topics input').count(), 9)
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).check()
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).check()
@@ -183,7 +191,7 @@ try {
       ]),
     'The account without a selection did not follow the default',
   )
-  await applyAll.click()
+  await applyAll()
   await until(
     async () => (await selections()).every(([own, topics]) => !own && topics === 'sports,ai'),
     'Defaults did not replace all account selections',
@@ -214,11 +222,11 @@ try {
     [true, ''],
     [false, 'sports,ai'],
   ])
-  await panelClick(app, 'アカウント', 'settings')
+  await panelClick(app, 'タイルの既定値', 'settings')
   assert.equal(await settings.locator('.topics input:checked').count(), 2)
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
-  await applyAll.click()
+  await applyAll()
   await until(
     async () => (await selections()).every(([own, topics]) => !own && topics === ''),
     'An empty default did not clear all selections',

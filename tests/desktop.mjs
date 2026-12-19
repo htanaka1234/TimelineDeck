@@ -833,14 +833,17 @@ try {
   assert.equal(await installed.inputValue(), mincho)
   savedFonts = { mincho, gothic }
   assert.deepEqual(await shellFonts(), originalFonts)
-  await panelClick(app, '全般')
+  await panelClick(app, 'タイルの既定値')
   assert.equal(await settings.locator('#refresh-seconds').inputValue(), '60')
   await settings.locator('#refresh-seconds').fill('47')
   await panelClick(app, '表示')
   await snap('settings')
+  await panelClick(app, 'タイルの既定値')
   await toggle('X のサイドバー', true)
   await toggle('X のページヘッダー', false)
+  await panelClick(app, '表示')
   await settings.getByRole('combobox', { name: '言語' }).selectOption('en')
+  await panelClick(app, 'Tile defaults')
   assert.deepEqual(await states(['X sidebar', 'Inline home composer', 'X page header']), [true, false, false])
   await closePanel(app, 'Close')
   assert.equal(

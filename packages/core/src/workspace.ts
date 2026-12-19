@@ -54,6 +54,8 @@ export type Change =
   | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
   | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id' | 'searches'>> }
   | { type: 'apply-topics' }
+  | { type: 'apply-display' }
+  | { type: 'apply-refresh' }
   | { type: 'save-word'; word: WordRule; list: WordList }
   | { type: 'remove-word'; id: string }
   | { type: 'apply-word'; id: string; enabled: boolean }
@@ -171,6 +173,28 @@ export function applyChange(state: State, target: string, change: Change): State
         ...state,
         profiles: state.profiles.map((p) => (p.id === change.id ? { ...p, ...change.patch } : p)),
       }
+    case 'apply-display': {
+      const { width, sidebar, composer, header } = state.prefs.defaults
+      return {
+        ...state,
+        decks: state.decks.map((d) => ({
+          ...d,
+          columns: d.columns.map((c) =>
+            c.kind === 'web' ? { ...c, width } : { ...c, width, sidebar, composer, header },
+          ),
+        })),
+      }
+    }
+    case 'apply-refresh': {
+      const { refreshSeconds } = state.prefs.defaults
+      return {
+        ...state,
+        decks: state.decks.map((d) => ({
+          ...d,
+          columns: d.columns.map((c) => (c.kind === 'notifications' ? c : { ...c, refreshSeconds })),
+        })),
+      }
+    }
     case 'save-word': {
       const words = state.prefs[change.list] ?? []
       const next = words.some((w) => w.id === change.word.id)

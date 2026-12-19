@@ -6,6 +6,7 @@ import {
   UserRound,
   Globe,
   PanelsTopLeft,
+  Columns2,
   Layers,
   ArrowUp,
   ArrowDown,
@@ -529,6 +530,212 @@ function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' |
   )
 }
 
+function TileDefaults({ state, change, notify }: Pick<SettingsProps, 'state' | 'change' | 'notify'>) {
+  const t = useText()
+  const { defaults, defaultSnoozedTopics } = state.prefs
+  const [width, setWidth] = useState<number>()
+  const [interval, setIntervalSeconds] = useState<number>()
+  const display = { ...defaults, width: width ?? defaults.width }
+  const displayTitle = t('表示', 'Display')
+  const refreshTitle = t('自動更新', 'Auto refresh')
+  const topicsTitle = t('スヌーズするトピックの既定値', 'Default snoozed topics')
+  const applyAll = t('全タイルに適用', 'Apply to all tiles')
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [pending, setPending] = useState<{ action: Change; warning: string; message: string }>()
+  function confirmApply(action: Change, warning: string, message: string) {
+    setPending({ action, warning, message })
+  }
+  useLayoutEffect(() => {
+    if (pending) dialog.current?.showModal()
+  }, [pending])
+  return (
+    <>
+      <dialog
+        className="confirm-defaults"
+        ref={dialog}
+        aria-labelledby="overwrite-title"
+        aria-describedby="overwrite-warning"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') event.stopPropagation()
+        }}
+        onClose={() => setPending(undefined)}
+      >
+        <h3 id="overwrite-title">{t('全タイルに適用しますか？', 'Apply to all tiles?')}</h3>
+        <p id="overwrite-warning">{pending?.warning}</p>
+        <footer>
+          <button type="button" className="secondary" onClick={() => dialog.current?.close()}>
+            {t('キャンセル', 'Cancel')}
+          </button>
+          <button
+            type="button"
+            className="danger"
+            onClick={async () => {
+              dialog.current?.close()
+              if (pending && (await change(pending.action))) notify(pending.message)
+            }}
+          >
+            {t('上書きする', 'Overwrite')}
+          </button>
+        </footer>
+      </dialog>
+      <section aria-label={displayTitle}>
+        <h3>{displayTitle}</h3>
+        <DisplayFields
+          defaults
+          value={display}
+          set={(next) => {
+            const valid = validDisplay(next)
+            if (next.width !== display.width) {
+              setWidth(valid ? undefined : next.width)
+              if (!valid) return
+            }
+            void change({
+              type: 'preferences',
+              patch: { defaults: valid ? next : { ...next, width: defaults.width } },
+            })
+          }}
+        />
+        {width !== undefined && (
+          <small className="error">
+            {t('幅は自動または 300〜1600 px で指定してください。', 'Use auto or 300–1600 px for width.')}
+          </small>
+        )}
+        <div className="line">
+          <small>
+            {t(
+              '新しいタイルの表示に使います。全タイルに適用すると、既存のタイルの表示設定も上書きします。Web タイルには幅だけを適用します。',
+              'New tiles start with these settings. Applying to all overwrites display settings on existing tiles. Only width applies to web tiles.',
+            )}
+          </small>
+          <button
+            type="button"
+            className="secondary"
+            disabled={width !== undefined}
+            onClick={() =>
+              confirmApply(
+                { type: 'apply-display' },
+                t(
+                  '全デッキでタイルごとの表示設定を上書きします。Web タイルは幅だけが変わります。',
+                  'This will overwrite individual display settings in all decks. Only the width will change for web tiles.',
+                ),
+                t('全タイルに表示設定を適用しました', 'Applied display settings to all tiles'),
+              )
+            }
+          >
+            {applyAll}
+          </button>
+        </div>
+      </section>
+      <section aria-label={refreshTitle}>
+        <h3>{refreshTitle}</h3>
+        <RefreshInterval
+          defaults
+          value={interval ?? defaults.refreshSeconds}
+          change={(refreshSeconds) => {
+            const next = { ...defaults, refreshSeconds }
+            if (validDisplay(next)) {
+              setIntervalSeconds(undefined)
+              void change({ type: 'preferences', patch: { defaults: next } })
+            } else setIntervalSeconds(refreshSeconds)
+          }}
+        />
+        {interval !== undefined && (
+          <small className="error">
+            {t('間隔は 0 または 5〜86400 秒で指定してください。', 'Use 0 or 5–86400 seconds for the interval.')}
+          </small>
+        )}
+        <div className="line">
+          <small>
+            {t(
+              '全タイルに適用すると、既存の Web タイルもこの間隔でページを再読み込みします。通知タイルは未読数が増えたときに更新します。',
+              'Applying to all also makes existing web tiles reload their pages at this interval. Notification tiles refresh when their unread count increases.',
+            )}
+          </small>
+          <button
+            type="button"
+            className="secondary"
+            disabled={interval !== undefined}
+            onClick={() =>
+              confirmApply(
+                { type: 'apply-refresh' },
+                t(
+                  '通知を除く全タイルの自動更新間隔を上書きします。Web タイルの個別設定も対象です。',
+                  'This will overwrite individual refresh intervals in all decks, including web tiles. Notification tiles are excluded.',
+                ),
+                t('自動更新間隔を適用しました', 'Applied the auto refresh interval'),
+              )
+            }
+          >
+            {applyAll}
+          </button>
+        </div>
+      </section>
+      <ImageFields
+        level="default"
+        value={defaults.images}
+        set={(images) => change({ type: 'preferences', patch: { defaults: { ...defaults, images } } })}
+        apply={(images) =>
+          confirmApply(
+            { type: 'apply-images', images },
+            t(
+              '全アカウントと全タイルの添付画像の個別設定を上書きします。以後は既定値に従います。',
+              'This will overwrite attached image settings for all accounts and tiles. They will follow the defaults.',
+            ),
+            t('全タイルに画像設定を適用しました', 'Applied image settings to all tiles'),
+          )
+        }
+      />
+      <FilterFields
+        level="default"
+        value={defaults.filter}
+        set={(filter) => change({ type: 'preferences', patch: { defaults: { ...defaults, filter } } })}
+        apply={(filter) =>
+          confirmApply(
+            { type: 'apply-filters', filter },
+            t(
+              '全アカウントと全タイルの国・地域と言語の個別設定を上書きします。以後は既定値に従います。',
+              'This will overwrite region and language settings for all accounts and tiles. They will follow the defaults.',
+            ),
+            t('全タイルに国・地域と言語の設定を適用しました', 'Updated regions and languages in all tiles'),
+          )
+        }
+      />
+      <section aria-label={topicsTitle}>
+        <h3>{topicsTitle}</h3>
+        <SnoozeTopics
+          value={defaultSnoozedTopics}
+          set={(defaultSnoozedTopics) => change({ type: 'preferences', patch: { defaultSnoozedTopics } })}
+        />
+        <div className="line">
+          <small>
+            {t(
+              '個別に設定していないアカウントには変更がすぐに反映されます。全タイルに適用すると、すべてのアカウントのトピックの個別設定を解除します。',
+              'Accounts without their own selection follow changes immediately. Applying to all clears each account’s topic selection so its Home tiles use these defaults.',
+            )}
+          </small>
+          <button
+            type="button"
+            className="secondary"
+            disabled={!state.profiles.length}
+            onClick={() =>
+              confirmApply(
+                { type: 'apply-topics' },
+                t(
+                  '全アカウントでスヌーズするトピックの個別設定を上書きします。以後は既定値に従います。',
+                  'This will overwrite individual snoozed topic selections for all accounts. They will follow the defaults.',
+                ),
+                t('全アカウントにスヌーズ設定を適用しました', 'Applied snooze settings to all accounts'),
+              )
+            }
+          >
+            {applyAll}
+          </button>
+        </div>
+      </section>
+    </>
+  )
+}
+
 export function Settings({
   state,
   frontDeck,
@@ -548,8 +755,6 @@ export function Settings({
   const [edit, setEdit] = useState(first.edit)
   const [deleting, setDeleting] = useState(false)
   const refreshHeading = useRef<HTMLHeadingElement>(null)
-  const [width, setWidth] = useState<number>()
-  const [interval, setIntervalSeconds] = useState<number>()
   const [idleMinutes, setIdleMinutes] = useState(String(state.prefs.idleMinutes))
   const [reserve, setReserve] = useState<string>()
   const [update, setUpdate] = useState('')
@@ -566,17 +771,16 @@ export function Settings({
       () => setFamilies([]),
     )
   }, [page, kind, families])
-  const display = { ...p.defaults, width: width ?? p.defaults.width }
-  const refreshSeconds = interval ?? p.defaults.refreshSeconds
   const pref = (patch: Partial<Preferences>) => change({ type: 'preferences', patch })
   const tabs = [
-    [Globe, t('全般', 'General')],
-    [PanelsTopLeft, t('表示', 'Appearance')],
-    [UserRound, t('アカウント', 'Accounts')],
-    [Layers, t('デッキの管理', 'Manage decks')],
-    [Puzzle, t('拡張機能', 'Extensions')],
-    [Database, t('データ管理', 'Data')],
-    [InfoIcon, t('バージョン情報', 'About')],
+    [0, Globe, t('全般', 'General')],
+    [1, PanelsTopLeft, t('表示', 'Appearance')],
+    [7, Columns2, t('タイルの既定値', 'Tile defaults')],
+    [2, UserRound, t('アカウント', 'Accounts')],
+    [3, Layers, t('デッキの管理', 'Manage decks')],
+    [4, Puzzle, t('拡張機能', 'Extensions')],
+    [5, Database, t('データ管理', 'Data')],
+    [6, InfoIcon, t('バージョン情報', 'About')],
   ] as const
   useEffect(
     () =>
@@ -612,12 +816,12 @@ export function Settings({
   return (
     <Modal title={t('設定', 'Settings')} close={close} className="settings">
       <nav>
-        {tabs.map(([Icon, title], i) => (
+        {tabs.map(([id, Icon, title]) => (
           <button
-            key={i}
-            className={page === i ? 'on' : ''}
+            key={id}
+            className={page === id ? 'on' : ''}
             onClick={() => {
-              setPage({ page: i })
+              setPage({ page: id })
               setEdit(undefined)
               setDeleting(false)
             }}
@@ -628,7 +832,7 @@ export function Settings({
         ))}
       </nav>
       <div className="settings-body" key={page + '/' + (edit?.id ?? '') + '/' + deleting}>
-        <h2>{tabs[page][1]}</h2>
+        <h2>{tabs.find(([id]) => id === page)?.[2]}</h2>
         {page === 0 && (
           <>
             <Switch
@@ -649,25 +853,6 @@ export function Settings({
             <h3 ref={refreshHeading} tabIndex={-1}>
               {t('タイムラインの自動更新', 'Timeline auto refresh')}
             </h3>
-            <RefreshInterval
-              defaults
-              value={refreshSeconds}
-              change={(refreshSeconds) => {
-                const defaults = { ...p.defaults, refreshSeconds }
-                if (validDisplay(defaults)) {
-                  setIntervalSeconds(undefined)
-                  pref({ defaults })
-                } else setIntervalSeconds(refreshSeconds)
-              }}
-            />
-            {interval !== undefined && (
-              <small className="error">
-                {t(
-                  '間隔は 0 または 5〜86400 秒で指定してください。',
-                  'Use 0 or 5–86400 seconds for the interval.',
-                )}
-              </small>
-            )}
             <label className="line">
               <span>
                 {t(
@@ -920,51 +1105,9 @@ export function Settings({
                 notify={notify}
               />
             ))}
-            <h3>{t('新しいタイルの初期値', 'New tile initial settings')}</h3>
-            <p className="hint">
-              {t(
-                'タイルを作成するときに使います。既存のタイルは「タイル設定」で変更します。',
-                'Used when a tile is created. Change existing tiles in Tile settings.',
-              )}
-            </p>
-            <DisplayFields
-              defaults
-              value={display}
-              set={(d) => {
-                setWidth(d.width)
-                if (validDisplay(d)) pref({ defaults: d })
-              }}
-            />
-            {!validDisplay(display) && (
-              <small className="error">
-                {t('幅は自動または 300〜1600 px で指定してください。', 'Use auto or 300–1600 px for width.')}
-              </small>
-            )}
-            <ImageFields
-              level="default"
-              value={p.defaults.images}
-              set={(images) => pref({ defaults: { ...p.defaults, images } })}
-              apply={async (images) => {
-                if (await change({ type: 'apply-images', images }))
-                  notify(t('全タイルに画像設定を適用しました', 'Applied image settings to all tiles'))
-              }}
-            />
-            <FilterFields
-              level="default"
-              value={p.defaults.filter}
-              set={(filter) => pref({ defaults: { ...p.defaults, filter } })}
-              apply={async (filter) => {
-                if (await change({ type: 'apply-filters', filter }))
-                  notify(
-                    t(
-                      '全タイルに国・地域と言語の設定を適用しました',
-                      'Updated regions and languages in all tiles',
-                    ),
-                  )
-              }}
-            />
           </>
         )}
+        {page === 7 && <TileDefaults state={state} change={change} notify={notify} />}
         {page === 2 &&
           (edit ? (
             <>
@@ -1056,31 +1199,6 @@ export function Settings({
                   'Each account has a separate browser session.',
                 )}
               </p>
-              <h3>{t('スヌーズするトピックの既定値', 'Default snoozed topics')}</h3>
-              <SnoozeTopics
-                value={p.defaultSnoozedTopics}
-                set={(defaultSnoozedTopics) => pref({ defaultSnoozedTopics })}
-              />
-              <div className="line">
-                <small>
-                  {t(
-                    '個別に設定していないアカウントは、変更がすぐに反映されます。全アカウントに適用すると個別設定を解除します。',
-                    'Accounts without their own selection follow changes immediately. Applying to all clears individual selections.',
-                  )}
-                </small>
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={!state.profiles.length}
-                  onClick={() => {
-                    void change({ type: 'apply-topics' }).then((ok) => {
-                      if (ok) notify(t('全アカウントに適用しました', 'Applied to all accounts'))
-                    })
-                  }}
-                >
-                  {t('全アカウントに適用', 'Apply to all accounts')}
-                </button>
-              </div>
               {!state.profiles.length && <SavedSearches state={state} profile={demo.id} change={change} />}
             </>
           ))}

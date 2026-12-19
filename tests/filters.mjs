@@ -156,6 +156,7 @@ try {
     originalZoom,
   )
   console.log('Isolated 235% host zoom, live column zoom and reset passed')
+  await button(settings, 'タイルの既定値').click()
   const filterBox = settings.locator('.timeline-filter')
   const langs = await choices(settings, 1)
   await check(langs, '日本語')
@@ -195,7 +196,50 @@ try {
   await settings.getByRole('switch', { name: '投稿者の国・地域を表示' }).uncheck()
   await expectPosts(right, all)
   assert.equal(await posts(left), 'p2:アメリカ合衆国')
-  await button(filterBox, '全てのタイルに適用').click()
+  const apply = (name) => button(settings.getByRole('region', { name, exact: true }), '全タイルに適用')
+  const confirmation = settings.getByRole('dialog', { name: '全タイルに適用しますか？' })
+  const overwrite = async (section) => {
+    assert.ok((await confirmation.innerText()).includes(section))
+    await button(confirmation, '上書きする').click()
+  }
+  const width = settings.getByPlaceholder('300–1600')
+  await width.fill('299')
+  assert.ok(await apply('表示').isDisabled())
+  await width.fill('401')
+  const interval = settings.locator('#refresh-seconds')
+  await interval.fill('2')
+  assert.ok(await apply('自動更新').isDisabled())
+  await interval.fill('90')
+  const tiles = async () => (await saved()).decks.flatMap((d) => d.columns)
+  const original = await tiles()
+  assert.deepEqual(
+    original.map((c) => c.width),
+    [0, 0, 0, 0],
+  )
+  await apply('表示').click()
+  assert.ok(await button(confirmation, 'キャンセル').evaluate((el) => el === document.activeElement))
+  await settings.keyboard.press('Escape')
+  await confirmation.waitFor({ state: 'hidden' })
+  assert.deepEqual(await tiles(), original)
+  await apply('表示').click()
+  await overwrite('表示設定')
+  await until(async () => (await tiles()).every((c) => c.width === 401), 'Display defaults missed a deck')
+  assert.deepEqual(
+    await tiles(),
+    original.map((c) => ({ ...c, width: 401 })),
+  )
+  await apply('自動更新').click()
+  await overwrite('自動更新間隔')
+  await until(async () => (await tiles()).every((c) => c.refreshSeconds === 90), 'Refresh interval missed a deck')
+  assert.deepEqual(
+    await tiles(),
+    original.map((c) => ({ ...c, width: 401, refreshSeconds: 90 })),
+  )
+  await button(filterBox, '全タイルに適用').click()
+  await button(confirmation, 'キャンセル').click()
+  assert.deepEqual((await tiles())[0].filter, original[0].filter)
+  await button(filterBox, '全タイルに適用').click()
+  await overwrite('国・地域と言語')
   await expectPosts(left, all)
   assert.equal((await saved()).decks[0].columns[0].filter, undefined)
   await button(settings, 'アカウント').click()
@@ -213,7 +257,7 @@ try {
     [['en'], []],
   )
   assert.equal(makeColumn(after.profiles[0], 'home', after.prefs.defaults).filter, undefined)
-  await button(filterBox, '「表示」の既定値に戻す').click()
+  await button(filterBox, '「タイルの既定値」に戻す').click()
   await button(filterBox, 'このアカウントの全タイルに適用').click()
   await expectPosts(left, all)
   assert.equal((await saved()).profiles[0].filter, undefined)
@@ -230,13 +274,14 @@ try {
     [true, undefined],
   )
   await button(settings, '保存').click()
-  await button(settings, '表示').click()
+  await button(settings, 'タイルの既定値').click()
   await shrink.check()
   await until(async () => (await saved()).prefs.defaults.images?.shrink, 'Missing image default')
   const before = await saved()
   assert.equal(columnDisplay(before, before.decks[0].columns[0]).images.blur, true)
   assert.equal(columnDisplay(before, before.decks[1].columns[1]).images.shrink, true)
-  await button(images, '全てのタイルに適用').click()
+  await button(images, '全タイルに適用').click()
+  await overwrite('添付画像')
   await until(async () => !(await saved()).profiles[0].images, 'Account image setting not cleared')
   const overrides = await saved()
   assert.ok(

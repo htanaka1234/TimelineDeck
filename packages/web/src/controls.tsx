@@ -619,7 +619,10 @@ export function RefreshInterval({
                 'Notifications refresh automatically when the unread count increases.',
               )
             : defaults
-              ? t('新しいタイルに適用。5〜86400 秒、0 で無効', 'For new tiles. 5–86400 seconds, 0 to disable.')
+              ? t(
+                  '新しい X タイルに適用。5〜86400 秒、0 で無効',
+                  'For new X tiles. 5–86400 seconds, 0 to disable.',
+                )
               : pageDetail}
         </small>
       </span>
@@ -736,16 +739,16 @@ function InheritLine({ level, reset, apply }: { level: SettingLevel; reset?: () 
       {level === 'default' ? (
         <small>
           {t(
-            'アカウントやタイルで個別に設定していなければ、変更がすぐに反映されます。',
-            'Accounts and tiles without their own settings follow changes immediately.',
+            '個別設定がないアカウントやタイルには変更がすぐに反映されます。全タイルに適用すると、この項目の個別設定を解除します。',
+            'Accounts and tiles without their own settings follow changes immediately. Applying to all clears account and tile overrides for this section.',
           )}
         </small>
       ) : (
         <button type="button" className="link" disabled={!reset} onClick={reset}>
           {level === 'account'
             ? reset
-              ? t('「表示」の既定値に戻す', 'Use Appearance defaults')
-              : t('「表示」の既定値を使用中', 'Using Appearance defaults')
+              ? t('「タイルの既定値」に戻す', 'Use tile defaults')
+              : t('「タイルの既定値」を使用中', 'Using tile defaults')
             : reset
               ? t('アカウントの設定に戻す', 'Use account settings')
               : t('アカウントの設定を使用中', 'Using account settings')}
@@ -761,16 +764,13 @@ function InheritLine({ level, reset, apply }: { level: SettingLevel; reset?: () 
                   'このアカウントのタイルの個別設定を解除し、この設定を使います。',
                   'Clear tile settings for this account and use these settings.',
                 )
-              : t(
-                  'すべてのアカウントとタイルの個別設定を解除し、この設定を使います。',
-                  'Clear settings for every account and tile and use these settings.',
-                )
+              : undefined
           }
           onClick={apply}
         >
           {level === 'account'
             ? t('このアカウントの全タイルに適用', 'Apply to all tiles for this account')
-            : t('全てのタイルに適用', 'Apply to all tiles')}
+            : t('全タイルに適用', 'Apply to all tiles')}
         </button>
       )}
     </div>
@@ -791,11 +791,11 @@ export function ImageFields({
   reset?: () => void
 }) {
   const t = useText()
+  const title =
+    level === 'column' ? t('添付画像', 'Attached images') : t('添付画像の既定値', 'Default attached images')
   return (
-    <section className="image-settings">
-      <h3>
-        {level === 'column' ? t('添付画像', 'Attached images') : t('添付画像の既定値', 'Default attached images')}
-      </h3>
+    <section className="image-settings" aria-label={title}>
+      <h3>{title}</h3>
       <Switch
         label={t('画像を縮小', 'Shrink images')}
         detail={t(
@@ -833,13 +833,13 @@ export function FilterFields({
   const [scope, setScope] = useState<FilterScope>('timeline')
   const general = scope === 'timeline'
   const selected = general ? value : value[scope]
+  const title =
+    level === 'column'
+      ? t('国・地域と言語', 'Regions and languages')
+      : t('国・地域と言語の既定値', 'Default regions and languages')
   return (
-    <section className="timeline-filter">
-      <h3>
-        {level === 'column'
-          ? t('国・地域と言語', 'Regions and languages')
-          : t('国・地域と言語の既定値', 'Default regions and languages')}
-      </h3>
+    <section className="timeline-filter" aria-label={title}>
+      <h3>{title}</h3>
       <div className="filter-scopes" role="group" aria-label={t('絞り込みの対象', 'Filter by post type')}>
         {(['timeline', 'quotes', 'replies'] as const).map((key, i) => (
           <button key={key} type="button" aria-pressed={scope === key} onClick={() => setScope(key)}>

@@ -197,7 +197,7 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 **Hide ads in timelines and replies** is off by default. When enabled, it hides posts identified by X’s ad labels. Some ads may remain depending on X’s layout and language.
 
-**New tile initial settings** under **Settings → Appearance** sets the width, X sidebar, inline Home composer and page header for future tiles across all accounts. Edit existing tiles individually. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
+**Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header for future tiles across all accounts. Choose **Apply to all tiles** to update just this section across all decks, including closed decks. Only the width applies to web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
 ### Choose a Home tab and control reposts
 
@@ -207,7 +207,7 @@ Turn off **Show reposts** to hide ordinary reposts in that tile. Quote posts rem
 
 ### Shrink or blur attachments
 
-**Tile settings → Attached images** has two independent switches. A tile follows its account until you override it. Both defaults under Appearance are off.
+**Tile settings → Attached images** has two independent switches. A tile follows its account until you override it. Both defaults under Tile defaults are off.
 
 - **Shrink images** places compact images, videos and link previews below the post text. A single image is centered at about half the text width.
 - Multiple images share one horizontal row. With four or more, you see three and part of the next one. Use **Shift + wheel** over the images, swipe horizontally on a touchpad or drag the scrollbar below the row.
@@ -216,15 +216,15 @@ Turn off **Show reposts** to hide ordinary reposts in that tile. Quote posts rem
 
 ### How defaults work
 
-Attached images, regions and languages inherit settings from **Appearance → Account → Tile**. Changing a default immediately updates any level that still follows it.
+Attached images, regions and languages inherit settings from **Tile defaults → Account → Tile**. Changing a default immediately updates any level that still follows it.
 
 | Where | Inherited value | Bulk action |
 | --- | --- | --- |
-| Settings → Appearance | Global default | **Apply to all tiles** clears account and tile overrides for this group, including in closed decks. |
-| Settings → Accounts → Edit | **Using Appearance defaults** | **Apply to all tiles for this account** saves the account value and clears tile overrides for this account across decks. |
+| Settings → Tile defaults | Global default | **Apply to all tiles** clears account and tile overrides for this group, including in closed decks. |
+| Settings → Accounts → Edit | **Using tile defaults** | **Apply to all tiles for this account** saves the account value and clears tile overrides for this account across decks. |
 | Tile settings | **Using account settings** | — |
 
-Changing a switch or checkbox creates an override at that level. **Use Appearance defaults** or **Use account settings** removes it. Confirm account overrides with **Save** and tile overrides with **Apply**. Bulk actions save immediately.
+Changing a switch or checkbox creates an override at that level. **Use tile defaults** or **Use account settings** removes it. Confirm account overrides with **Save** and tile overrides with **Apply**. In each section of **Tile defaults**, **Apply to all tiles** shows which overrides will change. Choose **Overwrite** to confirm or **Cancel** to keep the overrides.
 
 Applying image settings leaves regions and languages alone, and vice versa. Neither action affects column widths or refresh intervals.
 
@@ -267,7 +267,7 @@ For example, select Japan and the United States for Timeline and leave languages
 
 Quotes use the quoting author’s region and the language of their own text. A failed match hides the whole post. Replies use the replying author and reply text. A reply containing a quote must satisfy both sets of conditions. Select **Unknown** to keep posts with missing data, such as an image-only post with no detected language.
 
-These controls are in **Settings → Appearance**, the account editor in **Settings → Accounts**, and **Tile settings**. They [inherit defaults like attached images](#how-defaults-work). Bulk changes cover the region label and both region and language filters together.
+These controls are in **Settings → Tile defaults**, the account editor in **Settings → Accounts**, and **Tile settings**. They [inherit defaults like attached images](#how-defaults-work). Bulk changes cover the region label and both region and language filters together.
 
 **Show author country or region** adds the location near the timestamp where available. It works even without filters.
 
@@ -279,11 +279,11 @@ Ad and language filters run while the tile is visible. At startup, a tile with r
 
 ### Snooze topics in Home
 
-Choose **Settings → Accounts → Default snoozed topics**. Changes immediately apply to accounts following the defaults. Initially no topics are selected.
+Choose **Settings → Tile defaults → Default snoozed topics**. Changes immediately apply to accounts following the defaults. Initially no topics are selected.
 
 - When adding an account, review the choices in **Account setup** after signing in. Editing them creates an account override.
 - For an existing account, use the pencil in **Settings → Accounts**, select topics and choose **Save**. **Use defaults** clears the override.
-- **Apply to all accounts** clears every account override. Applying an empty default selection stops automatic renewal everywhere.
+- **Apply to all tiles** clears every account’s snooze selection and uses the default. Applying an empty default selection stops automatic renewal everywhere.
 
 Snoozes affect X’s **For you** feed and carry over to other devices using the account.
 
@@ -321,9 +321,9 @@ Buttons appear only in directions with a destination. Each jump is instant. Hist
 
 When the first notification becomes visible, TimelineDeck marks notifications as read on X. Hidden tiles and replacement pages still loading in the background skip this step.
 
-**Other tiles** refresh every 60 seconds by default.
+**Other X tiles** refresh every 60 seconds by default. New web tiles start with auto refresh off.
 
-- For future tiles, change **Settings → General → Timeline auto refresh → Auto refresh interval (seconds)**.
+- Set the interval for new X tiles in **Settings → Tile defaults → Auto refresh**. **Apply to all tiles** updates existing tiles except Notifications. A nonzero interval also reloads existing web tiles periodically.
 - For an existing tile, choose 5–86400 seconds under **Tile settings**. Set zero to disable automatic refresh.
 - The countdown shows the time to the next refresh. Hover over the pause icon beside the title to see why a tile is paused. When automatic refresh is off, press the play button in the tile title bar or sidebar to enable it at the default interval, or 60 seconds if the default is zero.
 

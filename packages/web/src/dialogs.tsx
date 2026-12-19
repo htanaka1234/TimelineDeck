@@ -278,11 +278,18 @@ export function EditColumn({
   useEffect(() => set((current) => ({ ...current, filter: column.filter })), [JSON.stringify(column.filter)])
   useEffect(() => set((current) => ({ ...current, images: column.images })), [JSON.stringify(column.images)])
   useEffect(() => set((current) => ({ ...current, width: column.width })), [column.width])
+  useEffect(() => set((current) => ({ ...current, sidebar: column.sidebar })), [column.sidebar])
+  useEffect(() => set((current) => ({ ...current, composer: column.composer })), [column.composer])
+  useEffect(() => set((current) => ({ ...current, header: column.header })), [column.header])
+  useEffect(
+    () => set((current) => ({ ...current, refreshSeconds: column.refreshSeconds })),
+    [column.refreshSeconds],
+  )
   const [confirm, setConfirm] = useState(false)
   const web = column.kind === 'web'
   const url = web ? v.url.trim() && webAddress(v.url) : xUrl(v.url)
   const notifications = !web && !!url && kindOf(url) === 'notifications'
-  const settings = notifications ? { ...v, refreshSeconds: original.refreshSeconds } : v
+  const settings = notifications ? { ...v, refreshSeconds: column.refreshSeconds } : v
   const valid =
     validSize &&
     validDisplay(settings) &&
@@ -295,7 +302,6 @@ export function EditColumn({
     wordIds: !web && wordIds.length ? wordIds : undefined,
   })
   const changeUrl = (value: string) => set({ ...v, self: false, url: value })
-  // Unset values follow the selected account, then Appearance defaults.
   const owner = profiles.find((p) => p.id === v.profile)
   const inherited = { images: owner?.images ?? defaults.images, filter: owner?.filter ?? defaults.filter }
   return (
@@ -338,13 +344,25 @@ export function EditColumn({
                 save({
                   ...(height ? { height } : {}),
                   ...Object.fromEntries(
-                    Object.entries(next).filter(([field, value]) =>
-                      field === 'height' || field === 'stack'
-                        ? false
-                        : field === 'filter' || field === 'wordIds' || field === 'images' || field === 'width'
-                          ? JSON.stringify(value) !== JSON.stringify(column[field])
-                          : value !== original[field as keyof Column],
-                    ),
+                    Object.entries(next).filter(([field, value]) => {
+                      switch (field) {
+                        case 'height':
+                        case 'stack':
+                          return false
+                        case 'filter':
+                        case 'wordIds':
+                        case 'images':
+                          return JSON.stringify(value) !== JSON.stringify(column[field])
+                        case 'width':
+                        case 'sidebar':
+                        case 'composer':
+                        case 'header':
+                        case 'refreshSeconds':
+                          return value !== column[field]
+                        default:
+                          return value !== original[field as keyof Column]
+                      }
+                    }),
                   ),
                 })
               }}

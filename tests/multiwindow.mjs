@@ -472,7 +472,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
           }),
         'Refresh settings did not open at the section heading',
       )
-      for (const field of ['refresh-seconds', 'idle-minutes', 'rate-reserve']) {
+      for (const field of ['idle-minutes', 'rate-reserve']) {
         assert.ok(await settings.locator('#' + field).isVisible())
       }
       return settings
@@ -480,8 +480,8 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const bounds = await ring.boundingBox()
     await daily.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
     const opened = await checkRefreshSettings()
-    await button(opened, '表示').click()
-    assert.equal(await opened.locator('#refresh-seconds').count(), 0)
+    await button(opened, 'タイルの既定値').click()
+    await opened.locator('#refresh-seconds').waitFor()
     await daily.mouse.move(580, 340)
     const accountIcon = daily.locator('.drawer-account .badge')
     const beforeHover = await accountIcon.boundingBox()

@@ -33,7 +33,6 @@ export interface Profile {
   snoozedTopics?: Topic[]
   // Missing inherits General, an empty string explicitly selects the OS default.
   edge?: string
-  // Missing values follow Appearance defaults as they change.
   images?: ImageOptions
   searches?: string[]
   filter?: TimelineFilter
@@ -62,7 +61,6 @@ function validImages(value?: ImageOptions) {
   return value === undefined || (typeof value?.shrink === 'boolean' && typeof value.blur === 'boolean')
 }
 export interface Display {
-  // On a column, missing images and filter follow the account, then Appearance defaults.
   images?: ImageOptions
   filter?: TimelineFilter
   wordIds?: string[]
@@ -225,7 +223,6 @@ export function searchesFor(state: State, profile: string) {
   if (!state.profiles.length && profile === demo.id) return state.searches
   return state.profiles.find((p) => p.id === profile)?.searches ?? []
 }
-// Resolve inherited values: column, then account, then Appearance defaults.
 export function inheritedDisplay(state: State, profile: string): Pick<Display, 'images' | 'filter'> {
   const p = state.profiles.find((a) => a.id === profile)
   return { images: p?.images ?? state.prefs.defaults.images, filter: p?.filter ?? state.prefs.defaults.filter }

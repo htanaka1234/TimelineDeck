@@ -1941,6 +1941,24 @@ footer .profile-trigger[aria-expanded='true'] .lucide-chevron-down {
   border: none;
   overflow: hidden;
 }
+.settings .confirm-defaults[open] {
+  position: fixed;
+  margin: auto;
+  width: min(420px, 90vw);
+  height: fit-content;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.confirm-defaults::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+.settings-body .confirm-defaults h3 {
+  margin: 20px 21px 0;
+}
+.settings-body .confirm-defaults p {
+  margin: 12px 21px 20px;
+  line-height: 1.6;
+}
 .panel-window .modal-body {
   flex: 1;
 }
@@ -2171,7 +2189,8 @@ footer > span {
 .settings-body h3 {
   scroll-margin-top: 16px;
 }
-.settings-body > .line > input[type='number'] {
+.settings-body > .line > input[type='number'],
+.settings-body #refresh-seconds {
   flex: none;
 }
 .settings-body p {

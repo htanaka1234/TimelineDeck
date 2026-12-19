@@ -404,6 +404,29 @@ test('sidebar and on-top options apply to every deck', () => {
   assert.ok(validState(next))
 })
 
+test('display and interval apply separately to web, home and notification tiles', () => {
+  const state = initialState()
+  const [deck] = state.decks
+  const [home, notifications] = deck.columns
+  const web = makeWebTile(320, 'https://example.com')
+  deck.columns = [home, notifications, web]
+  const display = { width: 480, sidebar: true, composer: true, header: false }
+  state.prefs = { ...state.prefs, defaults: { ...defaults, ...display, refreshSeconds: 15 } }
+  const shown = applyChange(state, state.active, { type: 'apply-display' })
+  assert.deepEqual(shown.decks[0].columns, [
+    { ...home, ...display },
+    { ...notifications, ...display },
+    { ...web, width: 480 },
+  ])
+  const refreshed = applyChange(shown, state.active, { type: 'apply-refresh' })
+  assert.deepEqual(refreshed.decks[0].columns, [
+    { ...home, ...display, refreshSeconds: 15 },
+    { ...notifications, ...display },
+    { ...web, width: 480, refreshSeconds: 15 },
+  ])
+  assert.ok(validState(refreshed))
+})
+
 test('applying images or filters stores the value at its level and clears every override below it', () => {
   const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
   const b = { ...a, id: id(), handle: 'two' }
