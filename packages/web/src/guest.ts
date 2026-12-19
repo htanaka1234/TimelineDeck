@@ -1468,8 +1468,10 @@ export function startGuest(bridge: GuestHost) {
         if (dialog && /スヌーズするトピック|snooze topics|topics to snooze/i.test(dialog.textContent ?? ''))
           send('snooze-change')
       }
-      if (config?.mode === 'column' && !position && config.prefs.mediaViewer && e.target.closest('article'))
-        clicked = readingPosition(e.target)
+      if (config?.mode === 'column' && !position && e.target.closest('article')) {
+        rememberPost(e.target)
+        if (config.prefs.mediaViewer) clicked = readingPosition(e.target)
+      }
     },
     true,
   )

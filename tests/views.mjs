@@ -323,6 +323,33 @@ try {
     'Scroll overlay stuck',
   )
   console.log('Native column: stable viewport, countdown, transient title and scrollbar')
+  const more = await guest(
+    'home',
+    `(() => {
+      const next = document.querySelector('article')
+      const post = document.createElement('article')
+      post.id = 'long-post'
+      post.innerHTML = '<div data-testid="tweetText">本文</div><button data-testid="tweet-text-show-more-link">さらに表示</button>'
+      next.before(post)
+      const button = post.querySelector('button')
+      button.onclick = () => button.replaceWith('続き'.repeat(500))
+      const row = next.getBoundingClientRect()
+      document.documentElement.dispatchEvent(new MouseEvent('mouseenter', {clientX: row.left+10, clientY: row.top+10}))
+      const rect = button.getBoundingClientRect()
+      return {x: Math.round(rect.left+5), y: Math.round(rect.top+5), top: post.getBoundingClientRect().top}
+    })()`,
+  )
+  await app.evaluate(({ webContents }, { x, y }) => {
+    const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
+    for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 })
+  }, more)
+  await until(
+    () => guest('home', 'document.querySelector("#long-post").textContent.includes("続き")'),
+    'Post did not expand',
+  )
+  assert.equal(await guest('home', 'document.querySelector("#long-post").getBoundingClientRect().top'), more.top)
+  await guest('home', 'document.querySelector("#long-post").remove()')
+  console.log('Expanding a long post preserved its reading position')
   // The response can mutate the live timeline in the very task that receives the pointer.
   await guest(
     'home',
