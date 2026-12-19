@@ -226,7 +226,7 @@ export class Desktop {
         () => this.prepareWeb(),
         (format, data) => this.saveMedia(win, format, data),
         this.test,
-        !panel,
+        surface.placement?.toggleFullscreen,
       )
     }
     wc.on('render-process-gone', () => {

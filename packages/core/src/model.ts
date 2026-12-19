@@ -530,6 +530,7 @@ export type Boot = Snapshot & {
   info: Info
   idle: boolean
   maximized: boolean
+  fullscreen: boolean
   warning?: string
   panel?: import('./panels').Panel
   avatars: Record<string, string>

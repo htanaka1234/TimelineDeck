@@ -133,6 +133,55 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     await another(page, second)
     const work = await deckPage(app, second)
     await setBounds(app, work, boundsB)
+    const win = await app.browserWindow(page)
+    await win.evaluate((win) => win.showInactive())
+    const f11 = (type, modifiers = []) =>
+      win.evaluate(
+        (win, { type, modifiers }) => {
+          win.webContents.focus()
+          win.webContents.sendInputEvent({ type, keyCode: 'F11', modifiers })
+        },
+        { type, modifiers },
+      )
+    const enterFullscreen = button(page, '全画面表示')
+    const exitFullscreen = button(page, '全画面表示を終了')
+    assert.ok(await page.locator('.drawer-brand').evaluate((header) => header.scrollWidth <= header.clientWidth))
+    await enterFullscreen.click()
+    await exitFullscreen.waitFor()
+    assert.equal((await boot(page)).fullscreen, true)
+    assert.equal((await boot(work)).fullscreen, false)
+    if (process.platform === 'win32') {
+      const coveredDisplay = await app.evaluate(
+        ({ BrowserWindow, screen }, id) => {
+          const bounds = BrowserWindow.fromId(id).getBounds()
+          return screen.getDisplayMatching(bounds).bounds
+        },
+        await win.evaluate((win) => win.id),
+      )
+      assert.deepEqual(await position(app, page), coveredDisplay)
+    }
+    await f11('keyDown')
+    await enterFullscreen.waitFor()
+    await f11('keyDown', ['isAutoRepeat'])
+    await f11('keyUp')
+    assert.equal((await boot(page)).fullscreen, false)
+    assert.deepEqual(await position(app, page), boundsA)
+    assert.equal((await boot(page)).state.prefs.pinSidebar, true)
+    await page.evaluate(() => window.deck.tools('maximize'))
+    await page.waitForSelector('.app.maximized')
+    const maximizedBounds = await position(app, page)
+    await f11('keyDown')
+    await f11('keyUp')
+    await exitFullscreen.waitFor()
+    await exitFullscreen.click()
+    await enterFullscreen.waitFor()
+    assert.ok((await boot(page)).maximized)
+    assert.deepEqual(await position(app, page), maximizedBounds)
+    await page.evaluate(() => window.deck.tools('maximize'))
+    await page.waitForSelector('.app:not(.maximized)')
+    assert.deepEqual(await position(app, page), boundsA)
+    await win.evaluate((win) => win.hide())
+    console.log('Fullscreen button and F11 restored normal and maximized deck bounds')
     await another(page, second, true)
     await work.locator('.deck-select').click()
     await button(work, first.title).click()

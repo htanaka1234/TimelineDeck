@@ -47,7 +47,7 @@ import { ProfilePreviews } from './account-pages'
 import { watchVisibility } from './visibility'
 import { TileLifecycle } from './tile-lifecycle'
 import { TimelineLoads } from './timeline-loads'
-import { activateOnFirstClick, guardsPageClicks, watchCaption } from './windows'
+import { activateOnFirstClick, fullscreenKey, guardsPageClicks, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeline-heads'
 import { trackShift, WebTiles } from './web-tiles'
 import { clipView } from './view-bounds'
@@ -337,15 +337,15 @@ export class Views {
     private prepareWeb: () => Promise<Electron.Session>,
     private saveMedia: (format: string, data: unknown) => Promise<string>,
     test = false,
-    isDeck = true,
+    private readonly toggleFullscreen?: () => void,
   ) {
-    this.web = new WebTiles(win, open, (target, key) => this.postMenu(target, undefined, key))
+    this.web = new WebTiles(win, open, (target, key) => this.postMenu(target, undefined, key), toggleFullscreen)
     this.sessions.windows.add(this)
     win.once('closed', () => {
       this.sessions.windows.delete(this)
       this.clear()
     })
-    if (!isDeck) return
+    if (!toggleFullscreen) return
     const clearNumbers = () => {
       if (!win.isDestroyed() && !win.webContents.isDestroyed())
         win.webContents.send('signal', { type: 'tile-numbers', key: '', value: '0' } satisfies Signal)
@@ -967,7 +967,8 @@ export class Views {
         fail('External redirect')
       }
     })
-    wc.on('before-input-event', (_, input) => {
+    wc.on('before-input-event', (event, input) => {
+      fullscreenKey(event, input, pane.owner?.toggleFullscreen)
       if (input.key === 'Control' && !input.isAutoRepeat)
         pane.owner?.report(pane, 'tile-numbers', input.type === 'keyUp' ? '0' : '1')
     })

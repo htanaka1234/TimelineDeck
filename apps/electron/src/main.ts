@@ -238,6 +238,7 @@ async function launch() {
     demoPosts: desktop?.posts ?? [],
     idle: !setup && isSystemIdle(state.prefs.idleMinutes),
     maximized: sender.placement?.isMaximized() ?? false,
+    fullscreen: sender.placement?.isFullscreen() ?? false,
     warning,
     info: {
       clientCaption: isWindows,
@@ -374,6 +375,7 @@ async function launch() {
     if (action === 'quit') return app.quit()
     if (action === 'minimize') return placement ? manager.minimize(sender) : win.minimize()
     if (action === 'maximize') return placement?.toggle()
+    if (action === 'fullscreen') return placement?.toggleFullscreen()
     if (action === 'drag-window') return placement?.drag?.()
     if (action === 'close-window') return placement ? manager.closeDecks() : win.close()
     if (action === 'notices') {

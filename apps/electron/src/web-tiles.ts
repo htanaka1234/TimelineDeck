@@ -14,6 +14,7 @@ import type { LinkDestination } from '@timelinedeck/core/workspace'
 import { clipView } from './view-bounds'
 import { installToolbar, trackToolbar } from './toolbar'
 import { handleDownload, trackDownloads } from './downloads'
+import { fullscreenKey } from './windows'
 
 type WebTile = {
   owner: WebTiles
@@ -57,6 +58,7 @@ export class WebTiles {
     private win: BrowserWindow,
     private open: (url: string, profile?: string, destination?: LinkDestination) => Promise<boolean>,
     private menu: (target: PostMenuTarget, key: string) => void,
+    private readonly toggleFullscreen?: () => void,
   ) {}
 
   private signal(key: string, type: string, value?: string) {
@@ -166,6 +168,7 @@ export class WebTiles {
     })
     wc.on('focus', () => tile.owner.signal(key, 'focus'))
     wc.on('before-input-event', (event, input) => {
+      fullscreenKey(event, input, tile.owner.toggleFullscreen)
       if (input.key === 'Control' && !input.isAutoRepeat)
         tile.owner.signal(key, 'tile-numbers', input.type === 'keyUp' ? '0' : '1')
       if (input.type !== 'keyDown' || input.alt || input.isComposing) return

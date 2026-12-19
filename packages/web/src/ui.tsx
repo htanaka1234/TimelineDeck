@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Feather,
   Keyboard,
+  Maximize2,
   Layers,
   AppWindow,
   BringToFront,
@@ -376,6 +377,7 @@ function App({ boot }: { boot: Boot }) {
   const [revealed, setRevealed] = useState(true)
   const [postMenuOpen, setPostMenuOpen] = useState(false)
   const [maximized, setMaximized] = useState(boot.maximized)
+  const [fullscreen, setFullscreen] = useState(boot.fullscreen)
   const [idle, setIdle] = useState(boot.idle)
   const hideTimer = useRef(0)
   const overToolbar = useRef(false)
@@ -1080,6 +1082,7 @@ function App({ boot }: { boot: Boot }) {
     else if (type === 'limits') setLimits(JSON.parse(value))
     else if (type === 'idle') setIdle(value === '1')
     else if (type === 'maximized') setMaximized(value === '1')
+    else if (type === 'fullscreen') setFullscreen(value === '1')
     else if (type === 'reloadFailed')
       notify(
         t('再読み込みに失敗したため、元の表示を残しました', 'Reload failed. The previous page is still visible.'),
@@ -1987,6 +1990,7 @@ function App({ boot }: { boot: Boot }) {
         className={[
           'app',
           maximized ? 'maximized' : '',
+          fullscreen ? 'fullscreen' : '',
           sidebar || (drag && grab?.fromRail) ? 'drawer-open' : '',
           preferNarrow ? 'drawer-compact' : '',
           toolbar ? 'tools-open' : 'quiet',
@@ -2006,7 +2010,7 @@ function App({ boot }: { boot: Boot }) {
           aria-label={t('操作バー', 'Toolbar')}
           onPointerEnter={hoverToolbar}
           onPointerDown={(e) => {
-            if (!info.clientCaption || e.button !== 0 || !e.isPrimary) return
+            if (!info.clientCaption || fullscreen || e.button !== 0 || !e.isPrimary) return
             caption.current = null
             if (e.pointerType !== 'mouse') return
             const control = (e.target as Element).closest('button, input')
@@ -2135,6 +2139,7 @@ function App({ boot }: { boot: Boot }) {
                   <IconButton
                     icon={maximized ? Copy : Square}
                     size={13}
+                    disabled={fullscreen}
                     label={maximized ? t('元に戻す', 'Restore window') : t('最大化', 'Maximize')}
                     onClick={() => window.deck.tools('maximize')}
                   />
@@ -2202,6 +2207,14 @@ function App({ boot }: { boot: Boot }) {
                       icon={Keyboard}
                       label={t('ショートカット', 'Shortcuts')}
                       onClick={() => setPanel({ mode: 'help' })}
+                    />
+                    <IconButton
+                      icon={fullscreen ? Minimize2 : Maximize2}
+                      aria-keyshortcuts="F11"
+                      label={
+                        fullscreen ? t('全画面表示を終了', 'Exit fullscreen') : t('全画面表示', 'Enter fullscreen')
+                      }
+                      onClick={() => window.deck.tools('fullscreen')}
                     />
                     <span className="drawer-divider" aria-hidden="true" />
                     <IconButton

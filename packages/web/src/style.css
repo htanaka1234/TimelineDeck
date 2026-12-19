@@ -126,7 +126,8 @@ strong {
   grid-template-columns: var(--rail) minmax(0, 1fr) auto;
   grid-template-rows: var(--bar) minmax(0, 1fr);
 }
-.app.maximized {
+.app.maximized,
+.app.fullscreen {
   background: var(--bg);
 }
 .app.drawer-open {
@@ -222,6 +223,9 @@ aside button,
 }
 .drawer-brand img {
   margin-inline: 7px auto;
+}
+.drawer-brand .icon {
+  width: 28px;
 }
 .drawer-divider {
   height: 18px;
@@ -892,6 +896,9 @@ aside.narrow .rail-number {
   grid-area: 1 / 1 / 2 / -1;
   z-index: 12;
   -webkit-app-region: drag;
+}
+.fullscreen :is(.topbar, .reveal-tools) {
+  -webkit-app-region: no-drag;
 }
 .tool-group,
 .window-group,

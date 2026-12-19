@@ -113,7 +113,22 @@ function restoreBounds(bounds: Electron.Rectangle, minimum: number) {
 
 const moving = new WeakSet<BrowserWindow>()
 
-export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
+export function fullscreenKey(event: Electron.Event, input: Electron.Input, toggle?: () => void) {
+  if (
+    !toggle ||
+    input.key !== 'F11' ||
+    input.alt ||
+    input.control ||
+    input.meta ||
+    input.shift ||
+    input.isComposing
+  )
+    return
+  event.preventDefault()
+  if (input.type === 'keyDown' && !input.isAutoRepeat) toggle()
+}
+
+export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number, fullscreen?: () => boolean) {
   if (!isWindows && !isMac) return
   const metrics = isWindows
     ? windowMetrics(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
@@ -129,11 +144,8 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
   }
 
   function adjust() {
-    if (win.isDestroyed() || moving.has(win) || win.isMinimized()) return
-    if (
-      metrics ? metrics.zoomed() || win.isSnapped() : !win.isVisible() || win.isFullScreen() || win.isMaximized()
-    )
-      return
+    if (win.isDestroyed() || moving.has(win) || win.isMinimized() || fullscreen?.() || win.isFullScreen()) return
+    if (metrics ? metrics.zoomed() || win.isSnapped() : !win.isVisible() || win.isMaximized()) return
     const bounds = win.getBounds()
     const { id, workArea, scaleFactor } = screen.getDisplayMatching(bounds)
     const width = Math.min(deckMinimum?.() ?? initialWidth, workArea.width)
@@ -182,8 +194,12 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number) {
 }
 
 export function rememberWindow(win: BrowserWindow) {
+  let fullscreen = win.isFullScreen()
+  let transitioning = false
+  let switched: Electron.Rectangle | undefined
+  const fullscreenPlacement = () => fullscreen || transitioning || win.isFullScreen()
   let minimumWidth = win.getMinimumSize()[0]
-  const metrics = watchWorkArea(win, () => minimumWidth)
+  const metrics = watchWorkArea(win, () => minimumWidth, fullscreenPlacement)
   const standard = metrics?.standard() ? metrics : undefined
   let normal = win.getBounds()
   let pixels: (Electron.Size & { scale: number }) | undefined
@@ -204,7 +220,7 @@ export function rememberWindow(win: BrowserWindow) {
     )
   }
   function sync() {
-    if (win.isDestroyed() || win.isMinimized()) return
+    if (win.isDestroyed() || win.isMinimized() || fullscreenPlacement()) return
     const next = current()
     const bounds = win.getBounds()
     const { id, workArea, scaleFactor: scale } = screen.getDisplayMatching(bounds)
@@ -234,6 +250,9 @@ export function rememberWindow(win: BrowserWindow) {
       pixels = undefined
     }
     display = target
+    setMaximized(next)
+  }
+  function setMaximized(next: boolean) {
     if (maximized === next) return
     maximized = next
     win.webContents.send('signal', { type: 'maximized', key: '', value: maximized ? '1' : '0' })
@@ -266,40 +285,86 @@ export function rememberWindow(win: BrowserWindow) {
     }
     changed()
   }
+  function setMinimum(minimum: number) {
+    minimumWidth = minimum
+    if (fullscreenPlacement()) return
+    const [width, height] = win.getMinimumSize()
+    const area = screen.getDisplayMatching(win.getBounds()).workArea
+    const required = Math.min(minimum, area.width)
+    if (width === required) return
+    const before = position()
+    win.setMinimumSize(required, height)
+    if (before.width < required) {
+      normal = windowPlacement(required, area, screen.getAllDisplays(), before).bounds
+      pixels = undefined
+      if (!before.maximized) win.setBounds(normal)
+    }
+  }
+  function applyPlacement(bounds: Electron.Rectangle, zoom: boolean) {
+    if (current()) maximize(false)
+    win.setMinimumSize(Math.min(minimumWidth, bounds.width), Math.min(minimumDeckHeight, bounds.height))
+    win.setBounds(bounds)
+    rememberBounds(bounds)
+    if (zoom) maximize(true)
+  }
+  function rememberBounds(bounds: Electron.Rectangle) {
+    normal = restoreBounds(bounds, minimumWidth)
+    pixels = undefined
+    display = displayOf(normal)
+  }
+  function fullscreenChanged(value: boolean) {
+    fullscreen = value
+    transitioning = false
+    if (!value) {
+      if (switched) {
+        const bounds = switched
+        switched = undefined
+        applyPlacement(bounds, maximized)
+      } else {
+        if (isWindows && maximized) maximize(true)
+        setMinimum(minimumWidth)
+      }
+      changed()
+    }
+    win.webContents.send('signal', { type: 'fullscreen', key: '', value: value ? '1' : '0' })
+  }
+  win.on('enter-full-screen', () => fullscreenChanged(true))
+  win.on('leave-full-screen', () => fullscreenChanged(false))
+  function toggleFullscreen() {
+    if (transitioning || win.isDestroyed() || win.isMinimized()) return
+    sync()
+    transitioning = true
+    const enter = !fullscreen
+    if (isWindows && enter && maximized) restore(normal)
+    win.setFullScreen(enter)
+  }
+  win.webContents.on('before-input-event', (event, input) => fullscreenKey(event, input, toggleFullscreen))
   return {
     position,
-    drag: metrics?.drag,
+    drag() {
+      if (!fullscreenPlacement()) metrics?.drag()
+    },
     maximize() {
       maximize(true)
       changed()
     },
-    setMinimum(minimum: number) {
-      minimumWidth = minimum
-      const [width, height] = win.getMinimumSize()
-      const area = screen.getDisplayMatching(win.getBounds()).workArea
-      const required = Math.min(minimum, area.width)
-      if (width === required) return
-      const before = position()
-      win.setMinimumSize(required, height)
-      if (before.width < required) {
-        normal = windowPlacement(required, area, screen.getAllDisplays(), before).bounds
-        pixels = undefined
-        if (!before.maximized) win.setBounds(normal)
-      }
-    },
+    setMinimum,
     switchTo({ bounds, maximized: zoom }: ReturnType<typeof windowPlacement>, minimum: number) {
-      if (current()) maximize(false)
       minimumWidth = minimum
-      win.setMinimumSize(Math.min(minimum, bounds.width), Math.min(minimumDeckHeight, bounds.height))
-      win.setBounds(bounds)
-      normal = restoreBounds(bounds, minimum)
-      pixels = undefined
-      display = displayOf(normal)
-      if (zoom) maximize(true)
+      if (fullscreenPlacement()) {
+        switched = bounds
+        rememberBounds(bounds)
+        setMaximized(zoom)
+        return
+      }
+      applyPlacement(bounds, zoom)
       changed()
     },
-    isMaximized: () => (win.isMinimized() ? maximized : current()),
+    isMaximized: () => (win.isMinimized() || fullscreenPlacement() ? maximized : current()),
+    isFullscreen: () => fullscreen,
+    toggleFullscreen,
     toggle() {
+      if (fullscreenPlacement()) return
       sync()
       if (maximized) restore(normal)
       else {

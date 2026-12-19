@@ -387,6 +387,7 @@ When the automatic allowance runs out, refresh pauses until reset and then resum
 ### Keyboard shortcuts
 
 Click the keyboard icon at the top right of the expanded sidebar to open the shortcut list.
+Use the fullscreen button beside it or press **F11** to toggle fullscreen for the current deck.
 
 | Keys | Action |
 | --- | --- |
@@ -397,6 +398,7 @@ Click the keyboard icon at the top right of the expanded sidebar to open the sho
 | Shift + wheel | Scroll horizontally through compact images under the pointer, or across the deck elsewhere |
 | Home / End, F5, Backspace | Go to top / bottom, reload, go back |
 | F9, F10 | Toggle the sidebar, reveal the toolbar |
+| F11 | Toggle fullscreen |
 | Ctrl + K, F3 | Focus the top search box |
 | Ctrl + N | Open Compose |
 | Ctrl + P, Ctrl + Shift + P | Switch to the next or previous posting account in Compose |
