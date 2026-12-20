@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { initialState, makeWebTile } from '@timelinedeck/core/model'
+import { RateLimits } from '@timelinedeck/core/refresh'
 import { applyChange } from '@timelinedeck/core/workspace'
 
 const dir = await mkdtemp(path.resolve('.test-wire-'))
@@ -115,6 +116,95 @@ try {
   await page.keyboard.press('Escape')
   await until(() => layout?.mounts.some((m) => m.key === tile.id), 'Closing inline settings lost the tile')
   assert.deepEqual(errors, [])
+  const guest = await build({
+    entryPoints: ['@timelinedeck/core/wire-guest'],
+    format: 'iife',
+    globalName: 'guestWire',
+    bundle: true,
+    write: false,
+  })
+  const observer = await build({
+    entryPoints: ['@timelinedeck/guest/observe'],
+    format: 'iife',
+    globalName: 'observer',
+    bundle: true,
+    write: false,
+  })
+  const limits = new RateLimits()
+  const key = 'profile/HomeTimeline'
+  const reports = []
+  await page.exposeFunction('guestText', async (text) => {
+    const { kind, method, name, payload } = JSON.parse(text)
+    if (kind === 'event' && name === 'rate') {
+      reports.push(payload)
+      limits.observePage(key, 1, payload, Date.now())
+      return
+    }
+    if (method === 'hello') return { v: 1, capabilities: ['pageRates'] }
+  })
+  let requests = 0
+  await page.route('https://x.com/**', (route) => {
+    if (route.request().isNavigationRequest())
+      return route.fulfill({ contentType: 'text/html', body: '<title>Timeline</title>' })
+    requests++
+    return route.fulfill({
+      status: requests === 2 ? 429 : 200,
+      body: '{}',
+      headers:
+        requests === 1
+          ? {
+              'x-rate-limit-limit': '50',
+              'x-rate-limit-remaining': '45',
+              'x-rate-limit-reset': String(Math.floor(Date.now() / 1000) + 120),
+            }
+          : {},
+    })
+  })
+  await page.goto('https://x.com/home')
+  await page.addScriptTag({ content: observer.outputFiles[0].text })
+  await page.addScriptTag({ content: guest.outputFiles[0].text })
+  await page.evaluate(async () => {
+    const url = '/i/api/graphql/fixture/HomeTimeline'
+    let receive
+    const connection = await guestWire.connectGuest(
+      {
+        subscribe(fn) {
+          receive = fn
+          return () => {
+            receive = undefined
+          }
+        },
+        async send(text) {
+          const result = await window.guestText(text)
+          const { id } = JSON.parse(text)
+          if (id) receive?.(JSON.stringify({ v: 1, kind: 'response', id, result }))
+        },
+      },
+      { mainFrame: window === top, url: location.href },
+    )
+    const stop = observer.observeTimeline(connection.reportRate)
+    await fetch(url)
+    await new Promise((resolve) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('GET', url)
+      xhr.onload = resolve
+      xhr.send()
+    })
+    await fetch(url)
+    stop()
+    await fetch(url)
+    connection.close()
+  })
+  assert.equal(requests, 4)
+  assert.deepEqual(
+    reports.map((r) => r.status),
+    [200, 429, 200],
+  )
+  assert.equal(limits.readings(Date.now())[0].remaining, 45)
+  assert.equal(limits.take(key, 1, Date.now()), false)
+  assert.equal(limits.take(key, 1, Date.now() + 61000), true)
+  assert.deepEqual(errors, [])
+  console.log('Fetch and XHR reported once, headerless 429 paused automatic refresh')
   console.log('JSON deck opened settings, retained edits and skipped unsupported web mounts')
 } finally {
   await app.close()

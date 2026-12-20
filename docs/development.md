@@ -36,6 +36,7 @@ Electron 版で先に試作します。利用者から見た動作や権限が�
 Electron は従来の IPC を使います。文字列で通信するホストでは、文書ごとに [TextPort](../packages/core/src/wire.ts) を作り、遷移時に接続の `close()` を呼びます。受信側でフレーム、配信元、タイルの所有者を特定します。ページが送信する識別子を権限の根拠にしません。
 
 - ローカル画面は [connectDeck](../packages/core/src/wire-deck.ts) の結果の `client` を React 起動前に公開します。別窓、保存先、拡張などは `client.capabilities` の実装があるときだけ使います。JSON 版が交渉できるデッキの任意機能は現在 `web` です。
+- X のメインフレームには [connectGuest](../packages/core/src/wire-guest.ts) の `host` を隔離した実行環境で渡します。ホストは startGuest の購読後に初回 config を送ります。ネイティブの応答監視がない場合だけ `pageRates` を選びます。[observeTimeline](../packages/guest/src/observe.ts) はページ側で実行し、観測値だけを中継します。既存の API を復元するため、解除関数を保持します。ホストは現在のアカウントと操作からキーを作り、RateLimits.observePage に渡します。XHR と fetch で読めない残数は不明です。X 自身の通信は停止できません。
 
 [接続テスト](../tests/wire-ui.mjs) はビルド後に `node tests/wire-ui.mjs` で実行します。WebView2 と Android の実機テストは別途必要です。
 

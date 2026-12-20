@@ -1,3 +1,4 @@
+import { connectGuest } from '@timelinedeck/core/wire-guest'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { initialState } from '@timelinedeck/core/model'
@@ -83,6 +84,31 @@ test('a deck refuses unknown versions and unimplemented capabilities', async () 
   }
 })
 
+test('only an authorized guest frame handles guest events', async () => {
+  const { port, send, sent } = loopback((msg, reply) => reply({ v: 1, capabilities: [] }))
+  for (const document of [
+    { mainFrame: false, url: 'https://x.com/' },
+    { mainFrame: true, url: 'https://www.x.com/' },
+    { mainFrame: true, url: 'https://example.org/' },
+  ])
+    await assert.rejects(connectGuest(port, document), /Invalid guest/)
+  assert.equal(sent.length, 0)
+  const { host, reportRate, close } = await connectGuest(port, { mainFrame: true, url: 'https://x.com/' })
+  assert.equal(reportRate, undefined)
+  assert.equal(host.saveMedia, undefined)
+  const commands = []
+  host.on('command', (key) => commands.push(key))
+  for (const [name, args] of [
+    ['command', [3]],
+    ['tools', ['quit']],
+    ['command', ['reload']],
+  ])
+    send({ kind: 'event', name, payload: { args } })
+  close()
+  send({ kind: 'event', name: 'command', payload: { args: ['late'] } })
+  assert.deepEqual(commands, ['reload'])
+})
+
 test('only negotiated web operations and valid deck signals reach the UI', async () => {
   const { port, send } = loopback(({ method }, reply) =>
     reply(method === 'hello' ? { v: 1, capabilities: ['web'] } : true),
@@ -102,4 +128,45 @@ test('only negotiated web operations and valid deck signals reach the UI', async
     send({ kind: 'event', name: 'signal', payload: { key: 'tile', type, value } })
   assert.deepEqual(received, ['limits', 'loading'])
   close()
+})
+test('page monitoring only relays operation and quota fields', async () => {
+  const { port, sent } = loopback((msg, reply) => reply({ v: 1, capabilities: ['pageRates'] }))
+  const { reportRate, close } = await connectGuest(port, { url: 'https://twitter.com/home', mainFrame: true })
+  reportRate({ status: 429, operation: 'HomeTimeline', url: 'https://x.com/private', profile: 'untrusted' })
+  assert.deepEqual(sent.at(-1).payload, { status: 429, operation: 'HomeTimeline' })
+  close()
+})
+
+test('a guest retains the newest valid initial configuration until it subscribes', async () => {
+  const url = 'https://x.com/home'
+  const prefs = initialState().prefs
+  const config = {
+    key: 'home',
+    profile: 'a',
+    mode: 'column',
+    url,
+    prefs,
+    display: prefs.defaults,
+    visible: true,
+    initial: true,
+    paused: false,
+    staging: false,
+    busy: false,
+    watchNotifications: false,
+    lookupRegions: false,
+    en: true,
+  }
+  const event = (patch) => ({ kind: 'event', name: 'config', payload: { args: [{ ...config, ...patch }] } })
+  const { port, send } = loopback((msg, reply, emit) => {
+    emit(event({ visible: false }))
+    reply({ v: 1, capabilities: [] })
+    emit(event({ visible: true }))
+    emit(event({ display: {} }))
+  })
+  const { host, close } = await connectGuest(port, { url, mainFrame: true })
+  const seen = []
+  host.on('config', (value) => seen.push(value.visible))
+  send(event({ visible: false }))
+  close()
+  assert.deepEqual(seen, [true, false])
 })

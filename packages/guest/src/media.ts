@@ -403,7 +403,7 @@ function enlargePlayer(
   }
 }
 
-function saveControls(bar: HTMLElement, media: HTMLVideoElement | HTMLImageElement, en: boolean, host: GuestHost) {
+function saveControls(bar: HTMLElement, media: HTMLVideoElement | HTMLImageElement, en: boolean, saveMedia: NonNullable<GuestHost['saveMedia']>) {
   const video = media instanceof HTMLVideoElement ? media : null
   const addSave = (frame: boolean) => {
     const record = !!video && !frame && (!!video.srcObject || (video.currentSrc || video.src).startsWith('blob:'))
@@ -435,7 +435,7 @@ function saveControls(bar: HTMLElement, media: HTMLVideoElement | HTMLImageEleme
           const png = await new Promise<Blob | null>((res) => c.toBlob(res))
           data = await png!.arrayBuffer()
         } else if (record) data = await videoData(video!)
-        const result = await host.saveMedia(frame ? 'png' : video ? 'mp4' : 'image', data)
+        const result = await saveMedia(frame ? 'png' : video ? 'mp4' : 'image', data)
         if (result === 'error') throw Error()
         save.textContent = result === 'ok' ? (en ? 'Saved' : '保存しました') : label
       } catch {
@@ -684,7 +684,7 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
       restore = () => image.remove()
     }
     if (download) {
-      saveControls(bar, media, en, host)
+      if (host.saveMedia) saveControls(bar, media, en, host.saveMedia)
       bar.append(close)
     }
   }

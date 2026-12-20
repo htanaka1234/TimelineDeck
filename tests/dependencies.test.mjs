@@ -6,7 +6,7 @@ import ts from 'typescript'
 import { build } from 'esbuild'
 
 test('the UI and X scripts bundle independently for browsers', async () => {
-  for (const entry of ['web/ui', 'guest/guest', 'guest/about', 'guest/snooze']) {
+  for (const entry of ['web/ui', 'guest/guest', 'guest/about', 'guest/snooze', 'guest/observe']) {
     const { metafile } = await build({
       entryPoints: ['@timelinedeck/' + entry],
       bundle: true,

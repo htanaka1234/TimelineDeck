@@ -33,6 +33,7 @@ Every guest message passes through [parseGuestSignal](../packages/core/src/guest
 Electron keeps its IPC adapter. For string transports, bind one [TextPort](../packages/core/src/wire.ts) per document. Check the sender frame, origin and tile owner on the native side. Close the connection on navigation.
 
 - Expose the client returned by [connectDeck](../packages/core/src/wire-deck.ts) before React starts. Check client.capabilities for optional features. The JSON deck currently negotiates web tiles.
+- Pass the host returned by [connectGuest](../packages/core/src/wire-guest.ts) to startGuest in the isolated X main frame. Send config after subscription. Only negotiate pageRates when native response monitoring is unavailable. Run [observeTimeline](../packages/guest/src/observe.ts) in the page world, relay only the readings and retain its cleanup function. Supply the current account and operation to RateLimits.observePage. Unreadable limits remain unknown. This cannot block X's own requests.
 
 Run `node tests/wire-ui.mjs` after building. This uses a local fixture. WebView2 and Android still need device tests.
 

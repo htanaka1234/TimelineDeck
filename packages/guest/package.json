@@ -8,7 +8,8 @@
   "exports": {
     "./guest": "./src/guest.ts",
     "./about": "./src/about.ts",
-    "./snooze": "./src/snooze.ts"
+    "./snooze": "./src/snooze.ts",
+    "./observe": "./src/observe.ts"
   },
   "dependencies": {
     "@timelinedeck/core": "*",
