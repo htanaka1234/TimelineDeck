@@ -38,6 +38,22 @@ Electron keeps its IPC adapter. For string transports, bind one [TextPort](../pa
 
 Run `node tests/wire-ui.mjs` after building. This uses a local fixture. WebView2 and Android still need device tests.
 
+## Linux preview
+
+The preview targets Ubuntu 24.04 LTS x64 on X11 and Wayland. Get the archive and its checksum from a [Linux CI](../.github/workflows/linux.yml) artifact or a local build. In a fresh directory containing both files, run these commands as a regular user.
+
+```sh
+sha256sum --check TimelineDeck-linux-x64.tar.gz.sha256 &&
+tar -xzf TimelineDeck-linux-x64.tar.gz &&
+./TimelineDeck-linux-x64/TimelineDeck
+```
+
+The app exits when you close its last window. To update, quit the app and extract the new version into a separate directory. Linux does not track coverage by other windows or screen lock. Suspension on minimize depends on the desktop sending a minimize event.
+
+To build, use x64 Node.js 24 on Linux, npm, GNU tar and sha256sum. Run `npm ci`, `npm test` and `npm run package:linux` in the repository root. The archive and checksum appear in `out/`.
+
+On X11 with a window manager, run `npm run test:linux:smoke -- --ozone-platform=x11 --require-minimize`. On Wayland, run `npm run test:linux:smoke -- --ozone-platform=wayland`. Each test checks the checksum, extracts the archive and starts the sandboxed app with a temporary profile. It opens two decks and checks settings and a test cookie after restart. No X account is required.
+
 ## macOS preview
 
 On a Mac with Apple silicon, install the arm64 version of Node.js 24 with development headers and the Xcode Command Line Tools. Run these commands from the repository root.

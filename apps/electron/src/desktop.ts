@@ -64,7 +64,7 @@ export interface Surface {
 export function localWindow(options: BrowserWindowConstructorOptions, setup = false) {
   const win = new BrowserWindow({
     title: 'TimelineDeck',
-    icon: path.join(__dirname, 'app.ico'),
+    icon: path.join(__dirname, isLinux ? 'mark-256.png' : 'app.ico'),
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0e1218' : '#f4f6f9',
     ...options,
     webPreferences: {

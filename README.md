@@ -36,6 +36,7 @@ TimelineDeck は、[X](https://x.com/) の閲覧に特化したタイル型ブ�
 - [旧版からの更新、ZIP 版、保存先と設定の復元](docs/maintenance.md)
 - [ソースからの起動、ビルド、テストと CI](docs/development.md)
 - [macOS プレビュー](docs/development.md#macos-プレビュー)は Apple Silicon（arm64）専用です。
+- [Linux プレビュー](docs/development.md#linux-プレビュー)は x64 向けです。最後の窓を閉じると終了します。
 - [共通仕様とホスト別の対応状況](docs/specs/README.md) / [仕様の更新手順](docs/specs/workflow.md)
 - [画像の出典](NOTICE.txt)
 

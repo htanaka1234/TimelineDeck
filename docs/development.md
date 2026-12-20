@@ -63,7 +63,25 @@ PowerShell 7 で `npm run installer -- -Architecture arm64` を実行すると�
 
 本計測は `npm run test:tile-perf` です。各状態を 60 秒ずつ 5 回、復帰から描画までを各構成で 50 回計測します。`-- --columns=24` で 24 列だけを選べます。JSON Lines の `sample` にメインプロセスの CPU 時間、全プロセスのワーキングセット合計、固定ページの取得件数を記録します。共有メモリは重複して数えるため、同じ環境同士で比較します。`--external` は内部の CPU・メモリ採取を省きます。外部計測では `environment.pid` を対象に `start` と `sample` の時刻を使います。
 
-### Linux のウィンドウ試験
+### Linux プレビュー
+
+Ubuntu 24.04 LTS x64 の X11 と Wayland を対象にしています。[Linux CI](../.github/workflows/linux.yml) の成果物またはローカルビルドから `TimelineDeck-linux-x64.tar.gz` と同名の `.sha256` を取得し、両方を置いたディレクトリで次を実行します。展開先には既存のアプリがない場所を選んでください。
+
+```sh
+sha256sum --check TimelineDeck-linux-x64.tar.gz.sha256 &&
+tar -xzf TimelineDeck-linux-x64.tar.gz &&
+./TimelineDeck-linux-x64/TimelineDeck
+```
+
+通常のユーザー権限で起動します。自動更新には対応していません。更新時はアプリを終了し、新しい版を別のディレクトリに展開します。
+
+ビルドには Linux x64 版の Node.js 24、npm、GNU tar と sha256sum が必要です。リポジトリ直下で `npm ci`、`npm test`、`npm run package:linux` を順に実行します。配布用のファイルは `out/` に生成されます。
+
+#### 展開版の試験
+
+X11 で `npm run test:linux:smoke -- --ozone-platform=x11 --require-minimize`、Wayland で `npm run test:linux:smoke -- --ozone-platform=wayland` を実行します。各試験はチェックサムを照合し、一時ディレクトリに展開したアプリをサンドボックス有効のまま起動します。2 窓の表示、再起動後の設定とテスト用 Cookie の保持を確認します。X へのログインは不要です。
+
+#### 開発版のウィンドウ試験
 
 Linux x64 で `npm run build` 後、`npm run test:linux:window -- --ozone-platform=x11 --require-minimize` をウィンドウマネージャーのある環境で実行します。最小化、復元、非表示、再表示、最後の窓を閉じた後の終了を確認します。Wayland では `npm run test:linux:window -- --ozone-platform=wayland` で実際に届いた通知を記録します。最小化通知が来ない環境では、最小化中の休止は保証できません。
 

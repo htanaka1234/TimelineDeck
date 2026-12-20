@@ -10,6 +10,7 @@ const dir = await mkdtemp(path.resolve('.test-windows-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const app = await _electron.launch({
   executablePath,
+  chromiumSandbox: process.platform === 'linux',
   args: [...(executablePath ? [] : ['.']), '--test-deck', '--test-tray', '--user-data-dir=' + dir],
   env,
 })

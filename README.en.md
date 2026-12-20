@@ -38,6 +38,7 @@ The Personal window in the background shows Haru’s Home and Notifications. The
 - [Updates, portable builds and restoring settings](docs/maintenance.en.md)
 - [Development, tests and CI](docs/development.en.md)
 - The [macOS preview](docs/development.en.md#macos-preview) requires Apple silicon (arm64).
+- The [Linux preview](docs/development.en.md#linux-preview) targets x64. Closing the last window quits the app.
 - [Shared specifications and host support](docs/specs/README.md) / [Update workflow](docs/specs/workflow.md) (Japanese)
 - [Image credits](NOTICE.txt)
 

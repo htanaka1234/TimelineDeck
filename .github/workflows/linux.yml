@@ -1,0 +1,48 @@
+name: Linux preview
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.23.0'
+          cache: npm
+      - name: Install X11 and Electron libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth fluxbox libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+      - run: npm ci
+      - run: npm test
+      - run: npm run package:linux
+        env:
+          SPEC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Verify the archive, window lifecycle and timeline loads across decks
+        timeout-minutes: 3
+        run: |
+          xvfb-run -a sh -ec '
+            fluxbox &
+            npm run test:linux:smoke -- --ozone-platform=x11 --require-minimize
+            node tests/timeline-loads.mjs --packaged
+          '
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: TimelineDeck-linux-x64-preview
+          path: out/TimelineDeck-linux-x64.tar.gz*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7

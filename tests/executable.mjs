@@ -1,8 +1,17 @@
+import { accessSync, constants } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 export const macBundle = path.resolve('out', 'TimelineDeck-darwin-' + process.arch, 'TimelineDeck.app')
 export const macBinary = path.join('Contents', 'MacOS', 'TimelineDeck')
+
+export const linuxBundle = 'TimelineDeck-linux-x64'
+
+export function linuxExecutable(root = 'out') {
+  const executable = path.resolve(root, linuxBundle, 'TimelineDeck')
+  accessSync(executable, constants.X_OK)
+  return executable
+}
 
 export function windowsTarget(args = process.argv.slice(2)) {
   const {
@@ -18,6 +27,7 @@ export function windowsTarget(args = process.argv.slice(2)) {
 
 function packaged() {
   if (process.platform === 'darwin') return path.join(macBundle, macBinary)
+  if (process.platform === 'linux') return linuxExecutable()
   if (process.platform === 'win32') return windowsTarget().executable
   throw Error('No packaged test target for ' + process.platform)
 }
