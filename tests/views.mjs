@@ -1290,13 +1290,35 @@ try {
   console.log(
     'Account setup stays above settings and saves independently. Only an explicit choice creates a column.',
   )
-  assert.deepEqual(
-    [
-      await guest('home', 'localStorage.getItem("fixture")'),
-      await guest('home', 'localStorage.getItem("fixture")', 1),
-    ].sort(),
-    ['1', null],
+  const [one, two] = addedAccount.profiles
+  // Capture both attached homes together. Global WebContents order can change between reads.
+  const storage = await app.evaluate(
+    async ({ session }, ids) => {
+      const homes = globalThis.testDeck.contentView.children
+        .map((host) => host.children[0]?.webContents)
+        .filter((wc) => wc?.getURL() === 'https://x.com/home')
+      const [first, second] = ids.map((id) => {
+        const partition = session.fromPartition('persist:deck-' + id)
+        return homes.find((wc) => wc.session === partition)
+      })
+      if (homes.length !== 2 || !first || !second || first.session === second.session)
+        throw Error('Expected two home tiles in distinct account partitions')
+      const read = '[document.querySelector("header a").pathname, localStorage.getItem("fixture")]'
+      const initial = await Promise.all([first, second].map((wc) => wc.executeJavaScript(read)))
+      await second.executeJavaScript('localStorage.setItem("fixture","2")')
+      return { initial, first: await first.executeJavaScript(read), second: await second.executeJavaScript(read) }
+    },
+    [one.id, two.id],
   )
+  assert.deepEqual(storage, {
+    initial: [
+      ['/demo_1', '1'],
+      ['/demo_2', null],
+    ],
+    first: ['/demo_1', '1'],
+    second: ['/demo_2', '2'],
+  })
+  console.log('Distinct account partitions and independent localStorage writes passed')
   console.log('Isolated profiles, auto refresh, post shortcuts, installed extension and injected controls passed')
   await page.keyboard.press('Control+n')
   await until(() => guest('compose', '!!document.body'), 'Composer missing')
@@ -1305,7 +1327,6 @@ try {
   assert.equal(await composeAvatar.getAttribute('src'), avatarSrc)
   await click('アカウント')
   await chooseAccount('demo_2')
-  const [one, two] = addedAccount.profiles
   await until(async () => (await savedState()).decks[0].primary === two.id, 'Deck account not saved')
   const switched = await savedState()
   assert.equal(switched.primary, one.id)

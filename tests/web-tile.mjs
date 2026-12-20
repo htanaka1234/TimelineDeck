@@ -163,9 +163,15 @@ try {
     )
     const download = async (n) => {
       if (n)
-        await app.evaluate(({ webContents }, url) => {
+        await app.evaluate(async ({ webContents }, url) => {
           const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
           wc.focus()
+          // Wait for the inserted link to replace the full-page popup link as the click target.
+          await wc.executeJavaScript(
+            'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))',
+          )
+          if (!(await wc.executeJavaScript('document.elementFromPoint(30, 30) === link')))
+            throw Error('Download link is not the hit target')
           for (const type of ['mouseDown', 'mouseUp'])
             wc.sendInputEvent({ type, button: 'left', x: 30, y: 30, clickCount: 1 })
         }, base + '/first')

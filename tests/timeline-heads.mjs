@@ -267,10 +267,15 @@ export async function testTimelineHeads(app, page) {
     await page.keyboard.press('Control+2')
     await page.waitForSelector('#col-' + sibling.id + '.active')
     for (const type of ['keyDown', 'keyUp']) await input({ type, keyCode: 'F5' })
-    await until(
-      async () => (await guest('performance.timeOrigin', sibling.url)) > before,
-      'F5 did not reload the selected column',
-    )
+    await until(async () => {
+      try {
+        return (await guest('performance.timeOrigin', sibling.url)) > before
+      } catch (error) {
+        // F5 can dispose the old frame between isLoading() and executeJavaScript().
+        if (/Render frame was disposed/.test(String(error))) return false
+        throw error
+      }
+    }, 'F5 did not reload the selected column')
     assert.equal(await guest('performance.timeOrigin'), original, 'F5 replaced the unselected column')
     console.log('F5 reloaded only the selected column')
     if (process.platform === 'win32') await checkActivation(app, page, timeline, sibling, guest)
