@@ -8,7 +8,7 @@ Windows ARM64 で配布物を検証し、Linux でデッキを開いて使える
 
 | 並行して進める項目 | 必要な環境 | 残る確認 |
 | --- | --- | --- |
-| W1 | [Windows ARM64 ジョブ](../.github/workflows/ci.yml) と ARM64 実機 | 配布物の起動は確認済み。画面操作と起動時間を確認する |
+| W1 | Windows ARM64 実機 | CI と起動時間の比較は完了。初回クリック、日本語 IME、拡大、遮蔽、画面オフと復帰を手動で確認する |
 | L1・L2 | [Linux CI](../.github/workflows/linux.yml) と Ubuntu 24.04 x64 の実デスクトップ | 展開版の CI 結果を確認し、X11・Wayland でログイン保持、保存、最小化・復帰を試す。L1 の負荷も比較する |
 | T3 | macOS 実機 | 遮蔽試験と停止中の走査回数、部分再表示から可視判定までの時間を確認する |
 
@@ -118,15 +118,23 @@ Windows x64（10.0.26300）、Ryzen 7 8845HS、Electron 45.7.0、作業領域 19
 - [x] CPU ごとの成果物選択と不正値の拒否をテストした。既存の x64 ジョブを残し、ARM64 のビルドと配布物試験を別ジョブに追加した。
 - [x] ARM64 ジョブで ZIP と Setup を作成し、それぞれの SHA-256 を照合した。展開したアプリ本体、`resources/window.dll`、`resources/koffi.node` の PE Machine はすべて ARM64 だった。
 - [x] 展開版とインストール版を起動し、アプリ内の `process.arch` が `arm64` であることを確認した。登録済みの環境を保護するガードを維持したまま、再インストールと削除も確認した。
-- [ ] ARM64 で `node tests/views.mjs --packaged --arch=arm64` と `node tests/scaling.mjs --packaged --arch=arm64` を完走する。
+- [x] ARM64 で `node tests/views.mjs --packaged --arch=arm64` と `node tests/scaling.mjs --packaged --arch=arm64` が通過した。
 - [ ] ARM64 実機で初回クリック、日本語 IME、拡大、他の窓による遮蔽、画面オフと復帰を確認する。
-- [ ] 性能は同じ ARM64 端末で main の手動ビルドと比較する。プロセス生成から初期画面描画までを 10 回測り、中央値が 10% 超遅くなれば差し戻す。クロスビルド成功だけで ARM64 検証済みとしない。
+- [x] 同じ ARM64 ランナーで着手前と変更後の起動時間を各 10 回測定し、中央値の悪化が 10% 以内であることを確認した。
 
 ### W1 の確認結果
+
+`be96094` の [CI 全 3 ジョブ](https://github.com/htanaka1234/TimelineDeck/actions/runs/50613956746) が成功した。[ARM64 配布版](https://github.com/htanaka1234/TimelineDeck/actions/runs/50613956746/job/156176384843) で ZIP・Setup、スクロール、画面電源の模擬通知、125% 拡大を検証した。[x64 配布版](https://github.com/htanaka1234/TimelineDeck/actions/runs/50613956746/job/156176384891) でもタイルを別窓に移して戻した後に文書、読み位置、URL、下書きが維持された。
+
+[起動時間の比較](https://github.com/htanaka1234/TimelineDeck/actions/runs/50613956746/job/156176384630) では、同じ `windows-11-arm` 上で `af8a0b7` と `be96094` をビルドした。[計測コード](../tests/windows-startup.mjs) は毎回新しいプロファイルを使い、Playwright の起動開始から最初の列が表示されて描画フレームを 2 回待つまでを測る。各版の初回を除外し、起動順を交互にした各 10 回の中央値は 673.8 ms から 665.9 ms へ 1.2% 短縮した。
+
+### W1 の検証中に見つかった問題
 
 検証用ブランチの `3a240fc` を [Windows ARM64 ランナー](https://github.com/htanaka1234/TimelineDeck/actions/runs/50609535125/job/156162514554) でビルドした。Node.js 24.23.0、Electron 45.7.0 で ZIP 内の 75 ファイルを照合し、両配布形態で設定の復元を確認した。初回は `tests/views.mjs` で行の高さが 170 px に変わったときに 25 px のスクロールが 0 px になり、後続の拡大試験に進めなかった。
 
 同じコミットの [ARM64 再試行](https://github.com/htanaka1234/TimelineDeck/actions/runs/50609535125/job/156164501038) も同じ行で失敗した。別の [Windows x64 ジョブ](https://github.com/htanaka1234/TimelineDeck/actions/runs/50609535125/job/156162514770) は、タイル移動試験で `.insert-right` の表示を待ってタイムアウトした。
+
+x64 では画面端でサイドバーを開くと窓が広がり、左へ 60 px 移動する条件で失敗を再現した。開く前の座標では左側に挿入されるため、[移動試験](../tests/tiles.mjs) はドラッグ開始時に窓の位置を読み取るようにした。待機時間と挿入位置の判定は変更していない。
 
 Windows x64 でも、先行するスクロールイベントの処理前に次の操作を始めると同じ失敗を再現できた。試験の固定待機 180 ms をイベント到着の確認に置き換えた。行の差し替えとホイール操作の順序、25 px の判定は維持した。変更後の x64 開発版で `node tests/views.mjs` と `node tests/scaling.mjs` が通過した。
 
@@ -218,7 +226,7 @@ Windows x64 で `6533d93` と変更後を比較した。実ウィンドウに対
 | 対象 | 確認したこと | 残る確認 |
 | --- | --- | --- |
 | T1 | Windows x64 の Electron 45.7.0 で動画、下書き、2 秒で戻す操作、デッキを閉じて戻す操作が成功。短時間計測で 4 列と 24 列の各 3 条件とも非表示列の新規取得は 0 件。各構成で 2 回ずつ描画復帰を確認 | 本計測と Windows 実機での追加確認は完了 |
-| W1 | Windows の対象 CPU 選択と CI のテストが成功。既存 x64 ZIP の SHA-256、展開した 75 ファイルと 3 バイナリの CPU 種別を確認 | ARM64 実機の操作と起動時間は W1 の項を参照 |
+| W1 | Windows の対象 CPU 選択と CI のテストが成功。既存 x64 ZIP の SHA-256、展開した 75 ファイルと 3 バイナリの CPU 種別を確認 | ARM64 の手動確認は W1 の項を参照 |
 | L1 | WSL2 Ubuntu 24.04 x64 の X11 と Wayland で休止・復帰と最後の窓での終了を確認。Xvfb と Fluxbox で最小化・復元の通知も必須にして成功 | 実デスクトップのタスク一覧からの復帰、ログイン設定の保持、負荷比較、利用者レビュー |
 
 通常の Linux 起動ではトレイを作らない。再オープン試験だけは `--test-deck --test-tray` でプロセスを残す。Linux で使わない 300 ms の遮蔽走査は L1 で除いた。
