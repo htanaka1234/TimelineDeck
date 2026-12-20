@@ -54,11 +54,15 @@ if (!existsSync(native)) {
         '--cpu=' + arch,
         '--os=win32',
         '--ignore-scripts',
-        '--no-save',
+        // npm applies --cpu to optional dependencies, but checks required ones against the host.
+        '--save-optional',
+        '--save-exact',
+        '--include=optional',
         binding + '@' + koffi,
       ],
       { stdio: 'inherit' },
     )
+  if (!existsSync(native)) throw Error('npm did not install the target binding: ' + native)
 }
 const dirs = await packager({
   dir: 'dist',

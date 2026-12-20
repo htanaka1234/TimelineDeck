@@ -8,7 +8,7 @@ Windows ARM64 で配布物を検証し、Linux でデッキを開いて使える
 
 | 並行して進める項目 | 必要な環境 | 残る確認 |
 | --- | --- | --- |
-| W1 | [Windows ARM64 ジョブ](../.github/workflows/ci.yml) と ARM64 実機 | ZIP・Setup の検証後に実機で操作と起動時間を確認する |
+| W1 | [Windows ARM64 ジョブ](../.github/workflows/ci.yml) と ARM64 実機 | 配布物の起動は確認済み。画面操作と起動時間を確認する |
 | L1・L2 | [Linux CI](../.github/workflows/linux.yml) と Ubuntu 24.04 x64 の実デスクトップ | 展開版の CI 結果を確認し、X11・Wayland でログイン保持、保存、最小化・復帰を試す。L1 の負荷も比較する |
 | T3 | macOS 実機 | 遮蔽試験と停止中の走査回数、部分再表示から可視判定までの時間を確認する |
 
@@ -114,11 +114,23 @@ Windows x64（10.0.26300）、Ryzen 7 8845HS、Electron 45.7.0、作業領域 19
 
 ## W1　Windows ARM64 の配布経路を通す
 
-- [ ] ARM64 ジョブで MSVC と SDK を確認する。ローカルの Windows x64 環境では ARM64 用 MSVC が見つからなかった。
+- [x] Windows ARM64 ジョブで MSVC と Windows SDK を使い、`window.dll` をビルドした。
 - [x] CPU ごとの成果物選択と不正値の拒否をテストした。既存の x64 ジョブを残し、ARM64 のビルドと配布物試験を別ジョブに追加した。
-- [ ] ARM64 ジョブで ZIP と Setup を作成し、それぞれの SHA-256 を照合する。展開したアプリ本体、`resources/window.dll`、`resources/koffi.node` の PE Machine がすべて ARM64 であることを確認する。
-- [ ] ARM64 Windows の隔離した利用者環境で ZIP と Setup の両方を起動する。アプリ内の `process.arch` が `arm64` で、初回クリック、IME、拡大、遮蔽、画面オフと復帰が動くことを確認する。`tests/views.mjs --packaged` と `tests/scaling.mjs --packaged` を Node で実行する。既存の登録を保護するインストール試験のガードを維持する。
+- [x] ARM64 ジョブで ZIP と Setup を作成し、それぞれの SHA-256 を照合した。展開したアプリ本体、`resources/window.dll`、`resources/koffi.node` の PE Machine はすべて ARM64 だった。
+- [x] 展開版とインストール版を起動し、アプリ内の `process.arch` が `arm64` であることを確認した。登録済みの環境を保護するガードを維持したまま、再インストールと削除も確認した。
+- [ ] ARM64 で `node tests/views.mjs --packaged --arch=arm64` と `node tests/scaling.mjs --packaged --arch=arm64` を完走する。
+- [ ] ARM64 実機で初回クリック、日本語 IME、拡大、他の窓による遮蔽、画面オフと復帰を確認する。
 - [ ] 性能は同じ ARM64 端末で main の手動ビルドと比較する。プロセス生成から初期画面描画までを 10 回測り、中央値が 10% 超遅くなれば差し戻す。クロスビルド成功だけで ARM64 検証済みとしない。
+
+### W1 の確認結果
+
+検証用ブランチの `3a240fc` を [Windows ARM64 ランナー](https://github.com/htanaka1234/TimelineDeck/actions/runs/50609535125/job/156162514554) でビルドした。Node.js 24.23.0、Electron 45.7.0 で ZIP 内の 75 ファイルを照合し、両配布形態で設定の復元を確認した。初回は `tests/views.mjs` で行の高さが 170 px に変わったときに 25 px のスクロールが 0 px になり、後続の拡大試験に進めなかった。
+
+同じコミットの [ARM64 再試行](https://github.com/htanaka1234/TimelineDeck/actions/runs/50609535125/job/156164501038) も同じ行で失敗した。別の [Windows x64 ジョブ](https://github.com/htanaka1234/TimelineDeck/actions/runs/50609535125/job/156162514770) は、タイル移動試験で `.insert-right` の表示を待ってタイムアウトした。
+
+Windows x64 でも、先行するスクロールイベントの処理前に次の操作を始めると同じ失敗を再現できた。試験の固定待機 180 ms をイベント到着の確認に置き換えた。行の差し替えとホイール操作の順序、25 px の判定は維持した。変更後の x64 開発版で `node tests/views.mjs` と `node tests/scaling.mjs` が通過した。
+
+手元の Windows x64 では、ARM64 用の MSVC が未導入だった。Visual Studio のカタログと SHA-256 を照合した MSVC 14.50.35717 を作業用フォルダーに展開し、Windows SDK 10.0.26100.0 で ARM64 用 DLL を作った。npm 12.2.3 では別 CPU 用の必須依存が `EBADPLATFORM` で拒否されたため、クロスビルド用キャッシュ内で Koffi を任意依存として取得し、バイナリがなければ明示的に失敗させた。この修正で `npm run package -- arm64`、ZIP 作成、`node tests/portable.mjs --arch=arm64`、Setup 作成に成功した。Setup の SHA-256 と本体とのバージョン一致も確認した。
 
 ## L1　Linux でデッキの復帰経路を確保する
 
@@ -206,7 +218,7 @@ Windows x64 で `6533d93` と変更後を比較した。実ウィンドウに対
 | 対象 | 確認したこと | 残る確認 |
 | --- | --- | --- |
 | T1 | Windows x64 の Electron 45.7.0 で動画、下書き、2 秒で戻す操作、デッキを閉じて戻す操作が成功。短時間計測で 4 列と 24 列の各 3 条件とも非表示列の新規取得は 0 件。各構成で 2 回ずつ描画復帰を確認 | 本計測と Windows 実機での追加確認は完了 |
-| W1 | Windows の対象 CPU 選択と CI のテストが成功。既存 x64 ZIP の SHA-256、展開した 75 ファイルと 3 バイナリの CPU 種別を確認 | Windows ARM64 ジョブの実行、実機操作、起動時間 |
+| W1 | Windows の対象 CPU 選択と CI のテストが成功。既存 x64 ZIP の SHA-256、展開した 75 ファイルと 3 バイナリの CPU 種別を確認 | ARM64 実機の操作と起動時間は W1 の項を参照 |
 | L1 | WSL2 Ubuntu 24.04 x64 の X11 と Wayland で休止・復帰と最後の窓での終了を確認。Xvfb と Fluxbox で最小化・復元の通知も必須にして成功 | 実デスクトップのタスク一覧からの復帰、ログイン設定の保持、負荷比較、利用者レビュー |
 
 通常の Linux 起動ではトレイを作らない。再オープン試験だけは `--test-deck --test-tray` でプロセスを残す。Linux で使わない 300 ms の遮蔽走査は L1 で除いた。

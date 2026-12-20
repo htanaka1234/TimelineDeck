@@ -374,8 +374,15 @@ try {
       ),
     'Incoming posts displaced the post under the pointer',
   )
-  await guest('home', 'window.scrollBy(0,25)')
-  await wait(180)
+  // A hidden guest can defer the scroll event even after scrollY has changed.
+  // Let the reader anchor follow this first scroll before testing the next wheel.
+  await guest(
+    'home',
+    `window.initialScrollHandled = false
+    window.addEventListener('scroll', () => { window.initialScrollHandled = true }, { once: true })
+    window.scrollBy(0,25)`,
+  )
+  await until(() => guest('home', 'window.initialScrollHandled'), 'Initial scroll event did not reach the guest')
   assert.equal(await guest('home', 'scrollY'), 155)
   // Change the layout after the wheel moves the page but before its scroll event.
   for (const [height, reset] of [

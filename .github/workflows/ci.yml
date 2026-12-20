@@ -100,6 +100,39 @@ jobs:
           compression-level: 0
           retention-days: 1
 
+  windows-arm64-startup:
+    name: Windows ARM64 startup comparison
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.23.0'
+          architecture: arm64
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/package.mjs arm64
+
+      - name: Check out the pre-W1 baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: af8a0b747aafdf3095f348bf0d787f659652cd51
+          path: .test-baseline
+          persist-credentials: false
+      - run: npm ci
+        working-directory: .test-baseline
+      - run: npm run build
+        working-directory: .test-baseline
+      - run: node scripts/package.mjs arm64
+        working-directory: .test-baseline
+      - name: Compare ten launches per build on the same ARM64 runner
+        run: node tests/windows-startup.mjs .test-baseline/out/TimelineDeck-win32-arm64/TimelineDeck.exe out/TimelineDeck-win32-arm64/TimelineDeck.exe
+
   windows-arm64:
     name: Windows ARM64
     runs-on: windows-11-arm
