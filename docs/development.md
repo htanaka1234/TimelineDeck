@@ -75,6 +75,10 @@ tar -xzf TimelineDeck-linux-x64.tar.gz &&
 
 通常のユーザー権限で起動します。自動更新には対応していません。更新時はアプリを終了し、新しい版を別のディレクトリに展開します。
 
+Ubuntu 24.04 では [AppArmor によるユーザー名前空間の制限](https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions) により、展開直後のアプリが `The SUID sandbox helper binary was found, but is not configured correctly` と表示して終了する場合があります。管理者に、配布元を確認したうえで管理者が管理する固定の設置先にアプリを配置し、その実行ファイルに限って `userns` を許可するよう依頼してください。アプリの起動には一般ユーザーを使い、Chromium のサンドボックスとシステム全体の制限を維持します。
+
+Linux CI は使い捨てのランナー上で、ビルドした実行ファイルとテスト用の一時展開先に限って AppArmor プロファイルを読み込みます。配布アーカイブにプロファイルは含まれません。
+
 ビルドには Linux x64 版の Node.js 24、npm、GNU tar と sha256sum が必要です。リポジトリ直下で `npm ci`、`npm test`、`npm run package:linux` を順に実行します。配布用のファイルは `out/` に生成されます。
 
 #### 展開版の試験
