@@ -54,6 +54,10 @@ try {
     const win = await electron.browserWindow(page)
     assert.ok(await win.evaluate((w) => w.isVisible()))
     if (process.argv.includes('--require-minimize')) {
+      console.log(
+        'Before minimize',
+        await win.evaluate((w) => ({ bounds: w.getBounds(), maximized: w.isMaximized() })),
+      )
       await win.evaluate((w) => w.minimize())
       await until(() => win.evaluate((w) => w.isMinimized()), 'Deck did not minimize')
       await win.evaluate((w) => w.restore())
