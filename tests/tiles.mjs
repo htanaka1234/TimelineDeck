@@ -641,16 +641,15 @@ async function testDeckTransfers() {
         await split.waitForFunction(
           () => document.querySelector('.web-column input')?.value === 'https://example.org/next',
         )
-      const right = await win.evaluate((w) => {
-        w.setPosition(570, 40)
-        return w.getContentBounds()
-      })
+      await win.evaluate((w) => w.setPosition(570, 40))
       await until(async () => (await tiles.count()) === 1, 'Waiting for source removal')
       const box = await tiles.first().boundingBox()
       const row = await page.locator('.rail-target').first().boundingBox()
       await split.locator('.drawer-edge').click()
       await split.locator('.rail-target').first().hover()
       await split.mouse.down()
+      // Opening the sidebar can widen the detached window and shift it left at the screen edge.
+      const right = await win.evaluate((w) => w.getContentBounds())
       const x = tile === web ? row.x + row.width * 0.8 : box.x + 65
       const y = tile === web ? row.y + row.height / 2 : box.y + box.height * 0.75
       await split.mouse.move(left.x + x - right.x, left.y + y - right.y, { steps: 6 })
