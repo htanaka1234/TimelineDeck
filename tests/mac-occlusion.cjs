@@ -3,7 +3,7 @@ const { once } = require('node:events')
 const fs = require('node:fs')
 const path = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
-const { app, BrowserWindow, ipcMain, screen, session, webContents } = require('electron')
+const { app, BrowserWindow, ipcMain, powerMonitor, screen, session, webContents } = require('electron')
 const {
   initialState,
   register,
@@ -48,6 +48,20 @@ app.whenReady().then(() => {
     )
   })
 })
+const checkPausedScans = process.argv.includes('--check-paused-scans')
+const addon = require.resolve(path.resolve('node_modules/.cache/timelinedeck', process.arch, 'mac-window.node'))
+const native = require(addon)
+let scans = 0
+if (checkPausedScans) {
+  // N-API exports are read-only. Count the app's calls, keeping fixture probes on the original binding.
+  require.cache[addon].exports = {
+    primaryButtonDown: native.primaryButtonDown,
+    scan(...args) {
+      scans++
+      return native.scan(...args)
+    },
+  }
+}
 require('../dist/main.cjs')
 
 const offer = (guest) =>
@@ -63,7 +77,6 @@ const offer = (guest) =>
 
 async function run() {
   const { until } = await import('./windows.mjs')
-  const native = require(path.resolve('node_modules/.cache/timelinedeck', process.arch, 'mac-window.node'))
   const deckFor = () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html'))
   await until(deckFor, 'No test deck')
   const deck = deckFor()
@@ -214,10 +227,13 @@ async function run() {
     const leftEdge = content.x + a.x
     // Expose the far strip from the pointer: the normal hover guard may
     // intentionally delay auto-refresh if revealing moves a guest under it.
+    const exposedAt = performance.now()
     if (pointer.x >= leftEdge && pointer.x <= leftEdge + 55)
       overlay.setSize(a.width - 45, overlay.getBounds().height)
     else overlay.setPosition(leftEdge + 55, overlay.getBounds().y)
     await until(() => config.left.at(-1)?.visible === true, 'Left tile did not see the exposed strip')
+    const visibleAt = config.left.find((c) => c.visible && c.at >= exposedAt).at
+    console.log('Partial exposure to visible config (ms)', visibleAt - exposedAt)
     await until(() => events.some((e) => e.side === 'left' && e.type === 'resume'), 'Left tile did not resume')
     assert.equal(await left.executeJavaScript('window.retainedAcrossCover'), 'same page')
     // Offer a new item after exposure as well as the one that must not be
@@ -247,12 +263,30 @@ async function run() {
     console.log(
       'Quartz foreground NSWindow: left fetch stopped, froze after 3s and resumed without navigation; right kept fetching',
     )
+    if (checkPausedScans) {
+      const beforePause = scans
+      await until(() => scans > beforePause, 'No live Quartz scans before pause')
+      powerMonitor.emit('lock-screen')
+      const stopped = scans
+      const start = performance.now()
+      await wait(30000)
+      powerMonitor.emit('suspend')
+      powerMonitor.emit('unlock-screen')
+      await wait(30000)
+      console.log('Simulated lock and suspend', { durationMs: performance.now() - start, scans: scans - stopped })
+      assert.equal(scans, stopped, 'Quartz ran while a pause reason was still active')
+      powerMonitor.emit('resume')
+      assert.ok(scans > stopped, 'No immediate scan on resume')
+      const resumed = scans
+      await until(() => scans > resumed, 'Polling did not restart')
+      console.log('Quartz scanned on resume and continued polling')
+    }
   } finally {
     overlay.destroy()
   }
 }
 
-setTimeout(() => app.exit(2), 70000)
+setTimeout(() => app.exit(2), checkPausedScans ? 150000 : 70000)
 app
   .whenReady()
   .then(run)
