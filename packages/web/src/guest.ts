@@ -18,10 +18,10 @@ import {
   type PostMenuTarget,
 } from '@timelinedeck/core/model'
 import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos, enlargePhotos } from './media'
-import { overlayScrollbar } from './scrollbar'
-import { selectedPostText } from './selection'
-import { siteFontFamily } from './site-font'
-import { timelineHeads } from './timeline-heads'
+import { overlayScrollbar } from '@timelinedeck/dom/scrollbar'
+import { selectedPostText } from '@timelinedeck/dom/selection'
+import { siteFontFamily } from '@timelinedeck/dom/site-font'
+import { timelineHeads } from '@timelinedeck/dom/timeline-heads'
 import { timelineCover } from './timeline-cover'
 import { type Head } from '@timelinedeck/core/timeline-heads'
 import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
@@ -29,7 +29,7 @@ import { matchWords } from '@timelinedeck/core/words'
 import { homeTab } from './home-tabs'
 import { layoutPostText } from './post-layout'
 import { profileCard, profileStyles } from './profile-card'
-import { showResizeGrip } from './column-resize'
+import { showResizeGrip } from '@timelinedeck/dom/column-resize'
 import { acknowledgeNotifications, firstNotification, notificationBadge } from './notifications'
 
 let host: GuestHost

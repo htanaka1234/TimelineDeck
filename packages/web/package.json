@@ -17,7 +17,8 @@
     "@timelinedeck/core": "*",
     "lucide-react": "1.90.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "@timelinedeck/dom": "*"
   },
   "devDependencies": {
     "@types/react": "19.3.3",

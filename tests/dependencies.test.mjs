@@ -6,7 +6,8 @@ import ts from 'typescript'
 
 const allowed = {
   'packages/core': ['re2js'],
-  'packages/web': ['@timelinedeck/core', 'react', 'react-dom', 'lucide-react'],
+  'packages/dom': ['@timelinedeck/core'],
+  'packages/web': ['@timelinedeck/core', '@timelinedeck/dom', 'react', 'react-dom', 'lucide-react'],
   'packages/platform': ['@timelinedeck/core', 'node', 'koffi', 'yauzl'],
   'apps/electron': ['@timelinedeck/core', '@timelinedeck/platform', '@timelinedeck/web', 'electron', 'node'],
 }

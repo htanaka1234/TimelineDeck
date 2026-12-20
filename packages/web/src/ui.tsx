@@ -83,11 +83,11 @@ import {
 import { AddColumn, AuthMethods, DemoCompose, EditColumn, Setup } from './dialogs'
 import { DemoDetail, DemoFeed, Lightbox, type Interact, type Post } from './demo'
 import { Settings } from './settings'
-import { siteFontFamily } from './site-font'
+import { siteFontFamily } from '@timelinedeck/dom/site-font'
 import { StorageForm } from './storage-form'
-import { overlayScrollbar } from './scrollbar'
+import { overlayScrollbar } from '@timelinedeck/dom/scrollbar'
 import { nearHeadButton } from '@timelinedeck/core/timeline-heads'
-import { timelineHeads } from './timeline-heads'
+import { timelineHeads } from '@timelinedeck/dom/timeline-heads'
 import { keyOf, type Panel } from '@timelinedeck/core/panels'
 import {
   applyChange,
@@ -99,7 +99,7 @@ import {
 
 import type { RefreshTimer } from '@timelinedeck/core/refresh'
 import { stacks, fixed, dragPair, type Drop } from '@timelinedeck/core/tiles'
-import { resizeFrom } from './column-resize'
+import { resizeFrom } from '@timelinedeck/dom/column-resize'
 import { WebTile } from './web-tile'
 import { useAddons } from './web-addons'
 

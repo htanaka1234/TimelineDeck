@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { type Column, demo, priorQuery } from '@timelinedeck/core/model'
-import { selectedPostText } from './selection'
+import { selectedPostText } from '@timelinedeck/dom/selection'
 import { IconButton, Modal, useText } from './controls'
 import { matchesFilter, postRules } from '@timelinedeck/core/filters'
 import { matchWords, type WordRule } from '@timelinedeck/core/words'
