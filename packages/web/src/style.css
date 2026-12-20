@@ -839,6 +839,7 @@ aside.narrow .rail-number {
 }
 .rate-rings svg {
   box-sizing: content-box;
+  border-radius: 50%;
   background: var(--panel);
   padding: 5px;
 }
