@@ -16,9 +16,9 @@ X Corp. does not provide or endorse this app.
 
 The Personal window in the background shows Haru’s Home and Notifications. The Work window stacks Haru Studio’s bookmarks above Haru’s personal mentions on the left, with photo search results on the right. Hold **Ctrl** to see each tile’s number. The example uses fictional accounts and posts.
 
-## Install on Windows x64
+## Install on Windows x64 or ARM64
 
-1. Download `TimelineDeck-Setup-<version>-x64.exe` from the latest [GitHub release](https://github.com/htanaka1234/TimelineDeck/releases). Alpha builds are unsigned.
+1. Download the installer from [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases). Choose `-x64.exe` for Intel or AMD PCs and `-arm64.exe` for Arm PCs. Alpha builds are unsigned.
 2. Run the installer and confirm the installation folder.
 3. For a new installation, select **保存して完了** (Save and finish) in **保存先と設定の復元** (Storage and restore).
 
