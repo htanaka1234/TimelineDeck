@@ -1,0 +1,226 @@
+import { createDeckClient, type DeckHost } from './deck.ts'
+import { validState, type Boot, type Snapshot } from './model.ts'
+import type { Panel } from './panels.ts'
+import { openWire, record, type TextPort } from './wire.ts'
+
+function snapshot(value: unknown): value is Snapshot & Record<string, unknown> {
+  return (
+    record(value) &&
+    Number.isSafeInteger(value.revision) &&
+    Number(value.revision) >= 0 &&
+    Array.isArray(value.open) &&
+    value.open.every((id) => typeof id === 'string') &&
+    validState(value.state as Snapshot['state'])
+  )
+}
+
+function panel(value: unknown): value is Panel {
+  if (!record(value)) return false
+  switch (value.mode) {
+    case 'settings':
+      return Number.isInteger(value.page)
+    case 'login':
+    case 'setup':
+      return record(value.profile) && typeof value.profile.id === 'string'
+    case 'compose':
+      return (
+        typeof value.profile === 'string' && typeof value.deck === 'string' && typeof value.primary === 'string'
+      )
+    case 'search':
+      return typeof value.profile === 'string' && typeof value.url === 'string'
+    case 'edit':
+      return typeof value.column === 'string'
+    case 'detail':
+      return typeof value.post === 'string'
+    case 'picture':
+      return typeof value.src === 'string'
+    case 'add':
+      return typeof value.profile === 'string'
+    case 'help':
+      return true
+    default:
+      return false
+  }
+}
+
+function validLimits(value: unknown) {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (r) =>
+        record(r) &&
+        typeof r.profile === 'string' &&
+        typeof r.operation === 'string' &&
+        [r.limit, r.remaining, r.reset, r.windowStart].every(Number.isSafeInteger),
+    )
+  )
+}
+
+// These signals carry serialized values in the existing DeckHost contract.
+function validSignal(type: string, value: string | undefined, web: boolean) {
+  switch (type) {
+    case 'location':
+      return !value || !!URL.parse(value)
+    case 'theme':
+    case 'idle':
+    case 'focus':
+    case 'edge':
+    case 'tile-numbers':
+    case 'close':
+    case 'resize-column':
+    case 'expand':
+    case 'auto':
+    case 'loading':
+    case 'error':
+    case 'still':
+    case 'auth-options':
+    case 'avatar':
+    case 'key':
+    case 'reveal-column':
+    case 'guarded':
+    case 'reloadFailed':
+    case 'clearFailed':
+    case 'post-search':
+    case 'prior':
+    case 'drop':
+      return true
+    case 'timer':
+    case 'limits':
+    case 'web-navigation':
+    case 'listName':
+      break
+    default:
+      return false
+  }
+  if (!value) return false
+  let data: unknown
+  try {
+    data = JSON.parse(value)
+  } catch {
+    return false
+  }
+  if (type === 'limits') return validLimits(data)
+  if (!record(data)) return false
+  if (type === 'timer')
+    return (
+      [data.base, data.interval, data.remaining, data.wait].every(Number.isFinite) &&
+      typeof data.paused === 'boolean' &&
+      typeof data.refreshing === 'boolean'
+    )
+  if (type === 'listName') return typeof data.id === 'string' && typeof data.name === 'string'
+  return (
+    web &&
+    typeof data.url === 'string' &&
+    typeof data.back === 'boolean' &&
+    typeof data.forward === 'boolean' &&
+    typeof data.failed === 'boolean'
+  )
+}
+
+export async function connectDeck(port: TextPort) {
+  const wire = openWire(port)
+  async function invoke(method: string, params: object) {
+    if ((await wire.request(method, params)) !== null) throw Error('Expected empty result')
+  }
+  const host: DeckHost = {
+    capabilities: {},
+    async boot() {
+      const boot = await wire.request('boot')
+      if (
+        !record(boot) ||
+        !record(boot.info) ||
+        !record(boot.avatars) ||
+        !record(boot.info.runtime) ||
+        typeof boot.info.runtime.name !== 'string' ||
+        typeof boot.info.runtime.version !== 'string' ||
+        typeof boot.info.version !== 'string' ||
+        typeof boot.info.arch !== 'string' ||
+        typeof boot.info.dark !== 'boolean' ||
+        typeof boot.info.english !== 'boolean' ||
+        !Object.values(boot.avatars).every((value) => typeof value === 'string') ||
+        !validLimits(boot.limits) ||
+        typeof boot.idle !== 'boolean' ||
+        (boot.panel !== undefined && !panel(boot.panel)) ||
+        !snapshot(boot)
+      )
+        throw Error('Invalid boot')
+      return {
+        ...boot,
+        info: {
+          ...boot.info,
+          feed: false,
+          rateMonitoring:
+            boot.info.rateMonitoring === 'page' || boot.info.rateMonitoring === 'native'
+              ? boot.info.rateMonitoring
+              : 'none',
+        },
+      } as Boot
+    },
+    async change(deck, change) {
+      // JSON drops undefined. Carry explicit patch deletions separately.
+      const clear =
+        'patch' in change
+          ? Object.entries(change.patch)
+              .filter(([, v]) => v === undefined)
+              .map(([key]) => key)
+          : []
+      const result = await wire.request('change', { deck, change, clear })
+      if (typeof result !== 'boolean' && !snapshot(result)) throw Error('Invalid change response')
+      return result
+    },
+    navigate: (id) => invoke('navigate', { id }),
+    panel: (panel) => invoke('panel', { panel }),
+    async link(url, profile, shift, tile) {
+      const result = await wire.request('link', { url, profile, shift, tile })
+      if (typeof result !== 'boolean') throw Error('Invalid link response')
+      return result
+    },
+    sync: (layout) => wire.emit('sync', { layout }),
+    command: (key, action) => wire.emit('command', { key, action }),
+    onSnapshot: (receive) =>
+      wire.on('snapshot', (value) => {
+        if (snapshot(value)) receive(value)
+      }),
+    onPanel: (receive) =>
+      wire.on('panel', (value) => {
+        if (panel(value)) receive(value)
+      }),
+    onSignal: (receive) =>
+      wire.on('signal', (value) => {
+        if (
+          record(value) &&
+          typeof value.key === 'string' &&
+          typeof value.type === 'string' &&
+          (value.value === undefined || typeof value.value === 'string') &&
+          (value.profile === undefined || typeof value.profile === 'string') &&
+          validSignal(value.type, value.value, !!client.capabilities.web)
+        )
+          receive({ key: value.key, type: value.type, value: value.value, profile: value.profile })
+      }),
+  }
+  // Subscribe before the handshake so an early broadcast survives startup.
+  const client = createDeckClient(host)
+  try {
+    const hello = await wire.request('hello', { role: 'deck', capabilities: ['web'] })
+    if (
+      !record(hello) ||
+      hello.v !== 1 ||
+      !Array.isArray(hello.capabilities) ||
+      !hello.capabilities.every((name) => name === 'web')
+    )
+      throw Error('Unsupported deck protocol')
+    if (hello.capabilities.includes('web')) {
+      client.capabilities.web = {
+        async webAddress(tile, url, shift) {
+          const result = await wire.request('webAddress', { tile, url, shift })
+          if (typeof result !== 'boolean') throw Error('Invalid web address result')
+          return result
+        },
+      }
+    }
+    return { client, close: wire.close }
+  } catch (error) {
+    wire.close()
+    throw error
+  }
+}

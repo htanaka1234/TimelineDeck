@@ -31,6 +31,14 @@ Electron 版で先に試作します。利用者から見た動作や権限が�
 
 ゲストからのメッセージは必ず [parseGuestSignal](../packages/core/src/guest-signals.ts) を通してから扱います。ただし、これは入力の形を確かめるだけで、送信元の認証にはなりません。メインフレームと X の配信元を確認しても、ページ本体のスクリプトと隔離したゲストは区別できません。隔離した送信経路を持たないホストでは、フォロー・フォロー解除などのアカウント操作をゲストからのメッセージだけで実行せず、アプリの画面での操作に限ります。そのようなホストを実装するときは、ページ本体から送ったメッセージでアカウント操作が実行されないことをテストで確認します。
 
+### JSON でホストに接続する
+
+Electron は従来の IPC を使います。文字列で通信するホストでは、文書ごとに [TextPort](../packages/core/src/wire.ts) を作り、遷移時に接続の `close()` を呼びます。受信側でフレーム、配信元、タイルの所有者を特定します。ページが送信する識別子を権限の根拠にしません。
+
+- ローカル画面は [connectDeck](../packages/core/src/wire-deck.ts) の結果の `client` を React 起動前に公開します。別窓、保存先、拡張などは `client.capabilities` の実装があるときだけ使います。JSON 版が交渉できるデッキの任意機能は現在 `web` です。
+
+[接続テスト](../tests/wire-ui.mjs) はビルド後に `node tests/wire-ui.mjs` で実行します。WebView2 と Android の実機テストは別途必要です。
+
 ## 検証と配布
 
 Web タイルの拡張機能は、ビルド後に `node tests/web-tile.mjs` で検証します。`npm run test:extensions` は [Chrome ウェブストアの 10 種](store-extensions.md)を取得し、一時プロファイルで実行します。外部通信が必要です。

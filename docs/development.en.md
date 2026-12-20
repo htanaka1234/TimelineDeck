@@ -28,6 +28,14 @@ A tile's automatic refresh lives in [TileRefresh](../packages/core/src/tile-refr
 
 Every guest message passes through [parseGuestSignal](../packages/core/src/guest-signals.ts) first. It only checks the shape of the input and does not authenticate the sender. Checking the main frame and the X origin cannot tell the page's own scripts from the isolated guest. On a host without an isolated message channel, never start account actions such as follow or unfollow from a guest message alone; allow them only from the app's own interface. When implementing such a host, add a test that a message sent from the page's own scripts cannot start an account action.
 
+### Connect a host over JSON
+
+Electron keeps its IPC adapter. For string transports, bind one [TextPort](../packages/core/src/wire.ts) per document. Check the sender frame, origin and tile owner on the native side. Close the connection on navigation.
+
+- Expose the client returned by [connectDeck](../packages/core/src/wire-deck.ts) before React starts. Check client.capabilities for optional features. The JSON deck currently negotiates web tiles.
+
+Run `node tests/wire-ui.mjs` after building. This uses a local fixture. WebView2 and Android still need device tests.
+
 ## macOS preview
 
 On a Mac with Apple silicon, install the arm64 version of Node.js 24 with development headers and the Xcode Command Line Tools. Run these commands from the repository root.
