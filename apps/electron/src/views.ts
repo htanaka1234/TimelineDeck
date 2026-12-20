@@ -38,6 +38,7 @@ import { filtersBy, showsRegions } from '@timelinedeck/core/filters'
 import {
   defaultOperation,
   RateLimits,
+  readLimit,
   RefreshClock,
   timelineOperation,
   type RefreshTimer,
@@ -267,13 +268,13 @@ export class ViewSessions {
         if (source?.owner && atBase(source.view.webContents.getURL(), source.spec.url)) {
           if (adoptsOperation(source.spec.url, operation)) source.operation = operation
         }
+        const now = Date.now()
         if (
-          this.limits.observe(
+          this.limits.record(
             profile + '/' + operation,
             details.webContentsId,
-            details.responseHeaders,
-            details.statusCode,
-            Date.now(),
+            readLimit(details.responseHeaders, details.statusCode, now),
+            now,
           )
         )
           this.limitsChanged()

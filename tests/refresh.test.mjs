@@ -238,3 +238,43 @@ test('unusable or expired headers do not throttle, 429 with a reset blocks until
   limits.forget('account')
   assert.ok(limits.take(search, 1, start + 11000))
 })
+
+test('page-only monitoring backs off on a headerless 429 and isolates each account and operation', () => {
+  const limits = new RateLimits()
+  const observe = (status, now, extra = {}) =>
+    limits.observePage(search, 1, { operation: 'SearchTimeline', status, ...extra }, now)
+  assert.equal(observe(429, start, { operation: 'HomeTimeline' }), false)
+  assert.ok(observe(429, start))
+  assert.equal(limits.pace(search, 1, start).wait, 60)
+  assert.equal(limits.take(search, 2, start + 10), false)
+  assert.equal(limits.take('other/SearchTimeline', 2, start + 10), true)
+  assert.equal(limits.take('account/HomeTimeline', 2, start + 10), true)
+  assert.ok(limits.take(search, 1, start + 60000))
+  observe(429, start + 60000)
+  assert.equal(limits.pace(search, 1, start + 60000).wait, 120)
+  observe(200, start + 180000)
+  observe(429, start + 181000)
+  assert.equal(limits.pace(search, 1, start + 181000).wait, 60)
+  limits.forget('account')
+  assert.ok(limits.take(search, 1, start + 182000))
+})
+test('page observations cannot grant capacity during a known native pause', () => {
+  const limits = new RateLimits()
+  limits.observe(search, 1, headers(0), 200, start)
+  limits.observePage(
+    search,
+    1,
+    { operation: 'SearchTimeline', status: 200, limit: 50, remaining: 50, reset: start + 130000 },
+    start + 1000,
+  )
+  assert.equal(limits.take(search, 1, start + 1000), false)
+  assert.equal(limits.readings(start + 1000)[0].remaining, 0)
+})
+
+test('a visible reset without a quota pauses refresh until its timestamp', () => {
+  const limits = new RateLimits()
+  limits.observePage(search, 1, { operation: 'SearchTimeline', status: 429, reset: start + 97000 }, start)
+  assert.equal(limits.pace(search, 1, start).wait, 97)
+  assert.equal(limits.take(search, 1, start + 96999), false)
+  assert.equal(limits.take(search, 1, start + 97000), true)
+})
