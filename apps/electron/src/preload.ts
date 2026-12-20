@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { createDeckClient, type TilePoint } from '@timelinedeck/core/deck'
+import type { Signal } from '@timelinedeck/core/model'
 import { subscribe } from './subscribe'
 
 const api = createDeckClient({
@@ -11,7 +12,12 @@ const api = createDeckClient({
   onPanel: (listener) => subscribe('panel', listener),
   sync: (layout) => ipcRenderer.send('sync', layout),
   command: (key, action) => ipcRenderer.send('command', key, action),
-  onSignal: (listener) => subscribe('signal', listener),
+  onSignal: (listener) =>
+    subscribe('signal', (payload: Signal | Signal[]) => {
+      if (Array.isArray(payload)) {
+        for (const signal of payload) listener(signal)
+      } else listener(payload)
+    }),
   link: (...args) => ipcRenderer.invoke('open', ...args),
   capabilities: {
     test: process.argv.includes('--test-deck')

@@ -12,14 +12,30 @@ export function watchVisibility(
   change: (paused: boolean, exposed: (box: Box) => boolean) => void,
   test: boolean,
 ) {
+  const mac = isMac ? nativeResources.loadMacWindow() : undefined
+  // Only the native macOS fixture observes real window geometry.
+  const observe = !test || (!!mac && process.argv.includes('--test-native-visibility'))
+  // Wayland cannot report global window coordinates. Views clips each tile locally.
+  const poll = observe && !isLinux
   const reasons = new Set<string>()
+  let timer: NodeJS.Timeout | undefined
+  let paused = false
   let exposed: (box: Box) => boolean = () => true
+  function notify(blocked: boolean) {
+    if (paused && blocked) return
+    paused = blocked
+    change(paused, exposed)
+  }
   function set(reason: string, blocked: boolean) {
-    const before = reasons.size > 0
-    if (blocked) reasons.add(reason)
-    else reasons.delete(reason)
-    const paused = reasons.size > 0
-    if (before !== paused || (!paused && reason === 'covered')) change(paused, exposed)
+    if (blocked) {
+      reasons.add(reason)
+      clearInterval(timer)
+      timer = undefined
+      notify(true)
+    } else if (reasons.delete(reason) && !reasons.size) {
+      if (poll) start()
+      else notify(false)
+    }
   }
   const lock = () => set('lock', true)
   const unlock = () => set('lock', false)
@@ -28,19 +44,9 @@ export function watchVisibility(
   powerMonitor.on('suspend', suspend).on('resume', resume)
   if (!isLinux) powerMonitor.on('lock-screen', lock).on('unlock-screen', unlock)
   win.on('minimize', () => set('minimized', true))
-  win.on('restore', () => {
-    check()
-    set('minimized', false)
-  })
+  win.on('restore', () => set('minimized', false))
   win.on('hide', () => set('hidden', true))
-  win.on('show', () => {
-    check()
-    set('hidden', false)
-  })
-  const mac = isMac ? nativeResources.loadMacWindow() : undefined
-  // The rest of the test suite uses hidden/emulated windows. Opt in only from
-  // the native test, which uses real front-to-back NSWindow geometry.
-  const observe = !test || (!!mac && process.argv.includes('--test-native-visibility'))
+  win.on('show', () => set('hidden', false))
   if (observe) {
     set('hidden', !win.isVisible())
     set('minimized', win.isMinimized())
@@ -58,9 +64,12 @@ export function watchVisibility(
     // fixtures send their own WM_POWERBROADCAST to the same window hook.
     if (!test) win.once('closed', display.subscribe())
   }
+  function start() {
+    timer ??= setInterval(check, 300)
+    check()
+  }
   function check() {
-    // Wayland cannot report global window coordinates. Views already clips each tile locally.
-    if (isLinux || !observe || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
+    if (reasons.size || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
     const displays = screen.getAllDisplays()
     const peers = mac
       ? BrowserWindow.getAllWindows()
@@ -79,15 +88,15 @@ export function watchVisibility(
     }
     exposed = (box) => tileVisible(box, content, scale, remaining)
     const [width, height] = win.getContentSize()
-    set('covered', !exposed({ x: 0, y: 0, width, height }))
+    // Coverage alone must keep polling: another window can move without a focus event.
+    notify(!exposed({ x: 0, y: 0, width, height }))
   }
-  if (!isLinux) {
+  if (poll) {
     win.on('focus', check).on('blur', check).on('moved', check).on('resized', check)
-    check()
-    const timer = setInterval(check, 300)
-    win.once('closed', () => clearInterval(timer))
+    if (!reasons.size) start()
   }
   win.once('closed', () => {
+    clearInterval(timer)
     powerMonitor
       .off('lock-screen', lock)
       .off('unlock-screen', unlock)

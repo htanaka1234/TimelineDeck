@@ -394,9 +394,10 @@ export class Views {
       if (!this.paused && !this.idle) this.web.refresh(this.exposed)
       // Suspended/covered guests do not send renderer ticks. Advance only
       // their paused clocks, without asking X for data or waking the page.
+      const timers: Signal[] = []
       for (const pane of this.panes.values()) {
         if (this.idle || pane.viewer || pane.spec.expanded || !this.visible(pane)) {
-          this.refreshTick(pane, 'paused')
+          this.refreshTick(pane, 'paused', timers)
         } else if (
           isMac &&
           this.win.isVisible() &&
@@ -410,6 +411,7 @@ export class Views {
           pane.view.webContents.send('command', 'refresh-pulse')
         }
       }
+      if (timers.length) win.webContents.send('signal', timers)
     }, 1000)
     win.once('closed', () => clearInterval(idleTimer))
     watchCaption(
@@ -824,19 +826,17 @@ export class Views {
     menu.once('menu-will-close', () => setOpen(false))
     menu.popup({ window: owner })
   }
-  private report(p: Pane, type: string, value = '') {
+  private report(p: Pane, type: string, value = '', batch?: Signal[]) {
     if (
       this.layout &&
       !this.win.isDestroyed() &&
       !this.win.webContents.isDestroyed() &&
       this.panes.get(p.spec.key) === p
-    )
-      this.win.webContents.send('signal', {
-        key: p.spec.key,
-        type,
-        value,
-        profile: p.spec.profile,
-      } satisfies Signal)
+    ) {
+      const signal: Signal = { key: p.spec.key, type, value, profile: p.spec.profile }
+      if (batch) batch.push(signal)
+      else this.win.webContents.send('signal', signal)
+    }
   }
   completed(pane: Pane, request: number) {
     pane.refresher.requestCompleted(request)
@@ -1146,7 +1146,7 @@ export class Views {
       this.visible(p)
     )
   }
-  private refreshTick(p: Pane, state: string) {
+  private refreshTick(p: Pane, state: string, timers?: Signal[]) {
     if (!this.layout || p.spec.mode !== 'column' || !p.ready || p.failed || p.refresher.active) return
     const wc = p.view.webContents
     const { spec, clock, operation, unreadPending, refresher } = p
@@ -1160,18 +1160,18 @@ export class Views {
       limits: this.sessions.limits,
       readActiveDemand: () => this.sessions.demand(p.spec.profile, p.operation),
     })
-    if (timer) this.reportTimer(p, timer)
+    if (timer) this.reportTimer(p, timer, timers)
     if (!command) return
     if (command === 'reload') return this.command(p.spec.key, command)
     // A navigation can discard the command before the guest acknowledges it.
     p.timeout = setTimeout(() => this.finishClock(p), 5000)
     wc.send('command', command)
   }
-  private reportTimer(p: Pane, timer: RefreshTimer) {
+  private reportTimer(p: Pane, timer: RefreshTimer, timers?: Signal[]) {
     const encoded = JSON.stringify(timer)
     if (p.lastTimer !== encoded) {
       p.lastTimer = encoded
-      this.report(p, 'timer', encoded)
+      this.report(p, 'timer', encoded, timers)
     }
   }
   private finishClock(p: Pane) {

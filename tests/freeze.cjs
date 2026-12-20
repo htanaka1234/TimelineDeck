@@ -9,8 +9,8 @@ const { initialState, register, makeColumn, defaults, id, queryUrl } = require('
 const dir = fs.mkdtempSync(path.resolve('.test-freeze-'))
 const profile = { id: id(), handle: 'sleep', name: 'Test', badge: 'T', color: '#3388cc' }
 const state = register(initialState(), profile)
-const columns = ['first', 'second', 'third'].map((q) =>
-  makeColumn(profile, 'url', { ...defaults, width: 480, refreshSeconds: 120 }, queryUrl(q, true)),
+const columns = ['first', 'second', 'third', 'fourth'].map((q, i) =>
+  makeColumn(profile, 'url', { ...defaults, width: 480, refreshSeconds: i === 1 ? 90 : 120 }, queryUrl(q, true)),
 )
 state.decks[0].columns = columns
 fs.writeFileSync(path.join(dir, 'deck.json'), JSON.stringify(state))
@@ -52,6 +52,11 @@ async function run() {
     scrollTo(0,420)
   })()`)
   const scroll = (x) => deck.webContents.executeJavaScript(`document.querySelector('.surface').scrollLeft=${x}`)
+  const clocks = () =>
+    deck.webContents.executeJavaScript(`
+      Array.from(document.querySelectorAll('.column > .reload-progress')).slice(0, 2)
+        .map(el => ({ interval: el.max, remaining: el.value, paused: el.dataset.paused === 'true' }))
+    `)
   await wc.executeJavaScript(`document.body.insertAdjacentHTML('beforeend',
     '<div data-testid="tweetTextarea_0" contenteditable="true">draft</div>')`)
   assert.deepEqual(events, [], 'The visible tile froze before the draft was hidden')
@@ -72,6 +77,29 @@ async function run() {
   await wait(1500)
   assert.deepEqual(events, [], 'Tile froze before the grace period ended')
   await until(() => events.includes('freeze'), 'Playing video kept the hidden tile awake')
+  const before = await clocks()
+  assert.deepEqual(
+    before.map((c) => c.interval),
+    [120, 90],
+  )
+  // Both hidden clocks must reach the deck in the same IPC message.
+  const shell = deck.webContents
+  const send = shell.send
+  let together = false
+  shell.send = function (channel, ...args) {
+    const [updates] = args
+    if (channel === 'signal' && Array.isArray(updates)) {
+      const keys = updates.filter((s) => s.type === 'timer').map((s) => s.key)
+      if (keys.includes(columns[0].id) && keys.includes(columns[1].id)) together = true
+    }
+    return send.call(this, channel, ...args)
+  }
+  await until(async () => {
+    if (!together) return false
+    const current = await clocks()
+    return current.length === 2 && current.every((c, i) => c.paused && c.remaining < before[i].remaining)
+  }, 'Both frozen columns should count down from a shared clock notification')
+  shell.send = send
   await scroll(0)
   await until(() => events.includes('resume'), 'Tile stayed frozen on return')
   assert.equal(await wc.executeJavaScript('scrollY'), 420)

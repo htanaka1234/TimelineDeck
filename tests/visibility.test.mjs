@@ -15,38 +15,52 @@ import {
   tileVisible,
 } from '@timelinedeck/core/geometry'
 
-test('Linux refresh resumes only after the last minimize, hide and suspend reason clears', async (t) => {
+async function visibilityFixture(t, platform, native) {
+  t.mock.timers.enable({ apis: ['setInterval'] })
   const { outputFiles } = await build({
     entryPoints: ['apps/electron/src/visibility.ts'],
     bundle: true,
     platform: 'node',
-    external: ['electron'],
+    external: ['electron', '@timelinedeck/platform/display', './environment'],
     write: false,
-    define: { 'process.platform': '"linux"' },
+    define: { 'process.platform': JSON.stringify(platform) },
   })
   const require = createRequire(import.meta.url)
   const powerMonitor = new EventEmitter()
-  const electron = { app: { isPackaged: false }, powerMonitor }
+  const electron = { powerMonitor, BrowserWindow: { getAllWindows: () => [] } }
   const module = {}
+  const tick = t.mock.fn((check) => check())
   runInNewContext(outputFiles[0].text, {
     module,
-    require: (id) => (id === 'electron' ? electron : require(id)),
+    require(id) {
+      if (id === 'electron') return electron
+      if (id === './environment') return { nativeResources: { loadMacWindow: () => native } }
+      if (id === '@timelinedeck/platform/display') return { watchDisplay: () => native }
+      return require(id)
+    },
     __dirname: import.meta.dirname,
     process,
     Buffer,
-    setInterval,
+    setInterval: (check, delay) => setInterval(() => tick(check), delay),
     clearInterval,
   })
-  // No global coordinates, screen-lock reading or native window handles are available.
   const win = Object.assign(new EventEmitter(), {
     isVisible: () => true,
     isMinimized: () => false,
     isDestroyed: () => false,
   })
   t.after(() => win.emit('closed'))
+  return { watchVisibility: module.exports.watchVisibility, win, powerMonitor, electron, tick }
+}
+
+test('Linux refresh resumes only after the last minimize, hide and suspend reason clears', async (t) => {
+  // No global coordinates, screen-lock reading or native window handles are available.
+  const { watchVisibility, win, powerMonitor, tick } = await visibilityFixture(t, 'linux')
   const pauses = []
-  module.exports.watchVisibility(win, (paused) => pauses.push(paused), false)
+  watchVisibility(win, (paused) => pauses.push(paused), false)
   win.emit('blur')
+  t.mock.timers.tick(60_000)
+  assert.equal(tick.mock.callCount(), 0)
   assert.deepEqual(pauses, [])
   for (const order of [
     ['restore', 'show', 'resume'],
@@ -65,6 +79,72 @@ test('Linux refresh resumes only after the last minimize, hide and suspend reaso
     pauses.length = 0
   }
 })
+
+for (const platform of ['win32', 'darwin']) {
+  test(`${platform} stops scans while paused and checks coverage before resuming`, async (t) => {
+    const bounds = { x: 0, y: 0, width: 100, height: 100 }
+    let scans = 0
+    let coveredWidth = 0
+    const native = {
+      subscribe: () => () => {},
+      powerChange: (off) => off,
+      scan() {
+        scans++
+        if (platform === 'darwin')
+          return [
+            [0, 0, 100, 100],
+            [0, 0, coveredWidth, 100],
+          ]
+        const remaining = [{ left: coveredWidth, top: 0, right: 100, bottom: 100 }]
+        return { content: bounds, scale: 1, remaining }
+      },
+    }
+    const { watchVisibility, win, powerMonitor, electron, tick } = await visibilityFixture(t, platform, native)
+    powerMonitor.getSystemIdleState = () => 'active'
+    electron.screen = { getAllDisplays: () => [{ bounds }], dipToScreenRect: (_, rect) => rect }
+    win.getNativeWindowHandle = () => Buffer.alloc(8)
+    win.getContentBounds = () => bounds
+    win.getContentSize = () => [100, 100]
+    win.hookWindowMessage = (_, notify) => win.on('display', notify)
+    const changes = []
+    watchVisibility(
+      win,
+      (paused, exposed) => {
+        changes.push(paused ? 'paused' : exposed({ ...bounds, width: 50 }) ? 'both' : 'right')
+      },
+      false,
+    )
+    function assertStopped() {
+      t.mock.timers.tick(60_000)
+      assert.equal(scans, 1)
+      assert.equal(tick.mock.callCount(), 0)
+      assert.deepEqual(changes, ['both', 'paused'])
+    }
+    assert.deepEqual(changes, ['both'])
+    powerMonitor.emit('lock-screen')
+    assertStopped()
+    powerMonitor.emit('suspend')
+    powerMonitor.emit('unlock-screen')
+    win.emit('focus')
+    assertStopped()
+    if (platform === 'win32') {
+      win.emit('display', true)
+      powerMonitor.emit('resume')
+      assertStopped()
+    }
+    coveredWidth = 100
+    if (platform === 'win32') win.emit('display', false)
+    else powerMonitor.emit('resume')
+    assert.equal(scans, 2)
+    assert.deepEqual(changes, ['both', 'paused'])
+    coveredWidth = 99
+    t.mock.timers.tick(500)
+    assert.equal(changes.at(-1), 'right')
+    coveredWidth = 49
+    t.mock.timers.tick(500)
+    assert.equal(changes.at(-1), 'both')
+  })
+}
 
 test('coverage stops at the tile boundary on a scaled display left of the primary monitor', () => {
   const origin = { x: -1200, y: 60 }
