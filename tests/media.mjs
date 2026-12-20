@@ -316,9 +316,14 @@ export async function testMedia(app, guest, until) {
   assert.equal(await inspect('document.querySelectorAll("article video").length'), 2)
   // Two adjacent video attachments. Replacing the second wrapper after
   // opening the first must not leave a stale reference in the gallery.
-  await inspect(
-    'document.querySelector("#third").remove();window.scrollTo(0,500);window.originalTop=document.querySelector("article").getBoundingClientRect().top',
-  )
+  await inspect(`(async () => {
+    // Finish the previous gallery's deferred scroll restore before moving the timeline.
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    document.querySelector("#third").remove()
+    window.scrollTo({top:500, behavior:'instant'})
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    window.originalTop=document.querySelector("article").getBoundingClientRect().top
+  })()`)
   await input('#second .deck-enlarge')
   await videoFrame(2, 3)
   await inspect(`(async()=>{

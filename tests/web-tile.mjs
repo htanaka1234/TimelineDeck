@@ -122,15 +122,17 @@ try {
     const address = tile.getByLabel('アドレス')
     const at = (url) => until(async () => (await address.inputValue()) === url, 'Expected address ' + url)
     await at(base + '/first')
-    await until(
-      () =>
-        app.evaluate(
-          ({ webContents }, url) =>
-            webContents.getAllWebContents().some((w) => w.getURL() === url && !w.isLoading()),
-          base + '/first',
-        ),
-      'Web tile did not load',
-    )
+    const loaded = (path) =>
+      until(
+        () =>
+          app.evaluate(
+            ({ webContents }, url) =>
+              webContents.getAllWebContents().some((w) => w.getURL() === url && !w.isLoading()),
+            base + path,
+          ),
+        'Web tile did not load ' + path,
+      )
+    await loaded('/first')
     const folder = path.join(dir, 'Downloads')
     const custom = path.join(dir, 'custom')
     await mkdir(folder)
@@ -640,7 +642,11 @@ try {
     )
     await until(async () => (await icons.count()) === 2, 'Expected extension buttons only for account A')
     assert.equal(await tile.last().getByRole('button', { name: 'Web test', exact: true }).count(), 0)
-    await icons.nth(1).click()
+    // The server sees the request before the child navigation commits and its toolbar is ready.
+    await loaded('/viewer/child')
+    const child = tile.nth(1)
+    assert.equal(await child.getByLabel('アドレス').inputValue(), base + '/viewer/child')
+    await child.getByRole('button', { name: 'Web test', exact: true }).click()
     const childPopup = () => app.windows().find((w) => w.url().endsWith('/popup.html'))
     await until(() => !!childPopup(), 'Account extension popup did not open')
     await childPopup().locator('output:not(:empty)').waitFor()
