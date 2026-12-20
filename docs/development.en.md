@@ -20,9 +20,9 @@ npm start
 
 Prototype in Electron first. When behavior or permissions change, follow the [specification workflow](specs/workflow.md) (Japanese). Update the affected requirements and checks in the same PR. Advance a host’s revision only after verifying that host.
 
-Keep shared decisions in `packages/core` so they can run without Electron. Use `packages/web` for the interface, `apps/electron` for windows and sessions, and `packages/platform` for files and OS integration.
+Keep shared decisions in `packages/core` so they can run without Electron. Use `packages/web` for React, `packages/guest` for X page scripts, `packages/dom` for shared DOM functions, `apps/electron` for windows and sessions, and `packages/platform` for files and OS integration.
 
-To reuse the interface in another host, implement [DeckHost](../packages/core/src/deck.ts) and expose the result of `createDeckClient` only to the local interface. Never expose `window.deck` to X pages. Verify the main frame and origin before passing a [GuestHost](../packages/core/src/layout.ts) to [startGuest](../packages/web/src/guest.ts) in an isolated execution context.
+To reuse the interface in another host, implement [DeckHost](../packages/core/src/deck.ts) and expose the result of `createDeckClient` only to the local interface. Never expose `window.deck` to X pages. Verify the main frame and origin before passing a [GuestHost](../packages/core/src/layout.ts) to [startGuest](../packages/guest/src/guest.ts) in an isolated execution context.
 
 A tile's automatic refresh lives in [TileRefresh](../packages/core/src/tile-refresh.ts), and the X requests a tile watches and holds are decided in [traffic](../packages/core/src/traffic.ts). Another host implements only the view operations in `TilePort` (sending commands, wheel input, capturing the page, background throttling) and calls `timelineRequest` and `holdsTimelineRequest` from its network events. `timelineRequest` ignores anything other than HTTPS traffic to X or Twitter, so a host can pass every network event as it is.
 

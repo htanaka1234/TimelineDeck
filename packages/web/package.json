@@ -6,9 +6,6 @@
     "check": "tsc --noEmit"
   },
   "exports": {
-    "./about": "./src/about.ts",
-    "./guest": "./src/guest.ts",
-    "./snooze": "./src/snooze.ts",
     "./ui": "./src/ui.tsx",
     "./index.html": "./src/index.html",
     "./style.css": "./src/style.css"

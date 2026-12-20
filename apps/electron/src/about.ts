@@ -1,5 +1,5 @@
 import { ipcRenderer } from 'electron'
-import { watchProfile, watchRegion } from '@timelinedeck/web/about'
+import { watchProfile, watchRegion } from '@timelinedeck/guest/about'
 import { subscribe } from './subscribe'
 
 if (process.isMainFrame && location.origin === 'https://x.com') {

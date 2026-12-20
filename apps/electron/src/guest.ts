@@ -1,7 +1,7 @@
 import { ipcRenderer } from 'electron'
 import './web-input'
 import { subscribe } from './subscribe'
-import { startGuest } from '@timelinedeck/web/guest'
+import { startGuest } from '@timelinedeck/guest/guest'
 
 if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(location.origin)) {
   startGuest({

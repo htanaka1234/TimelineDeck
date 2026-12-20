@@ -3,13 +3,36 @@ import { globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import ts from 'typescript'
+import { build } from 'esbuild'
+
+test('the UI and X scripts bundle independently for browsers', async () => {
+  for (const entry of ['web/ui', 'guest/guest', 'guest/about', 'guest/snooze']) {
+    const { metafile } = await build({
+      entryPoints: ['@timelinedeck/' + entry],
+      bundle: true,
+      write: false,
+      metafile: true,
+    })
+    const forbidden = entry === 'web/ui' ? /^packages\/guest\// : /^(packages\/web|node_modules\/react(-dom)?)\//
+    for (const path of Object.keys(metafile.inputs))
+      assert.doesNotMatch(path, forbidden, entry + ' imports ' + path)
+  }
+})
 
 const allowed = {
   'packages/core': ['re2js'],
   'packages/dom': ['@timelinedeck/core'],
+  'packages/guest': ['@timelinedeck/core', '@timelinedeck/dom'],
   'packages/web': ['@timelinedeck/core', '@timelinedeck/dom', 'react', 'react-dom', 'lucide-react'],
   'packages/platform': ['@timelinedeck/core', 'node', 'koffi', 'yauzl'],
-  'apps/electron': ['@timelinedeck/core', '@timelinedeck/platform', '@timelinedeck/web', 'electron', 'node'],
+  'apps/electron': [
+    '@timelinedeck/core',
+    '@timelinedeck/platform',
+    '@timelinedeck/web',
+    '@timelinedeck/guest',
+    'electron',
+    'node',
+  ],
 }
 
 test('root tests and workspaces use the same locked Electron and Koffi versions', () => {

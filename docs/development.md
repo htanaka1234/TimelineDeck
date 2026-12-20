@@ -23,9 +23,9 @@ npm start
 
 Electron 版で先に試作します。利用者から見た動作や権限が変わる場合は、[仕様の更新手順](specs/workflow.md)に従います。
 
-共有する判断は `packages/core` に置き、Electron を起動せずに検証できるようにします。表示は `packages/web`、ウィンドウやセッションは `apps/electron`、ファイル操作や OS との連携は `packages/platform` が担当します。
+共有する判断は `packages/core` に置き、Electron を起動せずに検証できるようにします。React 画面は `packages/web`、X ページの注入処理は `packages/guest`、両者が使う DOM 操作は `packages/dom`、ウィンドウやセッションは `apps/electron`、ファイル操作や OS との連携は `packages/platform` が担当します。
 
-別のホストで画面を再利用するときは、[DeckHost](../packages/core/src/deck.ts) を実装して `createDeckClient` の戻り値をローカル画面だけに公開します。X のページには `window.deck` を渡しません。メインフレームと配信元を確認し、隔離した実行環境で [GuestHost](../packages/core/src/layout.ts) を [startGuest](../packages/web/src/guest.ts) に渡します。
+別のホストで画面を再利用するときは、[DeckHost](../packages/core/src/deck.ts) を実装して `createDeckClient` の戻り値をローカル画面だけに公開します。X のページには `window.deck` を渡しません。メインフレームと配信元を確認し、隔離した実行環境で [GuestHost](../packages/core/src/layout.ts) を [startGuest](../packages/guest/src/guest.ts) に渡します。
 
 タイルの自動更新の手順は [TileRefresh](../packages/core/src/tile-refresh.ts)、X の通信のうち監視して保留するものは [traffic](../packages/core/src/traffic.ts) にあります。別のホストは `TilePort` でビューの操作（命令の送信、ホイール入力、画面の取得、描画抑制）だけを実装し、ネットワークの通知から `timelineRequest` と `holdsTimelineRequest` を呼びます。`timelineRequest` は HTTPS の X / Twitter 以外の通信を対象外にするので、ホストはすべての通知をそのまま渡せます。
 

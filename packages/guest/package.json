@@ -1,0 +1,17 @@
+{
+  "name": "@timelinedeck/guest",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "exports": {
+    "./guest": "./src/guest.ts",
+    "./about": "./src/about.ts",
+    "./snooze": "./src/snooze.ts"
+  },
+  "dependencies": {
+    "@timelinedeck/core": "*",
+    "@timelinedeck/dom": "*"
+  }
+}
