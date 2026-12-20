@@ -103,7 +103,7 @@ export function timelineHeads(options: Options) {
     const target = action === 'top' ? 0 : action === 'newerHead' ? up : down
     if (target === undefined) return
     const mark = target && heads.slice(1).find((h) => Math.min(h.y, max()) === target)
-    if (mark && action === 'olderHead' && !feed && !rows?.some((row) => row.id === mark.id)) {
+    if (mark && !feed && !rows?.some((row) => row.id === mark.id)) {
       return search(mark.id, target)
     }
     landing = mark ? { id: mark.id, y: target, until: performance.now() + 1200 } : undefined
@@ -128,6 +128,8 @@ export function timelineHeads(options: Options) {
     const pending = { id, y: estimate, until: performance.now() + 1200 }
     landing = pending
     scroll(estimate)
+    let above = estimate
+    let below = estimate
     while (stopSearch === stop) {
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       if (stopSearch !== stop) return
@@ -138,11 +140,16 @@ export function timelineHeads(options: Options) {
         return scroll(estimate)
       }
       const step = Math.min(scroller.clientHeight, window.innerHeight) * 0.8
-      const next = Math.min(pending.y + step, max())
-      if (next > pending.y + 1) {
-        pending.y = next
-        scroll(next)
-      }
+      // Reflow can move the row either way. Stay outside the guest's top 5px.
+      const bottom = max()
+      if (above > 6 && (below >= bottom || estimate - above < below - estimate)) {
+        above = Math.max(6, above - step)
+        pending.y = above
+      } else if (below < bottom) {
+        below = Math.min(bottom, below + step)
+        pending.y = below
+      } else continue
+      scroll(pending.y)
     }
   }
   function refresh() {

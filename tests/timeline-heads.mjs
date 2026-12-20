@@ -176,6 +176,7 @@ export async function testTimelineHeads(app, page) {
     await guest(`
       const list = document.querySelector('main')
       const old = list.firstElementChild
+      const older = list.querySelector('a[href$="/107"]').closest('article')
       old.style.height = '100vh'
       list.append(document.createElement('div'))
     `)
@@ -193,7 +194,7 @@ export async function testTimelineHeads(app, page) {
       list.style.position = 'relative'
       list.style.background = 'linear-gradient(blue 100vh, red 100vh 500vh, lime 500vh)'
       document.addEventListener('scroll', () => {
-        if (scrollY >= innerHeight * 4 && !old.isConnected) {
+        if (scrollY >= innerHeight * 4 && !old.isConnected && !older.isConnected) {
           old.style.cssText = 'position:absolute;top:500vh;height:160px'
           list.append(old)
           window.scrollBy({ top: 32, behavior: 'instant' })
@@ -210,13 +211,16 @@ export async function testTimelineHeads(app, page) {
       })
       globalThis.stopColors = () => wc.endFrameSubscription()
     }, timeline.url)
-    try {
-      await until(() => app.evaluate(() => globalThis.colors.includes('ff0000')), 'Missing initial frame', 3000)
+    const clickHead = async (direction) => {
       const [x, y] = await guest(`(() => {
-        const b = document.querySelector('.deck-head-down').getBoundingClientRect()
+        const b = document.querySelector('.deck-head-${direction}').getBoundingClientRect()
         return [Math.round(b.x+b.width/2), Math.round(b.y+b.height/2)]
       })()`)
       for (const type of ['mouseDown', 'mouseUp']) await input({ type, button: 'left', clickCount: 1, x, y })
+    }
+    try {
+      await until(() => app.evaluate(() => globalThis.colors.includes('ff0000')), 'Missing initial frame', 3000)
+      await clickHead('down')
       await until(
         () => guest('old.isConnected && old.getBoundingClientRect().top===0'),
         'Missed virtualized start',
@@ -231,6 +235,31 @@ export async function testTimelineHeads(app, page) {
     } finally {
       await app.evaluate(() => globalThis.stopColors())
     }
+    await guest(`
+      list.style.height = '1200vh'
+      older.style.cssText = 'position:absolute;top:900vh;height:160px'
+      list.append(older)
+      let movedTo
+      document.addEventListener('scroll', () => {
+        if (scrollY >= innerHeight * 8) old.remove()
+        if (!old.isConnected && Math.abs(scrollY - movedTo) < innerHeight) {
+          old.style.top = movedTo + 'px'
+          list.append(old)
+        }
+      })
+    `)
+    for (const screens of [7, 3]) {
+      await clickHead('down')
+      await until(() => guest('older.getBoundingClientRect().top===0 && !old.isConnected'), 'Missed post 107')
+      await guest('movedTo = innerHeight * ' + screens)
+      await clickHead('up')
+      await until(
+        () => guest('old.isConnected && old.getBoundingClientRect().top===0'),
+        'Missed post 109 on return',
+        3000,
+      )
+    }
+    console.log('Returned to post 109 after it moved in either direction offscreen')
     await jump('Home', 0)
     const original = await guest('performance.timeOrigin')
     const before = await guest('performance.timeOrigin', sibling.url)
