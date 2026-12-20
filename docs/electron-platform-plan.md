@@ -4,6 +4,8 @@ Windows ARM64 で配布物を検証し、Linux でデッキを開いて使える
 
 ## 残作業と進め方
 
+[実機検証の手順と記録表](electron-device-checks.md) に、環境別の操作と合格条件をまとめた。
+
 `af8a0b7` を起点に、`f1a7d3f` で T1・W1・L1、`6533d93` で L2 と T2 の調査記録、`7c53176` で T3 と更新時計の通知集約をコミットした。T2 の需要集計案は採用条件に届かず調査を終了した。現時点で追加の機能実装は予定していない。
 
 T1 の本計測と Windows x64 の描画復帰試験、更新時計の通知集約、Windows ARM64・Linux x64・macOS arm64 の CI は完了した。残る実機確認は環境ごとに並行して進められる。
@@ -126,6 +128,8 @@ Windows x64（10.0.26300）、Ryzen 7 8845HS、Electron 45.7.0、作業領域 19
 - [x] 同じ ARM64 ランナーで着手前と変更後の起動時間を各 10 回測定し、中央値の悪化が 10% 以内であることを確認した。
 
 ### W1 の確認結果
+
+macOS 検証ブランチの統合後、main の `ae48d3e` で [Windows CI #138](https://github.com/htanaka1234/TimelineDeck/actions/runs/50624330881) が成功した。x64 と ARM64 の両方でインストール、アカウント別の保存領域の分離、表示倍率の試験、ZIP の検証と成果物のアップロードが完了した。x64 の単体試験は 145 件成功、Linux 専用の 1 件をスキップ。ARM64 の起動時間比較は手動実行専用のため今回の push では行っていない。
 
 `be96094` の [CI 全 3 ジョブ](https://github.com/htanaka1234/TimelineDeck/actions/runs/50613956746) が成功した。[ARM64 配布版](https://github.com/htanaka1234/TimelineDeck/actions/runs/50613956746/job/156176384843) で ZIP・Setup、スクロール、画面電源の模擬通知、125% 拡大を検証した。[x64 配布版](https://github.com/htanaka1234/TimelineDeck/actions/runs/50613956746/job/156176384891) でもタイルを別窓に移して戻した後に文書、読み位置、URL、下書きが維持された。
 
