@@ -42,10 +42,10 @@ try {
       const target = { x: display.area.x + dx, y: display.area.y + 33, width: 709, height: 421 }
       await app.evaluate((_, { x, y }) => globalThis.testDeck.setPosition(x, y), target)
       assert.deepEqual(await bounds(), target)
-      await page.evaluate(() => window.deck.tools('maximize'))
+      await page.evaluate(() => window.deck.capabilities.desktop.tools('maximize'))
       await page.waitForSelector('.app.maximized')
       assert.equal(await app.evaluate(() => globalThis.testDeck.isMaximized()), true)
-      await page.evaluate(() => window.deck.tools('maximize'))
+      await page.evaluate(() => window.deck.capabilities.desktop.tools('maximize'))
       await page.waitForSelector('.app:not(.maximized)')
       assert.deepEqual(await bounds(), target)
     }
@@ -158,10 +158,10 @@ try {
     }
     for (const dx of [60, 91, 122]) {
       move(left + dx, workTop + 33)
-      await page.evaluate(() => window.deck.tools('maximize'))
+      await page.evaluate(() => window.deck.capabilities.desktop.tools('maximize'))
       await page.waitForSelector('.app.maximized')
       assert.ok(zoomed(hwnd))
-      await page.evaluate(() => window.deck.tools('maximize'))
+      await page.evaluate(() => window.deck.capabilities.desktop.tools('maximize'))
       await page.waitForSelector('.app:not(.maximized)')
       assert.ok(!zoomed(hwnd))
       assert.deepEqual(size(), original)
@@ -213,7 +213,7 @@ try {
       win.emit('show')
     }
   }, account.id)
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
   await page.reload()
   await page.waitForSelector('.column .web')
   // Both neighboring native pages can round into the middle column.

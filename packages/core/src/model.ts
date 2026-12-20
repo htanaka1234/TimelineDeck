@@ -558,18 +558,19 @@ export type RestorePreview = {
 }
 export type BrowserChoice = { id: string; name: string; path: string }
 export type Info = {
+  rateMonitoring?: 'native' | 'page' | 'none'
   version: string
   runtime: { name: string; version: string }
   arch: string
-  clientCaption: boolean
+  clientCaption?: boolean
   deckControls?: boolean
   dark: boolean
   english: boolean
-  data: string
-  settingsFile: string
-  storage: StoragePaths
-  setup: boolean
-  storageError: boolean
+  data?: string
+  settingsFile?: string
+  storage?: StoragePaths
+  setup?: boolean
+  storageError?: boolean
   browsers?: BrowserChoice[]
   feed: boolean
   packageManager?: string
@@ -581,12 +582,12 @@ export type Boot = Snapshot & {
   limits: RateReading[]
   info: Info
   idle: boolean
-  maximized: boolean
-  fullscreen: boolean
+  maximized?: boolean
+  fullscreen?: boolean
   warning?: string
   panel?: import('./panels').Panel
   avatars: Record<string, string>
-  demoPosts: import('./sample-posts').Post[]
+  demoPosts?: import('./sample-posts').Post[]
 }
 export function chromeStoreId(value: string) {
   const url = webUrl(value)

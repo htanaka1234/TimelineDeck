@@ -256,11 +256,38 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     // A fully transparent window is excluded from Windows hit testing.
     await app.evaluate(() => globalThis.testDeck.setOpacity(0.01))
     top(target, true)
-    const edge = aim(0, box.y + 120)
-    assert.equal(hit(edge.readInt32LE(), edge.readInt32LE(4)), 10)
-    await page.locator('#navigation').waitFor({ timeout: 3000 })
-    aim(-20, box.y + 120)
-    await page.locator('#navigation').waitFor({ state: 'detached', timeout: 3000 })
+    // DOM hover can open the drawer before Windows samples its resize band.
+    // Wait for both signals and keep the window aligned if the pointer moves.
+    await page.evaluate(() => {
+      window.stopEdgeCheck = window.deck.onSignal(({ type, value }) => {
+        if (type === 'drawer-edge') window.lastEdge = value
+      })
+    })
+    try {
+      const checkEdge = async (x, expected) => {
+        let point = aim(x, box.y + 120)
+        const current = Buffer.alloc(8)
+        await until(
+          async () => {
+            assert.ok(cursor(current))
+            if (!current.equals(point)) point = aim(x, box.y + 120)
+            return page.evaluate(
+              (expected) =>
+                window.lastEdge === expected && !!document.querySelector('#navigation') === (expected === 'enter'),
+              expected,
+            )
+          },
+          'Drawer did not follow native ' + expected,
+          3000,
+        )
+        return point
+      }
+      const edge = await checkEdge(3, 'enter')
+      assert.equal(hit(edge.readInt32LE(), edge.readInt32LE(4)), 10)
+      await checkEdge(-20, 'leave')
+    } finally {
+      await page.evaluate(() => window.stopEdgeCheck())
+    }
     await scrollTile()
     await outline(false)
     assert.notEqual(BigInt(foreground()), target)

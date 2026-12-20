@@ -107,7 +107,7 @@ export async function testProfileCard(app, page) {
     return globalThis.testDeck.getBounds()
   }, profile.id)
   try {
-    assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+    assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
     await page.reload()
     await page.waitForSelector('#web-' + column.id)
     await app.evaluate(() => globalThis.testDeck.setContentSize(274, 640))

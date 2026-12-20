@@ -10,7 +10,7 @@ export function useAddons(enabled = true) {
     setBusy(true)
     setError('')
     try {
-      setItems(await window.deck.extensions(cmd))
+      setItems(await window.deck.capabilities.extensions!.extensions(cmd))
     } catch (e) {
       setError(String(e).split('Error: ').pop() || String(e))
     } finally {
@@ -18,7 +18,7 @@ export function useAddons(enabled = true) {
     }
   }
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !window.deck.capabilities.extensions) return
     void run({ action: 'list' })
     return window.deck.onSignal(({ type, value }) => {
       if (type === 'addons' && value) setItems(JSON.parse(value))

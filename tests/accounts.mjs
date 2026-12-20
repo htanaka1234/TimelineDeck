@@ -46,7 +46,7 @@ async function run(test) {
     const change = (change) =>
       page.evaluate(([deck, edit]) => window.deck.change(deck, edit), [state.active, change])
     const addon = async (action, profile, value) => {
-      const list = await page.evaluate((cmd) => window.deck.extensions(cmd), {
+      const list = await page.evaluate((cmd) => window.deck.capabilities.extensions.extensions(cmd), {
         action,
         profile,
         value,
@@ -234,7 +234,7 @@ await run(async ({ app, page, addon, sessions }) => {
   await addon('autoUpdate', undefined, true)
   await until(
     () =>
-      page.evaluate(async () => (await window.deck.extensions({ action: 'list' }))[0].error?.includes('自動更新')),
+      page.evaluate(async () => (await window.deck.capabilities.extensions.extensions({ action: 'list' }))[0].error?.includes('自動更新')),
     'Broken update did not report failure',
   )
   assert.equal((await sessions())[2].loaded, true)

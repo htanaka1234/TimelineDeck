@@ -111,7 +111,7 @@ try {
     const state = initialState()
     state.decks[0].columns = []
     state.prefs = { ...state.prefs, preferredBrowser: 'web', idleMinutes: 0 }
-    assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+    assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
     await page.reload()
     await page.locator('.app').waitFor()
     const open = () => page.evaluate((url) => window.deck.link(url), base + '/first')
@@ -183,7 +183,7 @@ try {
       until(async () => (await readFile(file, 'utf8').catch(() => '')) === 'from browser tile', file)
     await saved(path.join(folder, 'example (1).txt'))
     assert.equal(await readFile(path.join(folder, 'example.txt'), 'utf8'), 'keep')
-    await page.evaluate(() => window.deck.downloads('choose'))
+    await page.evaluate(() => window.deck.capabilities.downloads.downloads('choose'))
     assert.deepEqual(await download(2), [false, '', true])
     await saved(path.join(custom, 'example.txt'))
     const setLink = (href) =>
@@ -197,10 +197,10 @@ try {
     await setLink('/script')
     assert.deepEqual(await download(3), [true, path.join(custom, 'script.js'), true])
     await setLink('/file')
-    await page.evaluate(() => window.deck.downloads('ask'))
+    await page.evaluate(() => window.deck.capabilities.downloads.downloads('ask'))
     assert.deepEqual(await download(4), [true, path.join(custom, 'example.txt'), true])
     assert.deepEqual(await readdir(custom), ['example.txt'])
-    await page.evaluate(() => window.deck.downloads('direct'))
+    await page.evaluate(() => window.deck.capabilities.downloads.downloads('direct'))
     await app.evaluate(({ webContents }, url) => {
       globalThis.acceptNext = true
       const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
@@ -507,7 +507,7 @@ try {
     await until(() => !!detected(), 'Tile-specific popup was ignored')
     await detected().close()
     await page.evaluate(() =>
-      window.deck.extensions({ action: 'toggle', key: 'web-test', profile: 'web', value: false }),
+      window.deck.capabilities.extensions.extensions({ action: 'toggle', key: 'web-test', profile: 'web', value: false }),
     )
     await icons.first().waitFor({ state: 'detached' })
     const blockers = ['alpha', 'beta']
@@ -536,7 +536,7 @@ try {
         }))}).then(()=>chrome.action.setBadgeText({text:'0'}))`,
       )
       await page.evaluate(
-        (key) => window.deck.extensions({ action: 'toggle', key, profile: 'web', value: true }),
+        (key) => window.deck.capabilities.extensions.extensions({ action: 'toggle', key, profile: 'web', value: true }),
         key,
       )
     }
@@ -567,7 +567,7 @@ try {
     assert.deepEqual(await badges(1), ['0', '0'])
     for (const key of blockers)
       await page.evaluate(
-        (key) => window.deck.extensions({ action: 'toggle', key, profile: 'web', value: false }),
+        (key) => window.deck.capabilities.extensions.extensions({ action: 'toggle', key, profile: 'web', value: false }),
         key,
       )
     const store = 'https://chromewebstore.google.com/detail/example/' + 'a'.repeat(32)
@@ -596,7 +596,7 @@ try {
     await install.click()
     await page.locator('.store-install [role=alert]').waitFor()
     assert.deepEqual(
-      await page.evaluate(async () => (await window.deck.extensions({ action: 'list' })).map((i) => i.key)),
+      await page.evaluate(async () => (await window.deck.capabilities.extensions.extensions({ action: 'list' })).map((i) => i.key)),
       [...blockers, 'web-test'],
     )
     await page.evaluate((url) => window.deck.link(url), base + '/ordinary')
@@ -604,7 +604,7 @@ try {
     const a = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
     const b = { ...a, id: id(), name: 'B', handle: 'two', badge: 'B' }
     const accounts = register(register(state, a), b)
-    assert.ok(await page.evaluate((s) => window.deck.seed(s), accounts))
+    assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), accounts))
     await page.reload()
     await page.locator('.app').waitFor()
     for (const profile of [a, b]) {
@@ -629,7 +629,7 @@ try {
     assert.equal(viewers.get('/viewer/child'), 'viewer=A')
     assert.equal(await tile.count(), 3)
     await page.evaluate(
-      (profile) => window.deck.extensions({ action: 'toggle', key: 'web-test', profile, value: false }),
+      (profile) => window.deck.capabilities.extensions.extensions({ action: 'toggle', key: 'web-test', profile, value: false }),
       b.id,
     )
     await until(async () => (await icons.count()) === 2, 'Expected extension buttons only for account A')

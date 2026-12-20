@@ -140,6 +140,7 @@ const rateKinds: Record<string, Kind> = {
   ExplorePageTimeline: 'explore',
 }
 export function RateBars({
+  monitoring,
   readings,
   profile,
   narrow,
@@ -147,6 +148,7 @@ export function RateBars({
   openSettings,
 }: {
   openSettings: () => void
+  monitoring?: 'native' | 'page' | 'none'
   readings: RateReading[]
   profile: Profile
   narrow: boolean
@@ -165,6 +167,14 @@ export function RateBars({
     const timer = window.setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(timer)
   }, [running])
+  if (!running && monitoring && monitoring !== 'native') {
+    const label = t('レート制限の残りは不明です', 'Rate limit remaining unknown')
+    return (
+      <button className="rate-bars" title={label} aria-label={label} onClick={openSettings}>
+        {narrow ? '?' : label}
+      </button>
+    )
+  }
   if (!running) return null
   const title = t('レート制限の残り', 'Rate limits remaining')
   return (
@@ -1030,12 +1040,13 @@ export function BrowserSelect({
   const browse = async () => {
     setFailed(false)
     try {
-      const id = await window.deck.pickBrowser()
+      const id = await window.deck.capabilities.browser!.pickBrowser()
       if (id) change(id)
     } catch {
       setFailed(true)
     }
   }
+  if (!window.deck.capabilities.browser) return null
   return (
     <div className="line browser-choice">
       <span>{name}</span>

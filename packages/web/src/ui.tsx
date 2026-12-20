@@ -166,7 +166,12 @@ function useWebViews(
 ) {
   const { preview, titlesVisible, drag, scrolling, insertion, numbers } = overlays
   useLayoutEffect(() => {
-    if (panel && !['login', 'setup', 'search', 'compose', 'detail'].includes(panel.mode)) return
+    if (panel && !['login', 'setup', 'search', 'compose', 'detail'].includes(panel.mode)) {
+      // An inline panel replaces the deck in the same native window.
+      if (!window.deck.capabilities.desktop)
+        window.deck.sync({ deck: state.active, mounts: [], numbers: false, top: 0, left: 0, en })
+      return
+    }
     function bounds(el: Element) {
       const r = el.getBoundingClientRect()
       const x = Math.round(r.left),
@@ -197,6 +202,7 @@ function useWebViews(
       if (!panel)
         for (const [i, c] of tiles.entries()) {
           const web = c.kind === 'web'
+          if (web && !window.deck.capabilities.web) continue
           if (!web && !state.profiles.length) continue
           const active = !expanded || expanded === c.id
           mounts.push({
@@ -212,7 +218,7 @@ function useWebViews(
             box: active ? rect(c.id) : null,
           })
         }
-      if (results && state.profiles.some((p) => p.id === results.profile))
+      if (!panel && results && state.profiles.some((p) => p.id === results.profile))
         mounts.push({
           key: 'quick',
           profile: results.profile,
@@ -304,7 +310,7 @@ function App({ boot }: { boot: Boot }) {
   const { pinSidebar: pinned, narrowSidebar: preferNarrow, alwaysOnTop } = deckOptions(deck)
   const [avatars, setAvatars] = useState(boot.avatars)
   const [browsers, setBrowsers] = useState(info.browsers)
-  const [posts, setPosts] = useState(boot.demoPosts)
+  const [posts, setPosts] = useState(boot.demoPosts ?? [])
   const [pages, setPages] = useState<Record<string, Page>>({})
   const [focus, setFocus] = useState('')
   const [expanded, setExpanded] = useState('')
@@ -339,11 +345,11 @@ function App({ boot }: { boot: Boot }) {
         setPage('search', { location: '', error: '' })
       }
     })
-    const demo = window.deck.onPosts(setPosts)
+    const demo = window.deck.capabilities.demo?.onPosts(setPosts)
     return () => {
       snapshot()
       updates()
-      demo()
+      demo?.()
     }
   }, [])
   async function change(action: Change) {
@@ -372,7 +378,10 @@ function App({ boot }: { boot: Boot }) {
     if (!panel) setPreview(false)
     void window.deck.panel(next)
   }
-  const closePanel = () => void window.deck.tools('close-window')
+  const closePanel = () =>
+    window.deck.capabilities.desktop
+      ? void window.deck.capabilities.desktop.tools('close-window')
+      : show(undefined)
   function setSidebar(pinSidebar: boolean) {
     void change({ type: 'window', patch: { pinSidebar } })
   }
@@ -383,8 +392,8 @@ function App({ boot }: { boot: Boot }) {
   }
   const [revealed, setRevealed] = useState(true)
   const [postMenuOpen, setPostMenuOpen] = useState(false)
-  const [maximized, setMaximized] = useState(boot.maximized)
-  const [fullscreen, setFullscreen] = useState(boot.fullscreen)
+  const [maximized, setMaximized] = useState(!!boot.maximized)
+  const [fullscreen, setFullscreen] = useState(!!boot.fullscreen)
   const [idle, setIdle] = useState(boot.idle)
   const hideTimer = useRef(0)
   const overToolbar = useRef(false)
@@ -533,7 +542,13 @@ function App({ boot }: { boot: Boot }) {
   const setPage = (key: string, change: Page) =>
     setPages((prev) => ({ ...prev, [key]: { ...prev[key], ...change } }))
   const page = (key: string) => pages[key] || empty
-  const command = window.deck.command
+  function supported(c: Column) {
+    return c.kind === 'web' ? !!window.deck.capabilities.web : !offline || !!window.deck.capabilities.demo
+  }
+  function command(key: string, action: string) {
+    const column = columns.find((c) => c.id === key)
+    if (!column || supported(column)) window.deck.command(key, action)
+  }
   useWebViews(
     state,
     panel,
@@ -636,6 +651,7 @@ function App({ boot }: { boot: Boot }) {
     })
   }
   function compose(reply?: Post) {
+    if (offline && !window.deck.capabilities.demo) return
     setPanel({ mode: 'compose', profile: postingAccount, deck: deck.id, primary: deck.primary, reply })
   }
   function search(text = '', prior = false, url = '', who = profile.id) {
@@ -667,7 +683,8 @@ function App({ boot }: { boot: Boot }) {
   async function navigate(id: string, separate = false) {
     setNavigation('columns')
     if (!sidebar) setPreview(false)
-    await window.deck.navigate(id, separate)
+    if (separate) await window.deck.capabilities.desktop?.openDeck(id)
+    else await window.deck.navigate(id)
     if (panel?.mode === 'settings') closePanel()
   }
   function selectAccount(id: string) {
@@ -807,7 +824,7 @@ function App({ boot }: { boot: Boot }) {
   useLayoutEffect(() => {
     if (panel) return
     let preview: { x: number; y: number; slot: Insertion | null } | undefined
-    return window.deck.onTileDrag((point, finish) => {
+    return window.deck.capabilities.tileDrag?.onTileDrag((point, finish) => {
       const slot =
         point &&
         (finish && preview?.x === point.x && preview.y === point.y
@@ -825,7 +842,7 @@ function App({ boot }: { boot: Boot }) {
     })
   }, [panel, columns, drawer, expanded, navigation])
   function clearRemoteDrag() {
-    if (outside.current) window.deck.dragTile(state.active, null)
+    if (outside.current) window.deck.capabilities.tileDrag?.dragTile(state.active, null)
     outside.current = false
   }
   function dragHandlers(column: Column, fromRail = false): React.HTMLAttributes<HTMLElement> {
@@ -851,10 +868,14 @@ function App({ boot }: { boot: Boot }) {
         if (!dragged.current && Math.hypot(e.clientX - grab.x, e.clientY - grab.y) < 5) return
         dragged.current = true
         setDrag(key)
-        if (beyond(e)) {
+        if (window.deck.capabilities.tileDrag && beyond(e)) {
           outside.current = true
           setInsertion(null)
-          window.deck.dragTile(state.active, { tile: key, x: Math.round(e.screenX), y: Math.round(e.screenY) })
+          window.deck.capabilities.tileDrag?.dragTile(state.active, {
+            tile: key,
+            x: Math.round(e.screenX),
+            y: Math.round(e.screenY),
+          })
         } else {
           clearRemoteDrag()
           setInsertion(slotAt(e.clientX, e.clientY, fromRail))
@@ -864,9 +885,9 @@ function App({ boot }: { boot: Boot }) {
         if (grab?.key !== key || grab.pointer !== e.pointerId) return
         if (dragged.current) {
           const { clientX, clientY, screenX, screenY } = e
-          if (beyond(e)) {
-            void window.deck
-              .dropTile(state.active, key, {
+          if (window.deck.capabilities.tileDrag && beyond(e)) {
+            void window.deck.capabilities.tileDrag
+              ?.dropTile(state.active, key, {
                 x: Math.round(screenX),
                 y: Math.round(screenY),
                 title: title(column),
@@ -918,6 +939,8 @@ function App({ boot }: { boot: Boot }) {
     }
   }
   function reload(key: string) {
+    const column = columns.find((c) => c.id === key)
+    if (column && !supported(column)) return
     if (!offline || columns.some((c) => c.id === key && c.kind === 'web')) {
       command(key, 'reload')
       return
@@ -930,7 +953,7 @@ function App({ boot }: { boot: Boot }) {
     widePostText: prefs.widePostText,
     overlay: prefs.mediaViewer,
     prior: prefs.prior ? (q) => search(q, true) : undefined,
-    react: (p, action) => void window.deck.demo(p, action),
+    react: (p, action) => void window.deck.capabilities.demo?.demo(p, action),
     reply: (p) => compose(p),
     zoom: (src) => setPanel({ mode: 'picture', src }),
     search: (q) => search(q),
@@ -945,7 +968,7 @@ function App({ boot }: { boot: Boot }) {
     },
   }
   function keyboard(action: string, key = current?.id, panel?: Panel) {
-    if (action === 'quit') return void window.deck.tools('quit')
+    if (action === 'quit') return void window.deck.capabilities.desktop?.tools('quit')
     if (action === 'escape') {
       if (resizeStart.current) return stopResize()
       if (grab) {
@@ -1161,6 +1184,8 @@ function App({ boot }: { boot: Boot }) {
     const key = keyAction(e, edit)
     if (
       !key ||
+      (key === 'quit' && !window.deck.capabilities.desktop) ||
+      (key === 'compose' && offline && !window.deck.capabilities.demo) ||
       (panel && key !== 'escape' && key !== 'quit' && panel.mode !== 'compose') ||
       (offline && panel?.mode === 'compose' && key === 'submit')
     )
@@ -1266,6 +1291,7 @@ function App({ boot }: { boot: Boot }) {
         ) : null
       }
       case 'storage':
+        if (!window.deck.capabilities.storage || !info.storage) return null
         return (
           <Modal title={t('保存先と設定の復元', 'Storage and restore')} close={close} className="storage-dialog">
             <StorageForm info={info} cancel={close} />
@@ -1366,7 +1392,7 @@ function App({ boot }: { boot: Boot }) {
                 body,
                 image,
               }
-              await window.deck.demo(post)
+              await window.deck.capabilities.demo?.demo(post)
               close()
             }}
           />
@@ -1682,7 +1708,7 @@ function App({ boot }: { boot: Boot }) {
           <IconButton
             icon={ExternalLink}
             label={
-              prefs.preferredBrowser === 'web'
+              window.deck.capabilities.web && prefs.preferredBrowser === 'web'
                 ? t('ブラウザタイルで開く', 'Open in browser tile')
                 : t('外部で開く', 'Open externally')
             }
@@ -1690,13 +1716,15 @@ function App({ boot }: { boot: Boot }) {
             onClick={(event) => window.deck.link(currentUrl, c.profile, event.shiftKey, c.id)}
           />
         )}
-        <IconButton
-          className={p.loading === '1' || timer?.refreshing ? 'spin' : ''}
-          icon={RefreshCw}
-          size={16}
-          label={t('再読み込み', 'Reload')}
-          onClick={() => reload(c.id)}
-        />
+        {supported(c) && (
+          <IconButton
+            className={p.loading === '1' || timer?.refreshing ? 'spin' : ''}
+            icon={RefreshCw}
+            size={16}
+            label={t('再読み込み', 'Reload')}
+            onClick={() => reload(c.id)}
+          />
+        )}
         <IconButton
           icon={SlidersHorizontal}
           size={17}
@@ -1915,7 +1943,11 @@ function App({ boot }: { boot: Boot }) {
             }}
           />
         </header>
-        {web ? (
+        {web && !window.deck.capabilities.web ? (
+          <p role="status">
+            {t('この環境では Web タイルを使えません', 'Web tiles are unavailable on this device')}
+          </p>
+        ) : web ? (
           <WebTile
             key={c.url}
             id={c.id}
@@ -1925,6 +1957,8 @@ function App({ boot }: { boot: Boot }) {
             en={en}
             addons={addons}
           />
+        ) : offline && !window.deck.capabilities.demo ? (
+          <p role="status">{t('アカウントを追加してください', 'Add an account to view this tile')}</p>
         ) : offline ? (
           <div className="demo-column" style={siteStyle}>
             {c.sidebar && (
@@ -1981,12 +2015,12 @@ function App({ boot }: { boot: Boot }) {
       </section>
     )
   }
-  const fullscreenButton = (
+  const fullscreenButton = window.deck.capabilities.desktop && (
     <IconButton
       icon={fullscreen ? Minimize2 : Maximize2}
       aria-keyshortcuts="F11"
       label={fullscreen ? t('全画面表示を終了', 'Exit fullscreen') : t('全画面表示', 'Enter fullscreen')}
-      onClick={() => window.deck.tools('fullscreen')}
+      onClick={() => window.deck.capabilities.desktop?.tools('fullscreen')}
     />
   )
   const addTitle = t('タイルを追加', 'Add tile')
@@ -2034,10 +2068,17 @@ function App({ boot }: { boot: Boot }) {
           onPointerEnter={hoverToolbar}
           onDoubleClick={(e) => {
             if (fullscreen && !(e.target as Element).closest('button, .searchbox'))
-              void window.deck.tools('fullscreen')
+              void window.deck.capabilities.desktop?.tools('fullscreen')
           }}
           onPointerDown={(e) => {
-            if (!info.clientCaption || fullscreen || e.button !== 0 || !e.isPrimary) return
+            if (
+              !window.deck.capabilities.desktop ||
+              !info.clientCaption ||
+              fullscreen ||
+              e.button !== 0 ||
+              !e.isPrimary
+            )
+              return
             caption.current = null
             if (e.pointerType !== 'mouse') return
             const control = (e.target as Element).closest('button, input')
@@ -2060,7 +2101,7 @@ function App({ boot }: { boot: Boot }) {
             caption.current = 'dragged'
             const control = e.target as Element
             control.releasePointerCapture(e.pointerId)
-            void window.deck.tools('drag-window')
+            void window.deck.capabilities.desktop?.tools('drag-window')
           }}
           onLostPointerCapture={(e) => {
             const start = caption.current
@@ -2080,7 +2121,7 @@ function App({ boot }: { boot: Boot }) {
             if (!e.currentTarget.contains(e.relatedTarget) && !overToolbar.current) hideLater()
           }}
         >
-          {offline && <span className="demo-flag">{t('デモ', 'Demo')}</span>}
+          {offline && window.deck.capabilities.demo && <span className="demo-flag">{t('デモ', 'Demo')}</span>}
           <form
             className="searchbox"
             role="search"
@@ -2124,16 +2165,18 @@ function App({ boot }: { boot: Boot }) {
             </button>
           </form>
           <div className="tool-group">
-            <button
-              ref={composeButton}
-              type="button"
-              className="primary write"
-              onClick={() => compose()}
-              title={t('新規ポスト', 'Compose') + ' · Ctrl+N'}
-            >
-              <Feather size={16} />
-              {t('ポスト', 'Compose')}
-            </button>
+            {(!offline || window.deck.capabilities.demo) && (
+              <button
+                ref={composeButton}
+                type="button"
+                className="primary write"
+                onClick={() => compose()}
+                title={t('新規ポスト', 'Compose') + ' · Ctrl+N'}
+              >
+                <Feather size={16} />
+                {t('ポスト', 'Compose')}
+              </button>
+            )}
             <div className="window-group">
               {offline && (
                 <button className="login" title={t('X にログイン', 'Sign in to X')} onClick={login}>
@@ -2157,13 +2200,13 @@ function App({ boot }: { boot: Boot }) {
                 }
                 onClick={() => change({ type: 'preferences', patch: { pinToolbar: !prefs.pinToolbar } })}
               />
-              {(info.clientCaption || info.deckControls) && (
+              {window.deck.capabilities.desktop && (info.clientCaption || info.deckControls) && (
                 <div className="window-buttons">
                   <IconButton
                     icon={Minus}
                     size={15}
                     label={t('このデッキを最小化', 'Minimize this deck')}
-                    onClick={() => window.deck.tools('minimize')}
+                    onClick={() => window.deck.capabilities.desktop?.tools('minimize')}
                   />
                   {fullscreen ? (
                     fullscreenButton
@@ -2172,14 +2215,14 @@ function App({ boot }: { boot: Boot }) {
                       icon={maximized ? Copy : Square}
                       size={13}
                       label={maximized ? t('元に戻す', 'Restore window') : t('最大化', 'Maximize')}
-                      onClick={() => window.deck.tools('maximize')}
+                      onClick={() => window.deck.capabilities.desktop?.tools('maximize')}
                     />
                   )}
                   <IconButton
                     icon={X}
                     size={17}
                     label={t('すべてのデッキを閉じる', 'Close all decks')}
-                    onClick={() => window.deck.tools('close-window')}
+                    onClick={() => window.deck.capabilities.desktop?.tools('close-window')}
                   />
                 </div>
               )}
@@ -2241,13 +2284,15 @@ function App({ boot }: { boot: Boot }) {
                       onClick={() => setPanel({ mode: 'help' })}
                     />
                     {fullscreenButton}
-                    <IconButton
-                      icon={PictureInPicture2}
-                      size={16}
-                      aria-pressed={alwaysOnTop}
-                      label={t('常に手前に表示', 'Always on top')}
-                      onClick={() => change({ type: 'window', patch: { alwaysOnTop: !alwaysOnTop } })}
-                    />
+                    {window.deck.capabilities.desktop && (
+                      <IconButton
+                        icon={PictureInPicture2}
+                        size={16}
+                        aria-pressed={alwaysOnTop}
+                        label={t('常に手前に表示', 'Always on top')}
+                        onClick={() => change({ type: 'window', patch: { alwaysOnTop: !alwaysOnTop } })}
+                      />
+                    )}
                     <span className="drawer-divider" aria-hidden="true" />
                     <IconButton
                       icon={Pin}
@@ -2349,7 +2394,7 @@ function App({ boot }: { boot: Boot }) {
                           <span>{title}</span>
                           {active && <Check size={16} />}
                         </button>
-                        {!active && (
+                        {!active && window.deck.capabilities.desktop && (
                           <IconButton
                             icon={opened ? BringToFront : AppWindow}
                             label={
@@ -2378,6 +2423,7 @@ function App({ boot }: { boot: Boot }) {
                   {!offline && <small>@{profile.handle}</small>}
                   {(['home', 'notifications', 'mentions', 'lists', 'bookmarks', 'messages', 'web'] as const).map(
                     (kind) => {
+                      if (kind === 'web' && !window.deck.capabilities.web) return null
                       const [Icon, ja, english] = kinds[kind]
                       return (
                         <button
@@ -2512,6 +2558,7 @@ function App({ boot }: { boot: Boot }) {
               {!offline && (
                 <RateBars
                   readings={limits}
+                  monitoring={info.rateMonitoring}
                   profile={profile}
                   narrow={narrow}
                   reservePercent={prefs.rateReservePercent}
@@ -2527,11 +2574,11 @@ function App({ boot }: { boot: Boot }) {
                   <SettingsIcon size={17} />
                   {!narrow && settingsTitle}
                 </button>
-                {!narrow && (
+                {!narrow && window.deck.capabilities.desktop && (
                   <IconButton
                     icon={Power}
                     label={t('TimelineDeck を終了', 'Quit TimelineDeck')}
-                    onClick={() => window.deck.tools('quit')}
+                    onClick={() => window.deck.capabilities.desktop?.tools('quit')}
                   />
                 )}
               </div>
@@ -2609,7 +2656,8 @@ window.deck
       window.name = 'deck-' + keyOf(boot.panel)
       document.getElementById('root')!.className = 'panel-window'
     }
-    if (!boot.info.setup) return root.render(<App boot={boot} />)
+    if (!boot.info.setup || !boot.info.storage || !window.deck.capabilities.storage)
+      return root.render(<App boot={boot} />)
     const en = boot.state.prefs.language === 'en' || (boot.state.prefs.language === 'system' && boot.info.english)
     document.documentElement.lang = en ? 'en' : 'ja'
     document.documentElement.dataset.theme = boot.info.dark ? 'dark' : 'light'

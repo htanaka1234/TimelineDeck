@@ -68,7 +68,7 @@ function Downloads() {
     setBusy(true)
     if (settings && (action === 'ask' || action === 'direct')) setSettings({ ...settings, ask: action === 'ask' })
     try {
-      setSettings(await window.deck.downloads(action))
+      setSettings(await window.deck.capabilities.downloads!.downloads(action))
       setFailed(false)
     } catch {
       setSettings(settings)
@@ -139,7 +139,11 @@ function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: (shif
         {t('拡張機能フォルダー', 'Extensions folder')}
       </button>
       <h3>{t('Chrome ウェブストアから追加', 'Install from Chrome Web Store')}</h3>
-      <button className="secondary" onClick={(event) => openStore(event.shiftKey)}>
+      <button
+        hidden={!window.deck.capabilities.desktop}
+        className="secondary"
+        onClick={(event) => openStore(event.shiftKey)}
+      >
         {t('Chromeウェブストアを開く', 'Open Chrome Web Store')}
       </button>
       <div className="row">
@@ -391,7 +395,7 @@ function Decks({
                       {account.name} · {d.columns.length} {t('タイル', 'tiles')}
                     </small>
                   </div>
-                  {confirm !== d.id && (
+                  {window.deck.capabilities.desktop && confirm !== d.id && (
                     <IconButton
                       icon={opened ? BringToFront : AppWindow}
                       label={
@@ -678,7 +682,7 @@ export function Settings({
     try {
       if (k === 'portable') setUpdate('downloading')
       if (k === 'updates') setUpdate('checking')
-      const result = await window.deck.tools(k, shift)
+      const result = await window.deck.capabilities.desktop?.tools(k, shift)
       if (k === 'chrome-store') return close()
       if (result === 'saved') notify(t('設定を保存しました', 'Settings exported'))
       else if (result === 'copied') notify(t('環境情報をコピーしました', 'System details copied'))
@@ -701,20 +705,26 @@ export function Settings({
   return (
     <Modal title={t('設定', 'Settings')} close={close} className="settings">
       <nav>
-        {tabs.map(([id, Icon, title]) => (
-          <button
-            key={id}
-            className={page === id ? 'on' : ''}
-            onClick={() => {
-              setPage({ page: id })
-              setEdit(undefined)
-              setDeleting(false)
-            }}
-          >
-            <Icon size={17} />
-            {title}
-          </button>
-        ))}
+        {tabs
+          .filter(
+            ([id]) =>
+              (id !== 4 || window.deck.capabilities.extensions) &&
+              (id !== 5 || (window.deck.capabilities.storage && info.storage)),
+          )
+          .map(([id, Icon, title]) => (
+            <button
+              key={id}
+              className={page === id ? 'on' : ''}
+              onClick={() => {
+                setPage({ page: id })
+                setEdit(undefined)
+                setDeleting(false)
+              }}
+            >
+              <Icon size={17} />
+              {title}
+            </button>
+          ))}
       </nav>
       <div className="settings-body" key={page + '/' + (edit?.id ?? '') + '/' + deleting}>
         <h2>{tabs.find(([id]) => id === page)?.[2]}</h2>
@@ -763,10 +773,15 @@ export function Settings({
               <span>
                 {t('レート制限で残す割合（%）', 'Rate limit reserve (%)')}
                 <small>
-                  {t(
-                    'X の上限のうち手動操作用に残す割合です。0% で全枠を使い、100% で自動更新を停止します。',
-                    'Keep this share of each X limit for manual use. 0% reserves nothing. 100% pauses automatic refresh.',
-                  )}
+                  {info.rateMonitoring && info.rateMonitoring !== 'native'
+                    ? t(
+                        '残数を取得できないときは、設定した間隔で更新します。手動操作用の枠は保証できません。',
+                        'When the remaining limit is unknown, refresh uses your interval. Capacity for manual use cannot be guaranteed.',
+                      )
+                    : t(
+                        'X の上限のうち手動操作用に残す割合です。0% で全枠を使い、100% で自動更新を停止します。',
+                        'Keep this share of each X limit for manual use. 0% reserves nothing. 100% pauses automatic refresh.',
+                      )}
                 </small>
               </span>
               <input
@@ -807,7 +822,9 @@ export function Settings({
                 onChange={(e) => pref({ preferredBrowser: e.target.value === 'web' ? 'web' : 'default' })}
               >
                 <option value="default">{t('既定のブラウザ', 'Default browser')}</option>
-                <option value="web">{t('Webブラウジングタイル', 'Web browsing tile')}</option>
+                <option disabled={!window.deck.capabilities.web} value="web">
+                  {t('Webブラウジングタイル', 'Web browsing tile')}
+                </option>
               </select>
             </label>
             <BrowserSelect value={p.edge} change={(edge) => pref({ edge })} />
@@ -817,7 +834,7 @@ export function Settings({
                 'External pages use the account signed in to your browser.',
               )}
             </p>
-            <Downloads />
+            {window.deck.capabilities.downloads && <Downloads />}
           </>
         )}
         {page === 1 && (
@@ -1077,17 +1094,27 @@ export function Settings({
             open={open}
           />
         )}
-        {page === 4 && <Addons profiles={state.profiles} openStore={(shift) => tool('chrome-store', shift)} />}
-        {page === 5 && (
+        {page === 4 && window.deck.capabilities.extensions && (
+          <Addons profiles={state.profiles} openStore={(shift) => tool('chrome-store', shift)} />
+        )}
+        {page === 5 && window.deck.capabilities.storage && info.storage && (
           <>
             <h3>{t('設定ファイル', 'Settings')}</h3>
             <p className="hint path">{info.settingsFile}</p>
             <div className="row">
-              <button className="secondary" onClick={() => tool('folder')}>
+              <button
+                hidden={!window.deck.capabilities.desktop}
+                className="secondary"
+                onClick={() => tool('folder')}
+              >
                 <FolderOpen size={16} />
                 {t('フォルダーを開く', 'Open folder')}
               </button>
-              <button className="secondary" onClick={() => tool('export')}>
+              <button
+                hidden={!window.deck.capabilities.desktop}
+                className="secondary"
+                onClick={() => tool('export')}
+              >
                 {t('エクスポート', 'Export')}
               </button>
               <button className="secondary" onClick={storage}>
@@ -1125,7 +1152,7 @@ export function Settings({
                 'X Corp. does not provide or endorse this app.',
               )}
             </p>
-            {info.feed ? (
+            {info.feed && window.deck.capabilities.desktop ? (
               <button
                 className="secondary"
                 disabled={['checking', 'downloading'].includes(update)}
@@ -1153,7 +1180,11 @@ export function Settings({
               </small>
             )}
             {info.packageManager && (
-              <button className="secondary" onClick={() => tool('package-update')}>
+              <button
+                hidden={!window.deck.capabilities.desktop}
+                className="secondary"
+                onClick={() => tool('package-update')}
+              >
                 {t(info.packageManager + ' で更新', 'Upgrade via ' + info.packageManager)}
               </button>
             )}
@@ -1172,13 +1203,17 @@ export function Settings({
               </button>
             )}
             <div className="line">
-              <button className="link" onClick={(event) => tool('feedback', event.shiftKey)}>
+              <button
+                hidden={!window.deck.capabilities.desktop}
+                className="link"
+                onClick={(event) => tool('feedback', event.shiftKey)}
+              >
                 {info.repository
                   ? t('フィードバックを書く', 'Report an issue')
                   : t('不具合報告用に環境情報をコピー', 'Copy system info for feedback')}
               </button>
             </div>
-            <button className="link" onClick={() => tool('notices')}>
+            <button hidden={!window.deck.capabilities.desktop} className="link" onClick={() => tool('notices')}>
               {t('ライセンスと謝辞', 'Licenses and credits')}
             </button>
             <small>TimelineDeck · MIT License © 2026 htanaka1234</small>

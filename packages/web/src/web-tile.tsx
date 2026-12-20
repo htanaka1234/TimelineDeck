@@ -45,7 +45,7 @@ export function WebTile({
   const [invalid, setInvalid] = useState(false)
   const address = draft ?? (navigation?.url || url)
   async function submit(shift = false) {
-    const opened = await window.deck.webAddress(id, address, shift).catch(() => false)
+    const opened = await window.deck.capabilities.web!.webAddress(id, address, shift).catch(() => false)
     setInvalid(!opened)
     if (opened) setDraft(undefined)
   }
@@ -124,9 +124,9 @@ export function WebTile({
                   disabled={!action.popup && !options}
                   onClick={(event) => {
                     const { x, y, width, height } = event.currentTarget.getBoundingClientRect()
-                    if (action.popup) void window.deck.extensionPopup(id, key, { x, y, width, height })
+                    if (action.popup) void window.deck.capabilities.extensions!.extensionPopup(id, key, { x, y, width, height })
                     else
-                      void window.deck.extensions({
+                      void window.deck.capabilities.extensions!.extensions({
                         action: 'options',
                         key,
                         profile: profile || webExtensionProfile,
@@ -155,7 +155,7 @@ export function WebTile({
           onClick={() => window.deck.command(id, 'web-external')}
         />
       </form>
-      {navigation && !navigation.failed && chromeStoreId(navigation.url) && (
+      {window.deck.capabilities.extensions && navigation && !navigation.failed && chromeStoreId(navigation.url) && (
         <StoreInstall key={navigation.url} url={navigation.url} en={en} />
       )}
       {invalid && (

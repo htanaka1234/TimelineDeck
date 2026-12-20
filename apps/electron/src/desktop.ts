@@ -70,6 +70,7 @@ export function localWindow(options: BrowserWindowConstructorOptions, setup = fa
     webPreferences: {
       ...(setup ? { partition: 'setup' } : {}),
       preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: process.argv.includes('--test-deck') ? ['--test-deck'] : [],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

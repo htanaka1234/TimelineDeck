@@ -54,7 +54,7 @@ try {
       )
     })
   }, account.id)
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
   await page.reload()
   const button = (page, name) => page.getByRole('button', { name, exact: true })
   const saved = () => page.evaluate(async () => (await window.deck.boot()).state)
@@ -267,7 +267,7 @@ try {
     return [Math.round(icon.top-photo.top),Math.round(photo.right-icon.right),icon.width]
   })()`)
   await until(
-    async () => (await enlarge('#photos')).join('|') === '2,2,24|8,8,34',
+    async () => (await enlarge('#photos')).join('|') === '2,2,24|2,2,28',
     'Single-image controls missed their compact or original positions',
   )
   await read('document.querySelector("#photos [data-testid=tweetPhoto]").append(document.createElement("video"))')

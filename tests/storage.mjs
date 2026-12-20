@@ -95,7 +95,7 @@ await run(true, async ({ app, page, click, snapshot }) => {
       [path.join(bundle, 'data'), sessionDir],
       [profile, path.join(bundle, 'Contents', 'Resources', 'data')],
     ]) {
-      const result = await page.evaluate((paths) => window.deck.applyStorage(paths).catch(() => false), {
+      const result = await page.evaluate((paths) => window.deck.capabilities.storage.applyStorage(paths).catch(() => false), {
         profile: profileInput,
         session: sessionInput,
       })
@@ -122,12 +122,12 @@ await run(true, async ({ app, page, click, snapshot }) => {
     },
     [source, null, tooLarge, source, invalid, file, source],
   )
-  const pick = () => page.evaluate(() => window.deck.pickSettings())
+  const pick = () => page.evaluate(() => window.deck.capabilities.storage.pickSettings())
   const first = await pick()
   assert.equal(first.file, 'backup.json')
   assert.equal(await pick(), null)
   assert.equal(await pick(), 'invalid')
-  const apply = (restore) => page.evaluate(({ storage, id }) => window.deck.applyStorage(storage, id), restore)
+  const apply = (restore) => page.evaluate(({ storage, id }) => window.deck.capabilities.storage.applyStorage(storage, id), restore)
   assert.equal(await apply(first), false)
   const previous = await pick()
   assert.notEqual(previous.id, first.id)
@@ -172,8 +172,8 @@ await run(false, async ({ app, page, click, snapshot }) => {
   await page.evaluate(async () => {
     const { demoPosts } = await window.deck.boot()
     const post = { ...demoPosts[0], id: 'local-only', body: '一時デモ投稿', bookmark: false }
-    await window.deck.demo(post)
-    await window.deck.demo(post, 'bookmark')
+    await window.deck.capabilities.demo.demo(post)
+    await window.deck.capabilities.demo.demo(post, 'bookmark')
   })
   await page.getByText('一時デモ投稿', { exact: true }).first().waitFor()
   assert.equal(await page.evaluate(async () => (await window.deck.boot()).demoPosts[0].bookmark), true)
@@ -189,7 +189,7 @@ await run(false, async ({ app, page, click, snapshot }) => {
     dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] })
   })
   await panelClick(app, '保存先を変更', 'settings')
-  assert.deepEqual(await page.evaluate(() => window.deck.downloads('get')), {
+  assert.deepEqual(await page.evaluate(() => window.deck.capabilities.downloads.downloads('get')), {
     folder: downloads,
     system: true,
     ask: false,
@@ -223,14 +223,14 @@ await run(false, async ({ app, page, click, snapshot }) => {
     }
   })
   const info = await page.evaluate(async () => {
-    await window.deck.tools('notices')
-    await window.deck.tools('folder')
+    await window.deck.capabilities.desktop.tools('notices')
+    await window.deck.capabilities.desktop.tools('folder')
     return (await window.deck.boot()).info
   })
   const notices = path.join(profile, 'notices.txt')
   assert.deepEqual(await app.evaluate(() => globalThis.paths), [notices, config])
   assert.match(await readFile(notices, 'utf8'), /TimelineDeck/)
-  assert.equal(await page.evaluate(() => window.deck.tools('feedback')), 'copied')
+  assert.equal(await page.evaluate(() => window.deck.capabilities.desktop.tools('feedback')), 'copied')
   const details = await app.evaluate(() => globalThis.feedback)
   assert.equal(
     details,
@@ -241,8 +241,8 @@ await run(false, async ({ app, page, click, snapshot }) => {
     assert.equal(opened.origin + opened.pathname, 'https://github.com/' + info.repository + '/issues/new')
     assert.equal(opened.searchParams.get('body'), details + '\n\n')
   } else assert.equal(await app.evaluate(() => globalThis.opened), undefined)
-  assert.equal(await page.evaluate(() => window.deck.pickDirectory()), null)
-  assert.equal(await page.evaluate(() => window.deck.tools('export')), '')
+  assert.equal(await page.evaluate(() => window.deck.capabilities.storage.pickDirectory()), null)
+  assert.equal(await page.evaluate(() => window.deck.capabilities.desktop.tools('export')), '')
   assert.equal((await readdir(root)).includes(path.basename(exported)), false)
   await app.evaluate(({ dialog }, output) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: output })
@@ -268,7 +268,7 @@ await installation?.replace()
 await run(false, async ({ app, page }) => {
   await page.waitForSelector('.app')
   assert.equal(await page.evaluate(async () => (await window.deck.boot()).state.prefs.theme), 'light')
-  assert.deepEqual(await page.evaluate(() => window.deck.downloads('get')), {
+  assert.deepEqual(await page.evaluate(() => window.deck.capabilities.downloads.downloads('get')), {
     folder: path.join(root, '画像'),
     system: false,
     ask: true,

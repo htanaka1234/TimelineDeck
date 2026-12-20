@@ -56,11 +56,11 @@ try {
     await until(() => app.evaluate((_, q) => globalThis.release.has(q), term), 'Missing request ' + term)
     await app.evaluate((_, q) => globalThis.release.get(q)(), term)
   }
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
   await page.reload()
   await until(async () => (await starts()).length >= 4, 'Missing initial loads')
   const opened = app.waitForEvent('window')
-  await page.evaluate((id) => window.deck.navigate(id, true), right.id)
+  await page.evaluate((id) => window.deck.capabilities.desktop.openDeck(id), right.id)
   const other = await opened
   await other.locator('#web-' + right.columns[2].id).waitFor()
   const focus = async (p) =>
@@ -90,13 +90,13 @@ try {
   expected.push('a6')
   await until(async () => (await starts()).length >= expected.length, 'Closed window held its slots')
   assert.deepEqual(await starts(), expected)
-  await page.evaluate((id) => window.deck.navigate(id, true), right.id)
+  await page.evaluate((id) => window.deck.capabilities.desktop.openDeck(id), right.id)
   expected.push('b1')
   await until(async () => (await starts()).length >= expected.length, 'Restored deck did not load')
   assert.deepEqual(await starts(), expected)
   await advance('a4', 'b3')
   await page.evaluate(() => {
-    void window.deck.tools('close-window')
+    void window.deck.capabilities.desktop.tools('close-window')
   })
   await until(() => app.windows().length === 0, 'Deck group did not close')
   await app.evaluate(({ app }) => {

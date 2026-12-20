@@ -323,7 +323,7 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     assert.equal(await parentId(draft), await windowId(recreated))
     await closePanel(draft)
     await closePanel(settings)
-    await work.evaluate(() => window.deck.tools('maximize'))
+    await work.evaluate(() => window.deck.capabilities.desktop.tools('maximize'))
     await work.waitForSelector('.app.maximized')
     console.log(
       'Independent deck windows, concurrent column additions, unique settings and a surviving draft passed',
@@ -344,7 +344,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const work = await deckPage(app, second)
     await work.waitForSelector('#navigation.narrow')
     await work.waitForSelector('.app.maximized')
-    await work.evaluate(() => window.deck.tools('maximize'))
+    await work.evaluate(() => window.deck.capabilities.desktop.tools('maximize'))
     await work.waitForSelector('.app:not(.maximized)')
     assert.deepEqual(await position(app, work), boundsB)
     assert.deepEqual(await position(app, daily), boundsA)
@@ -392,7 +392,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
         )
       })
     }, profile.id)
-    assert.ok(await daily.evaluate((s) => window.deck.seed(s), online))
+    assert.ok(await daily.evaluate((s) => window.deck.capabilities.test.seed(s), online))
     await daily.reload()
     await daily.locator('#web-' + left.columns[0].id).waitFor()
     await another(daily, right)
@@ -839,7 +839,7 @@ async function testClosedColumns(app, page, restore) {
       )
     })
   }, profile.id)
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), online))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), online))
   await page.reload()
   const identify = () =>
     app.evaluate(
@@ -894,15 +894,15 @@ async function testClosedColumns(app, page, restore) {
   console.log(
     'Closed deck retained the live page and scroll offset, blocked polling, and expired columns independently',
   )
-  await back.evaluate(() => window.deck.tools('maximize'))
+  await back.evaluate(() => window.deck.capabilities.desktop.tools('maximize'))
   await back.waitForSelector('.app.maximized')
-  await back.evaluate(() => window.deck.tools('maximize'))
+  await back.evaluate(() => window.deck.capabilities.desktop.tools('maximize'))
   await back.waitForSelector('.app:not(.maximized)')
   await minimize(back)
   await restore()
   const again = await deckPage(app, deck)
   assert.equal((await mounted())[0], keep)
-  await again.evaluate(() => window.deck.tools('maximize'))
+  await again.evaluate(() => window.deck.capabilities.desktop.tools('maximize'))
   await again.waitForSelector('.app.maximized')
   // Close during capture, before the new frame can be sent to the shell.
   // In 5.4.4 this tried to read layout.left after clear() dropped the layout.

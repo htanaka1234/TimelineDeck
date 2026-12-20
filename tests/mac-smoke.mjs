@@ -47,7 +47,7 @@ try {
         info.clientCaption,
         info.deckControls,
         info.browsers ?? null,
-        await window.deck.pickBrowser(),
+        await window.deck.capabilities.browser.pickBrowser(),
         await window.deck.link('file:///tmp/example'),
         await window.deck.link(url),
       ]

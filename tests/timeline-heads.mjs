@@ -38,7 +38,7 @@ export async function testTimelineHeads(app, page) {
     })
   }, profile.id)
   try {
-    assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+    assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
     await page.reload()
     await page.waitForSelector('#web-' + timeline.id)
     const current = () => app.evaluate(() => globalThis.marks)

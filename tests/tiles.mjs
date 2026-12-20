@@ -27,7 +27,7 @@ try {
   await resize(840)
   const state = initialState()
   state.decks[0].pinSidebar = true
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
   await page.reload()
   const tiles = page.locator('.column')
   const rows = page.locator('.rail-column')
@@ -361,7 +361,7 @@ try {
   const account = { id: id(), handle: 'test', name: 'Test', color: '#0066cc', badge: 'T' }
   const longList = register(state, account)
   longList.decks[0].columns = Array.from({ length: 20 }, () => makeWebTile(310))
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), longList))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), longList))
   await page.reload()
   await rows.last().waitFor()
   const footer = await addTile.boundingBox()
@@ -396,7 +396,7 @@ try {
         }),
     )
   }, account.id)
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), native))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), native))
   await page.reload()
   await page.waitForSelector('.column .web')
   const frames = () =>
@@ -604,7 +604,7 @@ async function testDeckTransfers() {
         )
       }
     }, profile.id)
-    assert.ok(await page.evaluate((s) => window.deck.seed(s), live))
+    assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), live))
     await page.reload()
     await page.locator('.web-column').waitFor()
     for (const tile of [timeline, web]) {

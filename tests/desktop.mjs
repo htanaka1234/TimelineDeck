@@ -543,6 +543,10 @@ try {
     if (on) await snap('visible')
   }
   await click('常に手前に表示')
+  await until(
+    () => app.evaluate(() => globalThis.testDeck.isAlwaysOnTop()),
+    'Deck did not enter always-on-top mode before opening settings',
+  )
   await click('設定')
   const general = await panelWindow(app, 'settings')
   if (process.platform === 'win32') {

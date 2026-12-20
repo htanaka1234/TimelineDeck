@@ -117,7 +117,7 @@ function Tweet({
     e.stopPropagation()
     e.preventDefault()
     const text = selectedPostText(e.currentTarget.closest('article')!)
-    window.deck.postMenu(text, p.body, p.handle, tile)
+    window.deck.capabilities.postMenu?.postMenu(text, p.body, p.handle, tile)
   }
   return (
     <article

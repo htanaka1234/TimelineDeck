@@ -96,7 +96,7 @@ try {
     app.setPath('downloads', folder)
     shell.openExternal = async () => {}
   }, systemFolder)
-  assert.deepEqual(await page.evaluate(() => window.deck.downloads('get')), {
+  assert.deepEqual(await page.evaluate(() => window.deck.capabilities.downloads.downloads('get')), {
     folder: systemFolder,
     system: true,
     ask: false,
@@ -104,7 +104,7 @@ try {
   const state = initialState()
   state.decks[0].columns = []
   state.prefs = { ...state.prefs, preferredBrowser: 'web', idleMinutes: 0 }
-  await page.evaluate((s) => window.deck.seed(s), state)
+  await page.evaluate((s) => window.deck.capabilities.test.seed(s), state)
   await page.reload()
   await page.locator('.app').waitFor()
   await page.evaluate((url) => window.deck.link(url), base + '/')
@@ -124,7 +124,7 @@ try {
     await test(name, async (t) => {
       await unpackStore(key, path.join(dir, 'extensions', key), chrome)
       const toggle = (value) =>
-        page.evaluate((cmd) => window.deck.extensions(cmd), { action: 'toggle', key, profile: 'web', value })
+        page.evaluate((cmd) => window.deck.capabilities.extensions.extensions(cmd), { action: 'toggle', key, profile: 'web', value })
       const item = (await toggle(true)).find((i) => i.key === key)
       t.after(() => toggle(false))
       t.diagnostic(item.name + ' ' + item.version)
@@ -308,8 +308,8 @@ try {
           )
           const stem = capture ? 'screenshot' : 'image'
           const destination = capture ? systemFolder : customFolder
-          if (!capture) await page.evaluate(() => window.deck.downloads('choose'))
-          await page.evaluate(() => window.deck.downloads('direct'))
+          if (!capture) await page.evaluate(() => window.deck.capabilities.downloads.downloads('choose'))
+          await page.evaluate(() => window.deck.capabilities.downloads.downloads('direct'))
           const original = path.join(destination, stem + '.png')
           const next = path.join(destination, stem + ' (1).png')
           await writeFile(original, 'existing')
@@ -343,7 +343,7 @@ try {
           )
           assert.equal(await readFile(original, 'utf8'), 'existing')
           assert.equal(await app.evaluate(() => globalThis.saves), 0)
-          await page.evaluate(() => window.deck.downloads('ask'))
+          await page.evaluate(() => window.deck.capabilities.downloads.downloads('ask'))
           await click()
           await until(() => app.evaluate(() => globalThis.saves === 1), 'No save dialog')
           assert.equal(await app.evaluate(() => globalThis.defaultPath), original)

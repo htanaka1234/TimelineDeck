@@ -85,7 +85,7 @@ async function run() {
     'Deck shell did not boot',
   )
   assert.ok(
-    await shell.executeJavaScript('window.deck.seed(' + JSON.stringify(state) + ')'),
+    await shell.executeJavaScript('window.deck.capabilities.test.seed(' + JSON.stringify(state) + ')'),
     'Could not seed the two test columns',
   )
   const reloaded = once(shell, 'did-finish-load')

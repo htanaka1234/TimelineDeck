@@ -22,31 +22,56 @@ export type DownloadAction = 'get' | 'choose' | 'reset' | 'ask' | 'direct'
 
 export interface DeckHost {
   boot(): Promise<Boot>
-  seed(state: State): Promise<boolean>
   change(deck: string, change: Change): Promise<Snapshot | boolean>
-  dragTile(deck: string, point: (TilePoint & { tile: string }) | null): void
-  onTileDrag(listener: (point: TilePoint | null, finish: boolean) => Drop | null): () => void
-  dropTile(deck: string, tile: string, point: TilePoint & { title: string }): Promise<boolean>
-  navigate(id: string, separate?: boolean): Promise<void>
+  navigate(id: string): Promise<void>
   panel(panel: Panel): Promise<void>
-  demo(post: Post, action?: Action): Promise<void>
   onSnapshot: Subscribe<Snapshot>
   onPanel: Subscribe<Panel>
-  onPosts: Subscribe<Post[]>
-  pickSettings(): Promise<RestorePreview | 'invalid' | null>
-  pickDirectory(): Promise<string | null>
-  downloads(action: DownloadAction): Promise<DownloadSettings>
-  pickBrowser(): Promise<string | null>
-  applyStorage(paths: StoragePaths, restore?: string): Promise<boolean>
   sync(layout: Layout): void
   command(key: string, action: string): void
-  postMenu(selection: string, body: string, author: string, tile?: string): void
   onSignal: Subscribe<Signal>
   link(url: string, profile?: string, shift?: boolean, tile?: string): Promise<boolean>
-  webAddress(tile: string, url: string, shift?: boolean): Promise<boolean>
-  extensionPopup(tile: string, key: string, anchor: Box): Promise<void>
-  tools(action: string, shift?: boolean): Promise<string | void>
-  extensions(cmd: AddonCommand): Promise<Addon[]>
+  capabilities: DeckCapabilities
+}
+
+export interface DeckCapabilities {
+  test?: {
+    seed(state: State): Promise<boolean>
+  }
+  tileDrag?: {
+    dragTile(deck: string, point: (TilePoint & { tile: string }) | null): void
+    onTileDrag(listener: (point: TilePoint | null, finish: boolean) => Drop | null): () => void
+    dropTile(deck: string, tile: string, point: TilePoint & { title: string }): Promise<boolean>
+  }
+  demo?: {
+    demo(post: Post, action?: Action): Promise<void>
+    onPosts: Subscribe<Post[]>
+  }
+  storage?: {
+    pickSettings(): Promise<RestorePreview | 'invalid' | null>
+    pickDirectory(): Promise<string | null>
+    applyStorage(paths: StoragePaths, restore?: string): Promise<boolean>
+  }
+  downloads?: {
+    downloads(action: DownloadAction): Promise<DownloadSettings>
+  }
+  browser?: {
+    pickBrowser(): Promise<string | null>
+  }
+  postMenu?: {
+    postMenu(selection: string, body: string, author: string, tile?: string): void
+  }
+  web?: {
+    webAddress(tile: string, url: string, shift?: boolean): Promise<boolean>
+  }
+  extensions?: {
+    extensionPopup(tile: string, key: string, anchor: Box): Promise<void>
+    extensions(cmd: AddonCommand): Promise<Addon[]>
+  }
+  desktop?: {
+    openDeck(id: string): Promise<void>
+    tools(action: string, shift?: boolean): Promise<string | void>
+  }
 }
 
 // A peer can commit a change while React is mounting. Listen before boot
@@ -91,33 +116,59 @@ export function createDeckClient(host: DeckHost): DeckClient {
   }
   const snapshots = latest<Snapshot>((receive) => host.onSnapshot(receive), newer)
   const panels = latest<Panel>((receive) => host.onPanel(receive))
-  const posts = latest<Post[]>((receive) => host.onPosts(receive))
+  const { test, tileDrag, demo, storage, downloads, browser, postMenu, web, extensions, desktop } =
+    host.capabilities
+  const posts = demo && latest<Post[]>((receive) => demo.onPosts(receive))
 
   return {
-    seed: (state) => host.seed(state),
-    dragTile: (deck, point) => host.dragTile(deck, point),
-    onTileDrag: (listener) => host.onTileDrag(listener),
-    dropTile: (deck, tile, point) => host.dropTile(deck, tile, point),
-    navigate: (id, separate) => host.navigate(id, separate),
+    navigate: (id) => host.navigate(id),
     panel: (panel) => host.panel(panel),
-    demo: (post, action) => host.demo(post, action),
-    pickSettings: () => host.pickSettings(),
-    pickDirectory: () => host.pickDirectory(),
-    downloads: (action) => host.downloads(action),
-    pickBrowser: () => host.pickBrowser(),
-    applyStorage: (paths, restore) => host.applyStorage(paths, restore),
     sync: (layout) => host.sync(layout),
     command: (key, action) => host.command(key, action),
-    postMenu: (selection, body, author, tile) => host.postMenu(selection, body, author, tile),
     onSignal: (listener) => host.onSignal(listener),
     link: (...args) => host.link(...args),
-    webAddress: (...args) => host.webAddress(...args),
-    extensionPopup: (tile, key, anchor) => host.extensionPopup(tile, key, anchor),
-    tools: (...args) => host.tools(...args),
-    extensions: (cmd) => host.extensions(cmd),
     onSnapshot: snapshots.listen,
     onPanel: panels.listen,
-    onPosts: posts.listen,
+    capabilities: {
+      test: test && {
+        seed: (state) => test.seed(state),
+      },
+      tileDrag: tileDrag && {
+        dragTile: (deck, point) => tileDrag.dragTile(deck, point),
+        onTileDrag: (listener) => tileDrag.onTileDrag(listener),
+        dropTile: (deck, tile, point) => tileDrag.dropTile(deck, tile, point),
+      },
+      demo: demo &&
+        posts && {
+          demo: (post, action) => demo.demo(post, action),
+          onPosts: posts.listen,
+        },
+      storage: storage && {
+        pickSettings: () => storage.pickSettings(),
+        pickDirectory: () => storage.pickDirectory(),
+        applyStorage: (paths, restore) => storage.applyStorage(paths, restore),
+      },
+      downloads: downloads && {
+        downloads: (action) => downloads.downloads(action),
+      },
+      browser: browser && {
+        pickBrowser: () => browser.pickBrowser(),
+      },
+      postMenu: postMenu && {
+        postMenu: (selection, body, author, tile) => postMenu.postMenu(selection, body, author, tile),
+      },
+      web: web && {
+        webAddress: (...args) => web.webAddress(...args),
+      },
+      extensions: extensions && {
+        extensionPopup: (tile, key, anchor) => extensions.extensionPopup(tile, key, anchor),
+        extensions: (cmd) => extensions.extensions(cmd),
+      },
+      desktop: desktop && {
+        openDeck: (id) => desktop.openDeck(id),
+        tools: (...args) => desktop.tools(...args),
+      },
+    },
     async boot() {
       const boot = await host.boot()
       if (newer(boot)) snapshots.discardPending()

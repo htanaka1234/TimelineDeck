@@ -105,7 +105,7 @@ try {
     return probe.webContents.getZoomFactor()
   }, account.id)
   assert.ok(Math.abs(originalZoom - 2.35) < 0.001)
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
   await page.reload()
   const posts = (column) =>
     app.evaluate(({ webContents }, url) => {
@@ -330,7 +330,7 @@ try {
   await app.evaluate(() => {
     globalThis.hold = {}
   })
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
   await page.reload()
   await page.waitForSelector('#web-' + home.id)
   const waiting = (handle) =>
@@ -398,10 +398,10 @@ try {
         }),
     )
   }, other.id)
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
   await page.reload()
   await page.waitForSelector('#web-' + deck.columns[0].id)
-  await page.evaluate((id) => window.deck.navigate(id, true), second.id)
+  await page.evaluate((id) => window.deck.capabilities.desktop.openDeck(id), second.id)
   const added = makeColumn(other, 'home', defaults)
   // Playwright reports native X views as windows as well.
   const otherPage = () => app.windows().find((w) => w !== page && w.url().startsWith('file:'))

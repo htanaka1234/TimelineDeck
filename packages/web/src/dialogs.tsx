@@ -171,6 +171,7 @@ export function AddColumn({
       )}
       <div className="choice-grid">
         {(Object.keys(kinds) as Kind[]).map((k) => {
+          if (k === 'web' && !window.deck.capabilities.web) return null
           const [Icon, ja, en] = kinds[k]
           return (
             <button className={k === kind ? 'on' : ''} key={k} onClick={() => choose(k)}>
@@ -534,7 +535,7 @@ export function EditColumn({
           setDraft({ ...local.values, active: { ...local.values.active, ...patch } })
         }}
       />
-      {web && (
+      {web && window.deck.capabilities.web && (
         <>
           <Switch
             label={t('新規ウィンドウをブロック', 'Block new windows')}
@@ -545,7 +546,7 @@ export function EditColumn({
               'Open in this tile when on, or in the preferred browser when off. Hold Shift to open externally.',
             )}
           />
-          <WebTileAddons profile={v.profile} />
+          {window.deck.capabilities.extensions && <WebTileAddons profile={v.profile} />}
         </>
       )}
       {!web && (

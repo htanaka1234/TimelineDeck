@@ -13,7 +13,7 @@ test('an alternate host keeps its methods and exposes only deck operations', () 
       this.receive = receive
     }
     onPanel() {}
-    onPosts() {}
+    capabilities = {}
     command(key, action) {
       this.privateState.push([key, action])
     }
@@ -23,6 +23,8 @@ test('an alternate host keeps its methods and exposes only deck operations', () 
   client.command('home', 'top')
   assert.deepEqual(host.privateState, [['home', 'top']])
   assert.equal('privateState' in client, false)
+  assert.equal(client.capabilities.demo, undefined)
+  assert.equal(client.capabilities.desktop, undefined)
 })
 
 test('a deck displays the latest committed revision across startup, replies and broadcasts', async () => {
@@ -34,7 +36,7 @@ test('a deck displays the latest committed revision across startup, replies and 
       publish = receive
     },
     onPanel() {},
-    onPosts() {},
+    capabilities: {},
   })
   publish({ revision: 1 })
   const boot = await client.boot()
@@ -63,7 +65,7 @@ test('a newer broadcast survives a slow boot, and a rejected edit publishes no r
       publish = receive
     },
     onPanel() {},
-    onPosts() {},
+    capabilities: {},
   })
   const boot = client.boot()
   publish({ revision: 2 })

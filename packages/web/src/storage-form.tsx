@@ -5,7 +5,7 @@ import type { Info, RestorePreview, StoragePaths } from '@timelinedeck/core/mode
 
 export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }) {
   const t = useText()
-  const [paths, setPaths] = useState(info.storage)
+  const [paths, setPaths] = useState(info.storage!)
   const [preview, setPreview] = useState<RestorePreview>()
   const [busy, setBusy] = useState(false)
   const pathError = t(
@@ -15,11 +15,11 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
   const [error, setError] = useState(info.storageError ? pathError : '')
   function resetImport() {
     setPreview(undefined)
-    setPaths(info.storage)
+    setPaths(info.storage!)
     setError('')
   }
   async function selectFile() {
-    const result = await window.deck.pickSettings()
+    const result = await window.deck.capabilities.storage!.pickSettings()
     if (!result) return
     resetImport()
     if (result === 'invalid') {
@@ -37,7 +37,7 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
   async function apply() {
     setBusy(true)
     try {
-      if (await window.deck.applyStorage(paths, preview?.id)) return
+      if (await window.deck.capabilities.storage!.applyStorage(paths, preview?.id)) return
     } catch {}
     setBusy(false)
     setError(pathError)
@@ -56,14 +56,14 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
             icon={FolderOpen}
             label={label + t('を選択', ' · Browse')}
             onClick={async () => {
-              const dir = await window.deck.pickDirectory()
+              const dir = await window.deck.capabilities.storage!.pickDirectory()
               if (dir) set(dir)
             }}
           />
           <IconButton
             icon={RotateCcw}
             label={label + t('を既定値に戻す', ' · Reset')}
-            onClick={() => set(info.data)}
+            hidden={!info.data} onClick={() => set(info.data!)}
           />
         </div>
         <small>{detail}</small>

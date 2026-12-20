@@ -88,7 +88,7 @@ try {
       })
     })
   }, profile.id)
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
   await page.reload()
   await page.waitForSelector('#web-' + notices.id)
   const guest = (col, expr) =>
@@ -281,7 +281,7 @@ try {
     },
     [a.id, b.id],
   )
-  assert.ok(await page.evaluate((s) => window.deck.seed(s), watched))
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), watched))
   await page.reload()
   await page.waitForSelector('#web-' + inbox.id)
   // Read the displayed page's revision synchronously. An asynchronous
