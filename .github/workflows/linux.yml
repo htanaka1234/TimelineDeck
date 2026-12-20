@@ -33,9 +33,16 @@ jobs:
           SPEC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       - name: Verify the archive, window lifecycle and timeline loads across decks
         timeout-minutes: 3
+        env:
+          DEBUG: pw:browser
         run: |
+          cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns || true
+          unshare --user --map-root-user true || echo 'User namespaces unavailable'
+          stat -c '%a %U %G %n' out/TimelineDeck-linux-x64/{TimelineDeck,chrome-sandbox}
+          ldd out/TimelineDeck-linux-x64/TimelineDeck | grep 'not found' || true
           xvfb-run -a sh -ec '
             fluxbox &
+            xdpyinfo | grep dimensions
             npm run test:linux:smoke -- --ozone-platform=x11 --require-minimize
             node tests/timeline-loads.mjs --packaged
           '
