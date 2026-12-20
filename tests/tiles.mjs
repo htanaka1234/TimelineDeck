@@ -26,7 +26,7 @@ try {
   const resize = (h) => app.evaluate((_, h) => globalThis.testDeck.setContentSize(1390, h), h)
   await resize(840)
   const state = initialState()
-  state.prefs = { ...state.prefs, pinSidebar: true }
+  state.decks[0].pinSidebar = true
   assert.ok(await page.evaluate((s) => window.deck.seed(s), state))
   await page.reload()
   const tiles = page.locator('.column')
@@ -380,7 +380,7 @@ try {
   await page.getByRole('navigation', { name: 'タイルを追加' }).waitFor()
 
   const native = register(initialState(), account)
-  native.prefs = { ...native.prefs, pinSidebar: false, pageZoom: 80 }
+  native.prefs = { ...native.prefs, pageZoom: 80 }
   native.decks[0].columns = [1, 2, 3].map((n) =>
     makeColumn(account, 'lists', { ...defaults, refreshSeconds: 0 }, 'https://x.com/i/lists/32' + n),
   )
@@ -457,7 +457,7 @@ await testDeckTransfers()
 async function testDeckTransfers() {
   const dir = await mkdtemp(path.resolve('.test-tiles-'))
   const state = initialState()
-  state.prefs = { ...state.prefs, pinSidebar: true }
+  state.decks[0].pinSidebar = true
   state.decks[0].columns[0].width = 367
   await writeFile(path.join(dir, 'deck.json'), JSON.stringify(state))
   const app = await launch(dir)
@@ -484,7 +484,7 @@ async function testDeckTransfers() {
     await dragOutside()
     const [initial] = await outline()
     assert.equal(initial.focusable, false)
-    assert.equal(initial.bounds.width, 367 + 204)
+    assert.equal(initial.bounds.width, 367 + 12)
     assert.equal(initial.bounds.height, (await main.evaluate((w) => w.getBounds())).height)
     await page.mouse.move(300, 150)
     await until(async () => !(await outline()).length, 'Outline remained over original deck')
@@ -527,6 +527,7 @@ async function testDeckTransfers() {
     }
     const moved = await tiles.first().getAttribute('id')
     const other = await detach(true)
+    await other.locator('.drawer-edge').click()
     assert.equal(await other.locator('.column').getAttribute('id'), moved)
     assert.equal(await other.locator('.deck-select').getAttribute('aria-label'), 'ホーム')
     await until(async () => (await tiles.count()) === 3, 'Detached tile remained in original deck')
@@ -647,6 +648,7 @@ async function testDeckTransfers() {
       await until(async () => (await tiles.count()) === 1, 'Waiting for source removal')
       const box = await tiles.first().boundingBox()
       const row = await page.locator('.rail-target').first().boundingBox()
+      await split.locator('.drawer-edge').click()
       await split.locator('.rail-target').first().hover()
       await split.mouse.down()
       const x = tile === web ? row.x + row.width * 0.8 : box.x + 65

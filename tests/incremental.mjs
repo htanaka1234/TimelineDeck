@@ -626,7 +626,7 @@ try {
   // network response arrives, until the reader lets the new page appear.
   const saved = make('https://x.com/i/bookmarks', 5)
   state.decks[0].columns = [saved]
-  state.prefs.pinSidebar = true
+  state.decks[0].pinSidebar = true
   assert.ok(await page.evaluate((state) => window.deck.seed(state), state))
   await page.reload()
   await page.waitForSelector('#web-' + saved.id)

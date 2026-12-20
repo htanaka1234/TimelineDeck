@@ -24,6 +24,7 @@ import {
   Minimize2,
   Pause,
   Play,
+  PictureInPicture2,
   Pin,
   PinOff,
   Rows3,
@@ -300,7 +301,7 @@ function App({ boot }: { boot: Boot }) {
   const [systemDark, setDark] = useState(info.dark)
   const deck = state.decks.find((d) => d.id === state.active)!
   const { items: addons } = useAddons(!panel && deck.columns.some((c) => c.kind === 'web'))
-  const { pinSidebar: pinned, narrowSidebar: preferNarrow } = deckOptions(state.prefs)
+  const { pinSidebar: pinned, narrowSidebar: preferNarrow, alwaysOnTop } = deckOptions(deck)
   const [avatars, setAvatars] = useState(boot.avatars)
   const [browsers, setBrowsers] = useState(info.browsers)
   const [posts, setPosts] = useState(boot.demoPosts)
@@ -2240,6 +2241,13 @@ function App({ boot }: { boot: Boot }) {
                       onClick={() => setPanel({ mode: 'help' })}
                     />
                     {fullscreenButton}
+                    <IconButton
+                      icon={PictureInPicture2}
+                      size={16}
+                      aria-pressed={alwaysOnTop}
+                      label={t('常に手前に表示', 'Always on top')}
+                      onClick={() => change({ type: 'window', patch: { alwaysOnTop: !alwaysOnTop } })}
+                    />
                     <span className="drawer-divider" aria-hidden="true" />
                     <IconButton
                       icon={Pin}

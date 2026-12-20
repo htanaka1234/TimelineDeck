@@ -22,8 +22,9 @@ try {
   const account = { id: id(), name: 'Sample', handle: 'fixture', badge: 'F', color: '#0055ff' }
   const other = { ...account, id: id(), handle: 'other', name: 'Other' }
   const state = register(register(initialState(), account), other)
-  state.prefs = { ...state.prefs, pinSidebar: true, pinToolbar: true }
+  state.prefs = { ...state.prefs, pinToolbar: true }
   const [deck] = state.decks
+  deck.pinSidebar = true
   const col = (kind) => makeColumn(account, kind, { ...defaults, refreshSeconds: 0 })
   deck.columns = [col('home'), col('bookmarks')]
   state.decks.push({ ...deck, id: id(), columns: [col('likes'), makeColumn(other, 'home', defaults)] })

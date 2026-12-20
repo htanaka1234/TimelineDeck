@@ -103,13 +103,9 @@ export interface Tile extends Display {
   title: string
   self: boolean
 }
-export interface DeckOptions {
-  alwaysOnTop?: boolean
-  pinSidebar?: boolean
-  narrowSidebar?: boolean
-}
-// Sidebar and always-on-top options live in Preferences. Older files stored them per deck.
-export interface Deck {
+export const deckOptionKeys = ['alwaysOnTop', 'pinSidebar', 'narrowSidebar'] as const
+export type DeckOptions = Partial<Record<(typeof deckOptionKeys)[number], boolean>>
+export interface Deck extends DeckOptions {
   id: string
   title: string
   primary: string
@@ -119,9 +115,6 @@ export interface Deck {
 export interface Preferences {
   theme: Theme
   pinToolbar?: boolean
-  pinSidebar?: boolean
-  narrowSidebar?: boolean
-  alwaysOnTop: boolean
   activateOnScroll: boolean
   widePostText: boolean
   hideAds: boolean
@@ -158,7 +151,6 @@ export const demo: Profile = { id: 'demo', name: 'Haruto', handle: 'haru_note', 
 export const defaults: Display = { width: 0, sidebar: false, composer: false, header: true, refreshSeconds: 60 }
 export const initialPrefs: Preferences = {
   theme: 'dark',
-  alwaysOnTop: false,
   activateOnScroll: true,
   widePostText: true,
   hideAds: false,
@@ -463,6 +455,7 @@ export function validState(s: State) {
         (d) =>
           once(d.id) &&
           typeof d.title === 'string' &&
+          deckOptionKeys.every((key) => d[key] === undefined || typeof d[key] === 'boolean') &&
           (s.profiles.length ? has(d.primary) : d.primary === '') &&
           (d.lastPoster === undefined || has(d.lastPoster)) &&
           validStacks(d.columns) &&
@@ -490,8 +483,7 @@ export function validState(s: State) {
       validDisplay(pref.defaults) &&
       !pref.defaults.wordIds?.length &&
       (pref.pinToolbar === undefined || typeof pref.pinToolbar === 'boolean') &&
-      (pref.pinSidebar === undefined || typeof pref.pinSidebar === 'boolean') &&
-      (pref.narrowSidebar === undefined || typeof pref.narrowSidebar === 'boolean') &&
+      deckOptionKeys.every((key) => !Object.hasOwn(pref, key)) &&
       (pref.fontSize === undefined ||
         (Number.isInteger(pref.fontSize) && pref.fontSize >= 12 && pref.fontSize <= 24)) &&
       (pref.siteFont === undefined ||

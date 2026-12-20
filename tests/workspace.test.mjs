@@ -408,12 +408,12 @@ test('one column plus the persistent part of the sidebar sets the minimum width'
     prefs,
   } = initialState()
   assert.equal(minimumWidth(deck, prefs), 262 + 12)
-  assert.equal(minimumWidth(deck, { ...prefs, narrowSidebar: true, widePostText: false }), 310 + 56)
-  const pinned = { ...prefs, pinSidebar: true }
-  assert.equal(minimumWidth(deck, pinned), 262 + 204)
+  assert.equal(minimumWidth({ ...deck, narrowSidebar: true }, { ...prefs, widePostText: false }), 310 + 56)
+  const pinned = { ...deck, pinSidebar: true }
+  assert.equal(minimumWidth(pinned, prefs), 262 + 204)
   for (const width of [380, 1000, 1130, 1600]) {
-    deck.columns[0].width = width
-    const min = minimumWidth(deck, pinned)
+    pinned.columns[0].width = width
+    const min = minimumWidth(pinned, prefs)
     const available = (w) => w - Math.min(240, Math.max(204, w * 0.17))
     assert.ok(available(min) >= width && available(min - 1) < width)
   }
@@ -436,14 +436,19 @@ test('choosing a main account for a new deck preserves existing decks and the de
   assert.throws(() => applyChange(removed, removed.active, create), /Unknown account/)
 })
 
-test('sidebar and on-top options apply to every deck', () => {
-  const old = initialState()
+test('sidebar and on-top options stay with their deck and new decks start unpinned', () => {
+  const state = initialState()
+  const old = applyChange(state, state.active, { type: 'window', patch: { narrowSidebar: true } })
   const other = id()
   const created = applyChange(old, old.active, { type: 'create-deck', id: other, title: 'Work' })
+  assert.deepEqual(deckOptions(created.decks[1]), { pinSidebar: false, narrowSidebar: false, alwaysOnTop: false })
   const next = applyChange(created, other, { type: 'window', patch: { pinSidebar: true, alwaysOnTop: true } })
-  assert.deepEqual(deckOptions(next.prefs), { pinSidebar: true, narrowSidebar: false, alwaysOnTop: true })
-  assert.ok(next.decks.every((d) => !('pinSidebar' in d) && !('alwaysOnTop' in d)))
+  assert.deepEqual(deckOptions(next.decks[0]), { pinSidebar: false, narrowSidebar: true, alwaysOnTop: false })
+  assert.deepEqual(deckOptions(next.decks[1]), { pinSidebar: true, narrowSidebar: false, alwaysOnTop: true })
+  assert.deepEqual(next.prefs, state.prefs)
   assert.ok(validState(next))
+  assert.equal(validState(applyChange(next, other, { type: 'preferences', patch: { pinSidebar: true } })), false)
+  assert.throws(() => applyChange(next, other, { type: 'window', patch: { title: 'Changed' } }))
 })
 
 test('new tiles follow defaults across decks while legacy settings stay explicit', () => {

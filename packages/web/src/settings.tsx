@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsPage } from '@timelinedeck/core/panels'
 import { WordSettings } from './word-settings'
 import { displayOptions, overridesOf, type Overrides, type Values } from '@timelinedeck/core/inheritance'
-import { deckOptions, type Change } from '@timelinedeck/core/workspace'
+import type { Change } from '@timelinedeck/core/workspace'
 import {
   UserRound,
   Globe,
@@ -720,12 +720,6 @@ export function Settings({
         <h2>{tabs.find(([id]) => id === page)?.[2]}</h2>
         {page === 0 && (
           <>
-            <Switch
-              label={t('常に手前に表示', 'Always on top')}
-              detail={t('すべてのデッキに適用します', 'Applies to every deck')}
-              checked={deckOptions(p).alwaysOnTop}
-              change={(alwaysOnTop) => change({ type: 'window', patch: { alwaysOnTop } })}
-            />
             <Switch
               label={t('タイムラインのスクロールでアクティブにする', 'Activate on timeline scroll')}
               detail={t(

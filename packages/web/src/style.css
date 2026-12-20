@@ -221,12 +221,13 @@ aside button,
 }
 .drawer-brand {
   flex: 0 0 32px;
+  gap: 1px;
 }
 .drawer-brand img {
   margin-inline: 7px auto;
 }
 .drawer-brand .icon {
-  width: 28px;
+  width: 26px;
 }
 .drawer-divider {
   height: 18px;

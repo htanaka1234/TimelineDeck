@@ -178,7 +178,7 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     await page.keyboard.press('F10')
     await button(page, '操作バーを常に表示').click()
     assert.deepEqual(await position(app, page), boundsA)
-    assert.equal((await boot(page)).state.prefs.pinSidebar, true)
+    assert.equal((await boot(page)).state.decks[0].pinSidebar, true)
     await button(toolbar, '最大化').click()
     await page.waitForSelector('.app.maximized')
     const maximizedBounds = await position(app, page)
@@ -208,7 +208,6 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     await button(work, first.title).click()
     assert.equal((await boot(work)).state.active, second.id)
     assert.equal(app.windows().length, 2)
-    // Both renderers may have the same old snapshot. Both deltas apply to every deck.
     const apply = (page, id, patch) =>
       page.evaluate(([id, patch]) => window.deck.change(id, { type: 'window', patch }), [id, patch])
     assert.deepEqual(
@@ -221,11 +220,13 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     await work.mouse.move(560, 340)
     await page.mouse.move(560, 340)
     await work.waitForSelector('#navigation.narrow')
-    await page.waitForSelector('#navigation.narrow')
+    await page.waitForSelector('#navigation:not(.narrow)')
+    const topButton = button(page, '常に手前に表示')
+    assert.equal(await topButton.getAttribute('aria-pressed'), 'true')
     const pinned = async (page) => (await app.browserWindow(page)).evaluate((win) => win.isAlwaysOnTop())
     await until(
-      async () => (await pinned(page)) && (await pinned(work)),
-      'Always on top did not apply to every deck',
+      async () => (await pinned(page)) && !(await pinned(work)),
+      'Only the first deck should stay on top',
     )
     await button(page, '設定').click()
     const settings = await panelWindow(app, 'settings')
@@ -237,7 +238,8 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     )
     assert.ok(await pinned(settings))
     assert.equal(app.windows().length, 3)
-    assert.ok(await settings.getByRole('switch', { name: '常に手前に表示' }).isChecked())
+    assert.equal(await settings.getByRole('switch', { name: '常に手前に表示' }).count(), 0)
+    assert.equal(await apply(settings, second.id, { alwaysOnTop: true }), false)
     await button(settings, 'デッキの管理').click()
     const highlighted = () => settings.locator('.deck-target.on .switch-deck').getAttribute('aria-label')
     const focusDeck = async (p) =>
@@ -245,15 +247,15 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
         w.emit('focus')
       })
     await focusDeck(work)
-    await until(async () => (await highlighted()) === second.title, 'Highlight did not follow focus on top')
-    await apply(page, first.id, { alwaysOnTop: false })
+    await until(async () => (await highlighted()) === first.title, 'The topmost deck lost its highlight')
+    await topButton.click()
     await until(async () => !(await pinned(page)) && !(await pinned(work)), 'Always on top was not cleared')
     await focusDeck(page)
     await until(async () => (await highlighted()) === first.title, 'Highlight did not follow focus')
     await focusDeck(work)
     await until(async () => (await highlighted()) === second.title, 'Highlight did not move back')
     assert.equal((await boot(settings)).state.active, second.id)
-    await apply(page, first.id, { alwaysOnTop: true })
+    await topButton.click()
     await button(settings, '全般').click()
     console.log('Live deck highlight follows focus and topmost windows without retargeting settings')
     await page.keyboard.press('Control+n')
@@ -300,9 +302,13 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
       ['検索0', '検索1'],
     )
     assert.equal(updated.searches.length, 2)
-    assert.equal(updated.prefs.alwaysOnTop, true)
-    assert.equal(updated.prefs.pinSidebar, false)
-    assert.ok(updated.decks.every((d) => !('alwaysOnTop' in d) && !('pinSidebar' in d)))
+    assert.deepEqual(
+      updated.decks.map((d) => [!!d.alwaysOnTop, d.pinSidebar, !!d.narrowSidebar]),
+      [
+        [true, true, false],
+        [false, false, true],
+      ],
+    )
     await minimize(page)
     assert.equal(await draft.locator('textarea').inputValue(), '残す下書き')
     assert.equal(await parentId(draft), undefined)
@@ -355,8 +361,9 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const profile = { id: id(), handle: 'sample', name: 'Sample', badge: 'S', color: '#3388cc' }
     const online = register(initialState(), profile)
     const column = (term) => makeColumn(profile, 'url', defaults, queryUrl(term, true))
-    online.prefs = { ...online.prefs, pinSidebar: true, pinToolbar: true }
+    online.prefs = { ...online.prefs, pinToolbar: true }
     const left = online.decks[0]
+    left.pinSidebar = true
     left.columns = [column('one')]
     const inbox = makeColumn(profile, 'notifications', { ...defaults, refreshSeconds: 300 })
     const right = { ...left, id: id(), title: '共有', columns: [column('two'), inbox] }
@@ -631,7 +638,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
   const group = initialState()
   const a = group.decks[0]
   a.title = '日常'
-  group.prefs = { ...group.prefs, pinToolbar: true, pinSidebar: false }
+  group.prefs = { ...group.prefs, pinToolbar: true }
   const b = { ...initialState().decks[0], title: '仕事' }
   b.columns[0].width = 350
   const c = { ...initialState().decks[0], title: '予備' }

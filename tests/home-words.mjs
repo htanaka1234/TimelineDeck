@@ -20,8 +20,9 @@ try {
   await paintHiddenWindow(app, page)
   const account = { id: id(), name: 'Sample', handle: 'sample', badge: 'S', color: '#0055ff' }
   const state = register(initialState(), account)
-  state.prefs = { ...state.prefs, pinSidebar: true, pinToolbar: true, widePostText: false, mediaViewer: true }
+  state.prefs = { ...state.prefs, pinToolbar: true, widePostText: false, mediaViewer: true }
   const deck = state.decks[0]
+  deck.pinSidebar = true
   const home = () => makeColumn(account, 'home', { ...defaults, refreshSeconds: 0, header: false })
   deck.columns = [home(), home()]
   state.decks.push({ ...deck, id: id(), columns: [makeColumn(account, 'bookmarks', defaults)] })

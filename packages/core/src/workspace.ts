@@ -13,6 +13,7 @@ import {
 } from './tiles.ts'
 import type { WordList, WordRule } from './words.ts'
 import {
+  deckOptionKeys,
   demo,
   makeWebTile,
   tileDefaults,
@@ -32,15 +33,14 @@ import {
   type State,
 } from './model.ts'
 
-// The window options apply to every deck.
-export function deckOptions(prefs: Preferences): Required<DeckOptions> {
-  return { alwaysOnTop: prefs.alwaysOnTop, pinSidebar: !!prefs.pinSidebar, narrowSidebar: !!prefs.narrowSidebar }
+export function deckOptions(deck: DeckOptions): Required<DeckOptions> {
+  return { alwaysOnTop: !!deck.alwaysOnTop, pinSidebar: !!deck.pinSidebar, narrowSidebar: !!deck.narrowSidebar }
 }
 
 // Match the rail and the smallest-window breakpoint in style.css. A pinned
 // wide rail takes 17% of the window, clamped to 204–240 CSS pixels.
-export function minimumWidth(deck: Pick<Deck, 'columns'>, prefs: Preferences) {
-  const { narrowSidebar, pinSidebar } = deckOptions(prefs)
+export function minimumWidth(deck: Pick<Deck, 'columns'> & DeckOptions, prefs: Preferences) {
+  const { narrowSidebar, pinSidebar } = deckOptions(deck)
   const column = deck.columns[0]?.width || (prefs.widePostText ? 262 : 310)
   if (narrowSidebar) return column + 56
   if (!pinSidebar) return column + 12
@@ -48,7 +48,7 @@ export function minimumWidth(deck: Pick<Deck, 'columns'>, prefs: Preferences) {
 }
 
 export type Change =
-  | { type: 'preferences'; patch: Omit<Partial<Preferences>, keyof DeckOptions> }
+  | { type: 'preferences'; patch: Partial<Preferences> }
   | { type: 'window'; patch: DeckOptions }
   | { type: 'register'; profile: Profile }
   | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
@@ -195,7 +195,9 @@ export function applyChange(state: State, target: string, change: Change): State
       return change.patch.defaults ? syncLayouts(next) : next
     }
     case 'window':
-      return { ...state, prefs: { ...state.prefs, ...change.patch } }
+      if (Object.keys(change.patch).some((key) => !deckOptionKeys.includes(key as keyof DeckOptions)))
+        throw Error('Unknown deck option')
+      return edit(change.patch)
     case 'primary':
       return edit({ primary: change.id, lastPoster: undefined })
     case 'posted': {

@@ -315,7 +315,7 @@ export class Desktop {
   }
   private onTop(id: string) {
     const deck = this.state.decks.find((d) => d.id === id)
-    return !!deck && deckOptions(this.state.prefs).alwaysOnTop
+    return !!deck && deckOptions(deck).alwaysOnTop
   }
   private raise(win: BrowserWindow) {
     if (win.isMinimized()) win.restore()
@@ -764,7 +764,7 @@ export class Desktop {
   // Reply with the sender's committed snapshot. The broadcast copy can arrive
   // after this reply, which would briefly show the previous value.
   change(sender: Surface, deck: string, change: Change): Snapshot | boolean {
-    if (this.quitting || sender.deck !== deck) return false
+    if (this.quitting || sender.deck !== deck || (sender.panel && change.type === 'window')) return false
     const before = this.state
     const next = applyChange(before, deck, change)
     this.save(next, { closeEmpty: change.type === 'remove-column' })

@@ -1125,11 +1125,11 @@ try {
   const editor = await panelWindow(app, 'settings')
   assert.equal(await editor.getByRole('textbox', { name: '表示名' }).inputValue(), '@demo_1')
   await panelClick(app, '全般', 'settings')
-  await panelSwitch(app, '常に手前に表示', true)
   await panelClick(app, 'タイルの既定値', 'settings')
   await editor.getByRole('checkbox', { name: 'AI', exact: true }).check()
   await panelClick(app, '閉じる', 'settings')
   await until(() => editor.isClosed(), 'Editor still open')
+  await page.getByRole('button', { name: '常に手前に表示' }).click()
   await click('アカウント')
   await accountMenu.getByRole('menuitem', { name: 'アカウントの管理' }).click()
   const settings = await panelWindow(app, 'settings')
@@ -1577,7 +1577,7 @@ try {
     (await savedState()).decks.map((d) => d.primary),
     [two.id, one.id],
   )
-  await page.locator('.drawer-account').hover()
+  await page.locator('.drawer-edge').click()
   await click('設定')
   await panelClick(app, 'アカウント', 'settings')
   const defaultsPanel = await panelWindow(app, 'settings')
@@ -1589,11 +1589,13 @@ try {
     [two.id, one.id],
   )
   await page.reload()
-  await page.waitForSelector('#navigation.narrow')
+  await page.waitForSelector('#navigation:not(.narrow)')
   assert.equal(await page.locator('.drawer-account').getAttribute('title'), one.name)
   await page.locator('.drawer-account').hover()
   await page.locator('.deck-select').click()
   await page.getByRole('button', { name: 'メインデッキ', exact: true }).click()
+  await page.mouse.move(350, 200)
+  await page.waitForSelector('#navigation.narrow')
   await until(
     async () => (await page.locator('.drawer-account').getAttribute('title')) === two.name,
     'Wrong primary account after switching decks',

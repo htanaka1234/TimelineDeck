@@ -237,7 +237,7 @@ try {
   await page.locator('.drawer-brand').hover()
   await snap('preview')
   await page.locator('.deck-select').click()
-  await page.locator('.drawer-brand').click({ position: { x: 60, y: 15 } })
+  await page.locator('.drawer-brand img').click()
   // A blank click moves focus off the deck button. Wait past the hide delay
   // while still inside, then measure from the actual pointer exit.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 420)))
@@ -341,7 +341,7 @@ try {
     .locator('.drawer-brand')
     .getByRole('button', { name: 'ショートカット' })
     .boundingBox()
-  const pinBox = await navigation.locator('.drawer-brand button[aria-pressed]').boundingBox()
+  const pinBox = await navigation.getByRole('button', { name: 'サイドバーを自動的に隠す' }).boundingBox()
   assert.ok(helpBox && pinBox && helpBox.x + helpBox.width + 10 <= pinBox.x)
   const reloadAll = await navigation.locator('.reload-all').boundingBox()
   const firstRow = await railRows.first().boundingBox()
@@ -494,6 +494,7 @@ try {
   await columns.first().waitFor({ state: 'detached' })
   assert.deepEqual(await placement(), beforeSwitch)
   assert.equal(await columns.count(), 0)
+  await page.locator('.drawer-edge').hover()
   await page.locator('.deck-select').click()
   await click('メインデッキ')
   await columns.nth(3).waitFor()
@@ -541,6 +542,7 @@ try {
     assert.equal(await columns.nth(1).locator('.demo-page-header').isVisible(), true)
     if (on) await snap('visible')
   }
+  await click('常に手前に表示')
   await click('設定')
   const general = await panelWindow(app, 'settings')
   if (process.platform === 'win32') {
@@ -560,7 +562,6 @@ try {
   }
   assert.equal(await general.getByText('試験機能').count(), 0)
   // This is the first change from a new settings window.
-  await steadySwitch(general, '常に手前に表示', true)
   await steadySwitch(general, 'タイムラインのスクロールでアクティブにする', false)
   await page.keyboard.press('Control+n')
   const draft = await panelWindow(app, 'compose')
@@ -920,7 +921,7 @@ assert.equal(new URL(saved.searches[0]).searchParams.get('q'), '富士山')
 assert.equal(new URL(saved.searches[0]).searchParams.has('f'), false)
 assert.equal(saved.prefs.language, 'en')
 assert.equal(saved.prefs.pinToolbar, true)
-assert.equal(saved.prefs.alwaysOnTop, true)
+assert.equal(saved.decks.find((d) => d.id === saved.active).alwaysOnTop, true)
 assert.equal(saved.prefs.activateOnScroll, false)
 assert.equal(saved.prefs.fontSize, 18)
 assert.equal(saved.prefs.siteFont, 'mincho')

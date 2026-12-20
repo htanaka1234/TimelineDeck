@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import fs from 'node:fs'
 import { id, initialState, register } from '@timelinedeck/core/model'
+import { deckOptions } from '@timelinedeck/core/workspace'
 import {
   importPreviousSettings,
   prepareStorage,
@@ -162,16 +163,17 @@ test('legacy media options migrate without turning on always-on-top or losing sa
   const file = path.join(dir, 'deck.json')
   const paths = { profile: dir, session: dir }
   const state = initialState()
-  const { mediaViewer, alwaysOnTop, widePostText, ...defaults } = state.prefs
+  const { mediaViewer, widePostText, ...defaults } = state.prefs
   const flags = { zoomImage: false, zoomVideo: false, overlay: false, download: false }
   try {
     for (const key of ['', ...Object.keys(flags)]) {
       const prefs = { ...defaults, ...flags }
       if (key) prefs[key] = true
       fs.writeFileSync(file, JSON.stringify({ ...state, prefs }))
-      assert.deepEqual(readSettings(file, paths).state.prefs, {
+      const restored = readSettings(file, paths).state
+      assert.equal(deckOptions(restored.decks[0]).alwaysOnTop, false)
+      assert.deepEqual(restored.prefs, {
         ...state.prefs,
-        alwaysOnTop: false,
         widePostText: true,
         mediaViewer: !!key,
         download: key === 'download',
@@ -285,20 +287,33 @@ test('storage rejects relative paths, drive roots and files inside the installat
   }
 })
 
-test('per-deck sidebar and on-top options become app-wide, keeping what the active deck showed', () => {
+test('shared window options fill missing deck options once without replacing explicit choices', () => {
   const dir = fs.mkdtempSync(path.resolve('.test-legacy-'))
   const file = path.join(dir, 'deck.json')
   const paths = { profile: dir, session: dir }
   const state = initialState()
-  const other = { ...state.decks[0], id: id(), columns: [], pinSidebar: false, alwaysOnTop: false }
+  const other = { ...state.decks[0], id: id(), columns: [] }
   state.decks[0] = { ...state.decks[0], pinSidebar: true, narrowSidebar: true }
-  state.decks.push(other)
-  state.prefs = { ...state.prefs, alwaysOnTop: true, pinSidebar: false }
+  state.decks.push({ ...other, pinSidebar: false, alwaysOnTop: false }, { ...other, id: id() })
+  state.prefs = { ...state.prefs, alwaysOnTop: true, pinSidebar: true, narrowSidebar: false }
   try {
     fs.writeFileSync(file, JSON.stringify(state))
-    const { prefs, decks } = readSettings(file, paths).state
-    assert.deepEqual([prefs.alwaysOnTop, prefs.pinSidebar, prefs.narrowSidebar], [true, true, true])
-    assert.ok(decks.every((d) => !['alwaysOnTop', 'pinSidebar', 'narrowSidebar'].some((k) => k in d)))
+    const restored = readSettings(file, paths).state
+    assert.deepEqual(restored.prefs, initialState().prefs)
+    assert.deepEqual(restored.decks.map(deckOptions), [
+      { alwaysOnTop: true, pinSidebar: true, narrowSidebar: true },
+      { alwaysOnTop: false, pinSidebar: false, narrowSidebar: false },
+      { alwaysOnTop: true, pinSidebar: true, narrowSidebar: false },
+    ])
+    restored.decks[0].pinSidebar = false
+    writeSettings(file, restored, paths)
+    assert.deepEqual(readSettings(file, paths).state, restored)
+    for (const key of ['alwaysOnTop', 'pinSidebar', 'narrowSidebar']) {
+      const invalid = structuredClone(state)
+      invalid.decks[1][key] = 'false'
+      fs.writeFileSync(file, JSON.stringify(invalid))
+      assert.throws(() => readSettings(file, paths), /Invalid/)
+    }
   } finally {
     fs.unlinkSync(file)
     fs.rmdirSync(dir)
