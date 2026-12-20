@@ -4,6 +4,8 @@ import { execFileSync } from 'node:child_process'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { buildWindowHelper } from './windows.mjs'
+const arch = process.argv[2] ?? process.arch
+if (!['x64', 'arm64'].includes(arch)) throw Error('Expected x64 or arm64')
 const { name, version, description, license, productName, repository, updateFeed, wingetId } = JSON.parse(
   await readFile('package.json'),
 )
@@ -34,8 +36,6 @@ await writeFile(
     main: 'main.cjs',
   }),
 )
-const arch = process.argv[2] || process.arch
-if (!['x64', 'arm64'].includes(arch)) throw Error('Expected x64 or arm64')
 const binding = '@koromix/koffi-win32-' + arch
 const binary = path.join('node_modules', binding, 'win32_' + arch, 'koffi.node')
 let native = binary

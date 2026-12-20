@@ -1,7 +1,9 @@
+param([ValidateSet('x64', 'arm64', IgnoreCase = $false)][string]$Architecture = (node -p process.arch))
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $version = (Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json).version
-$setup = Join-Path $root "out\TimelineDeck-Setup-$version-x64.exe"
+$setup = Join-Path $root "out\TimelineDeck-Setup-$version-$Architecture.exe"
+$bundle = Join-Path $root "out\TimelineDeck-win32-$Architecture"
 $registry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{705AEC2A-2553-42B3-90BC-E4A5933A7FB1}_is1'
 $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'TimelineDeck.lnk'
 $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'TimelineDeck.lnk'
@@ -15,7 +17,7 @@ $expected = (Get-Content -Raw -LiteralPath "$setup.sha256").Split(' ')[0]
 if ((Get-FileHash -LiteralPath $setup).Hash -ne $expected) { throw 'Setup checksum mismatch' }
 # Inno Setup pads its version resource strings with spaces.
 if ((Get-Item -LiteralPath $setup).VersionInfo.ProductVersion.Trim() -ne $version) { throw 'Setup version mismatch' }
-$appVersion = (Get-Item -LiteralPath (Join-Path $root 'out\TimelineDeck-win32-x64\TimelineDeck.exe')).VersionInfo.FileVersionRaw
+$appVersion = (Get-Item -LiteralPath (Join-Path $bundle 'TimelineDeck.exe')).VersionInfo.FileVersionRaw
 if ((Get-Item -LiteralPath $setup).VersionInfo.FileVersionRaw -ne $appVersion) { throw 'Windows versions differ' }
 $dir = Join-Path $root ('.test-install-' + [guid]::NewGuid().ToString('N'))
 New-Item -Path $dir -ItemType Directory | Out-Null
@@ -40,12 +42,12 @@ try {
         if (-not (Test-Path -LiteralPath $shortcut) -or (Test-Path -LiteralPath $desktop)) { throw 'Unexpected shortcuts' }
         if ((Test-Path -LiteralPath $previousExe) -or (Test-Path -LiteralPath $previousShortcut)) { throw 'Previous application files left after upgrade' }
         $asar = Get-FileHash -LiteralPath (Join-Path $target 'resources\app.asar')
-        if ($asar.Hash -ne (Get-FileHash -LiteralPath (Join-Path $root 'out\TimelineDeck-win32-x64\resources\app.asar')).Hash) {
+        if ($asar.Hash -ne (Get-FileHash -LiteralPath (Join-Path $bundle 'resources\app.asar')).Hash) {
             throw 'Installed app does not match the package'
         }
         Write-Output "$pass passed"
     }
-    & node (Join-Path $PSScriptRoot 'storage.mjs') (Join-Path $target 'TimelineDeck.exe')
+    & node (Join-Path $PSScriptRoot 'storage.mjs') (Join-Path $target 'TimelineDeck.exe') $Architecture
     if ($LASTEXITCODE -ne 0) { throw 'Storage and restore failed' }
 } finally {
     if (Test-Path -LiteralPath $uninstaller) {

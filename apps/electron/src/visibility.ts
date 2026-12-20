@@ -2,7 +2,7 @@ import { BrowserWindow, powerMonitor, screen } from 'electron'
 import type { Box } from '@timelinedeck/core/model'
 import { tileVisible, rectOf } from '@timelinedeck/core/geometry'
 import { watchDisplay } from '@timelinedeck/platform/display'
-import { isMac, isWindows } from '@timelinedeck/platform/native'
+import { isLinux, isMac, isWindows } from '@timelinedeck/platform/native'
 import { nativeResources } from './environment'
 import { macExposed } from '@timelinedeck/platform/mac-window'
 
@@ -25,7 +25,8 @@ export function watchVisibility(
   const unlock = () => set('lock', false)
   const suspend = () => set('sleep', true)
   const resume = () => set('sleep', false)
-  powerMonitor.on('lock-screen', lock).on('unlock-screen', unlock).on('suspend', suspend).on('resume', resume)
+  powerMonitor.on('suspend', suspend).on('resume', resume)
+  if (!isLinux) powerMonitor.on('lock-screen', lock).on('unlock-screen', unlock)
   win.on('minimize', () => set('minimized', true))
   win.on('restore', () => {
     check()
@@ -46,7 +47,7 @@ export function watchVisibility(
   }
   // Hosted runners can report a locked idle session even while exposing a
   // usable WindowServer. Keep the initial power reading out of GUI fixtures.
-  if (!test) set('lock', powerMonitor.getSystemIdleState(1) === 'locked')
+  if (!test && !isLinux) set('lock', powerMonitor.getSystemIdleState(1) === 'locked')
   const display = isWindows ? watchDisplay(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources) : null
   if (display) {
     win.hookWindowMessage(display.message, (wParam, lParam) => {
@@ -58,7 +59,8 @@ export function watchVisibility(
     if (!test) win.once('closed', display.subscribe())
   }
   function check() {
-    if (!observe || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
+    // Wayland cannot report global window coordinates. Views already clips each tile locally.
+    if (isLinux || !observe || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
     const displays = screen.getAllDisplays()
     const peers = mac
       ? BrowserWindow.getAllWindows()
@@ -79,11 +81,13 @@ export function watchVisibility(
     const [width, height] = win.getContentSize()
     set('covered', !exposed({ x: 0, y: 0, width, height }))
   }
-  win.on('focus', check).on('blur', check).on('moved', check).on('resized', check)
-  check()
-  const timer = setInterval(check, 300)
+  if (!isLinux) {
+    win.on('focus', check).on('blur', check).on('moved', check).on('resized', check)
+    check()
+    const timer = setInterval(check, 300)
+    win.once('closed', () => clearInterval(timer))
+  }
   win.once('closed', () => {
-    clearInterval(timer)
     powerMonitor
       .off('lock-screen', lock)
       .off('unlock-screen', unlock)

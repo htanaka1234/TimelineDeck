@@ -35,6 +35,7 @@ async function run(setup, test) {
   const app = await _electron.launch({ args, executablePath, env, timeout: 30000 })
   try {
     assert.equal(await app.evaluate(({ app }) => app.getVersion()), (await load('package.json')).version)
+    if (process.argv[3]) assert.equal(await app.evaluate(() => process.arch), process.argv[3])
     const page = await app.firstWindow({ timeout: 15000 })
     await paintHiddenWindow(app, page, '.app, .setup-window')
     const click = (name) => page.getByRole('button', { name, exact: true }).first().click()

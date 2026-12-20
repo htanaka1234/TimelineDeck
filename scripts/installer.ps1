@@ -1,6 +1,13 @@
-param([ValidateSet('x64','arm64')][string]$Architecture = 'x64')
+param(
+    [ValidateSet('x64', 'arm64', IgnoreCase = $false)][string]$Architecture = (node -p process.arch),
+    [switch]$Package
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+if ($Package) {
+    npm.cmd run package -- $Architecture
+    if ($LASTEXITCODE -ne 0) { throw "Packaging failed for $Architecture." }
+}
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json
 if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:-alpha\.[1-9]\d*(?:\.\d(?:\.?\d)?)?)?$') { throw 'Expected a release or alpha version.' }
 $bundle = Join-Path $root "out\TimelineDeck-win32-$Architecture"

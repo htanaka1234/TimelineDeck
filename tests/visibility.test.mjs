@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { createRequire } from 'node:module'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
+import { build } from 'esbuild'
 import koffi from 'koffi'
 import { displayOff } from '@timelinedeck/platform/display'
 import { macExposed, workAreaFit } from '@timelinedeck/platform/mac-window'
@@ -10,6 +14,57 @@ import {
   subtractRect,
   tileVisible,
 } from '@timelinedeck/core/geometry'
+
+test('Linux refresh resumes only after the last minimize, hide and suspend reason clears', async (t) => {
+  const { outputFiles } = await build({
+    entryPoints: ['apps/electron/src/visibility.ts'],
+    bundle: true,
+    platform: 'node',
+    external: ['electron'],
+    write: false,
+    define: { 'process.platform': '"linux"' },
+  })
+  const require = createRequire(import.meta.url)
+  const powerMonitor = new EventEmitter()
+  const electron = { app: { isPackaged: false }, powerMonitor }
+  const module = {}
+  runInNewContext(outputFiles[0].text, {
+    module,
+    require: (id) => (id === 'electron' ? electron : require(id)),
+    __dirname: import.meta.dirname,
+    process,
+    Buffer,
+    setInterval,
+    clearInterval,
+  })
+  // No global coordinates, screen-lock reading or native window handles are available.
+  const win = Object.assign(new EventEmitter(), {
+    isVisible: () => true,
+    isMinimized: () => false,
+    isDestroyed: () => false,
+  })
+  t.after(() => win.emit('closed'))
+  const pauses = []
+  module.exports.watchVisibility(win, (paused) => pauses.push(paused), false)
+  win.emit('blur')
+  assert.deepEqual(pauses, [])
+  for (const order of [
+    ['restore', 'show', 'resume'],
+    ['resume', 'show', 'restore'],
+    ['restore', 'resume', 'show'],
+  ]) {
+    win.emit('minimize')
+    win.emit('hide')
+    powerMonitor.emit('suspend')
+    for (const event of order) {
+      assert.deepEqual(pauses, [true])
+      const source = event === 'resume' ? powerMonitor : win
+      source.emit(event)
+    }
+    assert.deepEqual(pauses, [true, false])
+    pauses.length = 0
+  }
+})
 
 test('coverage stops at the tile boundary on a scaled display left of the primary monitor', () => {
   const origin = { x: -1200, y: 60 }

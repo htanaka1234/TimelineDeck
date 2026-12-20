@@ -4,7 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { findWinGet, launchDetached } from '@timelinedeck/platform/launch'
-import { isMac, isWindows } from '@timelinedeck/platform/native'
+import { isLinux, isMac, isWindows } from '@timelinedeck/platform/native'
 import { nativeResources } from './environment'
 import { Browsers } from '@timelinedeck/platform/browsers'
 import { downloads } from './downloads'
@@ -71,7 +71,7 @@ function clearSession(operation: Promise<void>) {
   return operation.finally(() => clearingSessions.delete(operation))
 }
 const metadata = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8'))
-const feed = webUrl(metadata.updateFeed)?.protocol === 'https:' && metadata.updateFeed
+const feed = !isLinux && webUrl(metadata.updateFeed)?.protocol === 'https:' && metadata.updateFeed
 const repository = githubRepo(metadata.repository?.url || '')
 const winget = app.isPackaged ? findWinGet(metadata.wingetId) : undefined
 const test = process.argv.includes('--test-deck')

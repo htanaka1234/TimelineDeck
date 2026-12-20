@@ -1,4 +1,4 @@
-import { isWindows } from '@timelinedeck/platform/native'
+import { isLinux, isWindows } from '@timelinedeck/platform/native'
 import { resolveLayout } from '@timelinedeck/core/layout'
 import {
   app,
@@ -159,10 +159,11 @@ export class Desktop {
     return this.windows.get(wc)
   }
   get resident() {
-    return !!this.tray
+    // Tests that reopen a closed deck need the process to survive without a Linux tray.
+    return !!this.tray || (isLinux && this.test && process.argv.includes('--test-tray'))
   }
   async start() {
-    if (!this.test || process.argv.includes('--test-tray')) {
+    if (!isLinux && (!this.test || process.argv.includes('--test-tray'))) {
       try {
         this.tray = new DeckTray(
           (id) => void this.navigate(undefined, id, true),
@@ -306,11 +307,13 @@ export class Desktop {
     this.decks.set(deck, surface)
     win.on('focus', () => this.markFront(surface))
     win.on('restore', () => this.markFront(surface))
-    win.on('minimize', () => {
-      setImmediate(() => {
-        if (!this.quitting && !win.isDestroyed() && win.isMinimized()) win.close()
+    if (!isLinux) {
+      win.on('minimize', () => {
+        setImmediate(() => {
+          if (!this.quitting && !win.isDestroyed() && win.isMinimized()) win.close()
+        })
       })
-    })
+    }
     if (maximized) surface.placement.maximize()
     await this.manage(surface)
   }
@@ -388,6 +391,7 @@ export class Desktop {
     }
   }
   minimize(surface: Surface) {
+    if (isLinux) return surface.win.minimize()
     const other = [...this.decks.values()].find(
       ({ win }) => win !== surface.win && win.isVisible() && !win.isMinimized(),
     )

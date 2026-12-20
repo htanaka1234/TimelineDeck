@@ -4,6 +4,7 @@ import type { MacWindow } from './mac-window.ts'
 
 export const isWindows = process.platform === 'win32'
 export const isMac = process.platform === 'darwin'
+export const isLinux = process.platform === 'linux'
 export type Koffi = typeof import('koffi')
 export type NativeLibraries = ReturnType<typeof nativeLibraries>
 

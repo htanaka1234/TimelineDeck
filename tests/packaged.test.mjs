@@ -8,7 +8,9 @@ test('Windows, macOS and the local Mac command run the same packaged scenarios',
   const workflow = (name) => readFileSync('.github/workflows/' + name + '.yml', 'utf8')
   const suites = (source) =>
     [...source.matchAll(/node tests\/([\w-]+)\.mjs --packaged\b/g)].map((m) => m[1]).sort()
-  const windows = workflow('ci')
+  const [windows, arm64] = workflow('ci').split(/^  windows-arm64:/m)
+  const armSuites = suites(arm64)
+  assert.ok(armSuites.includes('scaling') && armSuites.includes('views'))
   const mac = workflow('macos')
   const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'))
   const expected = suites(windows)

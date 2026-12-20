@@ -1,11 +1,24 @@
 import path from 'node:path'
+import { parseArgs } from 'node:util'
 
 export const macBundle = path.resolve('out', 'TimelineDeck-darwin-' + process.arch, 'TimelineDeck.app')
 export const macBinary = path.join('Contents', 'MacOS', 'TimelineDeck')
 
+export function windowsTarget(args = process.argv.slice(2)) {
+  const {
+    values: { arch = process.arch, launch },
+  } = parseArgs({
+    args,
+    options: { arch: { type: 'string' }, packaged: { type: 'boolean' }, launch: { type: 'boolean' } },
+  })
+  if (!['x64', 'arm64'].includes(arch)) throw new RangeError('Expected x64 or arm64')
+  const bundle = path.resolve('out', 'TimelineDeck-win32-' + arch)
+  return { arch, bundle, executable: path.join(bundle, 'TimelineDeck.exe'), launch }
+}
+
 function packaged() {
   if (process.platform === 'darwin') return path.join(macBundle, macBinary)
-  if (process.platform === 'win32') return path.resolve('out/TimelineDeck-win32-x64/TimelineDeck.exe')
+  if (process.platform === 'win32') return windowsTarget().executable
   throw Error('No packaged test target for ' + process.platform)
 }
 

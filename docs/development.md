@@ -51,6 +51,24 @@ Web タイルの拡張機能は、ビルド後に `node tests/web-tile.mjs` で�
 
 ARM64 版は `npm run package -- arm64` で作成します。配布時にはルートの `package.json` でリリース番号、`repository.url`（フィードバック先と ZIP 更新元）、`wingetId`（登録済みパッケージ）、`updateFeed`（[Electron の更新先](https://www.electronjs.org/docs/latest/api/auto-updater)）を管理します。ZIP 版は承認と照合を経てダウンロードフォルダーに展開し、旧版を残します。更新条件は [UPDATE-01 と UPDATE-02](specs/README.md#拡張機能と配布版) を参照してください。[CI の成果物](https://github.com/htanaka1234/TimelineDeck/actions/workflows/ci.yml) は 1 日間だけ保存されます。GitHub Releases への公開は手動です。
 
+### Windows ARM64 の配布試験
+
+PowerShell 7 で `npm run installer -- -Architecture arm64` を実行すると、パッケージと Setup の両方が ARM64 向けになります。`npm run zip -- -Architecture arm64` で同じパッケージを圧縮します。対象を省略した場合は Node.js の `process.arch` を使います。
+
+`node tests/portable.mjs --arch=arm64` は ZIP のハッシュ、展開内容、実行ファイルとネイティブ部品の CPU 種別を確認します。ARM64 端末で `--launch` を付けると、展開版を起動してアプリ内の CPU 種別と設定の復元も確認します。インストール試験は専用の利用者環境で `npm run test:installer -- -Architecture arm64` を実行します。
+
+### タイル休止の計測
+
+`npm run build` の後に `npm run test:tile-perf -- --smoke` で動作を確認します。ローカルの固定ページを使い、4 列と 24 列で全表示、2 列表示、全非表示を順に試します。計測中は手前に窓が表示されます。マウスを窓の外に置き、画面をロックしないでください。
+
+本計測は `npm run test:tile-perf` です。各状態を 60 秒ずつ 5 回、復帰から描画までを各構成で 50 回計測します。`-- --columns=24` で 24 列だけを選べます。JSON Lines の `sample` にメインプロセスの CPU 時間、全プロセスのワーキングセット合計、固定ページの取得件数を記録します。共有メモリは重複して数えるため、同じ環境同士で比較します。`--external` は内部の CPU・メモリ採取を省きます。外部計測では `environment.pid` を対象に `start` と `sample` の時刻を使います。
+
+### Linux のウィンドウ試験
+
+Linux x64 で `npm run build` 後、`npm run test:linux:window -- --ozone-platform=x11 --require-minimize` をウィンドウマネージャーのある環境で実行します。最小化、復元、非表示、再表示、最後の窓を閉じた後の終了を確認します。Wayland では `npm run test:linux:window -- --ozone-platform=wayland` で実際に届いた通知を記録します。最小化通知が来ない環境では、最小化中の休止は保証できません。
+
+通常起動ではトレイに常駐しません。別の窓による遮蔽と画面ロックの判定は対象外です。`npm run test:freeze` はデッキを閉じて再び開く試験のため、テスト時に限り最後の窓を閉じた後もプロセスを保持します。
+
 ### macOS プレビュー
 
 Apple Silicon 搭載の Mac に arm64 版の Node.js 24（開発ヘッダーを含む公式配布版）と Xcode Command Line Tools をインストールし、以下を順に実行します。ビルドには `xcrun clang++` を使います。

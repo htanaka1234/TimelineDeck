@@ -1,4 +1,4 @@
-param([ValidateSet("x64","arm64")][string]$Architecture="x64")
+param([ValidateSet('x64', 'arm64', IgnoreCase = $false)][string]$Architecture = (node -p process.arch))
 $ErrorActionPreference = "Stop"
 $base = Join-Path $PSScriptRoot "../out"
 $name = "TimelineDeck-win32-$Architecture"
