@@ -42,7 +42,6 @@ jobs:
           ldd out/TimelineDeck-linux-x64/TimelineDeck | grep 'not found' || true
           xvfb-run -a sh -ec '
             fluxbox &
-            xdpyinfo | grep dimensions
             npm run test:linux:smoke -- --ozone-platform=x11 --require-minimize
             node tests/timeline-loads.mjs --packaged
           '
