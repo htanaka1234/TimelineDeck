@@ -91,6 +91,17 @@ const attachment = player + ',[data-testid=tweetPhoto]'
 const photo =
   'article [data-testid=tweetPhoto]:not([role=dialog] *, [data-testid=videoPlayer] *, [data-testid=videoComponent] *, :has(video, [data-testid=videoPlayer], [data-testid=videoComponent], img[src*="video_thumb/"]))'
 
+// X puts its edit button beside the photo link at z-index 999. Let the
+// enlarge button share that stacking context, including when blur is on.
+const editor = ':is([aria-label="画像を編集"], [aria-label="Edit image" i], a[href^="/i/grok-redirect"])'
+export const enlargePhotos = `
+  article:has(${editor}) :is(a,div):has(.deck-enlarge-photo):not(:has(${editor})) {
+    z-index:auto!important
+  }
+  article:has(${editor}) [data-testid=tweetPhoto]:has(> .deck-enlarge-photo) {
+    contain:none!important; transform:none!important; filter:none!important
+  }`
+
 // Use an overlay so CSS background images and ordinary img elements are
 // blurred together, without blurring the controls or the separate gallery.
 export const blurPhotos = `
@@ -617,8 +628,19 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
     let media: HTMLVideoElement | HTMLImageElement
     if (videos[at]) {
       status.textContent = en ? 'Loading video…' : '動画を読み込んでいます…'
+      // X pauses or removes offscreen attachments even when their video is in the top layer.
+      const keepVisible = () => {
+        const target = findItem(at)
+        if (!target) return
+        const rect = target.getBoundingClientRect()
+        if (rect.height && (rect.top > innerHeight / 2 || rect.bottom < innerHeight / 2))
+          target.scrollIntoView({ block: 'center', behavior: 'instant' })
+      }
+      window.addEventListener('scroll', keepVisible, { signal })
+      window.addEventListener('resize', keepVisible, { signal })
       let video = item && playable(item)
       if (!video) {
+        keepVisible()
         if (quote) host.send('quote-video', '1')
         video = await startPlayer(() => findItem(at), signal, quote?.open)
         if (quote) host.send('quote-video', '0')
@@ -626,8 +648,10 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
       if (signal.aborted) return
       if (!video?.isConnected) {
         status.textContent = en ? 'Video unavailable' : '動画を読み込めませんでした'
+        active.abort()
         return
       }
+      keepVisible()
       restore = enlargePlayer(video, layer, status, signal, en)
       // Keep the selected player enlarged if a layout change replaces it
       // after playback has already started.
@@ -706,7 +730,8 @@ export function scanMedia(en: boolean, download: boolean, expand: Expand, host: 
       existing?.remove()
       continue
     }
-    const options = String(en) + String(download)
+    const video = isVideo(box)
+    const options = String(en) + String(download) + String(video)
     if (existing?.dataset.options === options) continue
     existing?.remove()
     const button = iconControl(
@@ -715,9 +740,11 @@ export function scanMedia(en: boolean, download: boolean, expand: Expand, host: 
       34,
       20,
     )
-    button.className = 'deck-enlarge'
+    button.className = video ? 'deck-enlarge' : 'deck-enlarge deck-enlarge-photo'
     button.dataset.options = options
-    button.style.cssText += ';position:absolute;right:8px;top:8px;z-index:4'
+    button.style.cssText += video
+      ? ';position:absolute;right:8px;top:8px;z-index:4'
+      : ';position:absolute;right:2px;top:2px;z-index:1000;height:clamp(24px,40%,28px);width:auto;aspect-ratio:1'
     box.append(button)
     button.onclick = (e) => {
       e.preventDefault()

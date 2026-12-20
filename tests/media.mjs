@@ -110,7 +110,19 @@ export async function testMedia(app, guest, until) {
     const quote = document.createElement('div')
     quote.dataset.testid='quoteTweet'
     quote.append(photo('quoted'))
-    first.after(photo('second'),photo('third'),quote)
+    const second=photo('second')
+    second.style.cssText='position:absolute;inset:0;z-index:0;overflow:hidden;transform:translateZ(0);filter:brightness(1)'
+    const frame=document.createElement('div')
+    frame.id='photo-frame'
+    frame.style.cssText='position:relative;display:inline-block;width:110px;height:60px'
+    frame.innerHTML='<div style="position:relative;height:100%;z-index:0">'+
+      '<a href="/demo/status/123/photo/2" style="position:relative;display:block;height:100%;z-index:0"></a></div>'+
+      '<div style="position:absolute;right:13px;bottom:13px;z-index:999">'+
+      '<a aria-label="画像を編集" style="display:block;width:38px;height:32px"></a></div>'
+    frame.querySelector('a').append(second)
+    const edit=frame.querySelector('[aria-label=画像を編集]')
+    edit.onclick=()=>edit.textContent='Edited'
+    first.after(frame,photo('third'),quote)
     const post=first.closest('article')
     post.style.marginTop='560px'
     window.scrollTo(0,500)
@@ -118,6 +130,19 @@ export async function testMedia(app, guest, until) {
   })()`)
   await until(() => inspect('!!document.querySelector("#second .deck-enlarge")'), 'Second image is missing')
   await centered('#second .deck-enlarge', 1)
+  await input('[aria-label="画像を編集"]')
+  assert.equal(await inspect('document.querySelector("[aria-label=画像を編集]").textContent'), 'Edited')
+  assert.ok(
+    await inspect(`(() => {
+    const photo=document.querySelector('#second')
+    const enlarge=photo.querySelector('.deck-enlarge')
+    const rect=enlarge.getBoundingClientRect()
+    const box=photo.getBoundingClientRect()
+    return rect.top-box.top<4 && box.right-rect.right<4 &&
+      document.elementFromPoint(rect.left+rect.width/2,rect.bottom-4)===enlarge
+  })()`),
+    'The upper-right enlarge button is obscured by the image editor',
+  )
   await input('#second .deck-enlarge')
   await current(2, 3, '#deck-media > img[alt=second]')
   await until(() => inspect(`innerWidth>${width}`), 'Gallery did not expand')
@@ -173,7 +198,10 @@ export async function testMedia(app, guest, until) {
     new MutationObserver(() => {
       if (!player.contains(v)) v.srcObject = null
     }).observe(player, {childList:true})
-    document.getElementById('second').append(player)
+    const second=document.getElementById('second')
+    document.getElementById('photo-frame').replaceWith(second)
+    second.style.cssText=document.getElementById('first').style.cssText
+    second.append(player)
     v.play()
     const tile = document.createElement('div')
     const lazy = document.createElement('div')
@@ -207,6 +235,31 @@ export async function testMedia(app, guest, until) {
   )
   await input('#second .deck-enlarge')
   await videoFrame(2)
+  // X can move the attachment above the viewport during expansion and
+  // release its stream, even though the video itself fills the screen.
+  assert.ok(
+    await inspect(`(async () => {
+      const box = document.getElementById('second')
+      const observer = new IntersectionObserver(entries => {
+        if (entries.some(entry => !entry.isIntersecting)) fixtureVideo.pause()
+      })
+      observer.observe(box)
+      window.scrollBy({top: box.getBoundingClientRect().bottom + 100, behavior: 'instant'})
+      const moved = box.getBoundingClientRect().bottom < 0
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+      observer.disconnect()
+      return moved
+    })()`),
+    'The fixture did not move the video attachment offscreen',
+  )
+  await until(
+    () =>
+      inspect(`(() => {
+        const r = document.getElementById('second').getBoundingClientRect()
+        return r.top < innerHeight && r.bottom > 0 && !fixtureVideo.paused
+      })()`),
+    'The enlarged video lost its visible timeline attachment after reflow',
+  )
   const saveFrame = '#deck-media button[title="フレームを保存"]'
   await input(saveFrame)
   await until(() => app.evaluate(() => !!globalThis.framePath), 'Missing frame save dialog')

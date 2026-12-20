@@ -17,7 +17,7 @@ import {
   webUrl,
   type PostMenuTarget,
 } from '@timelinedeck/core/model'
-import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos } from './media'
+import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos, enlargePhotos } from './media'
 import { overlayScrollbar } from './scrollbar'
 import { selectedPostText } from './selection'
 import { siteFontFamily } from './site-font'
@@ -560,7 +560,7 @@ function applyDisplay() {
       : '',
     '.deck-prior{margin-left:5px;padding:0 4px;border:none;cursor:pointer;color:inherit;background:transparent;font-size:15px;opacity:.6}.deck-prior:hover{color:#1d9bf0;opacity:1}',
     !prefs.prior ? '.deck-prior{display:none}' : '',
-    !prefs.mediaViewer ? '.deck-enlarge{display:none!important}' : '',
+    prefs.mediaViewer ? enlargePhotos : '.deck-enlarge{display:none!important}',
     column && display.images?.blur ? blurPhotos : '',
     column && display.images?.shrink ? compactMedia : '',
   ].join('\n')
