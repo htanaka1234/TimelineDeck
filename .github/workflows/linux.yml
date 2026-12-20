@@ -25,21 +25,31 @@ jobs:
       - name: Install X11 and Electron libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xauth fluxbox libgtk-3-0t64 libnss3 libasound2t64 libgbm1
+          sudo apt-get install -y apparmor xvfb xauth fluxbox libgtk-3-0t64 libnss3 libasound2t64 libgbm1
       - run: npm ci
       - run: npm test
       - run: npm run package:linux
         env:
           SPEC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Allow Chromium user namespaces for the two test executables
+        run: |
+          # Ubuntu 24.04 restricts user namespaces. Keep the Chromium sandbox enabled.
+          mkdir -m 700 "$RUNNER_TEMP/deck-smoke"
+          sudo apparmor_parser -r <<EOF
+          abi <abi/4.0>,
+          profile timelinedeck-build "$GITHUB_WORKSPACE/out/TimelineDeck-linux-x64/TimelineDeck" flags=(unconfined) {
+            userns,
+          }
+          profile timelinedeck-archive "$RUNNER_TEMP/deck-smoke/timelinedeck-smoke-??????/TimelineDeck-linux-x64/TimelineDeck" flags=(unconfined) {
+            userns,
+          }
+          EOF
       - name: Verify the archive, window lifecycle and timeline loads across decks
         timeout-minutes: 3
         env:
           DEBUG: pw:browser
+          TMPDIR: ${{ runner.temp }}/deck-smoke
         run: |
-          cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns || true
-          unshare --user --map-root-user true || echo 'User namespaces unavailable'
-          stat -c '%a %U %G %n' out/TimelineDeck-linux-x64/{TimelineDeck,chrome-sandbox}
-          ldd out/TimelineDeck-linux-x64/TimelineDeck | grep 'not found' || true
           xvfb-run -a sh -ec '
             fluxbox &
             npm run test:linux:smoke -- --ozone-platform=x11 --require-minimize
