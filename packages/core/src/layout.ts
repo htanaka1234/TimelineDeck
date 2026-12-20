@@ -1,3 +1,4 @@
+import type { SaveMedia } from './media.ts'
 import {
   kindOf,
   webUrl,
@@ -45,7 +46,7 @@ export interface GuestMessages {
 export interface GuestHost {
   on<K extends keyof GuestMessages>(event: K, receive: (...args: GuestMessages[K]) => void): void
   send(type: GuestSignalType, value: string | PostMenuTarget): void
-  saveMedia?(format: 'png' | 'mp4' | 'image', data: string | ArrayBuffer): Promise<'ok' | 'cancel' | 'error'>
+  saveMedia?: SaveMedia
 }
 
 export function watchesUnread({ mode, url }: Mount) {

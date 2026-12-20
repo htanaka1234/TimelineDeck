@@ -1,5 +1,6 @@
 import { validDisplay, type Display } from './model.ts'
 import { pageReading } from './refresh.ts'
+import { saveWireMedia } from './wire-media.ts'
 import { isXPage, type GuestHost, type GuestMessages } from './layout.ts'
 import { openWire, record, type TextPort } from './wire.ts'
 import { parseGuestSignal } from './guest-signals.ts'
@@ -75,14 +76,15 @@ export async function connectGuest(port: TextPort, document: { url: string; main
     },
   }
   try {
-    const hello = await wire.request('hello', { role: 'guest', capabilities: ['pageRates'] })
+    const hello = await wire.request('hello', { role: 'guest', capabilities: ['pageRates', 'saveMedia'] })
     if (
       !record(hello) ||
       hello.v !== 1 ||
       !Array.isArray(hello.capabilities) ||
-      !hello.capabilities.every((name) => name === 'pageRates')
+      !hello.capabilities.every((name) => name === 'pageRates' || name === 'saveMedia')
     )
       throw Error('Unsupported guest protocol')
+    if (hello.capabilities.includes('saveMedia')) host.saveMedia = (media) => saveWireMedia(wire, media)
     const reportRate = hello.capabilities.includes('pageRates')
       ? (value: unknown) => {
           const reading = pageReading(value, Date.now())

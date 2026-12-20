@@ -1,3 +1,4 @@
+import { maxMediaBytes, type SaveMedia } from '@timelinedeck/core/media'
 import type { GuestHost } from '@timelinedeck/core/layout'
 import { postUrl } from '@timelinedeck/core/model'
 import { postScope } from './post-layout'
@@ -66,7 +67,7 @@ async function videoData(video: HTMLVideoElement) {
       v.addEventListener('ended', stop, { once: true })
       recorder.ondataavailable = (e) => {
         bytes += e.data.size
-        if (bytes > 128 * 1024 * 1024) {
+        if (bytes > maxMediaBytes) {
           reject()
           stop()
         } else chunks.push(e.data)
@@ -403,7 +404,12 @@ function enlargePlayer(
   }
 }
 
-function saveControls(bar: HTMLElement, media: HTMLVideoElement | HTMLImageElement, en: boolean, saveMedia: NonNullable<GuestHost['saveMedia']>) {
+function saveControls(
+  bar: HTMLElement,
+  media: HTMLVideoElement | HTMLImageElement,
+  en: boolean,
+  saveMedia: SaveMedia,
+) {
   const video = media instanceof HTMLVideoElement ? media : null
   const addSave = (frame: boolean) => {
     const record = !!video && !frame && (!!video.srcObject || (video.currentSrc || video.src).startsWith('blob:'))
@@ -426,16 +432,20 @@ function saveControls(bar: HTMLElement, media: HTMLVideoElement | HTMLImageEleme
       save.disabled = true
       save.textContent = en ? 'Saving…' : '保存中…'
       try {
-        let data: string | ArrayBuffer = media.currentSrc || media.src
+        let bytes: ArrayBuffer | undefined
         if (frame && video) {
           const c = document.createElement('canvas')
           c.width = video.videoWidth
           c.height = video.videoHeight
           c.getContext('2d')!.drawImage(video, 0, 0)
           const png = await new Promise<Blob | null>((res) => c.toBlob(res))
-          data = await png!.arrayBuffer()
-        } else if (record) data = await videoData(video!)
-        const result = await saveMedia(frame ? 'png' : video ? 'mp4' : 'image', data)
+          bytes = await png!.arrayBuffer()
+        } else if (record) bytes = await videoData(video!)
+        const result = await saveMedia(
+          bytes
+            ? { format: frame ? 'png' : 'mp4', bytes }
+            : { format: video ? 'mp4' : 'image', url: media.currentSrc || media.src },
+        )
         if (result === 'error') throw Error()
         save.textContent = result === 'ok' ? (en ? 'Saved' : '保存しました') : label
       } catch {

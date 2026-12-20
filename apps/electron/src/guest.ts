@@ -7,6 +7,6 @@ if (process.isMainFrame && ['https://x.com', 'https://twitter.com'].includes(loc
   startGuest({
     on: subscribe,
     send: (type, value) => ipcRenderer.send('guest', type, value),
-    saveMedia: (format, data) => ipcRenderer.invoke('save-media', format, data),
+    saveMedia: (media) => ipcRenderer.invoke('save-media', media.format, 'url' in media ? media.url : media.bytes),
   })
 }

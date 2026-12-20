@@ -1,4 +1,6 @@
 import { until } from './windows.mjs'
+import { mediaReceiver } from '@timelinedeck/platform/media-transfer'
+import { readFile } from 'node:fs/promises'
 // Run the built React UI in a window with no Electron preload.
 import { _electron } from 'playwright-core'
 import { build } from 'esbuild'
@@ -133,14 +135,20 @@ try {
   const limits = new RateLimits()
   const key = 'profile/HomeTimeline'
   const reports = []
+  const saved = new Map()
+  const receiver = mediaReceiver(async (path, format) => {
+    saved.set(format, await readFile(path, 'base64'))
+    return 'ok'
+  })
   await page.exposeFunction('guestText', async (text) => {
-    const { kind, method, name, payload } = JSON.parse(text)
+    const { kind, method, params, name, payload } = JSON.parse(text)
     if (kind === 'event' && name === 'rate') {
       reports.push(payload)
       limits.observePage(key, 1, payload, Date.now())
       return
     }
-    if (method === 'hello') return { v: 1, capabilities: ['pageRates'] }
+    if (method === 'hello') return { v: 1, capabilities: ['pageRates', 'saveMedia'] }
+    return receiver.receive(method ?? name, params ?? payload)
   })
   let requests = 0
   await page.route('https://x.com/**', (route) => {
@@ -193,8 +201,68 @@ try {
     await fetch(url)
     stop()
     await fetch(url)
+    const canvas = document.createElement('canvas')
+    canvas.width = 640
+    canvas.height = 360
+    const ctx = canvas.getContext('2d')
+    document.body.append(canvas)
+    const stream = canvas.captureStream(5)
+    const videoPreview = document.createElement('video')
+    videoPreview.muted = true
+    videoPreview.srcObject = stream
+    document.body.append(videoPreview)
+    ctx.fillRect(0, 0, 640, 360)
+    await videoPreview.play()
+    const mimeType = 'video/mp4;codecs=vp9'
+    const recorder = new MediaRecorder(stream, { mimeType })
+    const chunks = []
+    let failure
+    recorder.onerror = (e) => (failure = e.error.message)
+    recorder.ondataavailable = (e) => chunks.push(e.data)
+    const done = new Promise((resolve) => (recorder.onstop = resolve))
+    recorder.start()
+    for (let i = 0; i < 36; i++) {
+      ctx.fillStyle = i % 2 ? 'orange' : 'blue'
+      ctx.fillRect(0, 0, 640, 360)
+      stream.getVideoTracks()[0].requestFrame()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    recorder.stop()
+    await done
+
+    if (failure) throw Error(mimeType + ' ' + failure)
+    stream.getTracks().forEach((track) => track.stop())
+    const png = await new Promise((resolve) => canvas.toBlob(resolve))
+    for (const [format, blob] of [
+      ['png', png],
+      ['mp4', new Blob(chunks)],
+    ]) {
+      const result = await connection.host.saveMedia({ format, bytes: await blob.arrayBuffer() })
+      if (result !== 'ok')
+        throw Error(
+          format + ' transfer failed, bytes ' + blob.size + ' ' + mimeType + ' ' + chunks.map((x) => x.size),
+        )
+    }
     connection.close()
   })
+  await receiver.close()
+  assert.deepEqual(
+    await page.evaluate(
+      async ([png, mp4]) => {
+        const image = new Image()
+        image.src = 'data:image/png;base64,' + png
+        await image.decode()
+        const video = document.createElement('video')
+        video.muted = true
+        video.src = 'data:video/mp4;base64,' + mp4
+        await video.play()
+        return [image.width, image.height, video.videoWidth, video.videoHeight]
+      },
+      [saved.get('png'), saved.get('mp4')],
+    ),
+    [640, 360, 640, 360],
+  )
+  console.log('Transferred PNG decoded and MP4 played at source size')
   assert.equal(requests, 4)
   assert.deepEqual(
     reports.map((r) => r.status),

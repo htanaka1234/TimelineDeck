@@ -1,3 +1,4 @@
+import { imageExtension, maxMediaBytes, mediaURL } from '@timelinedeck/core/media'
 import { app, BrowserWindow, Menu, ipcMain, nativeTheme, shell, dialog, autoUpdater, clipboard } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -118,16 +119,16 @@ async function saveMedia(win: BrowserWindow, format: string, input: unknown) {
     let bytes: Buffer
     let ext = format
     if (typeof input === 'string') {
-      const url = new URL(input)
-      if (
-        url.origin !== (format === 'mp4' ? 'https://video.twimg.com' : 'https://pbs.twimg.com') ||
-        url.username ||
-        url.password
-      )
-        return 'error'
-      bytes = await fetchBytes(url.href, 128 * 1024 * 1024)
-      if (format === 'image') ext = bytes[0] === 0x89 ? 'png' : bytes[0] === 0xff ? 'jpg' : 'webp'
-    } else if (input instanceof ArrayBuffer && input.byteLength <= 128 * 1024 * 1024) bytes = Buffer.from(input)
+      const url = mediaURL(format, input)
+      if (!url) return 'error'
+      bytes = await fetchBytes(url, maxMediaBytes, 'error')
+      if (format === 'image') ext = imageExtension(bytes)
+    } else if (
+      (format === 'png' || format === 'mp4') &&
+      input instanceof ArrayBuffer &&
+      input.byteLength <= maxMediaBytes
+    )
+      bytes = Buffer.from(input)
     else return 'error'
     if (!['jpg', 'png', 'webp', 'mp4'].includes(ext) || !bytes.length) return 'error'
     const folder = path.join(app.getPath(ext === 'mp4' ? 'videos' : 'pictures'), 'TimelineDeck')

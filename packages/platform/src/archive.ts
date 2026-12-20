@@ -103,8 +103,8 @@ export async function unpackPortable(zip: Buffer, digest: string, dir: string) {
   if ('sha256:' + createHash('sha256').update(zip).digest('hex') !== digest) throw Error('ZIP checksum mismatch')
   return extract(zip, dir, true)
 }
-export async function fetchBytes(url: string, max: number) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(60000) })
+export async function fetchBytes(url: string, max: number, redirect: 'follow' | 'error' = 'follow') {
+  const response = await fetch(url, { redirect, signal: AbortSignal.timeout(60000) })
   if (!response.ok || !response.body || Number(response.headers.get('content-length')) > max)
     throw Error('HTTP ' + response.status)
   const reader = response.body.getReader()

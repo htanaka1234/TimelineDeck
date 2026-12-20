@@ -1,3 +1,7 @@
+import { mediaReceiver } from '@timelinedeck/platform/media-transfer'
+import { maxMediaBytes, mediaURL } from '@timelinedeck/core/media'
+import { chunkBytes } from '@timelinedeck/core/wire-media'
+import { readFile, access } from 'node:fs/promises'
 import { connectGuest } from '@timelinedeck/core/wire-guest'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -109,6 +113,59 @@ test('only an authorized guest frame handles guest events', async () => {
   assert.deepEqual(commands, ['reload'])
 })
 
+test('guest media is acknowledged one chunk at a time, byte-exact and removed after saving', async () => {
+  const data = Uint8Array.from({ length: chunkBytes * 2 + 1 }, (_, i) => i % 256)
+  let file
+  let bytes
+  const sink = mediaReceiver(async (path) => {
+    file = path
+    bytes = await readFile(path)
+    return 'ok'
+  })
+  const { port, sent } = loopback(async (msg, reply) => {
+    if (msg.method === 'hello') return reply({ v: 1, capabilities: ['saveMedia'] })
+    if (msg.method === 'media.url') return reply('cancel')
+    reply(await sink.receive(msg.method, msg.params))
+  })
+  const { host, close } = await connectGuest(port, { mainFrame: true, url: 'https://x.com/' })
+  try {
+    assert.equal(await host.saveMedia({ format: 'mp4', bytes: data.buffer }), 'ok')
+    assert.deepEqual(bytes, Buffer.from(data))
+    assert.equal(sent.filter((m) => m.method === 'media.chunk').length, 3)
+    await assert.rejects(access(file), { code: 'ENOENT' })
+    assert.equal(await host.saveMedia({ format: 'png', bytes: new ArrayBuffer(0) }), 'error')
+    assert.equal(await host.saveMedia({ format: 'image', url: 'https://pbs.twimg.com/media/fixture' }), 'cancel')
+    assert.equal(await host.saveMedia({ format: 'mp4', url: 'https://pbs.twimg.com/media/fixture' }), 'error')
+    assert.equal(mediaURL('image', 'https://a@pbs.twimg.com/image'), undefined)
+  } finally {
+    close()
+    await sink.close()
+  }
+})
+
+test('media receiver rejects foreign IDs, unordered chunks and incomplete or oversized files', async () => {
+  const a = mediaReceiver(async () => assert.fail('unexpected save'))
+  const b = mediaReceiver(async () => assert.fail('foreign save'))
+  try {
+    const start = (size) => a.receive('media.begin', { size, format: 'png' })
+    for (const size of [0, -1, maxMediaBytes + 1]) assert.equal(await start(size), 'error')
+    const { id } = await start(maxMediaBytes)
+    assert.ok(id)
+    assert.equal(await b.receive('media.commit', { id }), 'error')
+    assert.equal(await a.receive('media.chunk', { id, offset: 1, data: 'AA==' }), 'error')
+    assert.equal(await a.receive('media.commit', { id }), 'error')
+    const next = await start(2)
+    assert.equal(await a.receive('media.chunk', { id: next.id, offset: 0, data: 'AA==' }), 1)
+    assert.equal(await a.receive('media.commit', { id: next.id }), 'error')
+    const last = await start(1)
+    await a.close()
+    assert.equal(await a.receive('media.commit', { id: last.id }), 'error')
+  } finally {
+    await a.close()
+    await b.close()
+  }
+})
+
 test('only negotiated web operations and valid deck signals reach the UI', async () => {
   const { port, send } = loopback(({ method }, reply) =>
     reply(method === 'hello' ? { v: 1, capabilities: ['web'] } : true),
@@ -169,4 +226,32 @@ test('a guest retains the newest valid initial configuration until it subscribes
   send(event({ visible: false }))
   close()
   assert.deepEqual(seen, [true, false])
+})
+
+test('URL media validates the source and size at the receiver and clears cancelled files', async (t) => {
+  let saved
+  let downloads = 0
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    downloads++
+    assert.equal(options.redirect, 'error')
+    if (url.endsWith('/large'))
+      return new Response('body', { headers: { 'content-length': String(maxMediaBytes + 1) } })
+    return new Response(Uint8Array.of(137, 80, 78, 71))
+  })
+  const sink = mediaReceiver(async (path, format) => {
+    saved = { path, format, bytes: await readFile(path) }
+    return 'cancel'
+  })
+  try {
+    const save = (url) => sink.receive('media.url', { format: 'image', url })
+    assert.equal(await save('https://elsewhere.invalid/fixture'), 'error')
+    assert.equal(downloads, 0)
+    assert.equal(await save('https://pbs.twimg.com/large'), 'error')
+    assert.equal(await save('https://pbs.twimg.com/fixture'), 'cancel')
+    assert.equal(saved.format, 'png')
+    assert.deepEqual(saved.bytes, Buffer.from([137, 80, 78, 71]))
+    await assert.rejects(access(saved.path), { code: 'ENOENT' })
+  } finally {
+    await sink.close()
+  }
 })

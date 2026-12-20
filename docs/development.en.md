@@ -34,6 +34,7 @@ Electron keeps its IPC adapter. For string transports, bind one [TextPort](../pa
 
 - Expose the client returned by [connectDeck](../packages/core/src/wire-deck.ts) before React starts. Check client.capabilities for optional features. The JSON deck currently negotiates web tiles.
 - Pass the host returned by [connectGuest](../packages/core/src/wire-guest.ts) to startGuest in the isolated X main frame. Send config after subscription. Only negotiate pageRates when native response monitoring is unavailable. Run [observeTimeline](../packages/guest/src/observe.ts) in the page world, relay only the readings and retain its cleanup function. Supply the current account and operation to RateLimits.observePage. Unreadable limits remain unknown. This cannot block X's own requests.
+- Validate media URLs again with [mediaURL](../packages/core/src/media.ts) on the receiver. Use one [mediaReceiver](../packages/platform/src/media-transfer.ts) per document and close it on disconnect. The host chooses the destination. Consume the temporary file before the save callback returns.
 
 Run `node tests/wire-ui.mjs` after building. This uses a local fixture. WebView2 and Android still need device tests.
 
