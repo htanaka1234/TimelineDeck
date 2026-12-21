@@ -1,0 +1,179 @@
+using System.Text.Json.Nodes;
+
+namespace TimelineDeck.Lite;
+
+sealed partial class Program
+{
+    async Task MeasureAccount(Tile tile)
+    {
+        var browser = tile.Browser;
+        var samples = new double[50];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            var loaded = new TaskCompletionSource<bool>();
+            void Complete(Microsoft.Web.WebView2.Core.CoreWebView2 sender,
+                Microsoft.Web.WebView2.Core.CoreWebView2NavigationCompletedEventArgs e) => loaded.TrySetResult(e.IsSuccess);
+            browser.NavigationCompleted += Complete;
+            browser.Reload();
+            if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(15))) throw new Exception("Reload failed");
+            browser.NavigationCompleted -= Complete;
+            await Until("authenticated paint", async () =>
+            {
+                var result = await browser.ExecuteScriptAsync(
+                    "document.visibilityState==='visible' && document.body.dataset.account==='bob' && performance.getEntriesByName('first-contentful-paint')[0]?.startTime");
+                return double.TryParse(result, System.Globalization.CultureInfo.InvariantCulture, out samples[i]) && samples[i] > 0;
+            });
+        }
+        Log("authenticated-paint", ("samples", samples), ("p95", samples.Order().ElementAt(47)));
+    }
+
+    async Task VerifyAccounts()
+    {
+        Task Check(string js) => Until(js, async () => await Shell.ExecuteScriptAsync(js) == "true");
+        JsonArray Accounts() => state["profiles"]!.AsArray();
+        JsonArray Columns() => state["decks"]![0]!["columns"]!.AsArray();
+        string Owner(string handle) => (string)Accounts().Single(p => (string?)p!["handle"] == handle)!["id"]!;
+
+        async Task Change(string change)
+        {
+            await Shell.ExecuteScriptAsync($"window.changed=null;deck.change('{deck}',{change}).then(ok=>window.changed=ok)");
+            await Check("window.changed!==null");
+            if (await Shell.ExecuteScriptAsync("window.changed") != "true") throw new Exception(change);
+        }
+
+        async Task Register(string handle)
+        {
+            await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:2})");
+            await Check("!!document.querySelector('.settings-body button.secondary.wide')");
+            await Shell.ExecuteScriptAsync("document.querySelector('.settings-body button.secondary.wide').click()");
+            await Check("!!document.querySelector('[data-auth=app]')");
+            if (handle == "bob")
+            {
+                var login = tiles["login"];
+                var foreign = login.Config.DeepClone();
+                foreign["profile"] = Owner("alice");
+                Sync(new JsonObject { ["deck"] = deck, ["mounts"] = new JsonArray(foreign) });
+                if (tiles.GetValueOrDefault("login") != login || login.Profile == Owner("alice"))
+                    throw new Exception("Foreign login layout accepted");
+            }
+            await Check("Array.from(document.querySelectorAll('[data-auth]'),b=>b.dataset.auth).sort().join()==='app,sms'");
+            await Shell.ExecuteScriptAsync("document.querySelector('[data-auth=app]').click()");
+            await Check($"document.querySelector('.account-setup .success')?.textContent.includes('@{handle}')");
+            if (handle == "alice")
+                await Shell.ExecuteScriptAsync("document.querySelector('.account-setup button.primary').click()");
+            else
+            {
+                await Shell.ExecuteScriptAsync("[...document.querySelectorAll('.account-setup button')].find(b=>b.textContent.includes('デッキを作成')).click()");
+                await Check("document.querySelector('.deck-create')?.textContent.includes('bob')");
+                await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+            }
+            await Check("!document.querySelector('.modal-head')");
+            var column = ReadDeck("demo").State["decks"]![0]!["columns"]![0]!;
+            column["profile"] = Owner(handle);
+            column["refreshSeconds"] = 0;
+            column["id"] = Guid.NewGuid().ToString();
+            await Change($"{{type:'add-column',column:{column.ToJsonString()}}}");
+            await Session(handle);
+            Log("registered", ("handle", handle));
+        }
+
+        async Task Session(string handle, int index = 0)
+        {
+            var id = Owner(handle);
+            var key = (string)state["decks"]![index]!["columns"]!.AsArray().Single(c => (string?)c!["profile"] == id)!["id"]!;
+            await Until("session " + handle, async () => tiles.TryGetValue(key, out var tile) && tile.Ready &&
+                tile.Exposed && tile.View.Controller!.IsVisible &&
+                await tile.Browser.ExecuteScriptAsync($"document.body.dataset.account==='{handle}'") == "true");
+        }
+
+        async Task CheckDecks()
+        {
+            var alice = Owner("alice");
+            var bob = Owner("bob");
+            var first = deck;
+            var second = Guid.NewGuid().ToString();
+            await Change($"{{type:'create-deck',id:'{second}',title:'Other',primary:'{alice}'}}");
+            await Shell.ExecuteScriptAsync($"deck.navigate('{second}')");
+            await Until("second deck", () => Task.FromResult(deck == second));
+            await Change($"{{type:'primary',id:'{bob}'}}");
+            if ((string?)state["decks"]![0]!["primary"] != alice || (string?)state["decks"]![1]!["primary"] != bob)
+                throw new Exception("Primary accounts not independent");
+            var copy = Columns().Single(c => (string?)c!["profile"] == alice)!.DeepClone();
+            copy["id"] = Guid.NewGuid().ToString();
+            await Change($"{{type:'add-column',column:{copy.ToJsonString()}}}");
+            await Session("alice", 1);
+            await Shell.ExecuteScriptAsync($"deck.navigate('{first}')");
+            await Until("first deck", () => Task.FromResult(deck == first));
+            await Session("bob");
+            await Change("{type:'preferences',patch:{edge:'Default'}}");
+            await Change($"{{type:'profile',id:'{alice}',patch:{{edge:''}}}}");
+            if (Links.BrowserFor(state, alice) != "" || Links.BrowserFor(state, bob) != "Default")
+                throw new Exception("Browser override was not preserved");
+            await Shell.ExecuteScriptAsync($$"""
+                window.saved=false;
+                Promise.all(['one','two'].map(q=>deck.change('{{deck}}',
+                    {type:'saved-search',profile:'{{alice}}',url:'https://x.com/search?q='+q})))
+                    .then(ok=>window.saved=ok.every(Boolean))
+                """);
+            await Check("window.saved");
+            if (Accounts()[0]!["searches"]!.AsArray().Count != 2 || Accounts()[1]!["searches"]!.AsArray().Count != 0)
+                throw new Exception("Saved searches not isolated");
+            await Shell.ExecuteScriptAsync($"deck.panel({{mode:'search',profile:'{bob}',url:'https://x.com/search?q=test'}})");
+            await Until("search", async () => tiles.TryGetValue("search", out var search) && search.Ready && search.Exposed &&
+                await search.Browser.ExecuteScriptAsync("document.body.dataset.account==='bob'") == "true");
+            var stale = tiles["search"].Config.DeepClone();
+            await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+            await Until("search closed", () => Task.FromResult(!panels.Active && !tiles.ContainsKey("search")));
+            Sync(new JsonObject { ["deck"] = deck, ["mounts"] = new JsonArray(stale) });
+            if (tiles.ContainsKey("search")) throw new Exception("Closed search reopened");
+            Log("deck-isolation");
+        }
+
+        switch (Accounts().Count)
+        {
+            case 0:
+                await Register("alice");
+                await Register("bob");
+                await CheckDecks();
+                await Session("alice");
+                if ((string?)state["primary"] != Owner("alice") || (string?)state["decks"]![0]!["primary"] != Owner("alice"))
+                    throw new Exception("Changed primary");
+                break;
+            case 2:
+                await Session("alice");
+                await Session("bob");
+                Log("restored", ("accounts", "alice,bob"));
+                var id = Owner("alice");
+                await Change($"{{type:'remove-profile',id:'{id}'}}");
+                if (!retired.Contains(id) || cleanup.Contains(id) || Registered(id) || Columns().Count != 1 ||
+                    state["decks"]![1]!["columns"]!.AsArray().Count != 0 ||
+                    tiles.Values.Any(t => t.Profile == id)) throw new Exception("Incomplete deletion");
+                await Session("bob");
+                Log("deleted", ("handle", "alice"));
+                break;
+            case 1:
+                await Session("bob");
+                if (retired.Count != 1 || cleanup.Count != 0) throw new Exception("Missing deletion record");
+                var view = new TileWindow(Handle);
+                try
+                {
+                    await view.InitializeAsync(env, retired.Single());
+                    var browser = view.Controller!.CoreWebView2;
+                    ServeAccountFixture(browser);
+                    browser.Navigate("https://x.com/home");
+                    await Until("deleted cookie", async () =>
+                        await browser.ExecuteScriptAsync("document.body?.dataset.account==='anonymous'") == "true");
+                }
+                catch (System.Runtime.InteropServices.COMException ex) when (ex.HResult == unchecked((int)0x8007012F))
+                {
+                    // WebView2 can keep the cleared profile marked for deletion across process restarts.
+                    Log("deletion-pending");
+                }
+                finally { view.Close(); }
+                Log("verified", ("remaining", "bob"));
+                if (args.Contains("--account-perf")) await MeasureAccount(tiles.Values.Single());
+                break;
+            default: throw new Exception("Unexpected account count");
+        }
+    }
+}

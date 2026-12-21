@@ -1046,7 +1046,7 @@ export function BrowserSelect({
       setFailed(true)
     }
   }
-  if (!window.deck.capabilities.browser) return null
+  if (!window.deck.capabilities.browser && !browsers) return null
   return (
     <div className="line browser-choice">
       <span>{name}</span>
@@ -1074,7 +1074,7 @@ export function BrowserSelect({
               </option>
             ))}
           </select>
-          {browsers && (
+          {browsers && window.deck.capabilities.browser && (
             <button
               type="button"
               className="secondary"

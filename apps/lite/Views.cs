@@ -23,19 +23,28 @@ sealed partial class Program
     }
 
     static double Value(JsonNode n, string key) => (double)n[key]!;
+    void CloseTile(string key)
+    {
+        if (tiles.Remove(key, out var tile)) tile.View.Close();
+    }
+
     void Sync(JsonObject layout)
     {
         if ((string?)layout["deck"] != deck || layout["mounts"] is not JsonArray mounts) return;
-        var columns = state["decks"]![0]!["columns"]!.AsArray().ToDictionary(c => (string)c!["id"]!);
+        var columns = state["decks"]!.AsArray().First(d => (string?)d!["id"] == deck)!["columns"]!.AsArray().ToDictionary(c => (string)c!["id"]!);
         var active = new HashSet<string>();
         foreach (var mount in mounts.OfType<JsonObject>())
         {
-            if ((string?)mount["key"] is not string key || !pages.ContainsKey(key) || !columns.TryGetValue(key, out var col)
-                || col == null || !Bridge.Matches(mount, col)) continue;
+            if ((string?)mount["key"] is not string key || (string?)mount["profile"] is not string profile ||
+                (string?)mount["url"] is not string url) continue;
+            if (fixtures && !pages.ContainsKey(key)) continue;
+            if (!panels.Matches(mount, state) && (panels.Active || !Registered(profile) ||
+                !columns.TryGetValue(key, out var col) || col == null || !Bridge.Matches(mount, col))) continue;
             active.Add(key);
+            if (tiles.TryGetValue(key, out var old) && (old.Profile != profile || old.Url != url)) CloseTile(key);
             if (!tiles.TryGetValue(key, out var tile))
             {
-                tile = new Tile(Handle, (string)col["url"]!, (string)col["profile"]!);
+                tile = new Tile(Handle, url, profile);
                 tiles.Add(key, tile);
                 Attach(key, tile);
             }
@@ -61,14 +70,14 @@ sealed partial class Program
             tile.Number = (int?)mount["tileNumber"];
             Configure(tile);
         }
+        // A stale panel layout must not hide or replace the current views.
+        if (mounts.Count > 0 && active.Count == 0 && (panels.Active ||
+            mounts.OfType<JsonObject>().Any(m => m["mode"]?.ToString() is "login" or "search"))) return;
         foreach (var (id, t) in tiles.ToArray())
         {
-            if (!columns.ContainsKey(id))
-            {
-                tiles.Remove(id);
-                t.View.Close();
-            }
-            else if (!active.Contains(id)) { t.Exposed = false; Configure(t); }
+            if (active.Contains(id)) continue;
+            if (!columns.ContainsKey(id)) CloseTile(id);
+            else { t.Exposed = false; Configure(t); }
         }
     }
 
@@ -130,6 +139,31 @@ sealed partial class Program
         catch (Exception ex) { if (!closed && tiles.ContainsValue(t)) Fail(ex); }
     }
 
+    static bool IsGuestUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        uri.Scheme == "https" && uri.IsDefaultPort && uri.UserInfo.Length == 0 && uri.Host is "x.com" or "twitter.com";
+
+    void ServeTimeline(CoreWebView2 browser, Tile t, string html)
+    {
+        browser.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+        browser.WebResourceRequested += (_, a) =>
+        {
+            var url = new Uri(a.Request.Uri);
+            bool update = url.GetLeftPart(UriPartial.Path) == "https://x.com/fixture/refresh" && a.Request.Method == "GET";
+            bool page = a.Request.Uri == t.Url;
+            if (update && long.TryParse(a.Request.Headers.GetHeader("X-Fixture-Start"), out var start)) t.Requests.Add(start);
+            var body = page ? html : update ? "Update " + t.Requests.Count : "";
+            var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body)).AsRandomAccessStream();
+            a.Response = env.CreateWebResourceResponse(stream, page || update ? 200 : 404, page || update ? "OK" : "Not Found",
+                "Content-Type: " + (page ? "text/html" : "text/plain") + "; charset=utf-8");
+        };
+        bool started = false;
+        browser.NavigationStarting += (_, a) =>
+        {
+            a.Cancel = started || a.Uri != t.Url;
+            if (!a.Cancel) started = true;
+        };
+    }
+
     string? script;
 
     async void Attach(string id, Tile t)
@@ -137,53 +171,69 @@ sealed partial class Program
         bool Current() => !closed && tiles.GetValueOrDefault(id) == t;
         try
         {
-            await t.View.InitializeAsync(env);
+            await t.View.InitializeAsync(env, fixtures ? null : t.Profile);
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
-            var html = pages[id];
-            browser.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
-            browser.WebResourceRequested += (_, a) =>
+            if (fixtures) ServeTimeline(browser, t, pages[id]);
+            else
             {
-                var url = new Uri(a.Request.Uri);
-                bool update = url.GetLeftPart(UriPartial.Path) == "https://x.com/fixture/refresh" && a.Request.Method == "GET";
-                bool page = a.Request.Uri == t.Url;
-                if (update && long.TryParse(a.Request.Headers.GetHeader("X-Fixture-Start"), out var start)) t.Requests.Add(start);
-                var body = page ? html : update ? "Update " + t.Requests.Count : "";
-                var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body)).AsRandomAccessStream();
-                a.Response = env.CreateWebResourceResponse(stream, page || update ? 200 : 404, page || update ? "OK" : "Not Found",
-                    "Content-Type: " + (page ? "text/html" : "text/plain") + "; charset=utf-8");
-            };
-            bool started = false;
-            browser.NavigationStarting += (_, a) =>
+                if (AccountTest) ServeAccountFixture(browser);
+                browser.NavigationStarting += (_, a) =>
+                {
+                    a.Cancel = !IsGuestUrl(a.Uri);
+                    if (a.Cancel)
+                    {
+                        if (Current() && t.Exposed && a.IsUserInitiated && !a.IsRedirected && !AccountTest && Registered(t.Profile))
+                            Links.Open(state, a.Uri, t.Profile);
+                        return;
+                    }
+                    t.Ready = false;
+                    t.Previous = null;
+                    t.LastNumber = null;
+                };
+                browser.SourceChanged += (_, _) =>
+                {
+                    if (Current() && IsGuestUrl(browser.Source))
+                        Emit("signal", new Signal(id, "location", browser.Source, t.Profile));
+                };
+            }
+            browser.NewWindowRequested += (_, a) =>
             {
-                a.Cancel = started || a.Uri != t.Url;
-                if (!a.Cancel) started = true;
+                a.Handled = true;
+                if (Current() && t.Exposed && a.IsUserInitiated && !fixtures && !AccountTest && Registered(t.Profile))
+                    Links.Open(state, a.Uri, t.Profile);
             };
-            browser.NewWindowRequested += (_, a) => a.Handled = true;
             // Child windows cover React visually, but the shell still animates underneath.
             browser.NavigationCompleted += (_, a) =>
             {
-                if (Current() && a.IsSuccess && browser.Source == t.Url)
+                if (Current() && a.IsSuccess && IsGuestUrl(browser.Source))
                     Emit("signal", new Signal(id, "loading", "0"));
             };
-            browser.WebMessageReceived += (_, a) =>
+            browser.WebMessageReceived += (sender, a) =>
             {
-                if (!Current() || a.Source != t.Url || browser.Source != t.Url) return;
-                var text = a.TryGetWebMessageAsString();
+                if (!Current() || a.Source != browser.Source || !IsGuestUrl(a.Source)) return;
+                string text;
+                try { text = a.TryGetWebMessageAsString(); }
+                catch (Exception ex) when (ex is ArgumentException or COMException) { return; }
                 if (Bridge.Parse(text) is not JsonObject msg) return;
-                if (!t.Ready && (string?)msg["method"] == "hello" && (string?)msg["params"]?["role"] == "guest")
+                if (!t.Ready && msg["method"]?.ToString() == "hello" && msg["params"] is JsonObject hello &&
+                    hello["role"]?.ToString() == "guest" && msg["id"] is JsonValue request && request.TryGetValue<string>(out var requestId))
                 {
-                    t.Send(new Response((string?)msg["id"], new Hello([])));
+                    t.Send(new Response(requestId, new Hello([])));
                     t.Ready = true;
                     Configure(t);
                 }
                 if (t.Ready && msg["name"]?.ToString() == "numbers" && msg["payload"] is JsonValue number && number.TryGetValue<bool>(out var pressed))
                     Emit("signal", new Signal(id, "tile-numbers", pressed ? "1" : "0"));
                 if (!t.Ready || msg["name"]?.ToString() != "guest" || msg["payload"] is not JsonObject p) return;
-                var type = (string?)p["type"];
-                if (type == "incremental" && (string?)p["value"] == "ready")
+                var type = p["type"]?.ToString();
+                if (p["value"] != null && (p["value"] is not JsonValue v || !v.TryGetValue<string>(out _))) return;
+                var value = (string?)p["value"];
+                if (type == "incremental" && value == "ready")
                     t.Notify("command", t.Exposed && !hidden ? "activate-notice" : "refresh-cancel");
-                if (type is "auto" or "location" or "focus" or "key" or "tile-numbers") Emit("signal", new Signal(id, type, (string?)p["value"]));
+                if (type is "auto" or "focus" or "key" or "tile-numbers" ||
+                    (id == "login" && panels.Pending == t.Profile && type is "auth-options" or "identity"))
+                    Emit("signal", new Signal(id, type, value ?? "", t.Profile));
             };
             script ??= File.ReadAllText(Path.Combine(Assets, "guest.js"));
             await browser.AddScriptToExecuteOnDocumentCreatedAsync(script);

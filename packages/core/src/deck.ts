@@ -35,6 +35,7 @@ export interface DeckHost {
 }
 
 export interface DeckCapabilities {
+  closePanel?: () => void
   test?: {
     seed(state: State): Promise<boolean>
   }

@@ -33,6 +33,12 @@ sealed partial class Program
             var fixtures = perf || args.Contains("--fixture");
             var folder = fixtures ? Path.Combine(Environment.GetEnvironmentVariable("TIMELINE_PERF_DIR") ?? Path.GetTempPath(), "TimelineDeck-Lite-" + Guid.NewGuid())
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimelineDeckLite", "WebView2");
+            if (args.Contains("--verify-accounts"))
+            {
+                if (fixtures || !Guid.TryParse(Environment.GetEnvironmentVariable("LITE_ACCOUNT_RUN"), out var run))
+                    throw new ArgumentException("Set LITE_ACCOUNT_RUN to a unique GUID");
+                folder = Path.Combine(Path.GetTempPath(), "TimelineDeck-Accounts-" + run);
+            }
             new Program(args, perf, fixtures, folder, hardware).Launch(options);
         });
         loop.DispatcherQueue.RunEventLoop();
@@ -41,6 +47,7 @@ sealed partial class Program
 
     static readonly string Assets = Path.Combine(AppContext.BaseDirectory, "dist");
     static readonly string Home = new Uri(Path.Combine(Assets, "ui", "index.html")).AbsoluteUri;
+    FileStream? accountLock;
     AppWindow window = null!;
     OverlappedPresenter presenter = null!;
     CoreWebView2Controller ui = null!;
@@ -103,6 +110,7 @@ sealed partial class Program
             closed = true;
             ClearTiles();
             ui?.Close();
+            accountLock?.Dispose();
             DispatcherQueue.GetForCurrentThread().EnqueueEventLoopExit();
         };
         window.Show();
@@ -113,6 +121,11 @@ sealed partial class Program
     {
         try
         {
+            if (!fixtures)
+            {
+                Directory.CreateDirectory(folder);
+                accountLock = File.Open(Path.Combine(folder, "accounts.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+            }
             var environment = options == null ? null : CreateEnvironment(await options);
             var initial = !perf && fixtures ? (args.Contains("--columns=24") ? "24" : "4") : "demo";
             var data = Task.Run(() => ReadDeck(initial));
@@ -168,10 +181,17 @@ sealed partial class Program
             };
             Shell.NewWindowRequested += (_, a) => a.Handled = true;
             Shell.WebMessageReceived += Receive;
-            await Load(await data);
+            var initialData = await data;
+            if (!fixtures) initialData.State = await RestoreAccounts(initialData.State);
+            await Load(initialData);
             Log("ready", ("width", Width), ("height", Height), ("stages", stages));
             Log("environment", ("runtime", env.BrowserVersionString), ("scale", Scale), ("hardware", hardware));
-            if (perf)
+            if (AccountTest)
+            {
+                await VerifyAccounts();
+                window.Destroy();
+            }
+            else if (perf)
             {
                 if (probe) await MeasureController(origin);
                 else if (args.Contains("--gpu-comparison") || args.Contains("--frames")) await MeasureFrames();
@@ -243,10 +263,21 @@ sealed partial class Program
             if (Bridge.Parse(text) is not JsonObject m) return;
             if ((string?)m["kind"] == "event")
             {
-                if (fixtures && (string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout) Sync(layout);
+                if ((string?)m["name"] == "closePanel")
+                {
+                    await changes.WaitAsync();
+                    try { await SetPanel(null); }
+                    finally { changes.Release(); }
+                }
+                if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout) Sync(layout);
                 if ((string?)m["name"] == "command" && m["payload"] is JsonObject command &&
-                    command["key"]?.ToString() is string key && tiles.TryGetValue(key, out var t) && t.Ready && t.Exposed)
-                    t.Notify("command", command["action"]?.ToString());
+                    command["key"]?.ToString() is string key && tiles.TryGetValue(key, out var t) && t.Ready &&
+                    (t.Exposed || key == "login"))
+                {
+                    var action = command["action"]?.ToString();
+                    if (action == "reload" && !fixtures) t.Browser.Reload();
+                    else t.Notify("command", action);
+                }
                 return;
             }
             if ((string?)m["kind"] != "request" || (string?)m["id"] is not string id) return;
@@ -263,27 +294,45 @@ sealed partial class Program
                 case "hello": result = new Hello([]); break;
                 case "boot":
                     result = new BootData(state, revision, [deck], new JsonObject(), false, [],
-                        new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString)));
+                        new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), browsers: fixtures ? null : Links.Choices()));
                     break;
                 case "change":
                     result = false;
                     await changes.WaitAsync();
                     try
                     {
-                        var stamp = revision;
-                        var json = await Shell.ExecuteScriptAsync($"reduceChange({state.ToJsonString()},{p.ToJsonString()})");
-                        if (closed || stamp != revision || Shell.Source != Home) return;
-                        if (JsonNode.Parse(json) is not JsonObject updated) break;
-                        state = updated;
-                        revision++;
+                        if (!await Apply(p)) break;
                         result = Snapshot();
                         Emit("snapshot", result);
                     }
                     finally { changes.Release(); }
                     break;
-                case "panel": Emit("panel", p["panel"]!); break;
-                case "navigate": break;
-                case "link": result = false; break;
+                case "panel":
+                    await changes.WaitAsync();
+                    try
+                    {
+                        if (fixtures) Emit("panel", p["panel"]!);
+                        else await SetPanel(p["panel"]!.AsObject());
+                    }
+                    finally { changes.Release(); }
+                    break;
+                case "navigate":
+                    await changes.WaitAsync();
+                    try
+                    {
+                        if ((string?)p["id"] is string target && target != deck &&
+                            state["decks"]!.AsArray().Any(d => (string?)d!["id"] == target))
+                        {
+                            state["active"] = deck = target;
+                            revision++;
+                            Emit("snapshot", Snapshot());
+                        }
+                    }
+                    finally { changes.Release(); }
+                    break;
+                case "link":
+                    result = !fixtures && !AccountTest && Links.Open(state, (string)p["url"]!, (string?)p["profile"]);
+                    break;
                 default: Send(new Failure(id, "Unsupported method")); return;
             }
             Send(new Response(id, result));

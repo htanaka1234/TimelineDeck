@@ -43,9 +43,12 @@ sealed class TileWindow
     public static CoreWebView2ControllerWindowReference Parent(nint hwnd) =>
         CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)hwnd);
 
-    public async Task InitializeAsync(CoreWebView2Environment env)
+    public async Task InitializeAsync(CoreWebView2Environment env, string? profile = null)
     {
-        var controller = await env.CreateCoreWebView2ControllerAsync(Parent(handle));
+        var parent = Parent(handle);
+        var controller = profile == null
+            ? await env.CreateCoreWebView2ControllerAsync(parent)
+            : await env.CreateCoreWebView2ControllerAsync(parent, Profiles.Options(env, profile));
         if (closed) { controller.Close(); return; }
         Controller = controller;
         controller.IsVisible = false;

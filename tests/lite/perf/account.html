@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<main><div data-testid="primaryColumn"><a data-testid="AppTabBar_Profile_Link"></a></div></main>
+<script>
+  const account = document.cookie.match(/(?:^|;\s*)testAccount=([^;]+)/)?.[1] || 'anonymous'
+  document.body.dataset.account = account
+  const link = document.querySelector('a')
+  link.textContent = '@' + account
+  if (account !== 'anonymous') link.href = '/' + account
+</script>

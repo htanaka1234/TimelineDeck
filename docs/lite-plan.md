@@ -1,8 +1,8 @@
 # TimelineDeck Lite 実装計画
 
-**L03 完了。次は [L04 アカウントごとのログイン分離](#l04アカウントごとにログインを分ける)。** ユーザーが[最終比較](lite-aot-cpu.md)を確認し、L04 へ進むと判断した。以下のチェックリストは当初の試験計画で、完了判断は全項目の実機検証を意味しない。Electron との CPU 比較には取得回数が一致した区間を使う。
+**L03 完了。[L04](#l04アカウントごとにログインを分ける) は試験用 A/B で確認済み。実際の X 認証は手動確認待ち。** ユーザーが[最終比較](lite-aot-cpu.md)を確認し、L04 へ進むと判断した。以下のチェックリストは当初の試験計画で、完了判断は全項目の実機検証を意味しない。Electron との CPU 比較には取得回数が一致した区間を使う。
 
-引き継ぎ時は[開発版の範囲とビルド手順](../apps/lite/README.md)を参照する。Lite は Native AOT 発行、GPU 支援無効、React UI と WebView2 の構成を維持する。通常起動はデモ専用で、実アカウントの認証と設定の永続化は未実装。
+引き継ぎ時は[開発版の範囲とビルド手順](../apps/lite/README.md)を参照する。Lite は Native AOT 発行、GPU 支援無効、React UI と WebView2 の構成を維持する。未登録時はデモを表示する。登録後は Lite 専用のプロファイルとデッキを再利用する。
 
 [新着更新と CPU 計測の検証](lite-accounting.md)では、GPU 支援を無効のまま更新通信と C# ホストの負荷を削減した。
 
@@ -12,7 +12,7 @@
 
 [連続起動の再測定](lite-device.md)では、Direct3D の初期化待ちを回避して起動時間の増加を抑えた。L02 と L03 の実装は Windows App SDK の AppWindow と WebView2 コントローラーを直接使う。以前の XAML 版の記録は[起動と 2 タイル表示の追加比較](lite-startup.md)を参照。
 
-L01〜L03 の [初回比較](lite-results.md)、[改善後の再測定](lite-optimized.md)、[ビルド手順](../apps/lite/README.md) を参照。24 タイル時のメモリと復帰は目標を達成。起動時間と 4 タイル時の復帰が基準を超えたため、L04 以降は保留。
+L01〜L03 の [初回比較](lite-results.md)、[改善後の再測定](lite-optimized.md)、[ビルド手順](../apps/lite/README.md) を参照。24 タイル時のメモリと復帰は目標を達成。当初は起動時間と 4 タイル時の復帰が基準を超えたため、L04 以降を保留した。
 
 Windows で複数のタイムラインを常時表示する負荷を下げる。WinUI 3 と C# でウィンドウとタイルを管理し、WebView2 で既存の React 画面と X を表示する。Electron 版の配布とデータは維持する。最初に同じ投稿を並べた両版を比較し、軽量化を確認してから移植を広げる。
 
@@ -77,10 +77,11 @@ Windows で複数のタイムラインを常時表示する負荷を下げる。
 
 ## L04　アカウントごとにログインを分ける
 
-- [ ] L03 後に Profiles、Panels、Bridge を追加する。Lite 専用データ領域で [WebView2 の複数プロファイル](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/multi-profile-support)を試し、同じアカウントだけで共有する。
-- [ ] 単体で登録中の表示制限、削除後の再利用禁止、ブラウザーの選択順を確認する。
-- [ ] 実画面で試験用 A と B を登録し、再起動後のセッションを確認する。A の削除後も B が使える。実際の X の認証は[手動確認](specs/manual.md)に従う。複数窓の確認は L08 で完了する。
-- [ ] 性能はローカル認証済みページの再表示が main 比 110% 超で失敗。
+- [x] L03 後に Profiles、Panels、Bridge を追加する。Lite 専用データ領域で [WebView2 の複数プロファイル](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/multi-profile-support)を試し、同じアカウントだけで共有する。
+- [x] 単体で登録中の表示制限、削除後の再利用禁止、ブラウザーの選択順を確認する。
+- [x] [実画面試験](../tests/lite/accounts.mjs)で A と B を登録し、再起動後に両方のセッションを確認した。A の削除後も B が使える。
+- [ ] 実際の X の認証は[手動確認](specs/manual.md)に従う。複数窓の確認は L08 で完了する。
+- [x] [同じローカル認証済みページ](../tests/lite/perf/account.html)を 1 タイルで 50 回ずつ再読み込みした。ナビゲーション開始から最初のコンテンツ描画までの p95 は [Electron](../tests/lite/perf/accounts.mjs) 40 ms、[Lite Native AOT](../apps/lite/VerifyAccounts.cs) 32 ms。上限 44 ms（main 比 110%）以内。各回で B の Cookie と表示状態を確認した。実際の X の応答時間やプロセス起動時間は含まない。
 
 ## L05　既存設定を安全に取り込む
 

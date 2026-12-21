@@ -10,7 +10,9 @@
 
 [CPU 時間とサイクル数の比較](../../docs/lite-accounting.md)に基づき、Lite だけで動的 PGO を無効にした。新着更新はゲスト内で準備し、取得の直前にホストが表示状態を確認する。
 
-Windows App SDK の AppWindow に WebView2 を直接配置し、既存の React 画面を開く。各タイルは子ウィンドウで表示範囲を切り取る。L01〜L03 の比較用で、通常起動はデモ専用。終了するとデモ投稿と設定変更が消える。既存の Electron の設定、ログイン情報、拡張機能は読み込まない。ログイン、実際の X の取得、設定の永続化、複数デッキの運用は未対応。
+Windows App SDK の AppWindow に WebView2 を直接配置し、既存の React 画面を開く。各タイルは子ウィンドウで表示範囲を切り取る。未登録時はデモを表示する。通常起動で「設定」→「アカウント」→「X アカウントを追加」を選ぶと X のログイン画面が開く。設定完了後にホームのタイルを追加する。実際の X 認証は[手動確認待ち](../../docs/specs/manual.md#auth-02)。
+
+Lite は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の設定、Cookie、拡張機能を読み込まない。設定ファイルの取り込みと複数窓の同時運用は未対応。
 
 [GPU 支援の比較結果](../../docs/lite-gpu.md)に基づき、WebView2 の GPU 支援は既定で無効にしている。`& $lite --software` で無効を明示し、`& $lite --hardware` で WebView2 標準の GPU 設定を試せる。切り替える前に Lite をすべて終了する。OS の設定は変更しない。
 
@@ -39,10 +41,14 @@ npm run check
 npm test
 dotnet test tests/lite/Lite.Tests.csproj -c Release
 node --test tests/lite/perf/metrics.test.mjs
+node tests/lite/accounts.mjs $lite --account-perf
+node tests/lite/perf/accounts.mjs
 node tests/lite/perf/run.mjs $lite --verify
 node tests/lite/perf/run.mjs $lite --layers > layers.jsonl
 node tests/lite/perf/report.mjs layers.jsonl
 ```
+
+[アカウント試験](../../tests/lite/accounts.mjs)は一時領域で Lite を 3 回起動する。ローカル応答で A と B を登録し、別デッキでの共有、保存済み検索、再起動後の Cookie、A 削除後の B の利用を検証する。実際の X には接続しない。`--account-perf` を付けると、B のホームを 50 回再読み込みする。[Electron 版の計測](../../tests/lite/perf/accounts.mjs)も同じ HTML を使う。
 
 `--verify` はウィンドウを表示してデモ投稿、設定、別デッキの拒否、ゲストの分離、Ctrl の番号、選択変更、拡大、別窓への移動を確認する。移動結果は `transfer.preserved` に出力する。通常起動の保存機能は検証対象に含まれない。
 

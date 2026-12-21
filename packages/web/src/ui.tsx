@@ -338,6 +338,7 @@ function App({ boot }: { boot: Boot }) {
   useLayoutEffect(() => {
     const snapshot = window.deck.onSnapshot(setSnapshot)
     const updates = window.deck.onPanel((next) => {
+      if (next.mode === 'login' && !next.choose && !next.prompted) setPage('login', { location: '' })
       show(next)
       if (next.mode === 'search' && next.query !== undefined) {
         setQuery(next.query)
@@ -378,10 +379,11 @@ function App({ boot }: { boot: Boot }) {
     if (!panel) setPreview(false)
     void window.deck.panel(next)
   }
-  const closePanel = () =>
-    window.deck.capabilities.desktop
-      ? void window.deck.capabilities.desktop.tools('close-window')
-      : show(undefined)
+  const closePanel = () => {
+    if (window.deck.capabilities.desktop) return void window.deck.capabilities.desktop.tools('close-window')
+    window.deck.capabilities.closePanel?.()
+    show(undefined)
+  }
   function setSidebar(pinSidebar: boolean) {
     void change({ type: 'window', patch: { pinSidebar } })
   }
@@ -1371,7 +1373,7 @@ function App({ boot }: { boot: Boot }) {
               if (!(await change({ type: 'register', profile: p }))) return
               if (next === 'column') await window.deck.panel({ mode: 'add', profile: p.id })
               if (next === 'deck') await window.deck.panel({ mode: 'settings', page: 3, newDeckProfile: p.id })
-              close()
+              if (next === 'finish' || window.deck.capabilities.desktop) close()
             }}
           />
         )

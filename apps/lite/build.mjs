@@ -22,6 +22,7 @@ await writeFile(
   html.replace('<script src="ui.js">', '<script src="bridge.js"></script><script src="ui.js">'),
 )
 await cp(new URL(import.meta.resolve('@timelinedeck/web/style.css')), 'dist/ui/style.css')
+await cp('../../tests/lite/perf/account.html', 'dist/account.html')
 await cp('../../assets', 'dist/ui/assets', { recursive: true })
 await writeFile('dist/demo.json', JSON.stringify(initialState()))
 for (const n of [4, 24]) {

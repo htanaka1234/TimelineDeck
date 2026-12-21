@@ -73,6 +73,7 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
     case 'loading':
     case 'error':
     case 'still':
+    case 'identity':
     case 'auth-options':
     case 'avatar':
     case 'key':
