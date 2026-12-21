@@ -75,6 +75,11 @@ const feed = !isLinux && webUrl(metadata.updateFeed)?.protocol === 'https:' && m
 const repository = githubRepo(metadata.repository?.url || '')
 const winget = app.isPackaged ? findWinGet(metadata.wingetId) : undefined
 const test = process.argv.includes('--test-deck')
+// Only the performance harness can restore the pre-optimization settings.
+const benchmark = test ? process.argv.find((arg) => arg.startsWith('--variant='))?.slice(10) : undefined
+const legacy = benchmark === 'baseline' || benchmark === 'limit'
+if (!legacy && benchmark !== 'spinner') app.disableHardwareAcceleration()
+const hideLoadedPlaceholder = !legacy && benchmark !== 'software'
 let state: State
 let desktop: Desktop | undefined
 let warning = ''
@@ -242,6 +247,7 @@ async function launch() {
     fullscreen: sender.placement?.isFullscreen() ?? false,
     warning,
     info: {
+      hideLoadedPlaceholder,
       clientCaption: isWindows,
       // App commands park a deck or close all of them; native traffic lights do neither.
       deckControls: isMac,

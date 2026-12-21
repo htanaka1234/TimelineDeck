@@ -1,10 +1,11 @@
 // A notice reappears only after the guest has clicked the previous one.
 // Page loads, timers and freeze/resume events never issue refresh requests.
-exports.timeline = (q) => `<!doctype html>
+exports.timeline = (q, benchmark = false) => `<!doctype html>
 <main data-testid="primaryColumn" style="height:3200px">
   <article data-testid="tweet"><a href="/fixture/status/123"><time>Timeline</time></a></article>
 </main>
 <script>
+  ${benchmark ? "document.addEventListener('mouseenter', event => event.stopPropagation(), true)" : ''}
   function offer() {
     const notice = document.querySelector('main').appendChild(document.createElement('button'))
     notice.textContent = 'Show new posts'
@@ -20,3 +21,15 @@ exports.timeline = (q) => `<!doctype html>
   }
   offer()
 </script>`
+
+exports.performanceColumns = (profile, count) => {
+  const { makeColumn, defaults, queryUrl } = require('@timelinedeck/core/model')
+  const columns = []
+  for (let i = 0; i < count; i++) {
+    const url = queryUrl(count + '-' + i, true)
+    const column = makeColumn(profile, 'url', { ...defaults, refreshSeconds: 120 }, url)
+    columns.push(column)
+    if (i >= 2) column.stack = columns[i - ((i - 2) % 4)].id
+  }
+  return columns
+}

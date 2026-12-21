@@ -1,0 +1,6 @@
+{"type":"animations","columns":24,"spinners":0}
+{"type":"sample","columns":24,"visible":2,"round":1,"durationMs":60017.5357,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":593.75,"cycles":3826184498,"privateBytes":315510784,"workingSet":706494464,"changed":[],"processes":8}
+{"type":"sample","columns":24,"visible":2,"round":2,"durationMs":60007.2938,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":515.625,"cycles":2693122587,"privateBytes":312791040,"workingSet":705159168,"changed":[],"processes":8}
+{"type":"sample","columns":24,"visible":2,"round":3,"durationMs":60011.3479,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":328.125,"cycles":2346717684,"privateBytes":314417152,"workingSet":710127616,"changed":[],"processes":8}
+{"type":"sample","columns":24,"visible":2,"round":4,"durationMs":60012.3779,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":421.875,"cycles":2234096293,"privateBytes":313389056,"workingSet":708050944,"changed":[],"processes":8}
+{"type":"sample","columns":24,"visible":2,"round":5,"durationMs":60015.3276,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":312.5,"cycles":2561273322,"privateBytes":314843136,"workingSet":708661248,"changed":[],"processes":8}

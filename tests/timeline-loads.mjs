@@ -77,7 +77,11 @@ try {
     await until(async () => (await starts()).length >= expected.length, 'Missing load ' + next)
     assert.deepEqual(await starts(), expected)
   }
+  const spinner = page.locator('#web-' + left.columns[1].id + ' .spinner')
+  await spinner.waitFor({ state: 'attached' })
   await advance('a2', 'b1')
+  await spinner.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('#web-' + left.columns[0].id + ' .spinner').count(), 1)
   await focus(page)
   await advance('a3', 'a5')
   await other.evaluate((id) => window.deck.change(id.deck, { type: 'remove-column', id: id.key }), {

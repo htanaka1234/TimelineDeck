@@ -1,0 +1,9 @@
+{"type":"graphics","mode":"hardware","trial":1,"privateBytes":255143936,"workingSet":475348992,"renderer":"ANGLE (AMD, AMD Radeon 780M Graphics (0x00001900) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+{"type":"graphics","mode":"software","trial":1,"privateBytes":152887296,"workingSet":459001856,"renderer":"ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+{"type":"graphics","mode":"electron","trial":1,"privateBytes":253616128,"workingSet":461312000,"renderer":"enabled"}
+{"type":"graphics","mode":"software","trial":2,"privateBytes":150331392,"workingSet":456851456,"renderer":"ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+{"type":"graphics","mode":"electron","trial":2,"privateBytes":255463424,"workingSet":462045184,"renderer":"enabled"}
+{"type":"graphics","mode":"hardware","trial":2,"privateBytes":253177856,"workingSet":472506368,"renderer":"ANGLE (AMD, AMD Radeon 780M Graphics (0x00001900) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+{"type":"graphics","mode":"electron","trial":3,"privateBytes":256528384,"workingSet":459304960,"renderer":"enabled"}
+{"type":"graphics","mode":"hardware","trial":3,"privateBytes":255938560,"workingSet":474886144,"renderer":"ANGLE (AMD, AMD Radeon 780M Graphics (0x00001900) Direct3D11 vs_5_0 ps_5_0, D3D11)"}
+{"type":"graphics","mode":"software","trial":3,"privateBytes":152272896,"workingSet":459325440,"renderer":"ANGLE (Microsoft, Microsoft Basic Render Driver (0x0000008C) Direct3D11 vs_5_0 ps_5_0, D3D11)"}

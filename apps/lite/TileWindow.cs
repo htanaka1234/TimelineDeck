@@ -1,0 +1,100 @@
+using Microsoft.Web.WebView2.Core;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Windows.Foundation;
+
+namespace TimelineDeck.Lite;
+
+// A child window clips the page without resizing its viewport when the deck scrolls.
+sealed class TileWindow
+{
+    const uint Child = 0x40000000, ClipChildren = 0x02000000, ClipSiblings = 0x04000000;
+    const uint NoActivate = 0x0010;
+    readonly nint handle;
+    bool closed;
+    Rect pixels;
+    double scale = 1;
+    public CoreWebView2Controller? Controller { get; private set; }
+    public Rect Bounds
+    {
+        get
+        {
+            if (!GetWindowRect(handle, out var clip)) throw new Win32Exception();
+            var bounds = Controller!.Bounds;
+            return new Rect((clip.Left + bounds.X) / scale, (clip.Top + bounds.Y) / scale,
+                bounds.Width / scale, bounds.Height / scale);
+        }
+    }
+
+    public bool IsOnTop()
+    {
+        if (!GetWindowRect(handle, out var clip)) throw new Win32Exception();
+        var point = new System.Drawing.Point((clip.Left + clip.Right) / 2, (clip.Top + clip.Bottom) / 2);
+        var hit = WindowFromPoint(point);
+        return hit == handle || IsChild(handle, hit);
+    }
+
+    public TileWindow(nint parent)
+    {
+        handle = CreateWindowExW(0, "STATIC", null, Child | ClipChildren | ClipSiblings, 0, 0, 0, 0, parent, 0, 0, 0);
+        if (handle == 0) throw new Win32Exception();
+    }
+
+    public static CoreWebView2ControllerWindowReference Parent(nint hwnd) =>
+        CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)hwnd);
+
+    public async Task InitializeAsync(CoreWebView2Environment env)
+    {
+        var controller = await env.CreateCoreWebView2ControllerAsync(Parent(handle));
+        if (closed) { controller.Close(); return; }
+        Controller = controller;
+        controller.IsVisible = false;
+        controller.Bounds = pixels;
+    }
+
+    public void Place(Rect box, Rect clip, double dpiScale)
+    {
+        scale = dpiScale;
+        int Px(double value) => (int)Math.Round(value * dpiScale);
+        int x = Px(clip.X), y = Px(clip.Y);
+        if (!SetWindowPos(handle, 0, x, y, Px(clip.Right) - x, Px(clip.Bottom) - y, NoActivate))
+            throw new Win32Exception();
+        pixels = new Rect(Px(box.X) - x, Px(box.Y) - y, Px(box.Right) - Px(box.X), Px(box.Bottom) - Px(box.Y));
+        if (Controller != null) Controller.Bounds = pixels;
+    }
+
+    public void Show(bool visible)
+    {
+        if (Controller!.IsVisible == visible) return;
+        Controller.IsVisible = visible;
+        ShowWindow(handle, visible ? 8 : 0); // SW_SHOWNA / SW_HIDE
+    }
+
+    public void MoveTo(nint parent)
+    {
+        if (SetParent(handle, parent) == 0) throw new Win32Exception();
+        Controller!.NotifyParentWindowPositionChanged();
+    }
+
+    public void Close()
+    {
+        closed = true;
+        Controller?.Close();
+        DestroyWindow(handle);
+    }
+
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(nint hwnd);
+    [StructLayout(LayoutKind.Sequential)]
+    struct WindowRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll", SetLastError = true)] static extern bool GetWindowRect(nint hwnd, out WindowRect rect);
+    [DllImport("user32.dll")] static extern nint WindowFromPoint(System.Drawing.Point point);
+    [DllImport("user32.dll")] static extern bool IsChild(nint parent, nint child);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern nint CreateWindowExW(uint exStyle, string name, string? title, uint style, int x, int y,
+        int width, int height, nint parent, nint menu, nint instance, nint param);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll", SetLastError = true)] static extern nint SetParent(nint hwnd, nint parent);
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint hwnd, int command);
+    [DllImport("user32.dll")] static extern bool DestroyWindow(nint hwnd);
+}

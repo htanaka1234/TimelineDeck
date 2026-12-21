@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+function quantile(values, fraction) {
+  if (!values.length) return null
+  const sorted = values.slice().sort((a, b) => a - b)
+  if (fraction === 0.5 && sorted.length % 2 === 0)
+    return (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2
+  return sorted[Math.ceil(fraction * sorted.length) - 1]
+}
+
+function report(path) {
+  const rows = readFileSync(path, 'utf8')
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line))
+  const probe = rows.filter((r) => r.type === 'sample' && Number.isInteger(r.spinners))
+  if (probe.length) {
+    const roles = rows.find((r) => r.type === 'roles')
+    const totals = {}
+    for (const row of probe) {
+      assert.deepEqual(row.changed, [])
+      assert.equal(row.hiddenRequests, 0)
+      assert.equal(row.fetchingColumns, 2)
+      const group = (totals[row.spinners] ??= { durationMs: 0, requests: 0, cpuMs: 0, cycles: 0 })
+      for (const field of ['durationMs', 'requests', 'cpuMs', 'cycles']) group[field] += row[field]
+      for (const role of ['shell', 'gpu']) {
+        const id = Object.keys(row.before).find((key) => key.startsWith(roles[role] + '@'))
+        assert.ok(id, 'Missing ' + role)
+        const process = (group[role] ??= { cpuMs: 0, cycles: 0 })
+        process.cpuMs += row.after[id].cpuMs - row.before[id].cpuMs
+        process.cycles += row.after[id].cycles - row.before[id].cycles
+      }
+    }
+    return { bySpinnerCount: totals }
+  }
+  const layers = rows.filter((r) => r.type === 'layer')
+  if (layers.length && layers.every((r) => r.variant && r.layer === 'ui')) {
+    const ui = {}
+    for (const variant of new Set(layers.map((r) => r.variant))) {
+      const samples = layers.filter((r) => r.variant === variant)
+      const mib = (key) =>
+        quantile(
+          samples.map((r) => r[key]),
+          0.5,
+        ) / 1048576
+      ui[variant] = { n: samples.length, privateMiB: mib('privateBytes'), workingSetMiB: mib('workingSet') }
+    }
+    return { ui }
+  }
+  if (layers.length) {
+    return {
+      layers: layers.map(({ layer, processes, privateBytes }) => ({
+        layer,
+        processes,
+        privateMiB: privateBytes / 1048576,
+      })),
+    }
+  }
+  const ready = rows.filter((r) => r.type === 'ready')
+  const controllers = rows.filter((r) => r.type === 'controller')
+  if (controllers.length) {
+    assert.equal(controllers.length, ready.length)
+    const elapsed = (end, start) =>
+      quantile(
+        ready.map(({ stages }) => stages[end] - stages[start]),
+        0.5,
+      )
+    const processStartMs = {}
+    for (const kind of ['Browser', 'Gpu', 'Utility', 'Renderer']) {
+      const times = controllers.map((r) => r.starts.find((p) => p.kind === kind)?.ms).filter(Number.isFinite)
+      processStartMs[kind] = { n: times.length, median: quantile(times, 0.5) }
+    }
+    return {
+      launches: ready.length,
+      firstMs: elapsed('controller', 'request'),
+      callMs: elapsed('pending', 'request'),
+      asyncMs: elapsed('controller', 'pending'),
+      secondMs: quantile(
+        controllers.map((r) => r.secondMs),
+        0.5,
+      ),
+      processStartMs,
+    }
+  }
+  function startup(trials, field = 'launchMs') {
+    const times = trials.map((r) => r[field])
+    const median = (values) => quantile(values, 0.5)
+    return {
+      medianMs: median(times),
+      ...(times.length >= 20 && {
+        first10Ms: median(times.slice(0, 10)),
+        last10Ms: median(times.slice(-10)),
+      }),
+    }
+  }
+  const electronComparison = ready.some((r) => r.variant === 'baseline')
+  const previous = ready.some((r) => r.variant === 'previous')
+  if (previous || electronComparison || ready.some((r) => r.variant === 'hardware')) {
+    const result = {}
+    let variants = ['hardware', 'software', 'electron']
+    if (electronComparison) variants = ['baseline', 'spinner', 'software', 'limit', 'lite']
+    if (previous) variants = ['previous', 'lite', 'electron']
+    const timings = rows.filter((r) => r.type === 'timing')
+    for (const variant of variants) {
+      const trials = ready.filter((r) => r.variant === variant)
+      assert.equal(trials.length, ready.length / variants.length)
+      assert.ok(trials.every((r, i) => r.trial === i + 1 && r.framesMs >= r.launchMs))
+      result[variant] = {
+        launches: trials.length,
+        ...startup(trials),
+        p95Ms: quantile(
+          trials.map((r) => r.launchMs),
+          0.95,
+        ),
+        frames: {
+          ...startup(trials, 'framesMs'),
+          p95Ms: quantile(
+            trials.map((r) => r.framesMs),
+            0.95,
+          ),
+        },
+      }
+      if (timings.length) {
+        const samples = timings.filter((r) => r.variant === variant)
+        assert.equal(samples.length, trials.length)
+        assert.ok(samples.every((r, i) => r.trial === trials[i].trial && r.navigationMs < trials[i].launchMs))
+        result[variant].page = {
+          navigationMs: quantile(
+            samples.map((r) => r.navigationMs),
+            0.5,
+          ),
+          interactiveMs: quantile(
+            samples.map((r) => r.interactive),
+            0.5,
+          ),
+          navigationToFramesMs: quantile(
+            samples.map((r, i) => trials[i].framesMs - r.navigationMs),
+            0.5,
+          ),
+          posts: [...new Set(samples.map((r) => r.posts))],
+        }
+      }
+    }
+    return result
+  }
+  if (ready.some((r) => r.variant === 'comparison')) {
+    const primary = ready.filter((r) => r.variant === 'primary')
+    const other = new Map(ready.filter((r) => r.variant === 'comparison').map((r) => [r.trial, r]))
+    assert.equal(primary.length, other.size)
+    const delta = primary.map((r) => other.get(r.trial).launchMs - r.launchMs)
+    return {
+      pairs: delta.length,
+      primaryFaster: delta.filter((d) => d > 0).length,
+      medianSavedMs: quantile(delta, 0.5),
+      primary: startup(primary),
+      comparison: startup([...other.values()]),
+      ...(ready.every((r) => r.framesMs >= r.launchMs) && {
+        primaryFrames: startup(primary, 'framesMs'),
+        comparisonFrames: startup([...other.values()], 'framesMs'),
+      }),
+      primaryP95Ms: quantile(
+        primary.map((r) => r.launchMs),
+        0.95,
+      ),
+      comparisonP95Ms: quantile(
+        [...other.values()].map((r) => r.launchMs),
+        0.95,
+      ),
+    }
+  }
+  const report = {
+    launches: ready.length,
+    ...startup(ready),
+    launchP95Ms: quantile(
+      ready.map((r) => r.launchMs),
+      0.95,
+    ),
+    groups: [],
+    resume: [],
+  }
+  if (ready.some((row) => row.framesMs != null)) {
+    assert.ok(ready.every((row) => row.framesMs >= row.launchMs))
+    report.frames = {
+      ...startup(ready, 'framesMs'),
+      p95Ms: quantile(
+        ready.map((row) => row.framesMs),
+        0.95,
+      ),
+    }
+  }
+  if (ready.length && ready.every((row) => row.stages)) {
+    const durations = ready.map(({ launchMs, stages }) => {
+      const result = { outside: launchMs - stages.react }
+      let last = 0
+      for (const [name, end] of Object.entries(stages)) {
+        result[name] = end - last
+        last = end
+      }
+      return result
+    })
+    report.stages = Object.keys(durations[0]).map((name) => {
+      const times = durations.map((row) => row[name])
+      return { name, medianMs: quantile(times, 0.5), p95Ms: quantile(times, 0.95) }
+    })
+  }
+  for (const columns of [4, 24]) {
+    for (const visible of [columns, 2, 0]) {
+      const samples = rows.filter((r) => r.type === 'sample' && r.columns === columns && r.visible === visible)
+      if (!samples.length) continue
+      for (const row of samples) {
+        assert.equal(row.hiddenRequests, 0)
+        assert.equal(row.fetchingColumns, visible)
+      }
+      const median = (key) => quantile(samples.map((r) => r[key]).filter(Number.isFinite), 0.5)
+      const cpu = samples.filter((r) => Number.isFinite(r.cpuMs))
+      report.groups.push({
+        columns,
+        visible,
+        n: samples.length,
+        validCpu: cpu.length,
+        privateMiB: median('privateBytes') / 1048576,
+        workingSetMiB: median('workingSet') / 1048576,
+        cpuMsPerMinute: quantile(
+          cpu.map((r) => (r.cpuMs * 60000) / r.durationMs),
+          0.5,
+        ),
+        millionCyclesPerMinute: quantile(
+          cpu.filter((r) => Number.isFinite(r.cycles)).map((r) => (r.cycles * 60000) / r.durationMs / 1e6),
+          0.5,
+        ),
+        requests: median('requests'),
+        processes: median('processes'),
+      })
+    }
+    const resumes = rows.filter((r) => r.type === 'resume' && r.columns === columns)
+    if (resumes.length)
+      report.resume.push({
+        columns,
+        n: resumes.length,
+        frameP95: quantile(resumes.map((r) => r.frameMs).filter(Number.isFinite), 0.95),
+        captureP95: quantile(
+          resumes.map((r) => r.resumeMs),
+          0.95,
+        ),
+      })
+  }
+  return report
+}
+for (const path of process.argv.slice(2)) console.log(JSON.stringify({ path, ...report(path) }, null, 2))

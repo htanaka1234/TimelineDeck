@@ -564,6 +564,7 @@ export type Info = {
   arch: string
   clientCaption?: boolean
   deckControls?: boolean
+  hideLoadedPlaceholder?: boolean
   dark: boolean
   english: boolean
   data?: string

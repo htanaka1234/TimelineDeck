@@ -1238,7 +1238,7 @@ function App({ boot }: { boot: Boot }) {
               {t('再試行', 'Retry')}
             </button>
           </div>
-        ) : (
+        ) : column && info.hideLoadedPlaceholder && p.loading === '0' ? null : (
           <div className="spinner" aria-label={t('読み込み中', 'Loading')} />
         )}
       </div>

@@ -25,11 +25,11 @@ export async function paintHiddenWindow(app, page, ready = '.app') {
 
 // Measure elapsed time including IPC. Counting polls gives very different
 // deadlines on a busy Windows runner and on a local machine.
-export async function until(check, message, ms = 12000) {
+export async function until(check, message, ms = 12000, interval = 80) {
   const end = performance.now() + ms
   while (!(await check())) {
     if (performance.now() >= end) throw Error(message + ' (waited ' + ms + ' ms)')
-    await wait(80)
+    await wait(interval)
   }
 }
 

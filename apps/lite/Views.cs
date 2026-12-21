@@ -1,0 +1,194 @@
+using Microsoft.Web.WebView2.Core;
+using System.Text.Json.Nodes;
+using Windows.Foundation;
+using System.Runtime.InteropServices;
+
+namespace TimelineDeck.Lite;
+
+sealed partial class Program
+{
+    sealed class Tile(nint parent, string url, string profile)
+    {
+        public readonly string Url = url, Profile = profile;
+        public readonly TileWindow View = new(parent);
+        public readonly List<long> Requests = new();
+        public JsonObject Config = new();
+        public bool Exposed, Ready, Suspended, Changing;
+        public string? Previous;
+        public int? Number, LastNumber;
+        public double Zoom = 1;
+        public CoreWebView2 Browser = null!;
+        public void Send(object data) => Browser.PostWebMessageAsString(LiteJson.Encode(data));
+        public void Notify(string name, params object?[] args) => Send(new Message(name, new Arguments(args)));
+    }
+
+    static double Value(JsonNode n, string key) => (double)n[key]!;
+    void Sync(JsonObject layout)
+    {
+        if ((string?)layout["deck"] != deck || layout["mounts"] is not JsonArray mounts) return;
+        var columns = state["decks"]![0]!["columns"]!.AsArray().ToDictionary(c => (string)c!["id"]!);
+        var active = new HashSet<string>();
+        foreach (var mount in mounts.OfType<JsonObject>())
+        {
+            if ((string?)mount["key"] is not string key || !pages.ContainsKey(key) || !columns.TryGetValue(key, out var col)
+                || col == null || !Bridge.Matches(mount, col)) continue;
+            active.Add(key);
+            if (!tiles.TryGetValue(key, out var tile))
+            {
+                tile = new Tile(Handle, (string)col["url"]!, (string)col["profile"]!);
+                tiles.Add(key, tile);
+                Attach(key, tile);
+            }
+            tile.Config = mount.DeepClone().AsObject();
+            tile.Config.Remove("box");
+            tile.Config.Remove("tileNumber");
+            tile.Config["prefs"] = state["prefs"]!.DeepClone();
+            tile.Config["en"] = (bool)layout["en"]!;
+            foreach (var flag in new[] { "initial", "staging", "busy", "watchNotifications", "lookupRegions" }) tile.Config[flag] = false;
+            tile.Exposed = false;
+            if (mount["box"] is JsonObject b)
+            {
+                var clip = b["clip"] ?? b;
+                var x = Value(b, "x"); var y = Value(b, "y");
+                var left = Math.Max(Value(layout, "left"), Value(clip, "x"));
+                var top = Math.Max(0, Value(clip, "y"));
+                var right = Math.Min(Width, Value(clip, "x") + Value(clip, "width"));
+                var bottom = Math.Min(Height, Value(clip, "y") + Value(clip, "height"));
+                tile.Exposed = right > left && bottom > top;
+                if (tile.Exposed) tile.View.Place(new Rect(x, y, Value(b, "width"), Value(b, "height")),
+                    new Rect(left, top, right - left, bottom - top), Scale);
+            }
+            tile.Number = (int?)mount["tileNumber"];
+            Configure(tile);
+        }
+        foreach (var (id, t) in tiles.ToArray())
+        {
+            if (!columns.ContainsKey(id))
+            {
+                tiles.Remove(id);
+                t.View.Close();
+            }
+            else if (!active.Contains(id)) { t.Exposed = false; Configure(t); }
+        }
+    }
+
+    void SetVisible(bool visible)
+    {
+        if (hidden == !visible) return;
+        hidden = !visible;
+        foreach (var tile in tiles.Values)
+            if (tile.Exposed) Configure(tile);
+    }
+
+    void Configure(Tile t)
+    {
+        if (!t.Ready) return;
+        bool show = t.Exposed && !hidden;
+        t.Config["visible"] = show;
+        t.Config["paused"] = !show;
+        t.View.Show(show);
+        if (t.Changing && !show) return;
+        if (show && t.Suspended) { t.Browser.Resume(); t.Suspended = false; }
+        var data = t.Config.ToJsonString();
+        if (data != t.Previous)
+        {
+            t.Notify("config", t.Config);
+            t.Previous = data;
+            t.Browser.Settings.IsZoomControlEnabled = false;
+            var zoom = ((double?)state["prefs"]!["pageZoom"] ?? 100) / 100;
+            if (t.Zoom != zoom)
+            {
+                t.Zoom = zoom;
+                _ = t.Browser.ExecuteScriptAsync("document.documentElement.style.zoom=" + LiteJson.Encode(zoom));
+            }
+        }
+        if (show && t.LastNumber != t.Number)
+        {
+            t.LastNumber = t.Number;
+            t.Notify("tile-number", t.Number.HasValue ? new object[] { t.Number.Value } : Array.Empty<object>());
+        }
+        if (!show && !t.Suspended) Suspend(t);
+    }
+
+    async void Suspend(Tile t)
+    {
+        t.Changing = true;
+        try
+        {
+            await Task.Delay(500);
+            if (closed || !tiles.ContainsValue(t)) return;
+            if (hidden || !t.Exposed)
+            {
+                // Visibility changes may still be pending.
+                try { t.Suspended = await t.Browser.TrySuspendAsync(); }
+                catch (COMException e) when (e.HResult == unchecked((int)0x8007139F)) { }
+                if (closed || !tiles.ContainsValue(t)) return;
+            }
+            t.Changing = false;
+            Configure(t);
+        }
+        catch (Exception ex) { if (!closed && tiles.ContainsValue(t)) Fail(ex); }
+    }
+
+    string? script;
+
+    async void Attach(string id, Tile t)
+    {
+        bool Current() => !closed && tiles.GetValueOrDefault(id) == t;
+        try
+        {
+            await t.View.InitializeAsync(env);
+            if (!Current()) return;
+            var browser = t.Browser = t.View.Controller!.CoreWebView2;
+            var html = pages[id];
+            browser.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            browser.WebResourceRequested += (_, a) =>
+            {
+                var url = new Uri(a.Request.Uri);
+                bool update = url.GetLeftPart(UriPartial.Path) == "https://x.com/fixture/refresh" && a.Request.Method == "GET";
+                bool page = a.Request.Uri == t.Url;
+                if (update && long.TryParse(a.Request.Headers.GetHeader("X-Fixture-Start"), out var start)) t.Requests.Add(start);
+                var body = page ? html : update ? "Update " + t.Requests.Count : "";
+                var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body)).AsRandomAccessStream();
+                a.Response = env.CreateWebResourceResponse(stream, page || update ? 200 : 404, page || update ? "OK" : "Not Found",
+                    "Content-Type: " + (page ? "text/html" : "text/plain") + "; charset=utf-8");
+            };
+            bool started = false;
+            browser.NavigationStarting += (_, a) =>
+            {
+                a.Cancel = started || a.Uri != t.Url;
+                if (!a.Cancel) started = true;
+            };
+            browser.NewWindowRequested += (_, a) => a.Handled = true;
+            // Child windows cover React visually, but the shell still animates underneath.
+            browser.NavigationCompleted += (_, a) =>
+            {
+                if (Current() && a.IsSuccess && browser.Source == t.Url)
+                    Emit("signal", new Signal(id, "loading", "0"));
+            };
+            browser.WebMessageReceived += (_, a) =>
+            {
+                if (!Current() || a.Source != t.Url || browser.Source != t.Url) return;
+                var text = a.TryGetWebMessageAsString();
+                if (Bridge.Parse(text) is not JsonObject msg) return;
+                if (!t.Ready && (string?)msg["method"] == "hello" && (string?)msg["params"]?["role"] == "guest")
+                {
+                    t.Send(new Response((string?)msg["id"], new Hello([])));
+                    t.Ready = true;
+                    Configure(t);
+                }
+                if (t.Ready && msg["name"]?.ToString() == "numbers" && msg["payload"] is JsonValue number && number.TryGetValue<bool>(out var pressed))
+                    Emit("signal", new Signal(id, "tile-numbers", pressed ? "1" : "0"));
+                if (!t.Ready || msg["name"]?.ToString() != "guest" || msg["payload"] is not JsonObject p) return;
+                var type = (string?)p["type"];
+                if (type == "incremental" && (string?)p["value"] == "ready")
+                    t.Notify("command", t.Exposed && !hidden ? "activate-notice" : "refresh-cancel");
+                if (type is "auto" or "location" or "focus" or "key" or "tile-numbers") Emit("signal", new Signal(id, type, (string?)p["value"]));
+            };
+            script ??= File.ReadAllText(Path.Combine(Assets, "guest.js"));
+            await browser.AddScriptToExecuteOnDocumentCreatedAsync(script);
+            if (Current()) browser.Navigate(t.Url);
+        }
+        catch (Exception ex) { if (Current()) Fail(ex); }
+    }
+}

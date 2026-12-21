@@ -1,0 +1,9 @@
+{"type":"layer","layer":"ui","cpuMs":0,"cycles":0,"privateBytes":147419136,"workingSet":454782976,"changed":[],"processes":7,"variant":"previous","trial":1}
+{"type":"layer","layer":"ui","cpuMs":0,"cycles":0,"privateBytes":145584128,"workingSet":455696384,"changed":[],"processes":7,"variant":"previous","trial":2}
+{"type":"layer","layer":"ui","cpuMs":0,"cycles":0,"privateBytes":146042880,"workingSet":450011136,"changed":[],"processes":7,"variant":"previous","trial":3}
+{"type":"layer","layer":"ui","cpuMs":0,"cycles":0,"privateBytes":142503936,"workingSet":422211584,"changed":[],"processes":7,"variant":"lite","trial":1}
+{"type":"layer","layer":"ui","cpuMs":0,"cycles":0,"privateBytes":138735616,"workingSet":422232064,"changed":[],"processes":7,"variant":"lite","trial":2}
+{"type":"layer","layer":"ui","cpuMs":0,"cycles":0,"privateBytes":139780096,"workingSet":418840576,"changed":[],"processes":7,"variant":"lite","trial":3}
+{"type":"layer","at":"2026-12-21T08:17:02.492Z","layer":"ui","cpuMs":0,"cycles":0,"privateBytes":166264832,"workingSet":451252224,"changed":[],"processes":4,"variant":"electron","trial":1}
+{"type":"layer","at":"2026-12-21T08:17:13.454Z","layer":"ui","cpuMs":0,"cycles":0,"privateBytes":157229056,"workingSet":442441728,"changed":[],"processes":4,"variant":"electron","trial":2}
+{"type":"layer","at":"2026-12-21T08:17:24.384Z","layer":"ui","cpuMs":0,"cycles":0,"privateBytes":164306944,"workingSet":449142784,"changed":[],"processes":4,"variant":"electron","trial":3}

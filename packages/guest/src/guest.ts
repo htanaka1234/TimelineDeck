@@ -22,7 +22,7 @@ import { overlayScrollbar } from '@timelinedeck/dom/scrollbar'
 import { selectedPostText } from '@timelinedeck/dom/selection'
 import { siteFontFamily } from '@timelinedeck/dom/site-font'
 import { timelineHeads } from '@timelinedeck/dom/timeline-heads'
-import { timelineCover } from './timeline-cover'
+import { releaseCoverStyles, timelineCover } from './timeline-cover'
 import { type Head } from '@timelinedeck/core/timeline-heads'
 import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
 import { matchWords } from '@timelinedeck/core/words'
@@ -33,6 +33,8 @@ import { showResizeGrip } from '@timelinedeck/dom/column-resize'
 import { acknowledgeNotifications, firstNotification, notificationBadge } from './notifications'
 
 let host: GuestHost
+let layoutCheckMs = 65
+let localNoticeCover = false
 let config: Config | undefined
 const send = (type: GuestSignalType, value = '') => host.send(type, value)
 const last = new Map<string, string>()
@@ -84,6 +86,7 @@ let pendingWheel = 0
 let wheelFrame = 0
 let refreshOrigin: (ReturnType<typeof readingPosition> & { wheel?: number }) | undefined
 let cover: HTMLElement | undefined
+const localCovers = new WeakSet<Node>()
 let anchoredTop = 0
 let lastShift: { y: number; by: number; until: number } | undefined
 function clearShift() {
@@ -962,7 +965,8 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
     if (saved.wheel && atBase(location.href, saved.url)) scrollFromCover(saved.wheel)
     heads?.refresh()
     rememberPost()
-    send('incremental', 'done')
+    if (localNoticeCover) action('refresh-uncover')
+    else send('incremental', 'done')
   }
   const check = () => {
     if (!active()) return
@@ -991,10 +995,21 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
         return
       }
       const layout = head + '|' + document.documentElement.scrollHeight
-      if (moved || layout !== previous) stableSince = now
+      const unchanged = !moved && layout === previous
+      if (!unchanged) stableSince = now
       previous = layout
-      if (now < deadline && (now - start < (waitForLayout ? 1450 : 450) || now - stableSince < 400)) {
-        window.setTimeout(check, 65)
+      const reveal = start + (waitForLayout ? 1450 : 450)
+      const remaining = Math.max(reveal, stableSince + 400) - now
+      if (now < deadline && remaining > 0) {
+        // Once two samples agree under Lite's cover, check again one stability
+        // window before reveal and at reveal. Any change restarts the checks.
+        const delay =
+          localNoticeCover && unchanged
+            ? now < reveal - 400
+              ? reveal - 400 - now
+              : remaining
+            : Math.min(moved ? 65 : layoutCheckMs, remaining)
+        window.setTimeout(check, Math.max(65, delay))
         return
       }
     }
@@ -1068,7 +1083,10 @@ function tick() {
   }
   if (enabled) {
     const pending = notice && notice !== lastNotice
-    send('refresh-tick', ready ? (pending ? 'notice' : 'ready') : pending ? 'pending' : 'paused')
+    if (localNoticeCover) {
+      // Prepare the DOM cover locally. The host still authorizes the click after paint.
+      if (ready && pending && getSelection()?.isCollapsed !== false) action('dom-refresh-check')
+    } else send('refresh-tick', ready ? (pending ? 'notice' : 'ready') : pending ? 'pending' : 'paused')
   }
 }
 function homeLink() {
@@ -1099,6 +1117,7 @@ function activateTimeline(key: string) {
   if (!button) return finishRefresh(false, false)
   if (key === 'activate-notice') lastNotice = button
   button.click()
+  if (localNoticeCover && key === 'activate-notice') finishRefresh(false)
 }
 function navigate(step: number) {
   stopFollowing()
@@ -1189,11 +1208,12 @@ function action(key: string) {
   if (['refresh-check', 'wheel-check', 'dom-refresh-check', 'dom-wheel-check'].includes(key)) {
     if ((key.endsWith('wheel-check') ? wheelReady() : timelineReady()) && !readingOlder) {
       if (key.startsWith('dom-')) {
-        cover = timelineCover()
+        cover = timelineCover(localNoticeCover)
         if (!cover) {
           send('incremental', 'image')
           return true
         }
+        if (localNoticeCover) localCovers.add(cover)
       }
       stopFollowing()
       heads?.refresh()
@@ -1279,6 +1299,18 @@ function action(key: string) {
 }
 function start() {
   new MutationObserver((mutations) => {
+    // Inserting or removing our own cover doesn't change the timeline. Always
+    // process a mixed batch so a concurrent post or notice cannot be missed.
+    if (
+      localNoticeCover &&
+      mutations.every(
+        (m) =>
+          m.type === 'childList' &&
+          m.addedNodes.length + m.removedNodes.length === 1 &&
+          localCovers.has(m.addedNodes[0] ?? m.removedNodes[0]),
+      )
+    )
+      return
     maskNotices(mutations)
     schedule()
     if (
@@ -1308,7 +1340,17 @@ function start() {
   document.addEventListener('focusin', () => {
     if (config?.mode === 'column' && !config.staging && editing()) changed('editing', 'draft')
   })
-  setInterval(tick, 1000)
+  if (localNoticeCover) {
+    // Lite tiles share a renderer. Start their one-second checks together
+    // so simultaneous notices can use the same frame and timer wakeups.
+    window.setTimeout(
+      () => {
+        setInterval(tick, 1000)
+        tick()
+      },
+      1000 - (Date.now() % 1000),
+    )
+  } else setInterval(tick, 1000)
   window.addEventListener(
     'scroll',
     () => {
@@ -1358,8 +1400,10 @@ function start() {
     pointerChanged()
   })
 }
-export function startGuest(bridge: GuestHost) {
+export function startGuest(bridge: GuestHost, options?: { layoutCheckMs: number; localNoticeCover?: boolean }) {
   host = bridge
+  layoutCheckMs = options?.layoutCheckMs ?? 65
+  localNoticeCover = options?.localNoticeCover ?? false
   let numberBadge: HTMLSpanElement | undefined
   host.on('tile-number', (number?: number) => {
     numberBadge?.remove()
@@ -1400,6 +1444,7 @@ export function startGuest(bridge: GuestHost) {
     if (c.paused) last.delete('auto')
     if (config?.paused && !c.paused) last.delete('editing')
     if (c.paused && !c.visible) {
+      releaseCoverStyles()
       clearTimeout(leaveTimer)
       held = undefined
       last.delete('listName')
@@ -1425,8 +1470,10 @@ export function startGuest(bridge: GuestHost) {
     schedule()
   })
   host.on('command', (key: string) => action(key))
-  window.addEventListener('DOMContentLoaded', start, { once: true })
-  window.addEventListener('load', schedule, { once: true })
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', start, { once: true })
+  else start()
+  if (document.readyState === 'complete') schedule()
+  else window.addEventListener('load', schedule, { once: true })
   window.addEventListener('contextmenu', postMenu, true)
   window.addEventListener(
     'keydown',

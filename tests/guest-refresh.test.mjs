@@ -13,6 +13,7 @@ test('an exposed tile can resume from a host pulse even when Chromium stops its 
   }
   const location = new URL('https://x.com/search?q=left&f=live')
   const document = {
+    readyState: 'loading',
     visibilityState: 'hidden',
     body: {},
     querySelector: () => null,

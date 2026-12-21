@@ -1,0 +1,42 @@
+[
+  {
+    "event": "BrowserMainRunnerImpl::Initialize",
+    "startMs": 4.19,
+    "durationMs": 189.285
+  },
+  {
+    "event": "BrowserMainLoop::PostCreateMainMessageLoop",
+    "startMs": 11.232,
+    "durationMs": 15.03
+  },
+  {
+    "event": "ui::InitializeInputMethod",
+    "startMs": 26.27,
+    "durationMs": 82.063
+  },
+  {
+    "event": "BrowserMainLoop::CreateStartupTasks",
+    "startMs": 108.346,
+    "durationMs": 85.126
+  },
+  {
+    "event": "ChromeBrowserMainParts::CreateProfile",
+    "startMs": 133.099,
+    "durationMs": 54.565
+  },
+  {
+    "event": "ProfileManager::CreateProfileAsync",
+    "startMs": 204.921,
+    "durationMs": 39.196
+  },
+  {
+    "event": "NavigationControllerImpl::LoadURLWithParamsForResult",
+    "startMs": 231.394,
+    "durationMs": 11.349
+  },
+  {
+    "event": "NavigationControllerImpl::LoadURLWithParamsForResult",
+    "startMs": 294.915,
+    "durationMs": 1.999
+  }
+]

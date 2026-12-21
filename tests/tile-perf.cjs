@@ -5,20 +5,35 @@ const os = require('node:os')
 const path = require('node:path')
 const { setTimeout: wait } = require('node:timers/promises')
 const { app, BrowserWindow, screen, session, webContents } = require('electron')
-const { initialState, register, makeColumn, defaults, id, queryUrl } = require('@timelinedeck/core/model')
-const { timeline } = require('./timeline-fixture.cjs')
+const { initialState, register, id } = require('@timelinedeck/core/model')
+const { timeline, performanceColumns } = require('./timeline-fixture.cjs')
 
 const smoke = process.argv.includes('--smoke')
 const external = process.argv.includes('--external')
-const rounds = smoke ? 1 : 5
-const duration = smoke ? 6000 : 60000
+const probe = process.argv.includes('--probe-spinners')
+const variants = process.argv.filter((arg) => arg.startsWith('--variant='))
+const variant = variants[0]?.slice(10) ?? (probe ? 'baseline' : 'default')
+if (
+  variants.length > 1 ||
+  !['default', 'baseline', 'spinner', 'software', 'limit'].includes(variant) ||
+  (probe && variants.length)
+)
+  throw Error('Choose one Electron benchmark variant')
+if (probe) process.argv.push('--variant=baseline')
+if (variant === 'limit') app.commandLine.appendSwitch('renderer-process-limit', '2')
+if (probe && !process.argv.includes('--two-only')) throw Error('Use --probe-spinners with --two-only')
+const rounds = process.argv.includes('--resume-only') ? 0 : smoke ? 1 : probe ? 4 : 5
+const duration = smoke ? 6000 : probe ? 30000 : 60000
 const trials = smoke ? 2 : 50
 const log = (type, data) => console.log(JSON.stringify({ type, at: new Date().toISOString(), ...data }))
 const profile = { id: id(), handle: 'perf', name: 'Test', badge: 'T', color: '#3388cc' }
 const state = register(initialState(), profile)
 state.prefs.idleMinutes = 0
 state.prefs.widePostText = false
-const dir = fs.mkdtempSync(path.resolve('.test-tile-perf-'))
+const dir =
+  process.argv.includes('--reuse') && process.env.TIMELINE_PERF_DIR
+    ? process.env.TIMELINE_PERF_DIR
+    : fs.mkdtempSync(path.join(process.env.TIMELINE_PERF_DIR || process.cwd(), '.test-tile-perf-'))
 fs.writeFileSync(path.join(dir, 'deck.json'), JSON.stringify(initialState()))
 app.setPath('userData', dir)
 app.getAppPath = () => process.cwd()
@@ -33,7 +48,7 @@ app.whenReady().then(() => {
       starts.push(Number(request.headers.get('X-Fixture-Start')) || Date.now())
       return new Response('Update ' + starts.length)
     }
-    return new Response(timeline(q), { headers: { 'Content-Type': 'text/html' } })
+    return new Response(timeline(q, true), { headers: { 'Content-Type': 'text/html' } })
   })
 })
 require('../dist/main.cjs')
@@ -48,6 +63,7 @@ async function run() {
   )
   const display = screen.getPrimaryDisplay()
   log('environment', {
+    variant,
     pid: process.pid,
     os: os.type() + ' ' + os.release(),
     arch: process.arch,
@@ -63,14 +79,45 @@ async function run() {
     trials,
   })
   const shell = () => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html'))
-  await until(shell, 'Deck did not start')
+  // Match Lite's React boot poll. Keep the default for unrelated test waits.
+  const pollMs = 15
+  await until(shell, 'Deck did not start', 12000, pollMs)
   const deck = shell()
   const area = display.workArea
   deck.unmaximize()
   deck.setBounds({ ...area, width: Math.min(area.width, 1280), height: Math.min(area.height, 680) })
   deck.setAlwaysOnTop(true)
   deck.show()
-  await until(() => deck.webContents.executeJavaScript('!!document.querySelector(".app")'), 'Deck did not boot')
+  await until(
+    () => deck.webContents.executeJavaScript('!!document.querySelector(".app")'),
+    'Deck did not boot',
+    12000,
+    pollMs,
+  )
+  log('ready', { content: deck.getContentBounds() })
+  if (process.argv.includes('--gpu-comparison') || process.argv.includes('--frames')) {
+    await deck.webContents.executeJavaScript(
+      'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+    )
+    log('frames', {})
+    if (process.argv.includes('--timing')) {
+      const timing = await deck.webContents.executeJavaScript(`({
+        age: performance.now(),
+        interactive: performance.getEntriesByType('navigation')[0].domInteractive,
+        paint: performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
+        posts: document.querySelectorAll('.post').length
+      })`)
+      log('timing', timing)
+    }
+  }
+  if (process.argv.includes('--graphics')) {
+    await wait(3000)
+    log('layer', { layer: 'ui' })
+    await wait(1000)
+    log('graphics', { features: app.getGPUFeatureStatus() })
+    return
+  }
+  if (process.argv.includes('--startup')) return
   for (const columns of sizes) {
     const { tiles, layout } = await prepare(deck, columns, until)
     await measure(deck, tiles, layout, until)
@@ -82,15 +129,11 @@ async function prepare(deck, columns, until) {
   const tiles = []
   // Two single tiles, then stacks of up to four. Let flex distribute the
   // available width so even a laptop display can expose all 24 guests.
-  for (let index = 0; index < columns; index++) {
-    const q = columns + '-' + index
-    const column = makeColumn(profile, 'url', { ...defaults, refreshSeconds: 120 }, queryUrl(q, true))
+  for (const column of performanceColumns(profile, columns)) {
+    const q = new URL(column.url).searchParams.get('q')
     const starts = []
     requests.set(q, starts)
     tiles.push({ column, starts, frozen: false })
-  }
-  for (let i = 2; i < columns; i += 4) {
-    for (const t of tiles.slice(i, i + 4)) t.column.stack = tiles[i].column.id
   }
   state.decks[0].columns = tiles.map((t) => t.column)
   assert.ok(await shell.executeJavaScript('window.deck.capabilities.test.seed(' + JSON.stringify(state) + ')'))
@@ -150,7 +193,27 @@ async function measure(deck, tiles, layout, until) {
     })
   }
   const settled = (visible) => tiles.every((t, i) => (i < visible ? !t.frozen : t.frozen))
-  const order = [columns, 2, 0]
+  const twoOnly = process.argv.includes('--two-only')
+  const order = twoOnly ? [2] : [columns, 2, 0]
+  if (twoOnly) {
+    await layout(2)
+    await until(() => exposed(2) && settled(2), 'Two visible guests required')
+    await wait(10000)
+    const spinners = await deck.webContents.executeJavaScript(
+      "document.getAnimations().filter(a => a.effect?.target?.matches('.column .web .spinner')).length",
+    )
+    log('configuration', {
+      variant,
+      spinners,
+      gpu: app.getGPUFeatureStatus().gpu_compositing,
+      limit: app.commandLine.getSwitchValue('renderer-process-limit'),
+      tileRenderers: new Set(tiles.map((t) => t.wc.getOSProcessId())).size,
+    })
+    log('roles', {
+      shell: deck.webContents.getOSProcessId(),
+      gpu: app.getAppMetrics().find((p) => p.type === 'GPU')?.pid,
+    })
+  }
   const samples = []
   for (let round = 1; round <= rounds; round++) {
     for (const visible of order) {
@@ -162,6 +225,14 @@ async function measure(deck, tiles, layout, until) {
       const confirmed = Date.now()
       await until(() => settled(visible), 'Unexpected freeze state for ' + visible + ' exposed guests')
       const key = { columns, visible, round }
+      if (probe) {
+        // ABBA within one process tree. Only the two middle intervals suppress the animation.
+        const paused = round === 2 || round === 3
+        key.spinners = await deck.webContents.executeJavaScript(`
+          document.querySelectorAll('.column .web .spinner').forEach(el => el.style.animation = '${paused ? 'none' : ''}')
+          document.getAnimations().filter(a => a.effect?.target?.matches('.column .web .spinner')).length
+        `)
+      }
       log('start', key)
       const start = Date.now()
       const time = performance.now()
@@ -200,6 +271,7 @@ async function measure(deck, tiles, layout, until) {
     }
     order.push(order.shift())
   }
+  if (twoOnly) return
   deck.show()
   await layout(2)
   await until(() => exposed(2) && settled(2), 'Could not prepare the two visible guests')
@@ -222,7 +294,10 @@ async function measureResume(deck, wc, columns, exposed, settled, until) {
     const marker = document.body.appendChild(document.createElement('div'))
     marker.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none'
     let trial = 0
-    document.addEventListener('resume', () => marker.style.background = ++trial % 2 ? '#ff00ff' : '#00ff00')
+    document.addEventListener('resume', () => {
+      marker.style.background = ++trial % 2 ? '#ff00ff' : '#00ff00'
+      requestAnimationFrame(() => requestAnimationFrame(() => window.renderedAt = Date.now()))
+    })
   `)
   const times = []
   for (let trial = 1; trial <= trials; trial++) {
@@ -242,12 +317,18 @@ async function measureResume(deck, wc, columns, exposed, settled, until) {
         }
       })
     })
+    const shownAt = Date.now()
     const start = performance.now()
     deck.show()
     const resumeMs = (await paint) - start
     wc.endFrameSubscription()
     await until(() => exposed(2) && settled(2), 'Guest did not resume')
-    log('resume', { columns, visible: 2, trial, resumeMs })
+    let renderedAt
+    await until(
+      async () => (renderedAt = await wc.executeJavaScript('window.renderedAt')) >= shownAt,
+      'No second frame',
+    )
+    log('resume', { columns, visible: 2, trial, resumeMs, frameMs: renderedAt - shownAt })
     times.push(resumeMs)
   }
   return times.sort((a, b) => a - b)

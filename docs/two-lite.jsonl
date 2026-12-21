@@ -1,0 +1,5 @@
+{"type":"sample","columns":24,"visible":2,"round":1,"durationMs":60022.6585,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":562.5,"privateBytes":502210560,"workingSet":771620864,"changed":[],"processes":8}
+{"type":"sample","columns":24,"visible":2,"round":2,"durationMs":60005.1742,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":593.75,"privateBytes":506904576,"workingSet":776888320,"changed":[],"processes":8}
+{"type":"sample","columns":24,"visible":2,"round":3,"durationMs":60001.0732,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":296.875,"privateBytes":507846656,"workingSet":780673024,"changed":[],"processes":8}
+{"type":"sample","columns":24,"visible":2,"round":4,"durationMs":60013.8369,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":515.625,"privateBytes":512204800,"workingSet":787996672,"changed":[],"processes":8}
+{"type":"sample","columns":24,"visible":2,"round":5,"durationMs":60002.1074,"requests":24,"fetchingColumns":2,"hiddenRequests":0,"cpuMs":359.375,"privateBytes":509181952,"workingSet":741380096,"changed":[],"processes":8}
