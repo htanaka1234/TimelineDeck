@@ -3,6 +3,15 @@ import { applyChange } from '@timelinedeck/core/workspace'
 import { samplePosts } from '@timelinedeck/core/sample-posts'
 import { columnUrl, validState } from '@timelinedeck/core/model'
 import { port } from './port.mjs'
+import { readLiteSettings } from './settings.mjs'
+
+window.readLiteSettings = (text) => {
+  try {
+    return readLiteSettings(text)
+  } catch {
+    return 'invalid'
+  }
+}
 
 window.reduceChange = (state, { deck, change, clear }) => {
   for (const k of clear) change.patch[k] = undefined

@@ -9,11 +9,86 @@ function quantile(values, fraction) {
   return sorted[Math.ceil(fraction * sorted.length) - 1]
 }
 
+function storageReport(rows) {
+  const electron = rows.filter((r) => r.target === 'electron' && r.trial > 0)
+  const lite = rows
+    .filter((r) => r.target === 'lite' && r.trial > 0)
+    .map(({ trial, ms, stages: t }) => {
+      // Native stages use the host clock. Only ms starts at the settings read.
+      const parts = {
+        prepare: t.request - t.settings,
+        controller: t.controller - t.request,
+        document: t.document - t.controller,
+        render: ms - (t.document - t.settings),
+      }
+      assert.ok(
+        Object.values(parts).every((v) => Number.isFinite(v) && v >= 0),
+        'Invalid Lite trial ' + trial,
+      )
+      // Older traces may lack process creation timestamps. Never fill missing stages with zero.
+      const starts = [t.request, t.startBrowser, t.startGpu, t.startRenderer, t.controller]
+      const startup = starts.every((v, i) => Number.isFinite(v) && (!i || v >= starts[i - 1]))
+        ? {
+            requestToBrowser: t.startBrowser - t.request,
+            browserToGpu: t.startGpu - t.startBrowser,
+            gpuToRenderer: t.startRenderer - t.startGpu,
+            rendererToController: t.controller - t.startRenderer,
+          }
+        : null
+      return { trial, ms, ...parts, startup }
+    })
+  assert.ok(lite.length && electron.length === lite.length, 'Expected a paired storage trace')
+  for (const [i, row] of electron.entries()) {
+    assert.ok(row.trial === i + 1 && lite[i].trial === row.trial, 'Missing or out-of-order trial')
+    assert.ok(Number.isFinite(row.ms) && row.ms > 0, 'Invalid Electron trial ' + row.trial)
+  }
+  const electronP95 = quantile(
+    electron.map((r) => r.ms),
+    0.95,
+  )
+  const liteP95 = quantile(
+    lite.map((r) => r.ms),
+    0.95,
+  )
+  const limit = electronP95 * 1.1
+  // Use the actual slow trial. Independent phase percentiles are not additive.
+  const p95Trial = lite.find((r) => r.ms === liteP95)
+  const median = (group) => {
+    const startup = group.map((r) => r.startup).filter(Boolean)
+    const medians = (items, keys) =>
+      Object.fromEntries(
+        keys.map((key) => [
+          key,
+          quantile(
+            items.map((r) => r[key]),
+            0.5,
+          ),
+        ]),
+      )
+    return {
+      ...medians(group, ['ms', 'prepare', 'controller', 'document', 'render']),
+      startup: { samples: startup.length, ...medians(startup, Object.keys(startup[0] ?? {})) },
+    }
+  }
+  return {
+    samples: lite.length,
+    electronP95,
+    limit,
+    liteP95,
+    passed: liteP95 <= limit,
+    p95Trial,
+    afterElectron: median(lite.filter((r) => r.trial % 2)),
+    consecutive: median(lite.filter((r) => !(r.trial % 2))),
+  }
+}
+
 function report(path) {
   const rows = readFileSync(path, 'utf8')
     .trim()
     .split(/\r?\n/)
     .map((line) => JSON.parse(line))
+  if (rows.some((r) => r.target === 'lite' && r.stages)) return storageReport(rows)
+  if (rows.some((r) => r.target === 'lite' && r.samples)) throw new Error('Run storage.mjs with --trace')
   const probe = rows.filter((r) => r.type === 'sample' && Number.isInteger(r.spinners))
   if (probe.length) {
     const roles = rows.find((r) => r.type === 'roles')

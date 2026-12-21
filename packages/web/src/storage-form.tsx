@@ -19,7 +19,8 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
     setError('')
   }
   async function selectFile() {
-    const result = await window.deck.capabilities.storage!.pickSettings()
+    const storage = window.deck.capabilities.storage!
+    const result = await storage.pickSettings().catch(() => 'invalid' as const)
     if (!result) return
     resetImport()
     if (result === 'invalid') {
@@ -110,7 +111,9 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
         {folder(
           'profile',
           t('プロファイルの保存先', 'Profile folder'),
-          t('アプリのプロファイルと拡張機能を保存します。', 'Stores the app profile and extensions.'),
+          info.runtime.name === 'WebView2'
+            ? t('Lite の画面用プロファイルを保存します。', 'Stores the Lite interface profile.')
+            : t('アプリのプロファイルと拡張機能を保存します。', 'Stores the app profile and extensions.'),
         )}
         {folder(
           'session',

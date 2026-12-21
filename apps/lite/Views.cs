@@ -171,19 +171,19 @@ sealed partial class Program
         bool Current() => !closed && tiles.GetValueOrDefault(id) == t;
         try
         {
-            await t.View.InitializeAsync(env, fixtures ? null : t.Profile);
+            await t.View.InitializeAsync(sessions, fixtures ? null : scope + t.Profile);
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
             if (fixtures) ServeTimeline(browser, t, pages[id]);
             else
             {
-                if (AccountTest) ServeAccountFixture(browser);
+                if (AccountTest || StorageTest) ServeAccountFixture(browser);
                 browser.NavigationStarting += (_, a) =>
                 {
                     a.Cancel = !IsGuestUrl(a.Uri);
                     if (a.Cancel)
                     {
-                        if (Current() && t.Exposed && a.IsUserInitiated && !a.IsRedirected && !AccountTest && Registered(t.Profile))
+                        if (Current() && t.Exposed && a.IsUserInitiated && !a.IsRedirected && !AccountTest && !StorageTest && Registered(t.Profile))
                             Links.Open(state, a.Uri, t.Profile);
                         return;
                     }
@@ -200,7 +200,7 @@ sealed partial class Program
             browser.NewWindowRequested += (_, a) =>
             {
                 a.Handled = true;
-                if (Current() && t.Exposed && a.IsUserInitiated && !fixtures && !AccountTest && Registered(t.Profile))
+                if (Current() && t.Exposed && a.IsUserInitiated && !fixtures && !AccountTest && !StorageTest && Registered(t.Profile))
                     Links.Open(state, a.Uri, t.Profile);
             };
             // Child windows cover React visually, but the shell still animates underneath.

@@ -1111,9 +1111,17 @@ export function Settings({
                 {t('フォルダーを開く', 'Open folder')}
               </button>
               <button
-                hidden={!window.deck.capabilities.desktop}
+                hidden={!window.deck.capabilities.desktop && !window.deck.capabilities.storage.exportSettings}
                 className="secondary"
-                onClick={() => tool('export')}
+                onClick={async () => {
+                  const save = window.deck.capabilities.storage?.exportSettings
+                  if (!save) return tool('export')
+                  try {
+                    if (await save()) notify(t('設定を保存しました', 'Settings exported'))
+                  } catch {
+                    notify(t('設定を保存できませんでした', 'Could not save settings'))
+                  }
+                }}
               >
                 {t('エクスポート', 'Export')}
               </button>

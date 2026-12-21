@@ -1,5 +1,5 @@
 import { createDeckClient, type DeckHost } from './deck.ts'
-import { validState, type Boot, type Snapshot } from './model.ts'
+import { validState, type Boot, type Snapshot, type RestorePreview } from './model.ts'
 import type { Panel } from './panels.ts'
 import { openWire, record, type TextPort } from './wire.ts'
 
@@ -17,6 +17,8 @@ function snapshot(value: unknown): value is Snapshot & Record<string, unknown> {
 function panel(value: unknown): value is Panel {
   if (!record(value)) return false
   switch (value.mode) {
+    case 'storage':
+      return true
     case 'settings':
       return Number.isInteger(value.page)
     case 'login':
@@ -119,7 +121,8 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
 }
 
 export async function connectDeck(port: TextPort) {
-  const wire = openWire(port)
+  // A settings snapshot can contain 16 MiB of JSON plus the response envelope.
+  const wire = openWire(port, 15000, 20 * 1024 * 1024)
   async function invoke(method: string, params: object) {
     if ((await wire.request(method, params)) !== null) throw Error('Expected empty result')
   }
@@ -202,14 +205,45 @@ export async function connectDeck(port: TextPort) {
   // Subscribe before the handshake so an early broadcast survives startup.
   const client = createDeckClient(host)
   try {
-    const hello = await wire.request('hello', { role: 'deck', capabilities: ['web'] })
+    const hello = await wire.request('hello', { role: 'deck', capabilities: ['web', 'storage'] })
     if (
       !record(hello) ||
       hello.v !== 1 ||
       !Array.isArray(hello.capabilities) ||
-      !hello.capabilities.every((name) => name === 'web')
+      !hello.capabilities.every((name) => name === 'web' || name === 'storage')
     )
       throw Error('Unsupported deck protocol')
+    if (hello.capabilities.includes('storage')) {
+      const choose = (kind: string) => wire.request('picker', { kind }, 300000)
+      client.capabilities.storage = {
+        async pickSettings() {
+          const result = await choose('open')
+          if (result === null || result === 'invalid') return result
+          if (
+            !record(result) ||
+            typeof result.id !== 'string' ||
+            typeof result.file !== 'string' ||
+            !Number.isSafeInteger(result.profiles) ||
+            !Number.isSafeInteger(result.decks) ||
+            !record(result.storage) ||
+            typeof result.storage.profile !== 'string' ||
+            typeof result.storage.session !== 'string'
+          )
+            throw Error('Invalid restore preview')
+          return result as RestorePreview
+        },
+        async pickDirectory() {
+          const path = await choose('folder')
+          return typeof path === 'string' ? path : null
+        },
+        async exportSettings() {
+          return (await choose('save')) === true
+        },
+        async applyStorage(paths, restore) {
+          return (await wire.request('applyStorage', { paths, restore })) === true
+        },
+      }
+    }
     if (hello.capabilities.includes('web')) {
       client.capabilities.web = {
         async webAddress(tile, url, shift) {

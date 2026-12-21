@@ -1,0 +1,12 @@
+{"trial":1,"trace":true,"exit":593,"mojo":[3,70],"mojoCyclesM":247,"low":[498,549],"lowCyclesM":0,"beforeCyclesM":null}
+{"trial":2,"trace":true,"exit":5810,"mojo":[2,70],"mojoCyclesM":252,"low":[1083,1140],"lowCyclesM":0,"beforeCyclesM":null}
+{"trial":3,"trace":true,"exit":550,"mojo":[3,67],"mojoCyclesM":243,"low":[461,511],"lowCyclesM":0,"beforeCyclesM":null}
+{"trial":4,"trace":true,"exit":559,"mojo":[3,70],"mojoCyclesM":249,"low":[457,519],"lowCyclesM":0,"beforeCyclesM":null}
+{"trial":5,"trace":true,"exit":566,"mojo":[2,71],"mojoCyclesM":255,"low":[475,527],"lowCyclesM":0,"beforeCyclesM":null}
+{"trial":6,"trace":true,"exit":601,"mojo":[3,95],"mojoCyclesM":345,"low":[501,563],"lowCyclesM":0,"beforeCyclesM":null}
+{"trial":1,"trace":false,"exit":227,"mojo":null,"mojoCyclesM":null,"low":[127,191],"lowCyclesM":0,"beforeCyclesM":463}
+{"trial":2,"trace":false,"exit":233,"mojo":null,"mojoCyclesM":null,"low":[143,196],"lowCyclesM":0,"beforeCyclesM":528}
+{"trial":3,"trace":false,"exit":225,"mojo":null,"mojoCyclesM":null,"low":[128,184],"lowCyclesM":0,"beforeCyclesM":472}
+{"trial":4,"trace":false,"exit":216,"mojo":null,"mojoCyclesM":null,"low":[127,179],"lowCyclesM":0,"beforeCyclesM":468}
+{"trial":5,"trace":false,"exit":254,"mojo":null,"mojoCyclesM":null,"low":[154,219],"lowCyclesM":0,"beforeCyclesM":573}
+{"trial":6,"trace":false,"exit":217,"mojo":null,"mojoCyclesM":null,"low":[127,181],"lowCyclesM":0,"beforeCyclesM":464}

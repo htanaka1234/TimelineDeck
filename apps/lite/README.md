@@ -12,7 +12,18 @@
 
 Windows App SDK の AppWindow に WebView2 を直接配置し、既存の React 画面を開く。各タイルは子ウィンドウで表示範囲を切り取る。未登録時はデモを表示する。通常起動で「設定」→「アカウント」→「X アカウントを追加」を選ぶと X のログイン画面が開く。設定完了後にホームのタイルを追加する。実際の X 認証は[手動確認待ち](../../docs/specs/manual.md#auth-02)。
 
-Lite は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の設定、Cookie、拡張機能を読み込まない。設定ファイルの取り込みと複数窓の同時運用は未対応。
+Lite は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の設定、Cookie、拡張機能を読み込まない。複数窓の同時運用は未対応。
+
+## 設定を復元する
+
+1. Electron 版の設定を JSON にエクスポートする。Lite は旧版のファイルを自動検索しない。
+2. Lite で「設定」→「データ管理」→「保存先と設定の復元」→「JSON を選択」を開く。上限は 16 MiB。ファイル名とアカウント数、デッキ数を確認する。
+3. Lite の保存先を確認して「復元して再起動」を押す。JSON 内の保存先は使わない。既存の `accounts.json` があれば、同じ場所に `accounts.json.<識別子>.bak` を残す。
+4. 起動後に列順と保存済み検索を確認する。復元したアカウントには新しいログイン領域を使う。必要に応じて各アカウントでログインする。
+
+画面とセッションの保存先をどちらも変えない場合は、再起動した Lite がコントローラーを取得するまで終了する Lite の画面用 WebView2 を最長 5 秒間保持し、同じブラウザープロセスを再利用する。旧タイルは再起動前に閉じる。保存先を変更した場合や手動で終了した場合は、この引き継ぎを行わない。
+
+「データ管理」の「エクスポート」はデッキやアカウント、検索、表示設定を出力する。Cookie、拡張機能本体、ホスト固有の保存先は含めない。設定本体の場所は固定。別の保存先を指定すると、その配下の `TimelineDeckLite.WebView2` に画面用またはセッション用のデータを保存する。既存データは移動しない。起動時に設定が壊れていた場合は元ファイルを別名で保管し、デモ画面にバックアップ名を表示する。
 
 [GPU 支援の比較結果](../../docs/lite-gpu.md)に基づき、WebView2 の GPU 支援は既定で無効にしている。`& $lite --software` で無効を明示し、`& $lite --hardware` で WebView2 標準の GPU 設定を試せる。切り替える前に Lite をすべて終了する。OS の設定は変更しない。
 
@@ -41,12 +52,64 @@ npm run check
 npm test
 dotnet test tests/lite/Lite.Tests.csproj -c Release
 node --test tests/lite/perf/metrics.test.mjs
+node tests/lite/storage.mjs $lite
+node tests/lite/perf/storage.mjs --lite $lite --trace
 node tests/lite/accounts.mjs $lite --account-perf
 node tests/lite/perf/accounts.mjs
 node tests/lite/perf/run.mjs $lite --verify
 node tests/lite/perf/run.mjs $lite --layers > layers.jsonl
 node tests/lite/perf/report.mjs layers.jsonl
 ```
+
+IME とプロファイルの初期化を計測するには `node tests/lite/perf/initialization.mjs $lite` を実行する。専用の一時保存先でデモを 1 回起動し、WebView2 のブラウザーメインスレッドで各処理が最初に記録されたときの所要時間を ms で出力する。記録のない項目は `null`。生のトレースは終了時に削除する。区間の重複と計測負荷があるため、値は合計せず通常起動の性能判定にも含めない。
+
+[ブラウザーの初期化](../../docs/lite-storage-start.md#gpu-起動要求からレンダラー初期化まで)は `node tests/lite/perf/initialization.mjs $lite --controller` で調べる。デモで一度起動し、終了から 1 秒後に同じ保存先で再起動して後者だけを記録する。`--consecutive` を付けるとこの 1 秒を挟まない。時間は ms。threadMs はトレースのスレッド実行時間で、取得できない場合は null。待ち時間とトレースは診断専用で、通常起動の比較には使わない。
+
+同じ `--controller` の出力にある `startupToMain` はブラウザーの起動イベント開始から本体の初期化開始までの ms。OS が記録したプロセス生成からの経過時間とは起点が異なる。`serviceDetails` はサービス初期化に含まれるイベントを示す。末尾が FromPrewarm の値は先読み開始から DLL イベントまでの時間。`uncovered` は子イベントに含まれない時間。[各区間の測定結果](../../docs/lite-storage-start.md#内部サービスの初期化とブラウザー本体の起動前)を参照。
+
+初回のレイアウトを調べるときは `node tests/lite/perf/initialization.mjs $lite --layout` を実行する。`--large-text` も付けると、英語、ライトテーマ、本文 18 px の復元を試せる。`layouts` に各レイアウトの時間（ms）、再計算対象数（dirty）、全体数（total）を出力する。`shapingMs` は同じレンダラースレッドの文字配置イベントの合計で、レイアウト時間に含まれる。[試験結果](../../docs/lite-storage-start.md#初回のレイアウトと表示設定)を参照。
+
+Windows の文字入力基盤（TSF）単体での切り分けには、リポジトリ直下から x64 の Developer PowerShell で次を実行する。日本語 IME が選択され、Microsoft IME も有効な環境を想定している。`.test-sdk` は出力先。入力方式の変更は計測プロセス内だけに限定している。
+
+```powershell
+cl /nologo /EHsc /O2 /std:c++17 tests\lite\perf\tsf.cpp /Fo.test-sdk\tsfprobe.obj /Fe.test-sdk\tsfprobe.exe ole32.lib user32.lib uuid.lib
+if ($LASTEXITCODE) { throw 'TSF probe build failed' }
+$order = 'current','reselect','ms','bare','factory'
+foreach ($trial in 0..15) {
+  foreach ($mode in $order) {
+    $line = & .test-sdk/tsfprobe.exe $mode
+    if ($LASTEXITCODE) { throw "TSF probe failed ($mode)" }
+    $line | ConvertFrom-Json | Add-Member -NotePropertyName trial -NotePropertyValue $trial -PassThru | ConvertTo-Json -Compress
+  }
+  $order = $order[1,2,3,4,0]
+}
+```
+
+`current` は現在の IME、`reselect` はその再選択、`ms` は Microsoft IME、`bare` は入力サービスとキーボード配列の有効化を省く対照、`factory` は現在の IME のクラスファクトリを先に取得する。時間は ms、`cyclesM` は有効化中のスレッドのサイクル数（百万単位）。trial 0 は予熱。[ブラウザー本体との比較結果](../../docs/lite-storage-start.md#入力方式と-tsf-の起動時間)も参照。
+
+初期化前の待ち時間を調べる場合は、Windows x64 の PowerShell 7 で次のコマンドを実行する。1 行目は一時保存先を A→A→B→B と使い、2 行目は同じ保存先で 3 回ごとに前のブラウザーの終了を待つ。診断中の時間は性能判定に使わない。`wait/2/8old/main` は旧ブラウザーの最初のスレッドへの同期送信待ちを示す。`browserAfterHostMs` は旧 Lite の終了から旧ブラウザーの終了まで、`readyToPaintMs` は前回の React 確認から次の初回表示までの推定時間。後者はアプリの終了と次回のプロセス起動、測定器の処理も含む。
+
+```powershell
+pwsh -NoProfile -File tests/lite/perf/browser-waits.ps1 -Lite $lite
+pwsh -NoProfile -File tests/lite/perf/browser-waits.ps1 -Lite $lite -Separate -Rounds 6
+pwsh -NoProfile -File tests/lite/perf/browser-waits.ps1 -Lite $lite -TrackChildren -Rounds 6
+pwsh -NoProfile -File tests/lite/perf/browser-waits.ps1 -Lite $lite -TrackChildren -TrackShutdown -Rounds 6
+```
+
+3 行目は A→A→B→B の各起動で旧ブラウザーの子プロセスも追跡する。`oldUtilityExitMs` と `oldGpuExitMs` は、新ブラウザーの生成を 0 ms とした前回の最初の Utility と GPU の終了時刻。負の値は生成前に終了したことを示す。追跡しなかった場合や対象の生成時刻を照合できなかった場合、終了を確認できなかった場合は `null`。
+
+4 行目は旧ブラウザーの最初のスレッドを別タスクで追跡する。`oldMainAfterHost` は旧 Lite 終了からの経過 ms と、Windows が記録したスレッド状態または待機理由の組。観測できなかった場合は空文字、追跡しなかった場合は `null`。新ブラウザー生成からの経過時間に直すには各標本から `browserAfterHostMs - exitMs` を引く。標本間の状態は不明であり、診断処理の影響もある。
+
+旧ブラウザーの終了時に見つかった [Windows のスレッド列挙](../../docs/lite-storage-start.md#旧ブラウザーの終了時に呼ばれる関数)と、起動時に ATOK から呼ばれた[プロセス列挙](../../docs/lite-storage-start.md#atok-とプロセス列挙)を単独で測るには、x64 の Developer PowerShell で次を実行する。各回のスレッド数またはプロセス数、スナップショット作成・列挙・合計の時間（ms）、実行サイクル数（百万単位）を出力する。trial 0 は予熱。スレッド名やプロセス ID は出力しない。
+
+```powershell
+cl /nologo /EHsc /O2 /std:c++17 tests\lite\perf\thread-snapshot.cpp /Fo.test-sdk\threads.obj /Fe.test-sdk\threads.exe
+if ($LASTEXITCODE) { throw 'Thread snapshot build failed' }
+.test-sdk/threads.exe
+.test-sdk/threads.exe --processes
+```
+
+[復元試験](../../tests/lite/storage.mjs)は一時領域で Electron 版と Lite を同時に起動する。ファイル選択ダイアログの戻り値だけを試験用に置き換え、復元、再起動、エクスポート、破損時の通知を実画面で確認する。[初回表示の比較](../../tests/lite/perf/storage.mjs)では両版を各 1 回予熱し、先に起動する版を交互に変えながら各 50 回測る。`--trace` で各回の起動時刻と処理の内訳を JSON Lines で出力する。保存したログを `node tests/lite/perf/report.mjs docs/lite-storage-draw.jsonl` のように渡すと、両版の p95、合否、Lite の p95 に該当する回の内訳、起動順別の中央値を確認できる。`startup` は作成要求からコントローラー取得までをブラウザー、GPU、レンダラーの生成時刻で区切る。時刻が欠けた回や生成順が異なる回はこの内訳だけから除き、対象件数を `startup.samples` に示す。Lite は初回表示の計測後に WebView2 のプロセス一覧を取得し、種類ごとに最初の生成時刻を `startBrowser`、`startGpu`、`startRenderer` などに記録する。[測定結果と読み方](../../docs/lite-storage-start.md)を参照。
 
 [アカウント試験](../../tests/lite/accounts.mjs)は一時領域で Lite を 3 回起動する。ローカル応答で A と B を登録し、別デッキでの共有、保存済み検索、再起動後の Cookie、A 削除後の B の利用を検証する。実際の X には接続しない。`--account-perf` を付けると、B のホームを 50 回再読み込みする。[Electron 版の計測](../../tests/lite/perf/accounts.mjs)も同じ HTML を使う。
 

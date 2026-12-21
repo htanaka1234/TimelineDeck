@@ -124,8 +124,10 @@ function feedScrollbar(el: HTMLDivElement | null) {
   const observer = new MutationObserver(nav.refresh)
   observer.observe(el, { childList: true, subtree: true })
   el.addEventListener('load', nav.refresh, true)
-  nav.refresh()
+  // Measure after all columns have mounted, before the first paint.
+  const frame = requestAnimationFrame(nav.refresh)
   return () => {
+    cancelAnimationFrame(frame)
     observer.disconnect()
     el.removeEventListener('load', nav.refresh, true)
     demoHeads.delete(el)
@@ -551,6 +553,12 @@ function App({ boot }: { boot: Boot }) {
     const column = columns.find((c) => c.id === key)
     if (!column || supported(column)) window.deck.command(key, action)
   }
+  // Apply the restored preferences before measuring native tile bounds.
+  useLayoutEffect(() => {
+    document.documentElement.lang = en ? 'en' : 'ja'
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    document.documentElement.style.setProperty('--post-size', prefs.fontSize ? prefs.fontSize + 'px' : '')
+  }, [dark, en, prefs.fontSize])
   useWebViews(
     state,
     panel,
@@ -608,11 +616,6 @@ function App({ boot }: { boot: Boot }) {
         ? document.querySelector('h2')?.textContent || t('メディア', 'Media')
         : deck.title || t('メインデッキ', 'Main deck')) + ' · TimelineDeck'
   }, [deck.title, panel, en])
-  useEffect(() => {
-    document.documentElement.lang = en ? 'en' : 'ja'
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    document.documentElement.style.setProperty('--post-size', prefs.fontSize ? prefs.fontSize + 'px' : '')
-  }, [dark, en, prefs.fontSize])
   useEffect(() => {
     if (boot.warning)
       notify(t('設定を復元できませんでした。バックアップ ', 'Could not restore settings. Backup ') + boot.warning)

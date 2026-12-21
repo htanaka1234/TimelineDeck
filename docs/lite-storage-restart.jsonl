@@ -1,0 +1,11 @@
+{"trial":0,"restart":{"ms":331.94370000000004,"controller":172.55450000000002,"browser":39540},"cold":{"ms":755.8827,"controller":604.3796,"browser":17776}}
+{"trial":1,"restart":{"ms":327.2144,"controller":171.20270000000002,"browser":39332},"cold":{"ms":682.958,"controller":543.9857000000001,"browser":1624}}
+{"trial":2,"restart":{"ms":293.8056,"controller":155.566,"browser":10476},"cold":{"ms":602.4312,"controller":436.8058,"browser":5784}}
+{"trial":3,"restart":{"ms":288.6062,"controller":152.13150000000002,"browser":18440},"cold":{"ms":693.7993,"controller":520.4611,"browser":11832}}
+{"trial":4,"restart":{"ms":327.0242,"controller":155.0956,"browser":10888},"cold":{"ms":595.7731,"controller":455.4191,"browser":24824}}
+{"trial":5,"restart":{"ms":330.2234,"controller":154.7729,"browser":9616},"cold":{"ms":614.9715,"controller":442.85769999999997,"browser":1656}}
+{"trial":6,"restart":{"ms":289.7167,"controller":155.8065,"browser":23224},"cold":{"ms":644.7005,"controller":507.62199999999996,"browser":4752}}
+{"trial":7,"restart":{"ms":313.73089999999996,"controller":165.15550000000002,"browser":39216},"cold":{"ms":722.1162,"controller":591.1983,"browser":11608}}
+{"trial":8,"restart":{"ms":306.1035,"controller":161.51860000000002,"browser":11412},"cold":{"ms":660.927,"controller":515.8461000000001,"browser":17060}}
+{"trial":9,"restart":{"ms":283.4043,"controller":157.0571,"browser":13052},"cold":{"ms":705.9982,"controller":539.5912,"browser":11752}}
+{"trial":10,"restart":{"ms":320.6219,"controller":179.2744,"browser":10948},"cold":{"ms":695.2256,"controller":519.9376,"browser":26344}}

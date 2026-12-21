@@ -9,7 +9,7 @@ process.chdir(dir)
 await mkdir('dist/ui', { recursive: true })
 await build({
   absWorkingDir: dir,
-  entryPoints: { 'ui/ui': '@timelinedeck/web/ui', 'ui/bridge': 'deck.mjs', guest: 'guest.mjs' },
+  entryPoints: { 'ui/ui': 'ui.mjs', guest: 'guest.mjs' },
   outdir: 'dist',
   bundle: true,
   minify: true,
@@ -17,11 +17,10 @@ await build({
   define: { 'process.env.NODE_ENV': '"production"' },
 })
 const html = await readFile(new URL(import.meta.resolve('@timelinedeck/web/index.html')), 'utf8')
-await writeFile(
-  'dist/ui/index.html',
-  html.replace('<script src="ui.js">', '<script src="bridge.js"></script><script src="ui.js">'),
-)
-await cp(new URL(import.meta.resolve('@timelinedeck/web/style.css')), 'dist/ui/style.css')
+await writeFile('dist/ui/index.html', html)
+const common = await readFile(new URL(import.meta.resolve('@timelinedeck/web/style.css')), 'utf8')
+const lite = await readFile('ui.css', 'utf8')
+await writeFile('dist/ui/style.css', common + '\n' + lite)
 await cp('../../tests/lite/perf/account.html', 'dist/account.html')
 await cp('../../assets', 'dist/ui/assets', { recursive: true })
 await writeFile('dist/demo.json', JSON.stringify(initialState()))

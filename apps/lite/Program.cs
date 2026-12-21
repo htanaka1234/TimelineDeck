@@ -39,12 +39,24 @@ sealed partial class Program
                     throw new ArgumentException("Set LITE_ACCOUNT_RUN to a unique GUID");
                 folder = Path.Combine(Path.GetTempPath(), "TimelineDeck-Accounts-" + run);
             }
+            if (args.Contains("--verify-storage") || args.Contains("--storage-perf"))
+            {
+                if (fixtures || args.Contains("--verify-accounts") ||
+                    !Guid.TryParse(Environment.GetEnvironmentVariable("LITE_STORAGE_RUN"), out var storageRun))
+                    throw new ArgumentException("Set LITE_STORAGE_RUN to a unique GUID");
+                folder = Path.Combine(Path.GetTempPath(), "TimelineDeck-Storage-" + storageRun);
+            }
             new Program(args, perf, fixtures, folder, hardware).Launch(options);
         });
         loop.DispatcherQueue.RunEventLoop();
         loop.ShutdownQueue();
+        if (relaunch)
+        {
+            System.Diagnostics.Process.Start(RestartInfo(args))?.Dispose();
+        }
     }
 
+    static bool relaunch;
     static readonly string Assets = Path.Combine(AppContext.BaseDirectory, "dist");
     static readonly string Home = new Uri(Path.Combine(Assets, "ui", "index.html")).AbsoluteUri;
     FileStream? accountLock;
@@ -62,6 +74,7 @@ sealed partial class Program
     readonly Dictionary<string, Tile> tiles = new();
     CoreWebView2Environment env = null!;
     JsonObject state = null!;
+    JsonArray? browsers;
     Dictionary<string, string> pages = new();
     string deck = "";
     int revision;
@@ -94,7 +107,7 @@ sealed partial class Program
     };
 
     Windows.Foundation.IAsyncOperation<CoreWebView2Environment> CreateEnvironment(CoreWebView2EnvironmentOptions options) =>
-        CoreWebView2Environment.CreateWithOptionsAsync(null, folder, options);
+        CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.profile), options);
 
     void ShowWindow()
     {
@@ -109,7 +122,12 @@ sealed partial class Program
         {
             closed = true;
             ClearTiles();
-            ui?.Close();
+            // Release the host message subscription before WebView2 tears down its channel.
+            if (ui != null)
+            {
+                if (Shell != null) Shell.WebMessageReceived -= Receive;
+                ui.Close();
+            }
             accountLock?.Dispose();
             DispatcherQueue.GetForCurrentThread().EnqueueEventLoopExit();
         };
@@ -126,9 +144,12 @@ sealed partial class Program
                 Directory.CreateDirectory(folder);
                 accountLock = File.Open(Path.Combine(folder, "accounts.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
             }
+            ReadStorage();
+            Mark("read");
             var environment = options == null ? null : CreateEnvironment(await options);
             var initial = !perf && fixtures ? (args.Contains("--columns=24") ? "24" : "4") : "demo";
-            var data = Task.Run(() => ReadDeck(initial));
+            // Discover installed browsers and Edge profiles off the UI thread while WebView2 starts.
+            var data = Task.Run(() => (ReadDeck(initial), fixtures ? null : Links.Choices()));
             // Keep the typed presenter. Native AOT can't rely on a downcast
             // from the automatically projected AppWindowPresenter.
             presenter = OverlappedPresenter.Create();
@@ -144,15 +165,23 @@ sealed partial class Program
             Mark("environment");
             var parent = TileWindow.Parent(Handle);
             var probe = perf && args.Contains("--controller");
-            var origin = probe ? DateTime.UtcNow : default;
+            var traceStorage = args.Contains("--storage-perf") && args.Contains("--trace");
+            var origin = probe || traceStorage ? DateTime.UtcNow : default;
             Mark("request");
             var controller = env.CreateCoreWebView2ControllerAsync(parent);
             Mark("pending");
-            // Start the controller before showing the window so they initialize concurrently.
+            // The shell needs only its own environment. Prepare a separate session
+            // directory while its controller starts, before any guest can attach.
+            var sessionEnvironment = string.Equals(paths.session, paths.profile, StringComparison.OrdinalIgnoreCase)
+                ? null : CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.session), CreateOptions(hardware));
+
             if (environment != null) ShowWindow();
             ui = await controller;
             Mark("controller");
             if (closed) { ui.Close(); return; }
+            SignalControllerReady();
+            sessions = sessionEnvironment == null ? env : await sessionEnvironment;
+            if (closed) return;
             void Resize()
             {
                 var size = window.ClientSize;
@@ -160,7 +189,7 @@ sealed partial class Program
             }
             window.Changed += (_, change) =>
             {
-                if (closed) return;
+                if (closed || restarting) return;
                 if (change.DidSizeChange) Resize();
                 if (change.DidPositionChange)
                 {
@@ -181,12 +210,22 @@ sealed partial class Program
             };
             Shell.NewWindowRequested += (_, a) => a.Handled = true;
             Shell.WebMessageReceived += Receive;
-            var initialData = await data;
-            if (!fixtures) initialData.State = await RestoreAccounts(initialData.State);
-            await Load(initialData);
+            (var model, browsers) = await data;
+            await Load(model);
+            if (traceStorage)
+            {
+                // Sample after paint. Keep the first process of each kind on the host timeline.
+                foreach (var start in ProcessStarts(origin))
+                    stages.TryAdd("start" + start.kind, stages["request"] + start.ms);
+            }
             Log("ready", ("width", Width), ("height", Height), ("stages", stages));
             Log("environment", ("runtime", env.BrowserVersionString), ("scale", Scale), ("hardware", hardware));
-            if (AccountTest)
+            if (StorageTest)
+            {
+                await VerifyStorage();
+                if (!closed && !restarting) window.Destroy();
+            }
+            else if (AccountTest)
             {
                 await VerifyAccounts();
                 window.Destroy();
@@ -238,6 +277,7 @@ sealed partial class Program
         if (!await done.Task.WaitAsync(TimeSpan.FromSeconds(15))) throw new Exception("UI navigation failed");
         Shell.NavigationCompleted -= Loaded;
         Mark("document");
+        if (args.Contains("--storage-perf") || StoragePhase == "migrated") await MeasureStorage();
         await Until("React boot", async () => await Shell.ExecuteScriptAsync("!!document.querySelector('.app')") == "true");
         Mark("react");
     }
@@ -256,7 +296,7 @@ sealed partial class Program
 
     async void Receive(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (closed || e.Source != Home || sender.Source != Home) return;
+        if (closed || restarting || e.Source != Home || sender.Source != Home) return;
         try
         {
             var text = e.TryGetWebMessageAsString();
@@ -291,10 +331,33 @@ sealed partial class Program
             object? result = null;
             switch (method)
             {
-                case "hello": result = new Hello([]); break;
+                case "hello":
+                    Mark("hello");
+                    await RestoreStartup();
+                    Mark("validated");
+                    result = new Hello(fixtures ? [] : ["storage"]);
+                    break;
                 case "boot":
+                    Mark("boot");
                     result = new BootData(state, revision, [deck], new JsonObject(), false, [],
-                        new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), browsers: fixtures ? null : Links.Choices()));
+                        new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), browsers: browsers,
+                            data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning);
+                    break;
+                case "picker" when !fixtures && p["kind"] is JsonValue kind:
+                    if (picking) { Send(new Failure(id, "Picker already open")); return; }
+                    picking = true;
+                    try { result = await Choose((string)kind!); }
+                    catch (Exception) { Send(new Failure(id, "File selection failed")); return; }
+                    finally { picking = false; }
+                    break;
+                case "applyStorage" when !fixtures:
+                    await changes.WaitAsync();
+                    try
+                    {
+                        result = !picking && !restarting && ApplyStorage(p);
+                        if (result is true) restarting = true;
+                    }
+                    finally { changes.Release(); }
                     break;
                 case "change":
                     result = false;
@@ -331,11 +394,16 @@ sealed partial class Program
                     finally { changes.Release(); }
                     break;
                 case "link":
-                    result = !fixtures && !AccountTest && Links.Open(state, (string)p["url"]!, (string?)p["profile"]);
+                    result = !fixtures && !AccountTest && !StorageTest && Links.Open(state, (string)p["url"]!, (string?)p["profile"]);
                     break;
                 default: Send(new Failure(id, "Unsupported method")); return;
             }
             Send(new Response(id, result));
+            if (method == "boot") Mark("sent");
+            if (method == "applyStorage" && result is true)
+            {
+                DispatcherQueue.GetForCurrentThread().TryEnqueue(RestartAfterStorage);
+            }
         }
         catch (Exception ex) { if (!closed) Fail(ex); }
     }

@@ -13,9 +13,11 @@ sealed record Hello(string[] capabilities, int v = 1);
 sealed record Signal(string key, string type, string? value,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? profile = null);
 sealed record DeckSnapshot(JsonObject state, int revision, string[] open);
-sealed record BootData(JsonObject state, int revision, string[] open, JsonObject avatars, bool idle, object[] limits, BootInfo info);
+sealed record BootData(JsonObject state, int revision, string[] open, JsonObject avatars, bool idle, object[] limits, BootInfo info, string? warning = null);
 sealed record BootInfo(RuntimeInfo runtime, string version = "0.1", string arch = "x64", bool english = false,
-    bool dark = false, bool hideLoadedPlaceholder = true, JsonArray? browsers = null);
+    bool dark = false, bool hideLoadedPlaceholder = true, JsonArray? browsers = null,
+    string? data = null, string? settingsFile = null, StoragePaths? storage = null);
+sealed record StoragePaths(string profile, string session);
 sealed record RuntimeInfo(string name, string version);
 sealed record ProcessStart(string kind, double ms);
 
@@ -28,6 +30,7 @@ sealed record ProcessStart(string kind, double ms);
 [JsonSerializable(typeof(DeckSnapshot))]
 [JsonSerializable(typeof(BootData))]
 [JsonSerializable(typeof(ProcessStart[]))]
+[JsonSerializable(typeof(uint))]
 [JsonSerializable(typeof(long))]
 [JsonSerializable(typeof(double[]))]
 [JsonSerializable(typeof(Dictionary<string, double>))]

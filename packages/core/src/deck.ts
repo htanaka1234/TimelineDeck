@@ -49,6 +49,7 @@ export interface DeckCapabilities {
     onPosts: Subscribe<Post[]>
   }
   storage?: {
+    exportSettings?(): Promise<boolean>
     pickSettings(): Promise<RestorePreview | 'invalid' | null>
     pickDirectory(): Promise<string | null>
     applyStorage(paths: StoragePaths, restore?: string): Promise<boolean>
@@ -145,6 +146,7 @@ export function createDeckClient(host: DeckHost): DeckClient {
           onPosts: posts.listen,
         },
       storage: storage && {
+        exportSettings: storage.exportSettings,
         pickSettings: () => storage.pickSettings(),
         pickDirectory: () => storage.pickDirectory(),
         applyStorage: (paths, restore) => storage.applyStorage(paths, restore),

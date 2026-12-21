@@ -1,0 +1,15 @@
+{"trial":0,"waits":"23:run 54:wait/2/8old 84:run ","same":true,"exitMs":97.7173,"gpuMs":294.51419999999996,"controllerMs":444.3334}
+{"trial":0,"waits":"22:run ","same":false,"exitMs":79.3096,"gpuMs":260.9073,"controllerMs":417.6197}
+{"trial":0,"waits":"17:run 36:wait/2/8old 67:run ","same":true,"exitMs":91.599,"gpuMs":285.9724,"controllerMs":430.2704}
+{"trial":1,"waits":"26:run ","same":false,"exitMs":88.2401,"gpuMs":253.77749999999997,"controllerMs":395.97400000000005}
+{"trial":1,"waits":"21:run 53:wait/2/8old 84:run ","same":true,"exitMs":92.9213,"gpuMs":283.323,"controllerMs":435.15950000000004}
+{"trial":1,"waits":"15:run ","same":false,"exitMs":125.3548,"gpuMs":246.382,"controllerMs":388.42789999999997}
+{"trial":1,"waits":"22:run 48:wait/2/8old 79:run ","same":true,"exitMs":91.7393,"gpuMs":275.6191,"controllerMs":417.7799}
+{"trial":2,"waits":"36:run ","same":false,"exitMs":92.7336,"gpuMs":245.6228,"controllerMs":399.4082}
+{"trial":2,"waits":"13:run 47:wait/2/8old 68:run ","same":true,"exitMs":88.7756,"gpuMs":270.836,"controllerMs":414.47659999999996}
+{"trial":2,"waits":"19:run ","same":false,"exitMs":121.8665,"gpuMs":253.33029999999997,"controllerMs":398.648}
+{"trial":2,"waits":"21:run 47:wait/2/8old 109:run ","same":true,"exitMs":120.069,"gpuMs":296.4959,"controllerMs":439.3052}
+{"trial":3,"waits":"23:run ","same":false,"exitMs":107.5355,"gpuMs":264.1509,"controllerMs":407.1293}
+{"trial":3,"waits":"13:run 36:wait/2/8old 66:run ","same":true,"exitMs":94.8881,"gpuMs":279.95740000000006,"controllerMs":425.6091}
+{"trial":3,"waits":"18:run ","same":false,"exitMs":114.805,"gpuMs":243.736,"controllerMs":390.53970000000004}
+{"trial":3,"waits":"14:run 45:wait/2/8old 108:run ","same":true,"exitMs":118.1301,"gpuMs":294.36220000000003,"controllerMs":438.7816}

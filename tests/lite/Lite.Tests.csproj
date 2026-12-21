@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../../apps/lite/Bridge.cs" />
     <Compile Include="../../apps/lite/Panels.cs" />
+    <Compile Include="../../apps/lite/Storage.cs" />
     <Compile Include="../../apps/lite/Links.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />

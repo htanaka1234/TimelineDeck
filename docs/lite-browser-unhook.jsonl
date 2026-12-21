@@ -1,0 +1,64 @@
+{"batch":1,"trial":0,"mode":"base","browserAfterHostMs":250.771,"gpuMs":261.25839999999994,"paintMs":626.3866999999999,"readyToPaintMs":818.6077999999999,"waits":"50:other"}
+{"batch":1,"trial":0,"mode":"unhook","browserAfterHostMs":253.2342,"gpuMs":297.61089999999996,"paintMs":652.1526,"readyToPaintMs":808.8776,"waits":"12:other 43:wait/2/8old/main/running 79:other"}
+{"batch":1,"trial":0,"mode":"conceal","browserAfterHostMs":234.9125,"gpuMs":266.76480000000004,"paintMs":604.1876,"readyToPaintMs":757.6469,"waits":"16:other 46:wait/2/8old/main/running 76:other"}
+{"batch":1,"trial":1,"mode":"unhook","browserAfterHostMs":257.4985,"gpuMs":290.82529999999997,"paintMs":619.3036999999999,"readyToPaintMs":769.4488999999999,"waits":"17:other 38:wait/2/8old/main/blocked 69:wait/2/8old/main/running 88:other"}
+{"batch":1,"trial":1,"mode":"conceal","browserAfterHostMs":220.9115,"gpuMs":262.699,"paintMs":591.0681,"readyToPaintMs":736.0033,"waits":"17:other"}
+{"batch":1,"trial":1,"mode":"base","browserAfterHostMs":252.5504,"gpuMs":293.4718,"paintMs":625.6381,"readyToPaintMs":776.8457,"waits":"9:other 64:wait/2/8old/main/running 96:other"}
+{"batch":1,"trial":2,"mode":"conceal","browserAfterHostMs":228.6586,"gpuMs":270.6651,"paintMs":623.4646,"readyToPaintMs":776.3052,"waits":"22:other 45:wait/2/8old/main/running 75:other"}
+{"batch":1,"trial":2,"mode":"base","browserAfterHostMs":246.0227,"gpuMs":276.0713,"paintMs":615.959,"readyToPaintMs":770.5041,"waits":"9:other"}
+{"batch":1,"trial":2,"mode":"unhook","browserAfterHostMs":219.6323,"gpuMs":259.45329999999996,"paintMs":609.3212,"readyToPaintMs":757.6735,"waits":"14:other 37:wait/2/8old/main/running 69:other"}
+{"batch":1,"trial":3,"mode":"base","browserAfterHostMs":232.4703,"gpuMs":261.7481,"paintMs":597.9767,"readyToPaintMs":749.7575,"waits":"8:other 43:wait/2/8old/main/running 73:other"}
+{"batch":1,"trial":3,"mode":"unhook","browserAfterHostMs":231.6198,"gpuMs":267.22880000000004,"paintMs":604.0829,"readyToPaintMs":752.2094999999999,"waits":"11:other 47:wait/2/8old/main/running 78:other"}
+{"batch":1,"trial":3,"mode":"conceal","browserAfterHostMs":229.6822,"gpuMs":265.6859,"paintMs":613.4179,"readyToPaintMs":761.9428,"waits":"14:other 35:wait/2/8old/main/running 66:other"}
+{"batch":1,"trial":4,"mode":"unhook","browserAfterHostMs":226.8189,"gpuMs":259.7343,"paintMs":599.5409999999999,"readyToPaintMs":746.5942,"waits":"19:other 44:wait/2/8old/main/running 76:other"}
+{"batch":1,"trial":4,"mode":"conceal","browserAfterHostMs":224.9799,"gpuMs":258.44500000000005,"paintMs":604.2254,"readyToPaintMs":758.8739,"waits":"23:other"}
+{"batch":1,"trial":4,"mode":"base","browserAfterHostMs":224.5186,"gpuMs":271.2392,"paintMs":623.5201,"readyToPaintMs":770.1949999999999,"waits":"16:other 35:wait/2/8old/main/running 67:other"}
+{"batch":1,"trial":5,"mode":"conceal","browserAfterHostMs":228.3343,"gpuMs":251.61610000000002,"paintMs":577.787,"readyToPaintMs":738.3935,"waits":"11:other 32:wait/2/8old/main/running 63:other"}
+{"batch":1,"trial":5,"mode":"base","browserAfterHostMs":223.5503,"gpuMs":260.97740000000005,"paintMs":595.2159,"readyToPaintMs":742.21,"waits":"35:wait/2/8old/main/running 58:other"}
+{"batch":1,"trial":5,"mode":"unhook","browserAfterHostMs":231.1813,"gpuMs":264.8954,"paintMs":598.8754,"readyToPaintMs":742.0271,"waits":"18:other 48:wait/2/8old/main/running 80:other"}
+{"batch":1,"trial":6,"mode":"base","browserAfterHostMs":314.5953,"gpuMs":339.20090000000005,"paintMs":680.4517,"readyToPaintMs":827.1356999999999,"waits":"11:other 63:wait/2/8old/main/blocked 127:wait/2/8old/main/running 158:other"}
+{"batch":1,"trial":6,"mode":"unhook","browserAfterHostMs":244.3888,"gpuMs":280.4923,"paintMs":612.6065,"readyToPaintMs":756.7154,"waits":"20:other 48:wait/2/8old/main/running 79:other"}
+{"batch":1,"trial":6,"mode":"conceal","browserAfterHostMs":243.049,"gpuMs":284.9447,"paintMs":644.2896999999999,"readyToPaintMs":790.7775999999999,"waits":"22:other 59:wait/2/8old/main/running 89:other"}
+{"batch":1,"trial":7,"mode":"unhook","browserAfterHostMs":230.4057,"gpuMs":259.27990000000005,"paintMs":587.7522,"readyToPaintMs":740.4599000000001,"waits":"21:other 42:wait/2/8old/main/running 74:other"}
+{"batch":1,"trial":7,"mode":"conceal","browserAfterHostMs":230.6459,"gpuMs":279.8274,"paintMs":645.5753,"readyToPaintMs":793.4893,"waits":"7:other 44:wait/2/8old/main/running 76:other"}
+{"batch":1,"trial":7,"mode":"base","browserAfterHostMs":223.1723,"gpuMs":262.373,"paintMs":594.7821,"readyToPaintMs":748.6159,"waits":"20:other 43:wait/2/8old/main/running 74:other"}
+{"batch":1,"trial":8,"mode":"conceal","browserAfterHostMs":261.5895,"gpuMs":292.0071,"paintMs":646.2768,"readyToPaintMs":794.472,"waits":"21:other 46:wait/2/8old/main/blocked 78:wait/2/8old/main/running 110:other"}
+{"batch":1,"trial":8,"mode":"base","browserAfterHostMs":219.6172,"gpuMs":251.4373,"paintMs":597.0427000000001,"readyToPaintMs":747.3232,"waits":"18:other"}
+{"batch":1,"trial":8,"mode":"unhook","browserAfterHostMs":237.8181,"gpuMs":277.4454,"paintMs":609.6903,"readyToPaintMs":756.8593,"waits":"13:other 45:wait/2/8old/main/running 69:other"}
+{"batch":1,"trial":9,"mode":"base","browserAfterHostMs":273.5608,"gpuMs":302.2075,"paintMs":639.527,"readyToPaintMs":784.6990000000001,"waits":"20:other 42:wait/2/8old/main/blocked 73:wait/2/8old/main/running 104:other"}
+{"batch":1,"trial":9,"mode":"unhook","browserAfterHostMs":230.9012,"gpuMs":265.9322,"paintMs":596.6338,"readyToPaintMs":747.3734,"waits":"11:other 32:wait/2/8old/main/running 64:other"}
+{"batch":1,"trial":9,"mode":"conceal","browserAfterHostMs":231.7213,"gpuMs":266.7826,"paintMs":596.1827,"readyToPaintMs":745.7384,"waits":"23:other 50:wait/2/8old/main/running 81:other"}
+{"batch":2,"trial":0,"mode":"base","browserAfterHostMs":226.7953,"gpuMs":247.1098,"paintMs":584.0279,"readyToPaintMs":757.9903,"waits":"53:other"}
+{"batch":2,"trial":0,"mode":"unhook","browserAfterHostMs":228.216,"gpuMs":265.04929999999996,"paintMs":602.1704,"readyToPaintMs":753.8205,"waits":"24:other"}
+{"batch":2,"trial":1,"mode":"unhook","browserAfterHostMs":238.4808,"gpuMs":262.7434,"paintMs":620.4343,"readyToPaintMs":787.9134,"waits":"7:other"}
+{"batch":2,"trial":1,"mode":"base","browserAfterHostMs":263.9229,"gpuMs":310.1572,"paintMs":666.4848999999999,"readyToPaintMs":815.7983999999999,"waits":"9:other 46:wait/2/8old/main/blocked 77:wait/2/8old/main/running 103:other"}
+{"batch":2,"trial":2,"mode":"unhook","browserAfterHostMs":236.0553,"gpuMs":258.4023,"paintMs":613.8947999999999,"readyToPaintMs":763.0613999999999,"waits":"5:other 41:wait/2/8old/main/running 72:other"}
+{"batch":2,"trial":2,"mode":"base","browserAfterHostMs":252.2588,"gpuMs":289.7266,"paintMs":623.4861,"readyToPaintMs":781.4938999999999,"waits":"12:other 34:wait/2/8old/main/blocked 65:wait/2/8old/main/running 94:other"}
+{"batch":2,"trial":3,"mode":"base","browserAfterHostMs":224.1851,"gpuMs":252.0222,"paintMs":581.0082,"readyToPaintMs":731.7723,"waits":"15:other 36:wait/2/8old/main/running 66:other"}
+{"batch":2,"trial":3,"mode":"unhook","browserAfterHostMs":229.9749,"gpuMs":261.0427,"paintMs":599.3216,"readyToPaintMs":753.3329,"waits":"20:other 41:wait/2/8old/main/running 73:other"}
+{"batch":2,"trial":4,"mode":"base","browserAfterHostMs":218.1634,"gpuMs":252.284,"paintMs":585.9802000000001,"readyToPaintMs":733.1470000000002,"waits":"10:other 32:wait/2/8old/main/running 64:other"}
+{"batch":2,"trial":4,"mode":"unhook","browserAfterHostMs":248.442,"gpuMs":281.8797,"paintMs":617.2517,"readyToPaintMs":768.0196000000001,"waits":"22:other 49:wait/2/8old/main/running 79:other"}
+{"batch":2,"trial":5,"mode":"unhook","browserAfterHostMs":223.7938,"gpuMs":250.9835,"paintMs":583.4359999999999,"readyToPaintMs":732.5038,"waits":"18:other"}
+{"batch":2,"trial":5,"mode":"base","browserAfterHostMs":266.7013,"gpuMs":301.6119,"paintMs":672.3787000000001,"readyToPaintMs":821.7674000000001,"waits":"10:other 48:wait/2/8old/main/blocked 79:wait/2/8old/main/running 110:other"}
+{"batch":2,"trial":6,"mode":"unhook","browserAfterHostMs":255.9032,"gpuMs":257.54630000000003,"paintMs":614.0488,"readyToPaintMs":791.8129,"waits":"18:other"}
+{"batch":2,"trial":6,"mode":"base","browserAfterHostMs":244.5477,"gpuMs":284.6514,"paintMs":628.793,"readyToPaintMs":786.0918,"waits":"18:other 50:wait/2/8old/main/running 72:other"}
+{"batch":2,"trial":7,"mode":"base","browserAfterHostMs":239.2387,"gpuMs":277.60040000000004,"paintMs":629.688,"readyToPaintMs":782.0509,"waits":"10:other 47:wait/2/8old/main/running 70:other"}
+{"batch":2,"trial":7,"mode":"unhook","browserAfterHostMs":274.0863,"gpuMs":299.04089999999997,"paintMs":649.7817,"readyToPaintMs":816.1743,"waits":"18:other 51:wait/2/8old/main/running 82:other"}
+{"batch":2,"trial":8,"mode":"base","browserAfterHostMs":222.2815,"gpuMs":271.8983,"paintMs":613.7715,"readyToPaintMs":759.6007,"waits":"21:other 42:wait/2/8old/main/running 74:other"}
+{"batch":2,"trial":8,"mode":"unhook","browserAfterHostMs":835.8441,"gpuMs":943.1605,"paintMs":1510.1423,"readyToPaintMs":1659.8095,"waits":"132:other"}
+{"batch":2,"trial":9,"mode":"unhook","browserAfterHostMs":254.7578,"gpuMs":290.0994,"paintMs":629.085,"readyToPaintMs":778.4975000000001,"waits":"18:other 40:wait/2/8old/main/blocked 71:wait/2/8old/main/running 101:other"}
+{"batch":2,"trial":9,"mode":"base","browserAfterHostMs":224.434,"gpuMs":268.215,"paintMs":598.3748,"readyToPaintMs":740.0438,"waits":"21:other 46:wait/2/8old/main/running 77:other"}
+{"batch":2,"trial":10,"mode":"unhook","browserAfterHostMs":229.4777,"gpuMs":259.2846,"paintMs":593.089,"readyToPaintMs":744.6379000000001,"waits":"21:other 43:wait/2/8old/main/running 74:other"}
+{"batch":2,"trial":10,"mode":"base","browserAfterHostMs":227.6424,"gpuMs":271.2971,"paintMs":614.9164,"readyToPaintMs":769.7993999999999,"waits":"20:other 41:wait/2/8old/main/running 72:other"}
+{"batch":2,"trial":11,"mode":"base","browserAfterHostMs":224.1528,"gpuMs":260.56359999999995,"paintMs":635.1386,"readyToPaintMs":785.171,"waits":"12:other 34:wait/2/8old/main/running 65:other"}
+{"batch":2,"trial":11,"mode":"unhook","browserAfterHostMs":231.2497,"gpuMs":269.1153,"paintMs":612.3403999999999,"readyToPaintMs":755.4029999999999,"waits":"17:other 36:wait/2/8old/main/running 67:other"}
+{"batch":2,"trial":12,"mode":"base","browserAfterHostMs":230.8778,"gpuMs":276.66179999999997,"paintMs":639.5735999999999,"readyToPaintMs":787.5713999999999,"waits":"12:other 46:wait/2/8old/main/running 78:other"}
+{"batch":2,"trial":12,"mode":"unhook","browserAfterHostMs":231.5794,"gpuMs":271.96380000000005,"paintMs":612.2008000000001,"readyToPaintMs":761.5503000000001,"waits":"23:other 46:wait/2/8old/main/running 77:other"}
+{"batch":2,"trial":13,"mode":"unhook","browserAfterHostMs":226.5171,"gpuMs":271.6208,"paintMs":608.62,"readyToPaintMs":755.312,"waits":"22:other 46:wait/2/8old/main/running 76:other"}
+{"batch":2,"trial":13,"mode":"base","browserAfterHostMs":228.2402,"gpuMs":281.21000000000004,"paintMs":611.6664999999999,"readyToPaintMs":760.7838999999999,"waits":"23:other"}
+{"batch":2,"trial":14,"mode":"unhook","browserAfterHostMs":231.1453,"gpuMs":263.69719999999995,"paintMs":599.8446,"readyToPaintMs":749.2657,"waits":"14:other 43:wait/2/8old/main/running 74:other"}
+{"batch":2,"trial":14,"mode":"base","browserAfterHostMs":222.2426,"gpuMs":265.6562,"paintMs":593.165,"readyToPaintMs":734.4018,"waits":"21:other 46:wait/2/8old/main/running 77:other"}
+{"batch":2,"trial":15,"mode":"base","browserAfterHostMs":221.9379,"gpuMs":244.3113,"paintMs":592.7174,"readyToPaintMs":751.8943,"waits":"22:other"}
+{"batch":2,"trial":15,"mode":"unhook","browserAfterHostMs":228.0603,"gpuMs":255.25279999999995,"paintMs":608.0448,"readyToPaintMs":762.5789,"waits":"20:other"}
+{"batch":2,"trial":16,"mode":"base","browserAfterHostMs":222.0136,"gpuMs":252.77659999999997,"paintMs":586.4307,"readyToPaintMs":739.4069,"waits":"23:other"}
+{"batch":2,"trial":16,"mode":"unhook","browserAfterHostMs":229.0314,"gpuMs":261.01829999999995,"paintMs":596.8806000000001,"readyToPaintMs":747.2552000000001,"waits":"23:other 44:wait/2/8old/main/running 74:other"}

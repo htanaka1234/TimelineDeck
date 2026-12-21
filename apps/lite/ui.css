@@ -1,0 +1,14 @@
+/* Match the Japanese UI face directly instead of probing Latin fonts for each run. */
+@font-face {
+  font-family: DeckUI;
+  src: local('Meiryo UI'), local('YuGothicUI-Regular'), local('Meiryo');
+}
+@font-face {
+  font-family: DeckUI;
+  src: local('Meiryo UI Bold'), local('YuGothicUI-Bold'), local('Meiryo Bold');
+  font-weight: 700;
+}
+:root:lang(ja) {
+  /* Avoid scanning other CJK families for emoji missing from the UI face. */
+  font-family: DeckUI, 'Segoe UI Emoji', system-ui;
+}

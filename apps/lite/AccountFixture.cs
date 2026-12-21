@@ -53,7 +53,7 @@ sealed partial class Program
                 }
             }
             var body = new MemoryStream(Encoding.UTF8.GetBytes(html)).AsRandomAccessStream();
-            request.Response = env.CreateWebResourceResponse(body, page ? 200 : 404, page ? "OK" : "Not Found",
+            request.Response = sessions.CreateWebResourceResponse(body, page ? 200 : 404, page ? "OK" : "Not Found",
                 "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store");
         };
     }

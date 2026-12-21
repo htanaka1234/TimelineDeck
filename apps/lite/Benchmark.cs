@@ -7,13 +7,16 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    async Task MeasureController(DateTime origin)
-    {
-        var starts = env.GetProcessInfos().Select(info =>
+    ProcessStart[] ProcessStarts(DateTime origin) =>
+        env.GetProcessInfos().Select(info =>
         {
             using var process = Process.GetProcessById(info.ProcessId);
             return new ProcessStart(info.Kind.ToString(), (process.StartTime.ToUniversalTime() - origin).TotalMilliseconds);
         }).OrderBy(p => p.ms).ToArray();
+
+    async Task MeasureController(DateTime origin)
+    {
+        var starts = ProcessStarts(origin);
         var parent = TileWindow.Parent(Handle);
         var timer = Stopwatch.StartNew();
         var second = await env.CreateCoreWebView2ControllerAsync(parent);

@@ -10,28 +10,19 @@ sealed partial class Program
     string AccountFile => Path.Combine(folder, "accounts.json");
     bool AccountTest => args.Contains("--verify-accounts");
 
-    async Task<JsonObject> RestoreAccounts(JsonObject initial)
-    {
-        if (!File.Exists(AccountFile)) return initial;
-        var data = JsonNode.Parse(File.ReadAllBytes(AccountFile))!.AsObject();
-        foreach (var id in data["retired"]!.AsArray()) retired.Add((string)id!);
-        foreach (var id in data["cleanup"]!.AsArray()) cleanup.Add((string)id!);
-        foreach (var id in retired.Concat(cleanup)) panels.Retire(id);
-        var saved = data["state"]!.AsObject();
-        foreach (var id in cleanup.ToArray()) await Discard(id, saved);
-        return saved;
-    }
-
-    void SaveAccounts(JsonObject updated)
+    void SaveAccounts(JsonObject updated, StoragePaths? next = null, bool restore = false)
     {
         if (fixtures) return;
         static JsonArray Ids(IEnumerable<string> ids) => new(ids.Select(id => (JsonNode)id).ToArray());
         var data = new JsonObject
         {
-            ["state"] = updated.DeepClone(), ["retired"] = Ids(retired), ["cleanup"] = Ids(cleanup)
+            ["state"] = updated.DeepClone(),
+            ["storage"] = PathValues(next ?? paths),
+            ["scope"] = restore ? Guid.NewGuid().ToString() : scope,
+            ["retired"] = restore ? new JsonArray() : Ids(retired),
+            ["cleanup"] = restore ? new JsonArray() : Ids(cleanup)
         };
-        File.WriteAllText(AccountFile + ".tmp", data.ToJsonString());
-        File.Move(AccountFile + ".tmp", AccountFile, true);
+        Storage.Write(AccountFile, data.ToJsonString(), backup: next != null);
     }
 
     async Task Discard(string id, JsonObject updated)
@@ -42,7 +33,7 @@ sealed partial class Program
             if (tile.Profile == id) CloseTile(key);
         try
         {
-            await Profiles.DeleteAsync(env, id, Handle);
+            await Profiles.DeleteAsync(sessions, scope + id, Handle);
             cleanup.Remove(id);
             SaveAccounts(updated);
         }
@@ -56,6 +47,8 @@ sealed partial class Program
 
     async Task SetPanel(JsonObject? panel)
     {
+        if (restarting) return;
+        storage.Reset();
         var pending = panels.Pending;
         if (panel == null) panels.Reset();
         else if (!panels.Open(panel, state)) return;
@@ -76,7 +69,7 @@ sealed partial class Program
 
     async Task<bool> Apply(JsonObject request)
     {
-        if ((string?)request["deck"] != deck) return false;
+        if (restarting || (string?)request["deck"] != deck) return false;
         var change = request["change"]!;
         var type = (string?)change["type"];
         var register = type == "register" ? (string?)change["profile"]?["id"] : null;
@@ -91,7 +84,7 @@ sealed partial class Program
         if (remove != null) cleanup.Add(remove);
         try
         {
-            if (register != null || remove != null || state["profiles"]!.AsArray().Count > 0) SaveAccounts(updated);
+            SaveAccounts(updated);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

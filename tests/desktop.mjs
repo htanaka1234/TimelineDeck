@@ -951,6 +951,7 @@ try {
       .evaluate((el) => getComputedStyle(el).fontSize),
     '18px',
   )
+  await again.page.locator('.deck-head-up[aria-label="Newer timeline start"]').first().waitFor({ state: 'attached' })
   assert.equal(await again.page.getByRole('button', { name: 'Auto-hide toolbar' }).isVisible(), true)
   await again.page.waitForSelector('#navigation.narrow')
   assert.equal(await again.page.locator('.column').last().locator('.demo-page-header').isVisible(), false)
