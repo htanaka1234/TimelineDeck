@@ -18,6 +18,7 @@ sealed partial class Program
             Environment.ExitCode = 2;
             return;
         }
+        ImmDisableIME(0);
         WinRT.ComWrappersSupport.InitializeComWrappers();
         // Only the agile options object is prepared off-thread. The environment
         // and controllers must be created on the UI thread.
@@ -39,7 +40,7 @@ sealed partial class Program
                     throw new ArgumentException("Set LITE_ACCOUNT_RUN to a unique GUID");
                 folder = Path.Combine(Path.GetTempPath(), "TimelineDeck-Accounts-" + run);
             }
-            if (args.Contains("--verify-storage") || args.Contains("--storage-perf"))
+            if (args.Contains("--verify-storage") || args.Contains("--storage-perf") || args.Contains("--start-perf"))
             {
                 if (fixtures || args.Contains("--verify-accounts") ||
                     !Guid.TryParse(Environment.GetEnvironmentVariable("LITE_STORAGE_RUN"), out var storageRun))
@@ -112,8 +113,10 @@ sealed partial class Program
     void ShowWindow()
     {
         window.Title = "TimelineDeck Lite";
-        window.ResizeClient(new SizeInt32(1280, 680));
-        if (perf)
+        window.ResizeClient(new SizeInt32(StartWidth, StartHeight));
+        ShowStart();
+        if (sessions != null) OpenEarly();
+        if (perf || StartTest)
         {
             window.Move(new PointInt32(0, 0));
             presenter.IsAlwaysOnTop = true;
@@ -157,6 +160,7 @@ sealed partial class Program
             presenter = OverlappedPresenter.Create();
             window = AppWindow.Create(presenter);
             Mark("create");
+            ReadStart();
             if (environment == null)
             {
                 ShowWindow();
@@ -177,13 +181,19 @@ sealed partial class Program
             var sessionEnvironment = string.Equals(paths.session, paths.profile, StringComparison.OrdinalIgnoreCase)
                 ? null : CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.session), CreateOptions(hardware));
 
+            // With one data folder the tiles can open alongside the shell.
+            if (sessionEnvironment == null) sessions = env;
             if (environment != null) ShowWindow();
             ui = await controller;
             Mark("controller");
             if (closed) { ui.Close(); return; }
             SignalControllerReady();
-            sessions = sessionEnvironment == null ? env : await sessionEnvironment;
-            if (closed) return;
+            if (sessionEnvironment != null)
+            {
+                sessions = await sessionEnvironment;
+                if (closed) return;
+                OpenEarly();
+            }
             void Resize()
             {
                 var size = window.ClientSize;
@@ -208,6 +218,11 @@ sealed partial class Program
             };
             Resize();
             ui.IsVisible = true;
+            if (startView != null)
+            {
+                startView.Raise();
+                foreach (var tile in tiles.Values) tile.View.Raise();
+            }
             Shell = ui.CoreWebView2;
             Mark("browser");
             if (perf && args.Contains("--layers")) await MeasureLayer("browser");
@@ -220,6 +235,9 @@ sealed partial class Program
             Shell.WebMessageReceived += Receive;
             (var model, browsers) = await data;
             await Load(model);
+            GoLive();
+            await HandOver();
+            SaveStart();
             if (traceStorage)
             {
                 // Sample after paint. Keep the first process of each kind on the host timeline.
@@ -275,9 +293,12 @@ sealed partial class Program
 
     async Task Load((JsonObject State, Dictionary<string, string> Pages) data)
     {
-        ClearTiles();
-        (state, pages) = data;
-        deck = (string)state["active"]!;
+        if (live == null)
+        {
+            ClearTiles();
+            (state, pages) = data;
+            deck = (string)state["active"]!;
+        }
         revision++;
         var done = new TaskCompletionSource<bool>();
         void Loaded(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs e) => done.TrySetResult(e.IsSuccess);
@@ -305,7 +326,12 @@ sealed partial class Program
 
     object Snapshot() => new DeckSnapshot(state, revision, [deck]);
     void Send(object message) => Shell.PostWebMessageAsString(LiteJson.Encode(message));
-    void Emit(string name, object payload) => Send(new Message(name, payload));
+    void Emit(string name, object payload)
+    {
+        var message = new Message(name, payload);
+        if (live is { Task.IsCompleted: false }) held.Add(message);
+        else Send(message);
+    }
     readonly SemaphoreSlim changes = new(1);
     readonly Bridge bridge = new();
 
@@ -324,7 +350,13 @@ sealed partial class Program
                     try { await SetPanel(null); }
                     finally { changes.Release(); }
                 }
-                if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout) Sync(layout);
+                if ((string?)m["name"] == "painted") shellPainted?.Invoke();
+                if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout)
+                {
+                    Sync(layout);
+                    layoutText = layout.ToJsonString();
+                    SaveStart();
+                }
                 if ((string?)m["name"] == "command" && m["payload"] is JsonObject command &&
                     command["key"]?.ToString() is string key && tiles.TryGetValue(key, out var t) && t.Ready &&
                     (t.Exposed || key == "login"))

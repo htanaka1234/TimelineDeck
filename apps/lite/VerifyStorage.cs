@@ -36,6 +36,11 @@ sealed partial class Program
     async Task VerifyStorage()
     {
         if (args.Contains("--storage-perf")) return;
+        if (StartTest)
+        {
+            await MeasureStart();
+            return;
+        }
         async Task Run(string js) => await Shell.ExecuteScriptAsync(js);
         Task Check(string js) => Until(js, async () => await Shell.ExecuteScriptAsync(js) == "true");
         async Task Open()

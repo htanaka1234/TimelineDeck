@@ -39,6 +39,11 @@ sealed partial class Program
     async Task<JsonNode?> Evaluate(Tile t, string type, JsonObject? input = null)
     {
         if (closed || restarting) return null;
+        if (live is { Task.IsCompleted: false })
+        {
+            await live.Task;
+            if (closed || restarting) return null;
+        }
         input ??= new();
         input["type"] = type;
         if (type == "finish") input["key"] = (string?)t.Config["key"];

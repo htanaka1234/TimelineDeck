@@ -1,5 +1,7 @@
 # TimelineDeck Lite 開発版
 
+[固定 UI の先行表示](../../docs/lite-start-view.md)では、前回の画面をネイティブで表示して入力を受け、WebView2 の準備後に React へ引き継ぐ。`node tests/lite/perf/start.mjs $lite` で固定 UI とタイルの表示時間を Electron と比較する。
+
 [Native AOT 化後の CPU と起動の再比較](../../docs/lite-aot-cpu.md)では、新着確認の開始時刻を揃え、更新中の CSS 再解析とレイアウト確認を減らした。起動計測では Electron と Lite の React 検出間隔を 15 ms に統一した。
 
 [初回コントローラーの調査と Native AOT 版の実測](../../docs/lite-controller.md)に基づき、Release の発行には Native AOT を使う。通常の `dotnet build` で作った実行ファイルとは異なる。実測に使うのは `publish` 内の Lite.exe。

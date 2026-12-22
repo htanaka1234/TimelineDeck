@@ -73,6 +73,8 @@ sealed class TileWindow
         if (Controller != null) Controller.Bounds = pixels;
     }
 
+    public void Raise() => SetWindowPos(handle, 0, 0, 0, 0, 0, 0x0013);
+
     // Keep a real viewport for layout and animation frames without taking input.
     public void StageBehind(TileWindow front)
     {

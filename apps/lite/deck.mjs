@@ -5,6 +5,9 @@ import { columnUrl, validState } from '@timelinedeck/core/model'
 import { port } from './port.mjs'
 import { readLiteSettings } from './settings.mjs'
 import { createRefresh } from './refresh.mjs'
+import { liteStart } from './start.mjs'
+
+window.liteStart = liteStart
 
 // The shell owns both the clock and the progress bars. Send only the action
 // back to C# and paint all clocks that changed together in one React batch.

@@ -59,11 +59,11 @@ sealed partial class Program
                 !columns.TryGetValue(key, out var col) || col == null || !Bridge.Matches(mount, col))) continue;
             active.Add(key);
             if (tiles.TryGetValue(key, out var old) && (old.Profile != profile || old.Url != url)) CloseTile(key);
-            if (!tiles.TryGetValue(key, out var tile))
+            bool added = !tiles.TryGetValue(key, out var tile);
+            if (tile == null)
             {
                 tile = new Tile(Handle, url, profile);
                 tiles.Add(key, tile);
-                Attach(key, tile);
             }
             tile.Config = mount.DeepClone().AsObject();
             tile.Config.Remove("box");
@@ -86,6 +86,7 @@ sealed partial class Program
                 if (tile.Exposed) tile.View.Place(new Rect(x, y, Value(b, "width"), Value(b, "height")),
                     new Rect(left, top, right - left, bottom - top), Scale);
             }
+            if (added) Attach(key, tile);
             tile.Number = (int?)mount["tileNumber"];
             Configure(tile);
         }
@@ -233,6 +234,11 @@ sealed partial class Program
         bool Current() => !closed && tiles.TryGetValue(id, out var front) && (front == t || front.Next == t);
         try
         {
+            if (live is { Task.IsCompleted: false })
+            {
+                await StartTurn(t);
+                if (!Current()) return;
+            }
             await t.View.InitializeAsync(sessions, fixtures ? null : scope + t.Profile);
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
@@ -317,6 +323,7 @@ sealed partial class Program
                 {
                     t.Send(new Response(requestId, new Hello((string?)t.Config["mode"] == "column" ? ["pageRates"] : [])));
                     t.Ready = true;
+                    firstReady.TrySetResult();
                     if (t.Original != null)
                     {
                         ApplyZoom(t);
@@ -364,7 +371,8 @@ sealed partial class Program
                     Emit("signal", new Signal(id, type, value ?? "", t.Profile));
             };
             script ??= File.ReadAllText(Path.Combine(Assets, "guest.js"));
-            await browser.AddScriptToExecuteOnDocumentCreatedAsync(fixturePrelude + script);
+            if (StartTest) WatchFrame(browser);
+            await browser.AddScriptToExecuteOnDocumentCreatedAsync(fixturePrelude + script + (StartTest ? FrameProbe : ""));
             if (Current()) browser.Navigate(t.Url);
         }
         catch (Exception ex)

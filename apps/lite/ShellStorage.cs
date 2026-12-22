@@ -13,7 +13,7 @@ sealed partial class Program
     string scope = "";
     string? warning;
     bool restarting, picking;
-    bool StorageTest => args.Contains("--verify-storage") || args.Contains("--storage-perf");
+    bool StorageTest => args.Contains("--verify-storage") || args.Contains("--storage-perf") || StartTest;
 
     static JsonObject PathValues(StoragePaths value) =>
         new() { ["profile"] = value.profile, ["session"] = value.session };
@@ -94,6 +94,7 @@ sealed partial class Program
             cleanup.Contains((string)p!["id"]!) || retired.Contains((string)p!["id"]!)))
         {
             Recover();
+            ClearTiles();
             return;
         }
         startup = null;
