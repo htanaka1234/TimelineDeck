@@ -7,8 +7,10 @@ namespace TimelineDeck.Lite;
 sealed partial class Program
 {
     int fixtureLogins;
+    bool filterFixture;
+    readonly List<string> fixturePosts = new();
 
-    void ServeAccountFixture(CoreWebView2 browser)
+    void ServeAccountFixture(CoreWebView2 browser, bool auxiliary = false)
     {
         string? handle = null;
         var home = File.ReadAllText(Path.Combine(Assets, "account.html"));
@@ -16,6 +18,7 @@ sealed partial class Program
         browser.WebResourceRequested += (_, request) =>
         {
             var uri = new Uri(request.Request.Uri);
+            if (request.Request.Method == "POST") fixturePosts.Add(uri.AbsoluteUri);
             var page = request.ResourceContext == CoreWebView2WebResourceContext.Document &&
                 uri.Scheme == "https" && uri.Host == "x.com" && uri.IsDefaultPort;
             var html = "";
@@ -28,7 +31,11 @@ sealed partial class Program
                       document.body.dataset.account = account
                     </script>
                     """;
-                if (uri.AbsolutePath == "/i/flow/login")
+                if (auxiliary)
+                {
+                    html += File.ReadAllText(Path.Combine(Assets, "lookup.html"));
+                }
+                else if (uri.AbsolutePath == "/i/flow/login")
                 {
                     handle ??= fixtureLogins++ == 0 ? "alice" : "bob";
                     html += $$"""
@@ -47,9 +54,15 @@ sealed partial class Program
                         </script>
                         """;
                 }
+                else if (uri.AbsolutePath == "/compose/post")
+                {
+                    html += """
+                        <button data-testid="tweetButton" onclick="fetch('https://post.invalid/'+account,{method:'POST',mode:'no-cors'})">Post</button>
+                        """;
+                }
                 else
                 {
-                    html = home;
+                    html = filterFixture ? File.ReadAllText(Path.Combine(Assets, "filter.html")) : home;
                 }
             }
             var body = new MemoryStream(Encoding.UTF8.GetBytes(html)).AsRandomAccessStream();

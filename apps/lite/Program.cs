@@ -315,6 +315,7 @@ sealed partial class Program
 
     void ClearTiles()
     {
+        foreach (var result in searches.Values.ToArray()) result.Destroy();
         foreach (var tile in tiles.Values)
         {
             tile.Network?.Stop();
@@ -344,6 +345,7 @@ sealed partial class Program
             if (Bridge.Parse(text) is not JsonObject m) return;
             if ((string?)m["kind"] == "event")
             {
+                if ((string?)m["name"] == "detachSearch") DetachSearch((string?)m["profile"], (string?)m["url"]);
                 if ((string?)m["name"] == "closePanel")
                 {
                     await changes.WaitAsync();

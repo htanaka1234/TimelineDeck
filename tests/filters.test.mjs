@@ -38,17 +38,22 @@ test('region and language limits apply independently to quotes and replies', () 
   }
 })
 
-test('a reply that quotes a post must satisfy both selections', () => {
+test('quotes and replies use only their own limits and must satisfy both when combined', () => {
   const filter = {
     ...allPosts,
     quotes: { regions: ['JP'], languages: [] },
     replies: { regions: [], languages: ['en'] },
   }
-  const visible = (lang, region) =>
-    postRules(filter, true, true).rules.every((rule) => matchesFilter(rule, lang, region))
-  assert.ok(visible('en', 'JP'))
-  assert.ok(!visible('ja', 'JP'))
-  assert.ok(!visible('en', 'US'))
+  const visible = (quote, reply, lang, region) =>
+    postRules(filter, quote, reply).rules.every((rule) => matchesFilter(rule, lang, region))
+  assert.ok(visible(false, false, 'ja', 'US'))
+  assert.ok(visible(true, false, 'ja', 'JP'))
+  assert.ok(!visible(true, false, 'en', 'US'))
+  assert.ok(visible(false, true, 'en', 'US'))
+  assert.ok(!visible(false, true, 'ja', 'JP'))
+  assert.ok(visible(true, true, 'en', 'JP'))
+  assert.ok(!visible(true, true, 'ja', 'JP'))
+  assert.ok(!visible(true, true, 'en', 'US'))
 })
 
 test('public region labels and post languages are independent, unknown values require an explicit match', () => {
@@ -79,6 +84,9 @@ test('columns follow account overrides live, even when the override removes all 
   assert.deepEqual(columnDisplay(state, column).filter, filter)
   state.profiles[0].filter = { regions: [], languages: [], showRegion: false }
   assert.deepEqual(columnDisplay(state, column).filter, state.profiles[0].filter)
+  const tile = { ...column, filter: { ...allPosts, languages: ['en'] } }
+  assert.deepEqual(columnDisplay(state, tile).filter, tile.filter)
+  state.profiles[0].filter = filter
   assert.deepEqual(columnDisplay(state, { ...column, filter: allPosts }).filter, allPosts)
   assert.deepEqual(state.prefs.defaults.filter, filter)
 })

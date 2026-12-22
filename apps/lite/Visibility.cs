@@ -76,6 +76,7 @@ sealed partial class Program
             ScanVisibility();
             pulse = !pulse;
             if (!pulse || closed || restarting || hidden) return;
+            PollLookups();
             long now = Environment.TickCount64;
             foreach (var tile in tiles.Values)
             {

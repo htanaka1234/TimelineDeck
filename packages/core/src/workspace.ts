@@ -53,6 +53,7 @@ export type Change =
   | { type: 'register'; profile: Profile }
   | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
   | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id' | 'searches'>> }
+  | { type: 'apply-account-defaults'; id: string }
   | { type: 'save-word'; word: WordRule; list: WordList }
   | { type: 'remove-word'; id: string }
   | { type: 'apply-word'; id: string; enabled: boolean }
@@ -221,6 +222,23 @@ export function applyChange(state: State, target: string, change: Change): State
       }
       return syncLayouts(next)
     }
+    case 'apply-account-defaults':
+      return {
+        ...state,
+        decks: state.decks.map((deck) => ({
+          ...deck,
+          columns: deck.columns.map((tile) => {
+            if (tile.profile !== change.id || tile.kind === 'web') return tile
+            const overrides = overridesOf(tile)
+            const { images = tile.images, filter = tile.filter, ...active } = overrides.active
+            if (!images && !filter) return tile
+            const paused = { ...overrides.paused }
+            if (images) paused.images = images
+            if (filter) paused.filter = filter
+            return { ...tile, images: undefined, filter: undefined, overrides: { ...overrides, active, paused } }
+          }),
+        })),
+      }
     case 'save-word': {
       const words = state.prefs[change.list] ?? []
       const next = words.some((w) => w.id === change.word.id)

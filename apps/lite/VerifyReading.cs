@@ -1,0 +1,100 @@
+using System.Text.Json.Nodes;
+
+namespace TimelineDeck.Lite;
+
+sealed partial class Program
+{
+    async Task VerifyReading(Func<string, Task> change, Func<string, Task> check, JsonArray columns, string alice, string bob)
+    {
+        string Key(string owner) => (string)columns.Single(c => (string?)c!["profile"] == owner)!["id"]!;
+        var a = Key(alice);
+        var b = Key(bob);
+        async Task<Tile> Visible(string key, string owner)
+        {
+            await Until("visible " + key + " " + owner, () => Task.FromResult(tiles.TryGetValue(key, out var t) &&
+                t.Ready && t.Profile == owner && t.Exposed && t.View.Controller!.IsVisible));
+            return tiles[key];
+        }
+        var first = await Visible(a, alice);
+        var other = await Visible(b, bob);
+        LookupSignal(other, "profile-preview", "fixture");
+        await Until("isolated profile", () => Task.FromResult(
+            Cached(other, "fixture")?["text"]?.ToString() == "Local profile for bob"));
+        if (Cached(first, "fixture") != null) throw new Exception("Shared profile cache");
+        await change($"{{type:'edit-column',id:'{b}',patch:{{profile:'{alice}'}}}}");
+        var second = await Visible(b, alice);
+        await change($"{{type:'edit-column',id:'{a}',patch:{{refreshSeconds:0,filter:{{regions:[],languages:['ja'],showRegion:false}}}}}}");
+        foreach (var tile in new[] { first, second })
+            await tile.Browser.ExecuteScriptAsync("""
+                document.querySelector('main>div').innerHTML=['ja','en'].map((lang,i)=>
+                `<div data-testid="cellInnerDiv"><article data-testid="tweet"><a href="/fixture/status/${i+1}"><time>4m</time></a>
+                <div data-testid="tweetText" lang="${lang}">${lang}</div></article></div>`).join('')
+                """);
+        const string rows = "[...document.querySelectorAll('[data-testid=tweetText]')].filter(e=>e.offsetHeight).map(e=>e.lang).join()";
+        await Until("independent filters", async () => await first.Browser.ExecuteScriptAsync(rows) == "\"ja\"" &&
+            await second.Browser.ExecuteScriptAsync(rows) == "\"ja,en\"");
+        Log("filtered");
+        await VerifyTimeline(change, a, first, second);
+        var c = Guid.NewGuid().ToString();
+        var d = Guid.NewGuid().ToString();
+        foreach (var key in new[] { c, d })
+        {
+            var copy = columns[0]!.DeepClone();
+            copy["id"] = key;
+            copy["profile"] = alice;
+            await change($"{{type:'add-column',column:{copy.ToJsonString()},below:'{a}'}}");
+            await Visible(key, alice);
+        }
+        await change($"{{type:'edit-column',id:'{a}',patch:{{height:{{unit:'px',value:180}}}}}}");
+        await change("{type:'equalize'}");
+        string Box(string key) => $"document.getElementById('web-{key}').closest('.column').getBoundingClientRect()";
+        await check($"({Box(a)}.height===180 && Math.abs({Box(c)}.height-{Box(d)}.height)<=1 && {Box(c)}.width==={Box(a)}.width)");
+        await change($"{{type:'place-tile',id:'{a}',drop:{{target:'{b}',side:'below'}}}}");
+        await check($"({Box(a)}.height===180 && {Box(a)}.x==={Box(b)}.x && {Box(a)}.x!=={Box(c)}.x)");
+        if (tiles[a] != first) throw new Exception("Moved tile lost its controller");
+        Log("layout");
+        await change($"{{type:'edit-column',id:'{d}',patch:{{url:'https://x.com/i/lists/442211',kind:'lists',title:''}}}}");
+        await Until("list", () => Task.FromResult(tiles.TryGetValue(d, out var t) && t.Ready && t.Url.EndsWith("/442211")));
+        var list = tiles[d].Browser;
+        await list.ExecuteScriptAsync("document.title='(2) 鉄道ニュース / X'");
+        var title = $"document.getElementById('web-{d}').closest('.column').querySelector('.col-title').textContent";
+        await check(title + "==='鉄道ニュース'");
+        await change($"{{type:'edit-column',id:'{d}',patch:{{title:'手動名'}}}}");
+        await list.ExecuteScriptAsync("document.title='(5) Updated / X'");
+        await check(title + "==='手動名'");
+        Log("list-title");
+
+        await change("{type:'preferences',patch:{reset:false,pinToolbar:true}}");
+        await Shell.ExecuteScriptAsync($"deck.panel({{mode:'compose',deck:'{deck}',primary:'{alice}',profile:'{alice}'}})");
+        async Task Shortcut(Tile tile, string key, int code)
+        {
+            foreach (var phase in new[] { "keyDown", "keyUp" })
+                await tile.Browser.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+                    $$"""{"type":"{{phase}}","modifiers":2,"key":"{{key}}","windowsVirtualKeyCode":{{code}}}""");
+        }
+        await Visible("compose", alice);
+        Log("composer-alice");
+        await Shell.ExecuteScriptAsync("document.querySelector('.profile-select button').click()");
+        await check("!!document.querySelector('.profile-select .account-option')");
+        await Shell.ExecuteScriptAsync("[...document.querySelectorAll('.profile-select .account-option')].find(b=>b.textContent.includes('bob')).click()");
+        var composer = await Visible("compose", bob);
+        await Until("bob fixture", async () => await composer.Browser.ExecuteScriptAsync("document.body?.dataset.account==='bob' && document.readyState==='complete' && !!document.querySelector('style') && !!document.querySelector('button')") == "true");
+        composer.View.Controller!.MoveFocus(Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason.Programmatic);
+        await Shortcut(composer, "Enter", 13);
+        await Until("post request", () => Task.FromResult(fixturePosts.Count > 0));
+        if (!panels.Active || !composer.Exposed) throw new Exception("Premature close");
+        await composer.Browser.ExecuteScriptAsync("history.pushState({},'', '/home')");
+        await Until("posted", () => Task.FromResult(!panels.Active && (string?)state["decks"]![0]!["lastPoster"] == bob));
+        foreach (var owner in new[] { bob, alice })
+        {
+            if (owner == alice) await change("{type:'preferences',patch:{reset:true}}");
+            await check("!!document.querySelector('button.write')");
+            await Shell.ExecuteScriptAsync("document.querySelector('button.write').click()");
+            await Visible("compose", owner);
+            await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+            await Until("cancel compose", () => Task.FromResult(!panels.Active && !tiles.ContainsKey("compose")));
+        }
+        if (fixturePosts is not ["https://post.invalid/bob"]) throw new Exception("Unexpected posts " + string.Join(",", fixturePosts));
+        Log("reading", ("post", fixturePosts.Single()));
+    }
+}

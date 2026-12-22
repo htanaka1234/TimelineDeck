@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8" />
+<main><div data-testid="primaryColumn"></div></main>
+<script>
+  window.runFilter = () => {
+    const column = document.querySelector('[data-testid=primaryColumn]')
+    const samples = []
+    const frame = () => new Promise(requestAnimationFrame)
+    async function measure() {
+      for (let round = 0; round <= 50; round++) {
+        const batch = Array.from({ length: 20 }, (_, index) => {
+          const id = 1 + round * 20 + index
+          const lang = index % 2 ? 'en' : 'ja'
+          return `<div data-testid="cellInnerDiv"><article data-testid="tweet">
+            <a href="/fixture/status/${id}"><time>4m</time></a>
+            <div data-testid="tweetText" lang="${lang}">${lang === 'en' ? 'Post' : '投稿'} ${id}</div>
+          </article></div>`
+        }).join('')
+        await frame()
+        const start = performance.now()
+        column.innerHTML = batch
+        do {
+          await frame()
+          if (performance.now() - start > 5000) throw Error('Missing filter on batch ' + round)
+        } while (column.querySelectorAll('[data-deck-filter=hide]').length !== 10)
+        await frame()
+        const elapsed = performance.now() - start
+        const rows = [...column.querySelectorAll('[data-testid=tweetText]')]
+        if (
+          document.hidden ||
+          rows.length !== 20 ||
+          rows.some((row) => Boolean(row.offsetHeight) !== (row.lang === 'ja'))
+        )
+          throw Error('Unexpected visible rows on batch ' + round)
+        if (round) samples.push(elapsed)
+      }
+      window.filterResult = {
+        samples,
+        p95: samples.toSorted((a, b) => a - b)[47],
+        agent: navigator.userAgent,
+        dpr: devicePixelRatio,
+        width: innerWidth,
+        height: innerHeight,
+      }
+    }
+    measure().catch((error) => {
+      window.filterResult = { error: String(error) }
+    })
+    return true
+  }
+</script>

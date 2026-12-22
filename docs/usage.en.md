@@ -222,6 +222,8 @@ Set global defaults in **Settings → Tile defaults**. New accounts inherit glob
 
 In **Settings → Accounts → Edit** or **Tile settings**, turn on **Override** for the section you want to customize. For example, overriding Display lets you change width and visibility together while continuing to inherit Auto refresh. Snoozes apply to the whole account. Account changes save immediately. Choose **Apply** to save tile changes.
 
+In **Settings → Accounts → Edit**, choose **Apply images and filters to all tiles for this account** to disable those two overrides across decks. Turn each override back on in Tile settings to restore its previous value. Other accounts, word selections, widths and refresh intervals stay unchanged.
+
 Turn off a section to inherit its settings while keeping your custom values for later. Turn off **Overrides** in the main heading to inherit every section. Turning it back on restores the previously enabled sections and their values.
 
 Older tiles keep saved settings such as width and refresh interval as overrides. Turn off the overrides to follow defaults.

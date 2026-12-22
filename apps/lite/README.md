@@ -1,5 +1,17 @@
 # TimelineDeck Lite 開発版
 
+## 閲覧と投稿 / Reading and posting
+
+検索結果の「別窓で開く」は現在の WebView2 を新しい窓に移します。タイルの禁止・許可ワードは検索結果には適用されません。デッキの終了時やアカウント削除時に、その検索窓も閉じます。
+
+Choose **Open in new window** to move search results into a separate window. Tile word rules do not apply to searches. Closing the deck or removing the account closes its search windows.
+
+タイルの設定で表示言語、地域、禁止・許可ワードを選びます。Ctrl + K で検索、Ctrl + N で投稿画面を開きます。投稿画面下部でアカウントを選び、送信先を確認してから Ctrl + Enter で送信します。アカウントの切り替えで投稿ページを作り直すため、本文を入力する前に切り替えてください。補助プロフィールカードでのフォローと解除には Windows の確認画面が出ます。
+
+Choose languages, regions and word rules in tile settings. Press Ctrl + K to search or Ctrl + N to compose. Select the account at the bottom before typing. Switching accounts recreates the page and can discard a draft. Check the account and press Ctrl + Enter to send. Windows asks for confirmation before following or unfollowing from a fallback profile card.
+
+`node tests/lite/accounts.mjs $lite --reading` は一時領域に A と B を登録し、同じ A の 2 列、固定高 180 px、列間移動、リスト名を検証します。試験用の投稿先は `post.invalid` で、すべての要求に WebView2 内で応答します。Ctrl + Enter の後、試験ページで成功時の URL 変更を再現します。`--filter-perf` の測定条件は [L07 の記録](../../docs/lite-l07-performance.md)を参照してください。
+
 [固定 UI の先行表示](../../docs/lite-start-view.md)では、前回の画面をネイティブで表示して入力を受け、WebView2 の準備後に React へ引き継ぐ。`node tests/lite/perf/start.mjs $lite` で固定 UI とタイルの表示時間を Electron と比較する。
 
 [Native AOT 化後の CPU と起動の再比較](../../docs/lite-aot-cpu.md)では、新着確認の開始時刻を揃え、更新中の CSS 再解析とレイアウト確認を減らした。起動計測では Electron と Lite の React 検出間隔を 15 ms に統一した。
@@ -15,6 +27,17 @@
 Windows App SDK の AppWindow に WebView2 を直接配置し、既存の React 画面を開く。各タイルは子ウィンドウで表示範囲を切り取る。未登録時はデモを表示する。通常起動で「設定」→「アカウント」→「X アカウントを追加」を選ぶと X のログイン画面が開く。設定完了後にホームのタイルを追加する。実際の X 認証は[手動確認待ち](../../docs/specs/manual.md#auth-02)。
 
 Lite は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の設定、Cookie、拡張機能を読み込まない。複数窓の同時運用は未対応。
+
+### ローカル試験の範囲
+
+| 試験 | 実窓での確認 | 試験用に置き換える部分 |
+| --- | --- | --- |
+| 絞り込みとホーム | 同一アカウントの 2 列でタブ、リポスト、禁止・許可ワード、引用付き返信、国と言語を照合。設定の一括適用後も別の設定を維持 | 投稿、地域表示、スヌーズ用のスイッチはローカル HTML |
+| プロフィール | 投稿者、引用元、本文と返信先のリンクにマウスを移動。ログイン別のキャッシュ、対象のボタン、解除キャンセルと確定を確認 | [試験ページ](../../tests/lite/lookup.html)の localStorage に操作を記録。Windows の確認ダイアログは代替 |
+| 右クリックと検索 | 選択した「A & B」と投稿全文を区別。検索結果を別窓へ移し、タイルの禁止ワードが結果を隠さないことを確認 | メニューの選択、クリップボード、外部ブラウザーは代替。検索 URL までを照合 |
+| 入力 | Ctrl + Shift + ↓ で過去の先頭へ移動。入力・変換中は移動せず「変換」が確定。投稿後の再表示で A と B を切り替え | WebView2 の DevTools Protocol からキーと変換中の文字を送る。物理キーボードや Windows IME の候補窓は対象外 |
+
+補助ページの処理は [Lookup.cs](Lookup.cs)、別窓の作成・解放は [SearchWindow.cs](SearchWindow.cs) を参照。通常起動時はフォローと解除のどちらも Windows の確認を要求します。
 
 ## 設定を復元する
 

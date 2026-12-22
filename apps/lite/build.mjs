@@ -9,7 +9,7 @@ process.chdir(dir)
 await mkdir('dist/ui', { recursive: true })
 await build({
   absWorkingDir: dir,
-  entryPoints: { 'ui/ui': 'ui.mjs', guest: 'guest.mjs' },
+  entryPoints: { 'ui/ui': 'ui.mjs', guest: 'guest.mjs', lookup: 'lookup.mjs' },
   outdir: 'dist',
   bundle: true,
   minify: true,
@@ -22,6 +22,8 @@ const common = await readFile(new URL(import.meta.resolve('@timelinedeck/web/sty
 const lite = await readFile('ui.css', 'utf8')
 await writeFile('dist/ui/style.css', common + '\n' + lite)
 await cp('../../tests/lite/perf/account.html', 'dist/account.html')
+await cp('../../tests/lite/lookup.html', 'dist/lookup.html')
+await cp('../../tests/lite/perf/filter.html', 'dist/filter.html')
 await cp('../../assets', 'dist/ui/assets', { recursive: true })
 await writeFile('dist/demo.json', JSON.stringify(initialState()))
 for (const n of [4, 24]) {

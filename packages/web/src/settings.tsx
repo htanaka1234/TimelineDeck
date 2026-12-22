@@ -616,6 +616,22 @@ function TileDefaults({
       )}
       <ImageFields level={level} local={local} value={defaults.images} set={(images) => save({ images })} />
       <FilterFields level={level} local={local} value={defaults.filter} set={(filter) => save({ filter })} />
+      {profile && (
+        <button
+          type="button"
+          className="secondary wide apply-account-defaults"
+          disabled={!state.decks.some((deck) =>
+            deck.columns.some((tile) => {
+              if (tile.profile !== profile.id || tile.kind === 'web') return false
+              const { active } = overridesOf(tile)
+              return !!(tile.images || tile.filter || active.images || active.filter)
+            }),
+          )}
+          onClick={() => void change({ type: 'apply-account-defaults', id: profile.id })}
+        >
+          {t('このアカウントの全タイルに画像と絞り込みを適用', 'Apply images and filters to all tiles for this account')}
+        </button>
+      )}
       <SnoozeTopics
         local={local}
         value={local?.values.active.snoozedTopics ?? state.prefs.defaultSnoozedTopics}

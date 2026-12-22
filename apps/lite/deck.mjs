@@ -1,3 +1,4 @@
+import { filtersBy, showsRegions } from '@timelinedeck/core/filters'
 import { connectDeck } from '@timelinedeck/core/wire-deck'
 import { applyChange } from '@timelinedeck/core/workspace'
 import { samplePosts } from '@timelinedeck/core/sample-posts'
@@ -60,6 +61,15 @@ const connected = connectDeck(port).then(({ client, close }) => {
   let posts = samplePosts
   const boot = client.boot
   client.boot = async () => ({ ...(await boot()), demoPosts: posts })
+  const sync = client.sync
+  client.sync = (layout) => {
+    const mounts = layout.mounts.map((mount) => {
+      const filter = mount.display?.filter
+      const lookupRegions = mount.mode === 'column' && (showsRegions(filter) || filtersBy(filter, 'regions'))
+      return { ...mount, lookupRegions }
+    })
+    sync({ ...layout, mounts })
+  }
   const subscribe = client.onSignal
   client.onSignal = (receive) => {
     const unsubscribe = subscribe(receive)
@@ -81,6 +91,8 @@ const connected = connectDeck(port).then(({ client, close }) => {
       return () => demoListeners.delete(fn)
     },
   }
+  client.capabilities.detachSearch = (profile, url) =>
+    port.send(JSON.stringify({ v: 1, kind: 'event', name: 'detachSearch', profile, url }))
   client.capabilities.closePanel = () => port.send(JSON.stringify({ v: 1, kind: 'event', name: 'closePanel' }))
   window.deck = client
   return client

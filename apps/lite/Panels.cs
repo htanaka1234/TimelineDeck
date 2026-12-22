@@ -7,6 +7,7 @@ sealed class Panels
     abstract record Panel(string Profile);
     sealed record Login(string Id) : Panel(Id);
     sealed record Setup(string Id) : Panel(Id);
+    sealed record Compose(string Id) : Panel(Id);
     sealed record Search(string Id, string Url) : Panel(Id);
 
     readonly HashSet<string> retired = new();
@@ -48,6 +49,11 @@ sealed class Panels
                 if (mode == "login" && Pending != null && Pending != id) return false;
                 current = mode == "login" ? new Login(id) : new Setup(id);
                 break;
+            case "compose":
+                if (Text(panel["profile"]) is not string author || !Registered(state, author) ||
+                    Text(panel["deck"]) != Text(state["active"])) return false;
+                current = new Compose(author);
+                break;
             case "search":
                 if (Text(panel["profile"]) is not string owner || !Registered(state, owner) ||
                     Text(panel["url"]) is not string url || (url != "" && !Allowed(url))) return false;
@@ -69,6 +75,8 @@ sealed class Panels
         {
             (Login login, "login", "login") => login.Profile == id && !Registered(state, id) &&
                 url == "https://x.com/i/flow/login",
+            (Compose compose, "compose", "compose") => compose.Profile == id && Registered(state, id) &&
+                url == "https://x.com/compose/post",
             (Search search, "search", "search") => search.Profile == id && Registered(state, id) &&
                 url != "" && search.Url == url,
             (null, "search", "quick") => Registered(state, id) && Allowed(url),

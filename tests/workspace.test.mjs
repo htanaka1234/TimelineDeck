@@ -366,6 +366,28 @@ test('posting in another window remembers its author on the originating deck unl
   )
 })
 
+test('applying account defaults pauses only image and filter overrides across decks', () => {
+  const alice = { id: id(), name: 'A', handle: 'a', badge: 'A', color: '#3388cc' }
+  const bob = { ...alice, id: id(), handle: 'b' }
+  const state = register(register(initialState(), alice), bob)
+  const images = { blur: true, shrink: false }
+  const filter = { regions: ['JP'], languages: [], showRegion: false }
+  const local = makeColumn(alice, 'home', defaults)
+  local.overrides = { active: { filter, refreshSeconds: 90 }, paused: {} }
+  const legacy = { ...makeColumn(alice, 'home', defaults), images }
+  delete legacy.overrides
+  const other = { ...makeColumn(bob, 'home', defaults), images }
+  state.decks[0].columns = [local, other]
+  state.decks.push({ ...state.decks[0], id: id(), columns: [legacy] })
+  const next = applyChange(state, state.active, { type: 'apply-account-defaults', id: alice.id })
+  const [first, second] = next.decks
+  assert.deepEqual(first.columns[0].overrides, { active: { refreshSeconds: 90 }, paused: { filter } })
+  assert.deepEqual(first.columns[1], other)
+  assert.deepEqual(second.columns[0].overrides.paused, { images })
+  assert.equal(columnDisplay(next, second.columns[0]).images, defaults.images)
+  assert.ok(validState(next))
+})
+
 test('account browser overrides take precedence, including an explicit system default', () => {
   const p = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
   let s = register(initialState(), p)

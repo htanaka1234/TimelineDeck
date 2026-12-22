@@ -136,6 +136,7 @@ sealed partial class Program
                 await Register("bob");
                 await CheckDecks();
                 await Session("alice");
+                if (args.Contains("--reading")) await VerifyReading(Change, Check, Columns(), Owner("alice"), Owner("bob"));
                 if ((string?)state["primary"] != Owner("alice") || (string?)state["decks"]![0]!["primary"] != Owner("alice"))
                     throw new Exception("Changed primary");
                 break;
@@ -171,6 +172,17 @@ sealed partial class Program
                 }
                 finally { view.Close(); }
                 Log("verified", ("remaining", "bob"));
+
+                if (args.Contains("--filter-perf"))
+                {
+                    var tile = tiles.Values.Single();
+                    await Change($"{{type:'edit-column',id:'{Columns()[0]!["id"]}',patch:{{refreshSeconds:0,filter:{{regions:[],languages:['ja'],showRegion:false}}}}}}");
+                    filterFixture = true;
+                    tile.Browser.Reload();
+                    await Until("filter fixture", async () => await tile.Browser.ExecuteScriptAsync("window.runFilter?.()") == "true");
+                    await Until("filtered paint", async () => await tile.Browser.ExecuteScriptAsync("!!window.filterResult") == "true");
+                    Console.WriteLine(await tile.Browser.ExecuteScriptAsync("({type:'filter',target:'lite',...window.filterResult})"));
+                }
                 if (args.Contains("--account-perf")) await MeasureAccount(tiles.Values.Single());
                 break;
             default: throw new Exception("Unexpected account count");

@@ -1,0 +1,60 @@
+<main></main>
+<script>
+  const main = document.querySelector('main')
+  const store = localStorage
+  if (location.pathname === '/home') {
+    main.innerHTML =
+      '<div role="tablist"><button role="tab" aria-selected="true">For you<svg></svg></button></div>'
+    main.querySelector('button').onclick = () => {
+      const dialog = document.createElement('div')
+      dialog.role = 'dialog'
+      dialog.textContent = 'Snooze topics'
+      for (const label of ['Sports', 'AI', 'Politics']) {
+        const input = document.createElement('input')
+        input.type = 'checkbox'
+        input.role = 'switch'
+        input.ariaLabel = label
+        input.checked = label === 'AI' || store[label] === 'true'
+        input.onclick = () => {
+          store[label] = input.checked
+          store.changes = (store.changes || '') + account + '/' + label + ' '
+        }
+        dialog.append(input)
+      }
+      main.append(dialog)
+    }
+  } else if (location.pathname === '/fixture/about') {
+    main.textContent = 'Account based in: Japan'
+  } else if (location.pathname === '/fixture') {
+    store.visits = Number(store.visits || 0) + 1
+    main.innerHTML = `<div data-testid="UserName">Test @fixture</div>
+      <div data-testid="UserDescription">Local profile for ${account}</div>
+      <a href="/fixture/following">5 Following</a><a href="/fixture/followers">12 Followers</a>
+      <button data-testid="22-follow" aria-label="Follow @other" onclick="localStorage.wrong='1'">Other</button>
+      <button id="owner"></button>`
+    const button = main.querySelector('#owner')
+    function render() {
+      const action = store.following === 'true' ? 'unfollow' : 'follow'
+      button.dataset.testid = '11-' + action
+      button.ariaLabel = action + ' @fixture'
+      button.textContent = action
+      button.onclick = () => {
+        function apply() {
+          store.actions = (store.actions || '') + account + '/' + action + ' '
+          store.following = action === 'follow'
+          render()
+        }
+        if (action === 'follow') return apply()
+        const sheet = document.createElement('div')
+        sheet.role = 'alertdialog'
+        sheet.innerHTML = '@fixture <button data-testid="confirmationSheetConfirm">Unfollow</button>'
+        sheet.querySelector('button').onclick = () => {
+          sheet.remove()
+          apply()
+        }
+        main.append(sheet)
+      }
+    }
+    render()
+  }
+</script>

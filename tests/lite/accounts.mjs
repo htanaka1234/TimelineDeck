@@ -7,7 +7,10 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const [, , lite, perf] = process.argv
-assert.ok(lite && (!perf || perf === '--account-perf'), 'Expected Lite.exe [--account-perf]')
+assert.ok(
+  lite && (!perf || ['--account-perf', '--filter-perf', '--reading'].includes(perf)),
+  'Expected Lite.exe [--account-perf|--filter-perf|--reading]',
+)
 const run = randomUUID()
 const dir = join(tmpdir(), 'TimelineDeck-Accounts-' + run)
 await mkdir(dir)
@@ -18,9 +21,21 @@ try {
       timeout: 120000,
     })
     process.stdout.write(stdout)
-    const rows = stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line))
-    assert.ok(rows.some((row) => row.type === phase), 'Missing ' + phase)
-    if (phase === 'verified' && perf) {
+    const rows = stdout
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => JSON.parse(line))
+    assert.ok(
+      rows.some((row) => row.type === phase),
+      'Missing ' + phase,
+    )
+    if (perf === '--reading') {
+      assert.ok(rows.some((r) => r.type === 'reading'))
+      break
+    }
+    if (phase === 'verified' && perf === '--filter-perf')
+      assert.equal(rows.find((r) => r.type === 'filter')?.samples?.length, 50)
+    if (phase === 'verified' && perf === '--account-perf') {
       assert.equal(rows.find((row) => row.type === 'authenticated-paint')?.samples.length, 50)
     }
   }

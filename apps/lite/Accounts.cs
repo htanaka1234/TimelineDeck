@@ -27,6 +27,8 @@ sealed partial class Program
 
     async Task Discard(string id, JsonObject updated)
     {
+        foreach (var (tile, result) in searches.ToArray())
+            if (tile.Profile == id) result.Destroy();
         panels.Retire(id);
         retired.Add(id);
         foreach (var (key, tile) in tiles.ToArray())

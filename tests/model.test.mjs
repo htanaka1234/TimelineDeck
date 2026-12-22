@@ -184,6 +184,18 @@ test('reload pauses while reading, editing in a column, searching or away from t
   assert.equal(reloadStatus(true, true, 0, false, false, true), 'hover')
   assert.equal(reloadStatus(true, true, 20, false, false, true), 'scroll')
 })
+test('IME confirmation and cancellation do not submit, switch accounts, search or close the editor', () => {
+  for (const [key, action] of [
+    ['Enter', 'submit'],
+    ['p', 'nextProfile'],
+    ['k', 'search'],
+    ['Escape', 'escape'],
+  ]) {
+    const event = { key, ctrlKey: key !== 'Escape' }
+    assert.equal(keyAction({ ...event, isComposing: true }, true), '')
+    assert.equal(keyAction({ ...event, isComposing: false }, true), action)
+  }
+})
 test('movement preserves identity and keyboard shortcuts respect editing and IME', () => {
   const a = [1, 2, 3]
   assert.deepEqual(move(a, 0, 2), [2, 3, 1])

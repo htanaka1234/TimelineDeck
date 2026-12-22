@@ -25,6 +25,7 @@ sealed partial class Program
         public bool Pointed, Deciding, Refreshing;
         public string? Action;
         public string? Previous;
+        public JsonArray? Heads;
         public int? Number, LastNumber;
         public double Zoom = 1;
         public CoreWebView2 Browser = null!;
@@ -36,6 +37,7 @@ sealed partial class Program
     void CloseTile(string key)
     {
         if (!tiles.Remove(key, out var tile)) return;
+        StopLookups(tile);
         _ = Evaluate(tile, "close");
         tile.Network?.Stop();
         tile.Next?.View.Close();
@@ -68,9 +70,19 @@ sealed partial class Program
             tile.Config = mount.DeepClone().AsObject();
             tile.Config.Remove("box");
             tile.Config.Remove("tileNumber");
-            tile.Config["prefs"] = state["prefs"]!.DeepClone();
+            var prefs = state["prefs"]!.DeepClone().AsObject();
+            var selected = mount["mode"]?.ToString() == "column" && mount["display"]?["wordIds"] is JsonArray ids
+                ? ids.Select(id => id!.ToString()).ToHashSet() : null;
+            foreach (var field in new[] { "blockedWords", "allowedWords" })
+            {
+                if (selected is not { Count: > 0 }) prefs.Remove(field);
+                else if (prefs[field] is JsonArray rules)
+                    for (int i = rules.Count - 1; i >= 0; i--)
+                        if (!selected.Contains(rules[i]!["id"]!.ToString())) rules.RemoveAt(i);
+            }
+            tile.Config["prefs"] = prefs;
             tile.Config["en"] = (bool)layout["en"]!;
-            foreach (var flag in new[] { "initial", "staging", "lookupRegions" }) tile.Config[flag] = false;
+            foreach (var flag in new[] { "initial", "staging" }) tile.Config[flag] = false;
             tile.Config["busy"] = searchOpen && (string?)mount["mode"] == "column";
             tile.Config["watchNotifications"] = watched.Contains(profile);
             tile.Exposed = false;
@@ -92,7 +104,7 @@ sealed partial class Program
         }
         // A stale panel layout must not hide or replace the current views.
         if (mounts.Count > 0 && active.Count == 0 && (panels.Active ||
-            mounts.OfType<JsonObject>().Any(m => m["mode"]?.ToString() is "login" or "search"))) return;
+            mounts.OfType<JsonObject>().Any(m => m["mode"]?.ToString() is "login" or "search" or "compose"))) return;
         foreach (var (id, t) in tiles.ToArray())
         {
             if (active.Contains(id)) continue;
@@ -107,6 +119,7 @@ sealed partial class Program
     {
         windowVisible = visible;
         visible &= !displayOff && !sessionLocked && !sleeping;
+        foreach (var result in searches.Keys) Configure(result);
         if (hidden == !visible) return;
         hidden = !visible;
         if (visible && !perf) ScanVisibility();
@@ -117,7 +130,8 @@ sealed partial class Program
     void Configure(Tile t)
     {
         if (!t.Ready) return;
-        bool show = t.Exposed && !hidden && !t.Covered;
+        bool show = t.Exposed && !t.Covered &&
+            (searches.ContainsKey(t) ? !displayOff && !sessionLocked && !sleeping : !hidden);
         if (t.Next is { } next)
         {
             if (!CanReplace(t)) FinishRefresh(t);
@@ -125,6 +139,7 @@ sealed partial class Program
         }
         if (show && t.Changing) { t.SuspendVersion++; t.Changing = false; }
         t.Config["visible"] = show;
+        ConfigureLookups(t, show);
         t.Config["paused"] = !show;
         t.View.Show(show);
         if (t.Changing && !show) return;
@@ -151,7 +166,7 @@ sealed partial class Program
             t.LastNumber = t.Number;
             t.Notify("tile-number", t.Number.HasValue ? new object[] { t.Number.Value } : Array.Empty<object>());
         }
-        if (!show && !t.Suspended && !t.Editing) Suspend(t);
+        if (!show && !t.Suspended && !t.Editing && !searches.ContainsKey(t)) Suspend(t);
     }
 
     void ApplyZoom(Tile t)
@@ -231,7 +246,8 @@ sealed partial class Program
 
     async void Attach(string id, Tile t)
     {
-        bool Current() => !closed && tiles.TryGetValue(id, out var front) && (front == t || front.Next == t);
+        bool Current() => !closed && (searches.ContainsKey(t) ||
+            (tiles.TryGetValue(id, out var front) && (front == t || front.Next == t)));
         try
         {
             if (live is { Task.IsCompleted: false })
@@ -267,6 +283,7 @@ sealed partial class Program
                 t.Zoom = 1;
                 t.Navigation = a.NavigationId;
                 t.Loaded = t.Rendered = false;
+                StopLookups(t);
                 t.Version++;
                 t.Ready = t.Deciding = t.Pointed = t.Editing = false;
                 FinishRefresh(t);
@@ -286,10 +303,21 @@ sealed partial class Program
                             Links.Open(state, a.Uri, t.Profile);
                     }
                 };
+                bool composing = false;
                 browser.SourceChanged += (_, _) =>
                 {
-                    if (Current() && t.Original == null && IsGuestUrl(browser.Source))
+                    if (Current() && !searches.ContainsKey(t) && t.Original == null && IsGuestUrl(browser.Source))
+                    {
                         Emit("signal", new Signal(id, "location", browser.Source, t.Profile));
+                        if (id != "compose") return;
+                        var path = new Uri(browser.Source).AbsolutePath;
+                        if (path is "/compose/post" or "/compose/tweet") composing = true;
+                        else if (composing && !path.StartsWith("/i/flow/", StringComparison.Ordinal))
+                        {
+                            composing = false;
+                            Emit("signal", new Signal(id, "close", "", t.Profile));
+                        }
+                    }
                 };
             }
             browser.NewWindowRequested += (_, a) =>
@@ -308,7 +336,7 @@ sealed partial class Program
                     t.Failed = !t.Loaded;
                     return;
                 }
-                if (a.IsSuccess && IsGuestUrl(browser.Source))
+                if (a.IsSuccess && !searches.ContainsKey(t) && IsGuestUrl(browser.Source))
                     Emit("signal", new Signal(id, "loading", "0"));
             };
             browser.WebMessageReceived += (sender, a) =>
@@ -329,12 +357,30 @@ sealed partial class Program
                         ApplyZoom(t);
                         t.Notify("config", t.Config);
                     }
-                    else Configure(t);
+                    else
+                    {
+                        Configure(t);
+                        if (t.Heads != null) t.Notify("heads", t.Heads);
+                    }
                 }
                 if (t.Original != null)
                 {
                     if (t.Ready && msg["name"]?.ToString() == "guest" && msg["payload"] is JsonObject frame &&
                         frame["type"]?.ToString() == "rendered") t.Rendered = frame["value"]?.ToString() == "1";
+                    return;
+                }
+                if (searches.TryGetValue(t, out var result))
+                {
+                    if (t.Ready && msg["name"]?.ToString() == "guest" && msg["payload"] is JsonObject signal)
+                    {
+                        if (signal["type"]?.ToString() == "post-menu" && signal["value"] is JsonObject menu)
+                            PostMenu(id, t, menu);
+                        if (signal["type"]?.ToString() == "key" && signal["value"]?.ToString() == "escape")
+                            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
+                            {
+                                if (searches.ContainsKey(t)) result.Destroy();
+                            });
+                    }
                     return;
                 }
                 if (t.Ready && msg["name"]?.ToString() == "numbers" && msg["payload"] is JsonValue number && number.TryGetValue<bool>(out var pressed))
@@ -345,6 +391,8 @@ sealed partial class Program
                     RecordTraffic(t, "page", new JsonObject { ["reading"] = reading.DeepClone() });
                 if (!t.Ready || msg["name"]?.ToString() != "guest" || msg["payload"] is not JsonObject p) return;
                 var type = p["type"]?.ToString();
+                if (type == "post-menu" && p["value"] is JsonObject menuTarget && (column || id is "search" or "quick"))
+                    PostMenu(id, t, menuTarget);
                 if (p["value"] != null && (p["value"] is not JsonValue v || !v.TryGetValue<string>(out _))) return;
                 var value = (string?)p["value"];
                 if (type == "editing")
@@ -354,6 +402,21 @@ sealed partial class Program
                 }
                 if (column)
                 {
+                    LookupSignal(t, type, value);
+                    if (type == "heads" && value is { Length: <= 8192 })
+                    {
+                        try
+                        {
+                            if (JsonNode.Parse(value) is JsonArray { Count: <= 4 } heads) t.Heads = heads;
+                        }
+                        catch (System.Text.Json.JsonException) { }
+                    }
+                    if (type == "listName" && value is { Length: > 0 and <= 160 } &&
+                        new Uri(a.Source).AbsolutePath.TrimEnd('/').Split('/') is ["", "i", "lists", var list] &&
+                        list.Length > 0 && list.All(char.IsAsciiDigit))
+                        Emit("signal", new Signal(id, type, new JsonObject { ["id"] = list, ["name"] = value }.ToJsonString(), t.Profile));
+                    if (type == "prior" && t.Exposed && value != null && IsGuestUrl(value))
+                        Emit("signal", new Signal(id, type, value, t.Profile));
                     if (type == "pointed") t.Pointed = value == "1";
                     if (type == "refresh-tick" && value != null)
                     {
@@ -366,7 +429,8 @@ sealed partial class Program
                             if (target.Profile == t.Profile && new Uri(target.Url).AbsolutePath.StartsWith("/notifications", StringComparison.Ordinal))
                                 target.Unread = count;
                 }
-                if (type is "auto" or "focus" or "key" or "tile-numbers" ||
+                if (type == "key" && (!t.Exposed || value == "submit")) return;
+                if (type is "auto" or "focus" or "key" or "tile-numbers" or "wheel" ||
                     (id == "login" && panels.Pending == t.Profile && type is "auth-options" or "identity"))
                     Emit("signal", new Signal(id, type, value ?? "", t.Profile));
             };

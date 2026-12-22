@@ -16,6 +16,7 @@ sealed partial class Program
             var next = front.Next = new Tile(Handle, front.Url, front.Profile, front);
             next.Config = front.Config.DeepClone().AsObject();
             next.Config["staging"] = true;
+            next.Config["lookupRegions"] = false;
             next.Config["visible"] = false;
             next.Config["paused"] = false;
             var source = front.Browser.Source;
@@ -43,9 +44,15 @@ sealed partial class Program
                     next.Unread = front.Unread;
                     next.Refreshing = true;
                     Configure(next);
+                    if (front.Heads != null)
+                    {
+                        next.Heads = front.Heads;
+                        next.Notify("heads", front.Heads);
+                    }
                     front.Next = next.Original = null;
                     tiles[key] = next;
                     bool focused = front.View.Focused;
+                    StopLookups(front);
                     front.View.Close();
                     FinishRefresh(next);
                     Emit("signal", new Signal(key, "location", next.Browser.Source, next.Profile));

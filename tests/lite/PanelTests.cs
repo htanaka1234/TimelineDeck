@@ -16,6 +16,25 @@ public class PanelTests
     readonly Panels panels = new();
 
     [Fact]
+    public void ComposerRequiresSelectedRegisteredAccountAndActiveDeck()
+    {
+        var state = new JsonObject { ["active"] = "deck", ["profiles"] = new JsonArray(
+            new JsonObject { ["id"] = a }, new JsonObject { ["id"] = b }) };
+        const string url = "https://x.com/compose/post";
+        var panel = Mount("compose", b, url);
+        panel["deck"] = "other";
+        Assert.False(panels.Open(panel, state));
+        panel["deck"] = "deck";
+        Assert.True(panels.Open(panel, state));
+        Assert.True(panels.Matches(panel, state));
+        Assert.False(panels.Matches(Mount("compose", a, url), state));
+        Assert.False(panels.Matches(Mount("compose", b, "https://x.com/home"), state));
+        panels.Retire(b);
+        Assert.False(panels.Open(panel, state));
+        Assert.False(panels.Matches(panel, state));
+    }
+
+    [Fact]
     public void OnlyThePendingAccountCanUseLoginAndCompleteSetup()
     {
         var state = new JsonObject { ["profiles"] = new JsonArray(new JsonObject { ["id"] = b }) };

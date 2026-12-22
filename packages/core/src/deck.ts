@@ -36,6 +36,7 @@ export interface DeckHost {
 
 export interface DeckCapabilities {
   closePanel?: () => void
+  detachSearch?: (profile: string, url: string) => void
   test?: {
     seed(state: State): Promise<boolean>
   }

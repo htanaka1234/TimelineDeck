@@ -251,6 +251,19 @@ try {
     'Master switch did not restore inheritance',
   )
   console.log('Section overrides follow global and account settings and restore the previous selection')
+  await page.evaluate(
+    ([deck, id]) => window.deck.change(deck, {
+      type: 'edit-column', id, patch: { filter: { regions: ['US'], languages: ['ja'], showRegion: true } },
+    }),
+    [deck.id, left.id],
+  )
+  await expectPosts(left, 'p2:アメリカ合衆国')
+  await button(settings, 'アカウント').click()
+  await button(settings, '編集').first().click()
+  await button(settings, 'このアカウントの全タイルに画像と絞り込みを適用').click({ timeout: 3000 })
+  await expectPosts(left, all)
+  await button(settings, '保存').click()
+  console.log('Applied account defaults to an individually filtered tile')
   await closePanel(app, '閉じる', 'settings')
   // The embedded post has the opposite country/language to the writer.
   const changePosts = (script) =>

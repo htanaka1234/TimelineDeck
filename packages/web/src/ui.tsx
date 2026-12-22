@@ -1447,6 +1447,14 @@ function App({ boot }: { boot: Boot }) {
                   }}
                 />
                 <div className="grow" />
+                {url && window.deck.capabilities.detachSearch && (
+                  <button
+                    className="secondary detach-search"
+                    onClick={() => window.deck.capabilities.detachSearch?.(panel.profile, url)}
+                  >
+                    {t('別窓で開く', 'Open in new window')}
+                  </button>
+                )}
                 {savable && (
                   <button
                     className="secondary"
