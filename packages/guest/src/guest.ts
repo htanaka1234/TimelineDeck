@@ -34,7 +34,7 @@ import { acknowledgeNotifications, firstNotification, notificationBadge } from '
 
 let host: GuestHost
 let layoutCheckMs = 65
-let localNoticeCover = false
+let sharedRenderer = false
 let config: Config | undefined
 const send = (type: GuestSignalType, value = '') => host.send(type, value)
 const last = new Map<string, string>()
@@ -965,8 +965,7 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
     if (saved.wheel && atBase(location.href, saved.url)) scrollFromCover(saved.wheel)
     heads?.refresh()
     rememberPost()
-    if (localNoticeCover) action('refresh-uncover')
-    else send('incremental', 'done')
+    send('incremental', 'done')
   }
   const check = () => {
     if (!active()) return
@@ -1004,7 +1003,7 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
         // Once two samples agree under Lite's cover, check again one stability
         // window before reveal and at reveal. Any change restarts the checks.
         const delay =
-          localNoticeCover && unchanged
+          sharedRenderer && unchanged
             ? now < reveal - 400
               ? reveal - 400 - now
               : remaining
@@ -1083,10 +1082,7 @@ function tick() {
   }
   if (enabled) {
     const pending = notice && notice !== lastNotice
-    if (localNoticeCover) {
-      // Prepare the DOM cover locally. The host still authorizes the click after paint.
-      if (ready && pending && getSelection()?.isCollapsed !== false) action('dom-refresh-check')
-    } else send('refresh-tick', ready ? (pending ? 'notice' : 'ready') : pending ? 'pending' : 'paused')
+    send('refresh-tick', ready ? (pending ? 'notice' : 'ready') : pending ? 'pending' : 'paused')
   }
 }
 function homeLink() {
@@ -1117,7 +1113,6 @@ function activateTimeline(key: string) {
   if (!button) return finishRefresh(false, false)
   if (key === 'activate-notice') lastNotice = button
   button.click()
-  if (localNoticeCover && key === 'activate-notice') finishRefresh(false)
 }
 function navigate(step: number) {
   stopFollowing()
@@ -1185,10 +1180,10 @@ function postMenu(e: MouseEvent) {
   host.send('post-menu', target)
 }
 function action(key: string) {
-  if (key === 'refresh-pulse') {
+  if (key === 'refresh-pulse' || key === 'refresh-watchdog') {
     // The host inspects native exposure. An otherwise throttled guest runs
     // its regular timer logic, with the same editing, hover and rate guards.
-    if (config?.visible && document.visibilityState === 'hidden') tick()
+    if (config?.visible && (key === 'refresh-watchdog' || document.visibilityState === 'hidden')) tick()
     return true
   }
   if (key.startsWith('still-wheel:')) {
@@ -1208,12 +1203,12 @@ function action(key: string) {
   if (['refresh-check', 'wheel-check', 'dom-refresh-check', 'dom-wheel-check'].includes(key)) {
     if ((key.endsWith('wheel-check') ? wheelReady() : timelineReady()) && !readingOlder) {
       if (key.startsWith('dom-')) {
-        cover = timelineCover(localNoticeCover)
+        cover = timelineCover(sharedRenderer)
         if (!cover) {
           send('incremental', 'image')
           return true
         }
-        if (localNoticeCover) localCovers.add(cover)
+        if (sharedRenderer) localCovers.add(cover)
       }
       stopFollowing()
       heads?.refresh()
@@ -1302,7 +1297,7 @@ function start() {
     // Inserting or removing our own cover doesn't change the timeline. Always
     // process a mixed batch so a concurrent post or notice cannot be missed.
     if (
-      localNoticeCover &&
+      sharedRenderer &&
       mutations.every(
         (m) =>
           m.type === 'childList' &&
@@ -1340,7 +1335,7 @@ function start() {
   document.addEventListener('focusin', () => {
     if (config?.mode === 'column' && !config.staging && editing()) changed('editing', 'draft')
   })
-  if (localNoticeCover) {
+  if (sharedRenderer) {
     // Lite tiles share a renderer. Start their one-second checks together
     // so simultaneous notices can use the same frame and timer wakeups.
     window.setTimeout(
@@ -1400,10 +1395,10 @@ function start() {
     pointerChanged()
   })
 }
-export function startGuest(bridge: GuestHost, options?: { layoutCheckMs: number; localNoticeCover?: boolean }) {
+export function startGuest(bridge: GuestHost, options?: { layoutCheckMs: number; sharedRenderer?: boolean }) {
   host = bridge
   layoutCheckMs = options?.layoutCheckMs ?? 65
-  localNoticeCover = options?.localNoticeCover ?? false
+  sharedRenderer = options?.sharedRenderer ?? false
   let numberBadge: HTMLSpanElement | undefined
   host.on('tile-number', (number?: number) => {
     numberBadge?.remove()

@@ -54,4 +54,9 @@ test('an exposed tile can resume from a host pulse even when Chromium stops its 
   document.visibilityState = 'visible'
   pulse(true)
   assert.deepEqual(ticks, ['ready', 'paused'], 'The regular renderer timer owns visible pages')
+  ipcRenderer.emit('command', {}, 'refresh-watchdog')
+  assert.deepEqual(ticks, ['ready', 'paused', 'ready'], 'A stalled visible renderer needs the host clock')
+  pulse(false)
+  ipcRenderer.emit('command', {}, 'refresh-watchdog')
+  assert.equal(ticks.length, 3)
 })

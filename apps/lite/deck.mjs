@@ -4,6 +4,30 @@ import { samplePosts } from '@timelinedeck/core/sample-posts'
 import { columnUrl, validState } from '@timelinedeck/core/model'
 import { port } from './port.mjs'
 import { readLiteSettings } from './settings.mjs'
+import { createRefresh } from './refresh.mjs'
+
+// The shell owns both the clock and the progress bars. Send only the action
+// back to C# and paint all clocks that changed together in one React batch.
+const refresh = createRefresh()
+const listeners = new Set()
+const timers = new Map()
+let frame
+window.liteRefresh = (input) => {
+  const result = refresh(input)
+  if (input.type === 'close') timers.delete(input.sender)
+  if (input.type !== 'tick' && input.type !== 'finish') return result
+  const timer = input.type === 'finish' ? result : result.timer
+  if (timer) {
+    const { sender, key, profile } = input
+    timers.set(sender, { key, profile, type: 'timer', value: JSON.stringify(timer) })
+    frame ??= requestAnimationFrame(() => {
+      frame = undefined
+      for (const signal of timers.values()) for (const receive of listeners) receive(signal)
+      timers.clear()
+    })
+  }
+  return result?.command
+}
 
 window.readLiteSettings = (text) => {
   try {
@@ -33,16 +57,25 @@ const connected = connectDeck(port).then(({ client, close }) => {
   let posts = samplePosts
   const boot = client.boot
   client.boot = async () => ({ ...(await boot()), demoPosts: posts })
-  const listeners = new Set()
+  const subscribe = client.onSignal
+  client.onSignal = (receive) => {
+    const unsubscribe = subscribe(receive)
+    listeners.add(receive)
+    return () => {
+      listeners.delete(receive)
+      unsubscribe()
+    }
+  }
+  const demoListeners = new Set()
   client.capabilities.demo = {
     async demo(post, action) {
       posts = action ? posts.map((p) => (p.id === post.id ? { ...p, [action]: !p[action] } : p)) : [post, ...posts]
-      for (const fn of listeners) fn(posts)
+      for (const fn of demoListeners) fn(posts)
     },
     onPosts(fn) {
-      listeners.add(fn)
+      demoListeners.add(fn)
       fn(posts)
-      return () => listeners.delete(fn)
+      return () => demoListeners.delete(fn)
     },
   }
   client.capabilities.closePanel = () => port.send(JSON.stringify({ v: 1, kind: 'event', name: 'closePanel' }))

@@ -13,8 +13,10 @@ sealed class TileWindow
     readonly nint handle;
     bool closed;
     Rect pixels;
+    int left, top, width, height;
     double scale = 1;
     public CoreWebView2Controller? Controller { get; private set; }
+    public bool Focused { get; private set; }
     public Rect Bounds
     {
         get
@@ -26,12 +28,14 @@ sealed class TileWindow
         }
     }
 
+    public Program.ScreenRect Clip => GetWindowRect(handle, out var r)
+        ? new(r.Left, r.Top, r.Right, r.Bottom) : throw new Win32Exception();
+
     public bool IsOnTop()
     {
         if (!GetWindowRect(handle, out var clip)) throw new Win32Exception();
         var point = new System.Drawing.Point((clip.Left + clip.Right) / 2, (clip.Top + clip.Bottom) / 2);
-        var hit = WindowFromPoint(point);
-        return hit == handle || IsChild(handle, hit);
+        return Contains(WindowFromPoint(point));
     }
 
     public TileWindow(nint parent)
@@ -51,6 +55,8 @@ sealed class TileWindow
             : await env.CreateCoreWebView2ControllerAsync(parent, Profiles.Options(env, profile));
         if (closed) { controller.Close(); return; }
         Controller = controller;
+        controller.GotFocus += (_, _) => Focused = true;
+        controller.LostFocus += (_, _) => Focused = false;
         controller.IsVisible = false;
         controller.Bounds = pixels;
     }
@@ -60,11 +66,30 @@ sealed class TileWindow
         scale = dpiScale;
         int Px(double value) => (int)Math.Round(value * dpiScale);
         int x = Px(clip.X), y = Px(clip.Y);
-        if (!SetWindowPos(handle, 0, x, y, Px(clip.Right) - x, Px(clip.Bottom) - y, NoActivate))
+        (left, top, width, height) = (x, y, Px(clip.Right) - x, Px(clip.Bottom) - y);
+        if (!SetWindowPos(handle, 0, left, top, width, height, NoActivate))
             throw new Win32Exception();
         pixels = new Rect(Px(box.X) - x, Px(box.Y) - y, Px(box.Right) - Px(box.X), Px(box.Bottom) - Px(box.Y));
         if (Controller != null) Controller.Bounds = pixels;
     }
+
+    // Keep a real viewport for layout and animation frames without taking input.
+    public void StageBehind(TileWindow front)
+    {
+        (left, top, width, height) = (front.left, front.top, front.width, front.height);
+        pixels = front.pixels;
+        scale = front.scale;
+        if (!SetWindowPos(handle, front.handle, left, top, width, height, NoActivate | 0x0040))
+            throw new Win32Exception();
+        if (Controller == null) return;
+        Controller.Bounds = pixels;
+        Controller.IsVisible = true;
+    }
+
+    public bool HasPointer() => GetCursorPos(out var point) && Contains(WindowFromPoint(point));
+    bool Contains(nint hit) => hit == handle || IsChild(handle, hit);
+
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point point);
 
     public void Show(bool visible)
     {

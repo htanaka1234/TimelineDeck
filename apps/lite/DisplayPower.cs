@@ -1,0 +1,71 @@
+using System.Runtime.InteropServices;
+
+namespace TimelineDeck.Lite;
+
+sealed partial class Program
+{
+    const uint PowerBroadcast = 0x0218;
+    const uint SettingChange = 0x8013;
+    static readonly Guid SessionDisplayStatus = new("2b84c20e-ad23-4ddf-93db-05ffbd7efca5");
+
+    delegate nint WindowProc(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data);
+    [DllImport("comctl32.dll")] static extern bool SetWindowSubclass(nint hwnd, WindowProc proc, nuint id, nuint data);
+    [DllImport("comctl32.dll")] static extern bool RemoveWindowSubclass(nint hwnd, WindowProc proc, nuint id);
+    [DllImport("comctl32.dll")] static extern nint DefSubclassProc(nint hwnd, uint message, nuint wParam, nint lParam);
+    [DllImport("user32.dll")] static extern nint RegisterPowerSettingNotification(nint hwnd, in Guid setting, uint flags);
+    [DllImport("user32.dll")] static extern bool UnregisterPowerSettingNotification(nint registration);
+
+    const uint SessionChange = 0x02B1;
+    bool sessionLocked, sleeping;
+    [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(nint hwnd, uint flags);
+    [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(nint hwnd);
+
+    void WatchDisplay()
+    {
+        var hwnd = Handle;
+        WindowProc proc = DisplayMessage;
+        if (!SetWindowSubclass(hwnd, proc, 1, 0)) throw new InvalidOperationException("Cannot watch display messages");
+        // Test windows receive synthetic messages only.
+        nint registration = 0;
+        bool subscribed = false;
+        if (!perf && !fixtures && !StorageTest && !AccountTest)
+        {
+            subscribed = WTSRegisterSessionNotification(hwnd, 0);
+            if (!subscribed) Console.Error.WriteLine("Session notification registration failed");
+            registration = RegisterPowerSettingNotification(hwnd, in SessionDisplayStatus, 0);
+            if (registration == 0) Console.Error.WriteLine("Display power notification registration failed");
+        }
+        window.Destroying += (_, _) =>
+        {
+            if (subscribed) WTSUnRegisterSessionNotification(hwnd);
+            if (registration != 0) UnregisterPowerSettingNotification(registration);
+            RemoveWindowSubclass(hwnd, proc, 1);
+        };
+    }
+
+    nint DisplayMessage(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data)
+    {
+        if (!closed && message == SessionChange && wParam is 7 or 8) // WTS_SESSION_LOCK / UNLOCK
+        {
+            sessionLocked = wParam == 7;
+            SetVisible(windowVisible);
+        }
+        else if (!closed && message == PowerBroadcast && wParam is 4 or 7 or 18) // suspend / resume / automatic resume
+        {
+            sleeping = wParam == 4;
+            SetVisible(windowVisible);
+        }
+        else if (!closed && message == PowerBroadcast && wParam == SettingChange && lParam != 0 &&
+            Marshal.PtrToStructure<Guid>(lParam) == SessionDisplayStatus && Marshal.ReadInt32(lParam, 16) == 4)
+        {
+            int status = Marshal.ReadInt32(lParam, 20);
+            if (status is 0 or 1 or 2)
+            {
+                // Dimmed is still on. An on notification cannot override minimization.
+                displayOff = status == 0;
+                SetVisible(windowVisible);
+            }
+        }
+        return DefSubclassProc(hwnd, message, wParam, lParam);
+    }
+}

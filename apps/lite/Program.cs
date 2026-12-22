@@ -118,6 +118,8 @@ sealed partial class Program
             window.Move(new PointInt32(0, 0));
             presenter.IsAlwaysOnTop = true;
         }
+        WatchDisplay();
+        if ((!fixtures && !AccountTest && !StorageTest) || args.Contains("--verify")) WatchVisibility();
         window.Destroying += (_, _) =>
         {
             closed = true;
@@ -187,6 +189,12 @@ sealed partial class Program
                 var size = window.ClientSize;
                 ui.Bounds = new Windows.Foundation.Rect(0, 0, size.Width, size.Height);
             }
+            void UpdateVisibility()
+            {
+                if (!perf || args.Contains("--verify"))
+                    SetVisible(window.IsVisible && presenter.State != OverlappedPresenterState.Minimized);
+            }
+            UpdateVisibility();
             window.Changed += (_, change) =>
             {
                 if (closed || restarting) return;
@@ -196,7 +204,7 @@ sealed partial class Program
                     ui.NotifyParentWindowPositionChanged();
                     foreach (var tile in tiles.Values) tile.View.Controller?.NotifyParentWindowPositionChanged();
                 }
-                if (!perf) SetVisible(window.IsVisible && presenter.State != OverlappedPresenterState.Minimized);
+                UpdateVisibility();
             };
             Resize();
             ui.IsVisible = true;
@@ -236,6 +244,8 @@ sealed partial class Program
                 else if (args.Contains("--gpu-comparison") || args.Contains("--frames")) await MeasureFrames();
                 else if (args.Contains("--graphics")) await CheckGraphics();
                 else if (args.Contains("--layers")) await MeasureLayer("ui");
+                else if (args.Contains("--verify") && args.Contains("--timers")) await VerifyTiming();
+                else if (args.Contains("--verify") && args.Contains("--recovery")) await VerifyRecovery();
                 else if (args.Contains("--verify")) await Verify();
                 else if (!args.Contains("--startup")) await Benchmark();
                 window.Destroy();
@@ -284,7 +294,12 @@ sealed partial class Program
 
     void ClearTiles()
     {
-        foreach (var tile in tiles.Values) tile.View.Close();
+        foreach (var tile in tiles.Values)
+        {
+            tile.Network?.Stop();
+            tile.Next?.View.Close();
+            tile.View.Close();
+        }
         tiles.Clear();
     }
 

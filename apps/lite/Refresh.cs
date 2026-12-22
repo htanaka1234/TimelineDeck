@@ -1,0 +1,241 @@
+using Microsoft.Web.WebView2.Core;
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+
+namespace TimelineDeck.Lite;
+
+sealed partial class Program
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInput { public uint Size, Time; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput input);
+
+    bool lastIdle;
+
+    bool Idle()
+    {
+        var minutes = (int?)state["prefs"]?["idleMinutes"] ?? 0;
+        var input = new LastInput { Size = 8 };
+        bool idle = minutes > 0 && GetLastInputInfo(ref input) &&
+            unchecked((uint)Environment.TickCount - input.Time) >= minutes * 60000L;
+        if (lastIdle != idle)
+        {
+            lastIdle = idle;
+            Emit("signal", new Signal("", "idle", idle ? "1" : "0"));
+        }
+        return idle;
+    }
+
+    static bool AutoEnabled(Tile t) => (int?)t.Config["display"]?["refreshSeconds"] > 0 ||
+        new Uri(t.Url).AbsolutePath.StartsWith("/notifications", StringComparison.Ordinal);
+
+    bool Available(Tile t) => !t.Pointed && Active(t);
+
+    bool Active(Tile t) => !closed && !restarting && !hidden && t.Ready && t.Exposed && !t.Covered &&
+        !t.Editing && !Idle() && (bool?)t.Config["expanded"] != true &&
+        (bool?)t.Config["busy"] != true && tiles.ContainsValue(t);
+
+    // Keep decisions in the trusted shell. A guest cannot choose a sender or an account.
+    async Task<JsonNode?> Evaluate(Tile t, string type, JsonObject? input = null)
+    {
+        if (closed || restarting) return null;
+        input ??= new();
+        input["type"] = type;
+        if (type == "finish") input["key"] = (string?)t.Config["key"];
+        input["sender"] = t.Sender;
+        input["url"] = t.Url;
+        input["profile"] = t.Profile;
+        input["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var result = await Shell.ExecuteScriptAsync("window.liteRefresh(" + input.ToJsonString() + ")");
+        return JsonNode.Parse(result);
+    }
+
+    async void RecordTraffic(Tile t, string type, JsonObject data)
+    {
+        try
+        {
+            if (await Evaluate(t, type, data) is JsonArray limits && !closed && !restarting)
+                Emit("signal", new Signal("", "limits", limits.ToJsonString()));
+        }
+        catch (Exception ex) { if (!closed && !restarting) Fail(ex); }
+    }
+
+    void ObserveResponse(Tile t, CoreWebView2WebResourceResponseReceivedEventArgs e)
+    {
+        if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+            !uri.IsDefaultPort || !(uri.Host is "x.com" or "twitter.com" ||
+            uri.Host.EndsWith(".x.com", StringComparison.Ordinal) || uri.Host.EndsWith(".twitter.com", StringComparison.Ordinal))) return;
+        var status = e.Response.StatusCode;
+        if (status != 429 && (status < 200 || status >= 300)) return;
+        var headers = new JsonObject();
+        foreach (string key in new[] { "x-rate-limit-limit", "x-rate-limit-remaining", "x-rate-limit-reset" })
+            if (e.Response.Headers.Contains(key)) headers[key] = new JsonArray(e.Response.Headers.GetHeader(key));
+        if (headers.Count == 0 && status != 429) return;
+        RecordTraffic(t, "response", new JsonObject
+        {
+            ["path"] = uri.GetLeftPart(UriPartial.Path), ["method"] = e.Request.Method,
+            ["headers"] = headers, ["status"] = status
+        });
+    }
+
+    async void Tick(string key, Tile t, string status)
+    {
+        if (t.Deciding || t.Refreshing || t.Network != null || status is not ("ready" or "notice" or "pending" or "paused")) return;
+        t.Deciding = true;
+        var version = t.Version;
+        try
+        {
+            var result = await Evaluate(t, "tick", new JsonObject
+            {
+                ["key"] = key, ["state"] = status, ["display"] = t.Config["display"]!.DeepClone(),
+                ["location"] = t.Browser.Source, ["available"] = Available(t),
+                ["reserve"] = state["prefs"]!["rateReservePercent"]!.DeepClone(),
+                ["unreadPending"] = t.Unread
+            });
+            if (closed || restarting || tiles.GetValueOrDefault(key) != t || result == null) return;
+            if (result is not JsonValue value) return;
+            if (version != t.Version || !Available(t))
+            {
+                await Evaluate(t, "finish");
+                return;
+            }
+            var command = (string)value!;
+            if (command == "reload")
+            {
+                t.Unread = 0;
+                t.Refreshing = true;
+                Replace(key, t);
+                return;
+            }
+            t.Refreshing = true;
+            t.Deadline = Environment.TickCount64 + 8000;
+            t.Notify("command", command);
+            while (t.Refreshing && t.Next == null && version == t.Version && tiles.GetValueOrDefault(key) == t)
+            {
+                long left = t.Deadline - Environment.TickCount64;
+                if (left <= 0) { FinishRefresh(t); break; }
+                await Task.Delay((int)left);
+            }
+        }
+        catch (Exception ex) { if (!closed && !restarting && tiles.ContainsValue(t)) Fail(ex); }
+        finally { if (version == t.Version) t.Deciding = false; }
+    }
+
+    void FinishRefresh(Tile t)
+    {
+        if (!t.Refreshing && t.Network == null) return;
+        var pending = t.Next;
+        t.Next = null;
+        pending?.View.Close();
+        t.Refreshing = false;
+        t.Deciding = false;
+        t.Action = null;
+        t.Version++;
+        if (t.Ready) t.Notify("command", "refresh-uncover");
+        // Return the page to the reader even if a connection stalls. Do not
+        // issue another automatic request while the original is still open.
+        if (t.Ready && t.Network is { } network && !network.Completion.IsCompleted)
+            _ = CompleteAfterRequest(t, network);
+        else CompleteCycle(t);
+    }
+
+    async Task CompleteAfterRequest(Tile t, NetworkWait network)
+    {
+        await network.Completion;
+        if (!closed && tiles.ContainsValue(t) && t.Network == network) CompleteCycle(t);
+    }
+
+    void CompleteCycle(Tile t)
+    {
+        t.Network?.Stop();
+        t.Network = null;
+        // A covered refresh suppresses guest ticks by design. Give the normal
+        // interval a turn before deciding that the page timer has stalled.
+        t.LastTick = Environment.TickCount64;
+        _ = Evaluate(t, "finish");
+    }
+
+    async void RefreshStep(Tile t, string type, string? step)
+    {
+        if (!t.Refreshing || t.Next != null) return;
+        try { await Advance(t, type, step); }
+        catch (COMException) when (!closed && tiles.ContainsValue(t) && t.Ready)
+        {
+            t.Notify("command", "refresh-cancel");
+        }
+        catch (Exception ex) { if (!closed && tiles.ContainsValue(t)) Fail(ex); }
+    }
+
+    // Target only this WebView, independently of the desktop cursor and keyboard focus.
+    static async Task Wheel(Tile t, int delta)
+    {
+        var bounds = t.View.Bounds;
+        var input = new JsonObject
+        {
+            ["type"] = "mouseWheel", ["x"] = bounds.Width / 2, ["y"] = bounds.Height / 2,
+            ["deltaX"] = 0, ["deltaY"] = delta
+        };
+        await t.Browser.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", input.ToJsonString());
+    }
+
+    async Task Advance(Tile t, string type, string? step)
+    {
+        int version = t.Version;
+        bool Current() => version == t.Version && t.Refreshing && t.Next == null && Available(t);
+        if (step == "done") { FinishRefresh(t); return; }
+        if (!Available(t)) { t.Notify("command", "refresh-cancel"); return; }
+        if (step == "short" || (type == "incremental-dom" && step == "capture") ||
+            (step == "ready" && t.Action == "activate-tab"))
+        {
+            var recover = await Evaluate(t, "attempt", new JsonObject { ["step"] = step == "ready" ? "tab" : step });
+            if (!Current()) return;
+            if ((bool?)recover == true) { Replace((string)t.Config["key"]!, t); return; }
+            if (step == "short") { FinishRefresh(t); return; }
+            if (step == "capture")
+            {
+                t.Action = "wheel";
+                t.Notify("command", "dom-wheel-check");
+                return;
+            }
+        }
+        if (type == "incremental-dom" && step is "notice" or "home" or "tab")
+        {
+            t.Action = "activate-" + step;
+            t.Notify("command", "dom-refresh-check");
+        }
+        else if (step == "ready" && t.Action != null)
+        {
+            var action = t.Action;
+            t.Action = null;
+            var network = t.Network = new NetworkWait(this, t);
+            await network.Listen();
+            if (!Current()) { Cancel(); return; }
+            if (action == "wheel")
+            {
+                int distance = Math.Max(980, (int)t.View.Bounds.Height + 80);
+                _ = Evaluate(t, "wheel");
+                await Wheel(t, distance);
+                await Task.Delay(1800);
+                if (version != t.Version || !tiles.ContainsValue(t)) return;
+                if (!Current()) { t.Notify("command", "refresh-cancel"); return; }
+                await Wheel(t, -distance - 170);
+                await network.Wait(2400);
+            }
+            else
+            {
+                t.Notify("command", action);
+                await network.Wait(action == "activate-home" ? 1200 : 650);
+            }
+            if (!Current()) { Cancel(); return; }
+            t.Deadline = Environment.TickCount64 + 4000;
+            t.Notify("command", action == "wheel" && !network.Started ? "refresh-quiet" : "refresh-settle");
+        }
+        else if (step == "filtering") t.Deadline = Environment.TickCount64 + 4000;
+        else FinishRefresh(t);
+
+        void Cancel()
+        {
+            if (version == t.Version && tiles.ContainsValue(t) && t.Ready) t.Notify("command", "refresh-cancel");
+        }
+    }
+}

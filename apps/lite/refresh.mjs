@@ -1,0 +1,99 @@
+import { tickRefresh } from '@timelinedeck/core/auto-refresh'
+import { atBase } from '@timelinedeck/core/model'
+import { defaultOperation, pageReading, RateLimits, readLimit, RefreshClock } from '@timelinedeck/core/refresh'
+import { monitoredOperation } from '@timelinedeck/core/tile-refresh'
+import { adoptsOperation, countsForColumn, timelineRequest } from '@timelinedeck/core/traffic'
+
+// This runs only in the trusted shell. The host supplies identity, time and exposure.
+export function createRefresh() {
+  const limits = new RateLimits()
+  const tiles = new Map()
+  const nativeUntil = new Map()
+  return (input) => {
+    const { sender, profile, url, now, type } = input
+    if (type === 'limits') return limits.readings(now)
+    if (type === 'close') return tiles.delete(sender)
+    const target = tiles.get(sender) ?? { clock: new RefreshClock(), profile, missedUpdates: 0 }
+    tiles.set(sender, target)
+    if (type === 'started' || type === 'matches') {
+      const operation = timelineRequest(input.path, input.method)?.operation
+      const matches = !!operation && countsForColumn(url, target.operation, operation)
+      if (matches && type === 'started') target.missedUpdates = 0
+      return matches
+    }
+    if (type === 'wheel') {
+      if (monitoredOperation(target.operation)) target.missedUpdates++
+      return
+    }
+    if (type === 'attempt') {
+      if (!monitoredOperation(target.operation)) return false
+      if (input.step !== 'tab' && target.missedUpdates >= 2) {
+        target.missedUpdates = 0
+        return true
+      }
+      if (input.step !== 'capture') target.missedUpdates++
+      return false
+    }
+    if (type === 'finish') return target.clock.complete(now)
+    if (type === 'pause') return target.clock.pause()
+    if (type === 'response' || type === 'page') {
+      let reading, operation
+      if (type === 'response') {
+        operation = timelineRequest(input.path, input.method)?.operation
+        if (!operation) return
+        reading = readLimit(input.headers, input.status, now)
+      } else {
+        reading = pageReading(input.reading, now)
+        if (!reading) return
+        operation = reading.operation
+      }
+      const key = profile + '/' + operation
+      if (type === 'response') {
+        if (adoptsOperation(url, operation)) target.operation = operation
+        if (reading) {
+          nativeUntil.set(key, reading.reset)
+          limits.record(key, sender, reading, now)
+        } else if (input.status === 429) {
+          limits.observePage(
+            key,
+            sender,
+            {
+              operation,
+              status: 429,
+              reset: Number(input.headers['x-rate-limit-reset']?.[0]) * 1000,
+            },
+            now,
+          )
+        } else return
+      } else {
+        if (nativeUntil.get(key) > now && reading.status !== 429) return
+        if (!limits.observePage(key, sender, reading, now)) return
+      }
+      return limits.readings(now)
+    }
+    if (type !== 'tick') return
+    const { display, reserve, available, state, unreadPending } = input
+    limits.setReservePercent(reserve)
+    target.spec = { profile, url, display, mode: 'column' }
+    target.operation ??=
+      defaultOperation(url, display.homeTab) ??
+      { '/notifications': 'NotificationsAll', '/notifications/mentions': 'NotificationsMentions' }[
+        new URL(url).pathname
+      ]
+    target.unreadPending = unreadPending
+    return tickRefresh(target, {
+      now,
+      sender,
+      state,
+      limits,
+      available: available && reserve !== 100 && atBase(input.location, url),
+      readActiveDemand() {
+        let demand = 0
+        for (const entry of tiles.values()) {
+          if (entry.profile === profile && entry.operation === target.operation) demand += entry.clock.demand
+        }
+        return demand
+      },
+    })
+  }
+}

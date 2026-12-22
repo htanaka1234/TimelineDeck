@@ -322,4 +322,49 @@ function report(path) {
   }
   return report
 }
-for (const path of process.argv.slice(2)) console.log(JSON.stringify({ path, ...report(path) }, null, 2))
+// The L06 gate compares the same work. Refuse smoke runs, partial trials and
+// changing process trees instead of treating a missing CPU reading as zero.
+function l06(path, resumePath = path) {
+  const rows = (file) => readFileSync(file, 'utf8').trim().split(/\r?\n/).map(JSON.parse)
+  const samples = rows(path).filter((r) => r.type === 'sample' && r.columns === 24 && r.visible === 2)
+  const resumes = rows(resumePath).filter((r) => r.type === 'resume' && r.columns === 24 && r.visible === 2)
+  assert.deepEqual(
+    samples.map((r) => r.round),
+    [1, 2, 3, 4, 5],
+  )
+  assert.deepEqual(
+    resumes.map((r) => r.trial),
+    Array.from({ length: 50 }, (_, i) => i + 1),
+  )
+  assert.ok(resumes.every((r) => Number.isFinite(r.frameMs) && r.frameMs > 0))
+  for (const r of samples) {
+    assert.equal(r.hiddenRequests, 0)
+    assert.equal(r.fetchingColumns, 2)
+    assert.deepEqual(r.changed, [])
+    assert.ok(Number.isFinite(r.cpuMs) && r.durationMs >= 59900 && r.durationMs <= 61000)
+    assert.equal(r.requests, 24, 'Repeat the five intervals with 24 requests per minute: ' + path)
+  }
+  return {
+    cpuMs: quantile(
+      samples.map((r) => (r.cpuMs * 60000) / r.durationMs),
+      0.5,
+    ),
+    frameP95: quantile(
+      resumes.map((r) => r.frameMs),
+      0.95,
+    ),
+  }
+}
+
+const paths = process.argv.slice(2)
+if (paths[0] === '--l06') {
+  assert.ok([3, 4].includes(paths.length), 'Use --l06 electron.jsonl lite.jsonl [lite-resume.jsonl]')
+  const electron = l06(paths[1])
+  const lite = l06(paths[2], paths[3])
+  const cpuPass = lite.cpuMs <= electron.cpuMs * 0.9
+  const resumePass = lite.frameP95 <= electron.frameP95 * 1.1
+  console.log(JSON.stringify({ electron, lite, cpuPass, resumePass }, null, 2))
+  if (!cpuPass || !resumePass) process.exitCode = 1
+} else {
+  for (const path of paths) console.log(JSON.stringify({ path, ...report(path) }, null, 2))
+}

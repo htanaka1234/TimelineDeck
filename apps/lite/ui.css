@@ -12,3 +12,12 @@
   /* Avoid scanning other CJK families for emoji missing from the UI face. */
   font-family: DeckUI, 'Segoe UI Emoji', system-ui;
 }
+
+/* Software rendering: show each reported second directly, and keep a visible
+   activity indicator without repainting its icon at the display frame rate. */
+.reload-progress::-webkit-progress-value {
+  transition: none;
+}
+.spin svg {
+  animation-timing-function: steps(8);
+}

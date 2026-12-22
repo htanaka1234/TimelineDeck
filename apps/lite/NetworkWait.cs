@@ -1,0 +1,88 @@
+using Microsoft.Web.WebView2.Core;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace TimelineDeck.Lite;
+
+sealed partial class Program
+{
+    // WebResourceResponseReceived only guarantees headers. Pair the exact request
+    // with loadingFinished/loadingFailed, including responses with a slow body.
+    sealed class NetworkWait(Program owner, Tile tile)
+    {
+        readonly TaskCompletionSource<Task> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        readonly Dictionary<string, TaskCompletionSource> pending = new();
+        CoreWebView2DevToolsProtocolEventReceiver? requests, finished, failed;
+        public bool Started => started.Task.IsCompletedSuccessfully;
+        public Task Completion => Started ? started.Task.Result : Task.CompletedTask;
+        long deadline;
+
+        public async Task Listen()
+        {
+            var browser = tile.Browser;
+            requests = browser.GetDevToolsProtocolEventReceiver("Network.requestWillBeSent");
+            finished = browser.GetDevToolsProtocolEventReceiver("Network.loadingFinished");
+            failed = browser.GetDevToolsProtocolEventReceiver("Network.loadingFailed");
+            requests.DevToolsProtocolEventReceived += OnRequest;
+            finished.DevToolsProtocolEventReceived += OnEnd;
+            failed.DevToolsProtocolEventReceived += OnEnd;
+            await browser.CallDevToolsProtocolMethodAsync("Network.enable", "{\"maxPostDataSize\":0}");
+        }
+
+        async void OnRequest(CoreWebView2 sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs args)
+        {
+            if (tile.Network != this || Started || !owner.tiles.ContainsValue(tile)) return;
+            string id;
+            JsonObject input;
+            using (var data = JsonDocument.Parse(args.ParameterObjectAsJson))
+            {
+                var root = data.RootElement;
+                var request = root.GetProperty("request");
+                if (!Uri.TryCreate(request.GetProperty("url").GetString(), UriKind.Absolute, out var uri) ||
+                    uri.Scheme != "https" || !uri.IsDefaultPort ||
+                    !(uri.AbsolutePath.Contains("/graphql/") || uri.AbsolutePath.EndsWith("/home_timeline.json"))) return;
+                id = root.GetProperty("requestId").GetString()!;
+                input = new() { ["path"] = uri.GetLeftPart(UriPartial.Path), ["method"] = request.GetProperty("method").GetString() };
+            }
+            var end = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (!pending.TryAdd(id, end)) return;
+            try
+            {
+                var matches = await owner.Evaluate(tile, "matches", input);
+                if (tile.Network == this && (bool?)matches == true && started.TrySetResult(end.Task))
+                {
+                    deadline = Environment.TickCount64 + 18000;
+                    tile.Deadline = deadline + 4500;
+                }
+                else pending.Remove(id);
+            }
+            catch (COMException) { pending.Remove(id); }
+        }
+
+        void OnEnd(CoreWebView2 sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs args)
+        {
+            if (pending.Count == 0) return;
+            using var data = JsonDocument.Parse(args.ParameterObjectAsJson);
+            var id = data.RootElement.GetProperty("requestId").GetString()!;
+            if (pending.Remove(id, out var end)) end.TrySetResult();
+        }
+
+        public async Task Wait(int startMs)
+        {
+            await Task.WhenAny(started.Task, Task.Delay(startMs));
+            if (Started && !Completion.IsCompleted)
+                await Task.WhenAny(Completion, Task.Delay((int)Math.Max(0, deadline - Environment.TickCount64)));
+        }
+
+        public void Stop()
+        {
+            if (requests != null) requests.DevToolsProtocolEventReceived -= OnRequest;
+            if (finished != null) finished.DevToolsProtocolEventReceived -= OnEnd;
+            if (failed != null) failed.DevToolsProtocolEventReceived -= OnEnd;
+            started.TrySetCanceled();
+            foreach (var end in pending.Values) end.TrySetResult();
+            _ = tile.Browser.CallDevToolsProtocolMethodAsync("Network.disable", "{}");
+        }
+    }
+}

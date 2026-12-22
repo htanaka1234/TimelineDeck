@@ -7,13 +7,23 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    sealed class Tile(nint parent, string url, string profile)
+    sealed class Tile(nint parent, string url, string profile, Tile? original = null)
     {
         public readonly string Url = url, Profile = profile;
         public readonly TileWindow View = new(parent);
         public readonly List<long> Requests = new();
         public JsonObject Config = new();
-        public bool Exposed, Ready, Suspended, Changing;
+        public bool Exposed, Covered, Editing, Ready, Suspended, Changing;
+        static int nextSender;
+        public readonly int Sender = original?.Sender ?? ++nextSender;
+        public Tile? Original = original, Next;
+        public bool Loaded, Rendered, Failed;
+        public ulong Navigation;
+        public long LastTick, Deadline;
+        public NetworkWait? Network;
+        public int SuspendVersion, Version, Unread;
+        public bool Pointed, Deciding, Refreshing;
+        public string? Action;
         public string? Previous;
         public int? Number, LastNumber;
         public double Zoom = 1;
@@ -25,13 +35,20 @@ sealed partial class Program
     static double Value(JsonNode n, string key) => (double)n[key]!;
     void CloseTile(string key)
     {
-        if (tiles.Remove(key, out var tile)) tile.View.Close();
+        if (!tiles.Remove(key, out var tile)) return;
+        _ = Evaluate(tile, "close");
+        tile.Network?.Stop();
+        tile.Next?.View.Close();
+        tile.View.Close();
     }
 
     void Sync(JsonObject layout)
     {
         if ((string?)layout["deck"] != deck || layout["mounts"] is not JsonArray mounts) return;
         var columns = state["decks"]!.AsArray().First(d => (string?)d!["id"] == deck)!["columns"]!.AsArray().ToDictionary(c => (string)c!["id"]!);
+        bool searchOpen = !panels.Active && mounts.OfType<JsonObject>().Any(m => (string?)m["mode"] == "search");
+        var watched = columns.Values.Where(c => (string?)c!["kind"] == "notifications")
+            .Select(c => (string?)c!["profile"]).ToHashSet();
         var active = new HashSet<string>();
         foreach (var mount in mounts.OfType<JsonObject>())
         {
@@ -53,7 +70,9 @@ sealed partial class Program
             tile.Config.Remove("tileNumber");
             tile.Config["prefs"] = state["prefs"]!.DeepClone();
             tile.Config["en"] = (bool)layout["en"]!;
-            foreach (var flag in new[] { "initial", "staging", "busy", "watchNotifications", "lookupRegions" }) tile.Config[flag] = false;
+            foreach (var flag in new[] { "initial", "staging", "lookupRegions" }) tile.Config[flag] = false;
+            tile.Config["busy"] = searchOpen && (string?)mount["mode"] == "column";
+            tile.Config["watchNotifications"] = watched.Contains(profile);
             tile.Exposed = false;
             if (mount["box"] is JsonObject b)
             {
@@ -81,10 +100,15 @@ sealed partial class Program
         }
     }
 
+    bool windowVisible = true, displayOff;
+
     void SetVisible(bool visible)
     {
+        windowVisible = visible;
+        visible &= !displayOff && !sessionLocked && !sleeping;
         if (hidden == !visible) return;
         hidden = !visible;
+        if (visible && !perf) ScanVisibility();
         foreach (var tile in tiles.Values)
             if (tile.Exposed) Configure(tile);
     }
@@ -92,48 +116,68 @@ sealed partial class Program
     void Configure(Tile t)
     {
         if (!t.Ready) return;
-        bool show = t.Exposed && !hidden;
+        bool show = t.Exposed && !hidden && !t.Covered;
+        if (t.Next is { } next)
+        {
+            if (!CanReplace(t)) FinishRefresh(t);
+            else next.View.StageBehind(t.View);
+        }
+        if (show && t.Changing) { t.SuspendVersion++; t.Changing = false; }
         t.Config["visible"] = show;
         t.Config["paused"] = !show;
         t.View.Show(show);
         if (t.Changing && !show) return;
-        if (show && t.Suspended) { t.Browser.Resume(); t.Suspended = false; }
+        if (show && t.Suspended)
+        {
+            t.LastTick = Environment.TickCount64;
+            t.Browser.Resume();
+            t.Suspended = false;
+        }
         var data = t.Config.ToJsonString();
         if (data != t.Previous)
         {
+            if (!show && t.Previous != null)
+            {
+                if (t.Refreshing) t.Notify("command", "refresh-cancel");
+                _ = Evaluate(t, "pause");
+            }
             t.Notify("config", t.Config);
             t.Previous = data;
-            t.Browser.Settings.IsZoomControlEnabled = false;
-            var zoom = ((double?)state["prefs"]!["pageZoom"] ?? 100) / 100;
-            if (t.Zoom != zoom)
-            {
-                t.Zoom = zoom;
-                _ = t.Browser.ExecuteScriptAsync("document.documentElement.style.zoom=" + LiteJson.Encode(zoom));
-            }
+            ApplyZoom(t);
         }
         if (show && t.LastNumber != t.Number)
         {
             t.LastNumber = t.Number;
             t.Notify("tile-number", t.Number.HasValue ? new object[] { t.Number.Value } : Array.Empty<object>());
         }
-        if (!show && !t.Suspended) Suspend(t);
+        if (!show && !t.Suspended && !t.Editing) Suspend(t);
+    }
+
+    void ApplyZoom(Tile t)
+    {
+        t.Browser.Settings.IsZoomControlEnabled = false;
+        var zoom = ((double?)state["prefs"]!["pageZoom"] ?? 100) / 100;
+        if (t.Zoom == zoom) return;
+        t.Zoom = zoom;
+        _ = t.Browser.ExecuteScriptAsync("document.documentElement.style.zoom=" + LiteJson.Encode(zoom));
     }
 
     async void Suspend(Tile t)
     {
         t.Changing = true;
+        int version = ++t.SuspendVersion;
         try
         {
-            await Task.Delay(500);
-            if (closed || !tiles.ContainsValue(t)) return;
-            if (hidden || !t.Exposed)
+            await Task.Delay(3000);
+            if (closed || !tiles.ContainsValue(t) || version != t.SuspendVersion) return;
+            if (!t.Editing && (hidden || !t.Exposed || t.Covered))
             {
                 // Visibility changes may still be pending.
                 try { t.Suspended = await t.Browser.TrySuspendAsync(); }
                 catch (COMException e) when (e.HResult == unchecked((int)0x8007139F)) { }
                 if (closed || !tiles.ContainsValue(t)) return;
             }
-            t.Changing = false;
+            if (version == t.SuspendVersion) t.Changing = false;
             Configure(t);
         }
         catch (Exception ex) { if (!closed && tiles.ContainsValue(t)) Fail(ex); }
@@ -148,8 +192,26 @@ sealed partial class Program
         browser.WebResourceRequested += (_, a) =>
         {
             var url = new Uri(a.Request.Uri);
+            if (url.AbsolutePath == "/i/api/graphql/slow/HomeLatestTimeline")
+            {
+                ServeSlow(t, a);
+                return;
+            }
+            if (url.AbsolutePath == "/i/api/graphql/empty/SearchTimeline")
+            {
+                a.Response = env.CreateWebResourceResponse(new MemoryStream([123, 125]).AsRandomAccessStream(),
+                    200, "OK", "Content-Type: application/json");
+                return;
+            }
+            if (url.AbsolutePath == "/i/api/graphql/test/SearchTimeline")
+            {
+                var reset = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 60;
+                a.Response = env.CreateWebResourceResponse(new MemoryStream([123, 125]).AsRandomAccessStream(),
+                    200, "OK", $"Content-Type: application/json\r\nx-rate-limit-limit: 5\r\nx-rate-limit-remaining: 3\r\nx-rate-limit-reset: {reset}");
+                return;
+            }
             bool update = url.GetLeftPart(UriPartial.Path) == "https://x.com/fixture/refresh" && a.Request.Method == "GET";
-            bool page = a.Request.Uri == t.Url;
+            bool page = a.Request.Uri == t.Url && html.Length > 0;
             if (update && long.TryParse(a.Request.Headers.GetHeader("X-Fixture-Start"), out var start)) t.Requests.Add(start);
             var body = page ? html : update ? "Update " + t.Requests.Count : "";
             var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body)).AsRandomAccessStream();
@@ -159,7 +221,7 @@ sealed partial class Program
         bool started = false;
         browser.NavigationStarting += (_, a) =>
         {
-            a.Cancel = started || a.Uri != t.Url;
+            a.Cancel = a.Uri != t.Url || (started && t.Url != "https://x.com/notifications");
             if (!a.Cancel) started = true;
         };
     }
@@ -168,12 +230,43 @@ sealed partial class Program
 
     async void Attach(string id, Tile t)
     {
-        bool Current() => !closed && tiles.GetValueOrDefault(id) == t;
+        bool Current() => !closed && tiles.TryGetValue(id, out var front) && (front == t || front.Next == t);
         try
         {
             await t.View.InitializeAsync(sessions, fixtures ? null : scope + t.Profile);
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
+            if (t.Original != null) t.View.StageBehind(t.Original.View);
+            browser.ProcessFailed += (_, _) => { if (t.Original != null) t.Failed = true; };
+            if (!fixtures) browser.AddWebResourceRequestedFilter("https://*/graphql/*", CoreWebView2WebResourceContext.All);
+            browser.WebResourceRequested += (sender, e) =>
+            {
+                if (!Current() || t.Original != null || (string?)t.Config["mode"] != "column" ||
+                    !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) ||
+                    !uri.AbsolutePath.Contains("/graphql/", StringComparison.Ordinal)) return;
+                _ = Evaluate(t, "started", new JsonObject {
+                    ["path"] = uri.GetLeftPart(UriPartial.Path), ["method"] = e.Request.Method
+                });
+            };
+            browser.WebResourceResponseReceived += (_, e) =>
+            {
+                if (!Current() || (string?)t.Config["mode"] != "column") return;
+                try { ObserveResponse(t, e); }
+                catch (COMException) { /* A cancelled request may no longer have response headers. */ }
+            };
+            browser.NavigationStarting += (_, a) =>
+            {
+                if (!Current() || !IsGuestUrl(a.Uri)) return;
+                t.LastTick = Environment.TickCount64;
+                t.Zoom = 1;
+                t.Navigation = a.NavigationId;
+                t.Loaded = t.Rendered = false;
+                t.Version++;
+                t.Ready = t.Deciding = t.Pointed = t.Editing = false;
+                FinishRefresh(t);
+                t.Previous = null;
+                t.LastNumber = null;
+            };
             if (fixtures) ServeTimeline(browser, t, pages[id]);
             else
             {
@@ -185,15 +278,11 @@ sealed partial class Program
                     {
                         if (Current() && t.Exposed && a.IsUserInitiated && !a.IsRedirected && !AccountTest && !StorageTest && Registered(t.Profile))
                             Links.Open(state, a.Uri, t.Profile);
-                        return;
                     }
-                    t.Ready = false;
-                    t.Previous = null;
-                    t.LastNumber = null;
                 };
                 browser.SourceChanged += (_, _) =>
                 {
-                    if (Current() && IsGuestUrl(browser.Source))
+                    if (Current() && t.Original == null && IsGuestUrl(browser.Source))
                         Emit("signal", new Signal(id, "location", browser.Source, t.Profile));
                 };
             }
@@ -206,7 +295,14 @@ sealed partial class Program
             // Child windows cover React visually, but the shell still animates underneath.
             browser.NavigationCompleted += (_, a) =>
             {
-                if (Current() && a.IsSuccess && IsGuestUrl(browser.Source))
+                if (!Current() || t.Navigation != a.NavigationId) return;
+                if (t.Original != null)
+                {
+                    t.Loaded = a.IsSuccess && a.HttpStatusCode is >= 200 and < 400 && IsGuestUrl(browser.Source);
+                    t.Failed = !t.Loaded;
+                    return;
+                }
+                if (a.IsSuccess && IsGuestUrl(browser.Source))
                     Emit("signal", new Signal(id, "loading", "0"));
             };
             browser.WebMessageReceived += (sender, a) =>
@@ -219,26 +315,62 @@ sealed partial class Program
                 if (!t.Ready && msg["method"]?.ToString() == "hello" && msg["params"] is JsonObject hello &&
                     hello["role"]?.ToString() == "guest" && msg["id"] is JsonValue request && request.TryGetValue<string>(out var requestId))
                 {
-                    t.Send(new Response(requestId, new Hello([])));
+                    t.Send(new Response(requestId, new Hello((string?)t.Config["mode"] == "column" ? ["pageRates"] : [])));
                     t.Ready = true;
-                    Configure(t);
+                    if (t.Original != null)
+                    {
+                        ApplyZoom(t);
+                        t.Notify("config", t.Config);
+                    }
+                    else Configure(t);
+                }
+                if (t.Original != null)
+                {
+                    if (t.Ready && msg["name"]?.ToString() == "guest" && msg["payload"] is JsonObject frame &&
+                        frame["type"]?.ToString() == "rendered") t.Rendered = frame["value"]?.ToString() == "1";
+                    return;
                 }
                 if (t.Ready && msg["name"]?.ToString() == "numbers" && msg["payload"] is JsonValue number && number.TryGetValue<bool>(out var pressed))
                     Emit("signal", new Signal(id, "tile-numbers", pressed ? "1" : "0"));
+                bool column = (string?)t.Config["mode"] == "column";
+                if (column && t.Ready && msg["name"]?.ToString() == "rate" &&
+                    msg["payload"] is JsonObject reading && text.Length <= 1024)
+                    RecordTraffic(t, "page", new JsonObject { ["reading"] = reading.DeepClone() });
                 if (!t.Ready || msg["name"]?.ToString() != "guest" || msg["payload"] is not JsonObject p) return;
                 var type = p["type"]?.ToString();
                 if (p["value"] != null && (p["value"] is not JsonValue v || !v.TryGetValue<string>(out _))) return;
                 var value = (string?)p["value"];
-                if (type == "incremental" && value == "ready")
-                    t.Notify("command", t.Exposed && !hidden ? "activate-notice" : "refresh-cancel");
+                if (type == "editing")
+                {
+                    t.Editing = !string.IsNullOrEmpty(value);
+                    Configure(t);
+                }
+                if (column)
+                {
+                    if (type == "pointed") t.Pointed = value == "1";
+                    if (type == "refresh-tick" && value != null)
+                    {
+                        t.LastTick = Environment.TickCount64;
+                        Tick(id, t, value);
+                    }
+                    if (type is "incremental" or "incremental-dom") RefreshStep(t, type, value);
+                    if (type == "notifications-increased" && int.TryParse(value, out int count) && count > 0)
+                        foreach (var target in tiles.Values)
+                            if (target.Profile == t.Profile && new Uri(target.Url).AbsolutePath.StartsWith("/notifications", StringComparison.Ordinal))
+                                target.Unread = count;
+                }
                 if (type is "auto" or "focus" or "key" or "tile-numbers" ||
                     (id == "login" && panels.Pending == t.Profile && type is "auth-options" or "identity"))
                     Emit("signal", new Signal(id, type, value ?? "", t.Profile));
             };
             script ??= File.ReadAllText(Path.Combine(Assets, "guest.js"));
-            await browser.AddScriptToExecuteOnDocumentCreatedAsync(script);
+            await browser.AddScriptToExecuteOnDocumentCreatedAsync(fixturePrelude + script);
             if (Current()) browser.Navigate(t.Url);
         }
-        catch (Exception ex) { if (Current()) Fail(ex); }
+        catch (Exception ex)
+        {
+            if (Current() && t.Original != null) t.Failed = true;
+            else if (Current()) Fail(ex);
+        }
     }
 }

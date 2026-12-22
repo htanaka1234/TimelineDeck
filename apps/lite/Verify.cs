@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 
 namespace TimelineDeck.Lite;
@@ -100,11 +101,146 @@ sealed partial class Program
         await Until("unselected notice applied", async () => requests.Count == count + 1 &&
             await first.ExecuteScriptAsync("!document.querySelector('[data-deck-cover]')") == "true");
         Log("verified", ("noticeRefresh", true));
+        await VerifyDisplayPower();
+        await VerifyOcclusion();
         await VerifyTransfer(tiles.Values.First());
+        await first.ExecuteScriptAsync("void fetch('/i/api/graphql/test/SearchTimeline')");
+        await Check("window.liteRefresh({type:'limits',now:Date.now()}).some(x=>x.operation==='SearchTimeline' && x.limit===5 && x.remaining===3)");
+        Log("verified", ("rateHeaders", true));
         await Shell.ExecuteScriptAsync("window.deck.panel({mode:'settings',page:0})");
         await Check("!!document.querySelector('.settings-body')");
         await Until("settings above tiles", () => Task.FromResult(tiles.Values.All(t => !t.View.Controller!.IsVisible)));
         Log("verified", ("settingsAboveTiles", true));
+        await VerifyNotifications();
+        await VerifyRecovery();
+        await VerifyTiming();
+    }
+
+    async Task VerifyNotifications()
+    {
+        var (model, html) = ReadDeck("4");
+        var columns = model["decks"]![0]!["columns"]!.AsArray();
+        while (columns.Count > 1) columns.RemoveAt(1);
+        var column = columns[0]!;
+        column["kind"] = "notifications";
+        column["url"] = "https://x.com/notifications";
+        column["refreshSeconds"] = 0;
+        var key = (string)column["id"]!;
+        html[key] = """
+            <!doctype html><meta charset="utf-8">
+            <a data-testid="AppTabBar_Notifications_Link" href="/notifications"><span data-testid="unread">2</span></a>
+            <main><div data-testid="notification">First</div></main>
+            <script>
+            window.acks=0
+            document.querySelector('a').onclick=e=>{e.preventDefault();window.acks++}
+            </script>
+            """;
+        await Load((model, html));
+        await Until("notification tile", () => Task.FromResult(tiles.TryGetValue(key, out var t) && t.Ready && t.Exposed));
+        var tile = tiles[key];
+        var initial = tile.Version;
+        await Until("first notification acknowledged", async () => await tile.Browser.ExecuteScriptAsync("window.acks===1") == "true");
+        await tile.Browser.ExecuteScriptAsync("document.querySelector('[data-testid=unread]').textContent='1'");
+        await Task.Delay(2200);
+        if (tile.Version != initial || await tile.Browser.ExecuteScriptAsync("window.acks") != "1")
+            throw new Exception("Repeated notification acknowledgement or early reload");
+        await tile.Browser.ExecuteScriptAsync("document.querySelector('[data-testid=unread]').textContent='3'");
+        await Until("unread increase reloaded", () => Task.FromResult(tiles[key] != tile && tiles[key].Ready));
+        Log("verified", ("noticeAck", 1), ("unreadReload", true));
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct PowerSetting
+    {
+        public Guid Setting;
+        public uint Length;
+        public uint Value;
+    }
+
+    [DllImport("user32.dll")]
+    static extern nint SendMessageW(nint hwnd, uint message, nuint wParam, in PowerSetting setting);
+
+    async Task VerifyDisplayPower()
+    {
+        void Display(uint status)
+        {
+            var setting = new PowerSetting { Setting = SessionDisplayStatus, Length = 4, Value = status };
+            SendMessageW(Handle, PowerBroadcast, SettingChange, in setting);
+        }
+
+        await Shell.ExecuteScriptAsync("document.querySelector('.surface').style.setProperty('--column-width','51%');document.querySelector('.surface').scrollLeft=0");
+        await Until("two exposed", () => Task.FromResult(tiles.Values.Count(t => t.Exposed) == 2));
+        PowerSetting empty = default;
+        SendMessageW(Handle, SessionChange, 7, in empty);
+        if (!hidden) throw new Exception("Session lock left tiles active");
+        SendMessageW(Handle, PowerBroadcast, 4, in empty);
+        SendMessageW(Handle, SessionChange, 8, in empty);
+        if (!hidden) throw new Exception("Unlock overrode suspend");
+        Display(0);
+        SendMessageW(Handle, PowerBroadcast, 18, in empty);
+        if (!hidden) throw new Exception("Resume overrode display off");
+        await Until("display off", () => Task.FromResult(tiles.Values.All(t => t.Suspended && !t.Changing)));
+        int before = tiles.Values.Sum(t => t.Requests.Count);
+        await Task.Delay(6000);
+        if (tiles.Values.Sum(t => t.Requests.Count) != before) throw new Exception("Display off refreshed a tile");
+        presenter.Minimize();
+        await Until("minimized", () => Task.FromResult(!windowVisible));
+        Display(1);
+        if (!hidden || tiles.Values.Any(t => t.View.Controller!.IsVisible)) throw new Exception("Display on overrode hidden window");
+        Display(0);
+        presenter.Restore();
+        await Until("restored", () => Task.FromResult(windowVisible));
+        if (!hidden) throw new Exception("Window show overrode display off");
+        var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Display(1);
+        await Until("visible requests after display on", () => Task.FromResult(tiles.Values.Count(t =>
+            t.Exposed && t.Requests.Any(r => r >= start)) == 2));
+        if (tiles.Values.Any(t => !t.Exposed && (!t.Suspended || t.Requests.Any(r => r >= start))))
+            throw new Exception("Display on resumed a hidden tile");
+        Log("verified", ("displayOffRequests", 0), ("displayOnColumns", 2));
+    }
+
+    async Task VerifyOcclusion()
+    {
+        var tile = tiles.Values.First(t => t.Exposed);
+        var r = tile.View.Clip;
+        await tile.Browser.ExecuteScriptAsync("window.beforeCover = true");
+        var coverPresenter = OverlappedPresenter.Create();
+        coverPresenter.SetBorderAndTitleBar(false, false);
+        coverPresenter.IsAlwaysOnTop = true;
+        var cover = AppWindow.Create(coverPresenter);
+        try
+        {
+            cover.MoveAndResize(new Windows.Graphics.RectInt32(r.Left - 8, r.Top - 8, r.Right - r.Left + 16, r.Bottom - r.Top + 16));
+            cover.Show();
+            await Until("covered tile", () => Task.FromResult(tile.Covered && !tile.View.Controller!.IsVisible));
+            if (tile.Suspended) throw new Exception("Suspended without grace period");
+            await Until("covered suspend", () => Task.FromResult(tile.Suspended));
+            var before = tile.Requests.Count;
+            await Task.Delay(5500);
+            if (tile.Requests.Count != before) throw new Exception("Covered tile fetched");
+            cover.Move(new Windows.Graphics.PointInt32(r.Left + 32, r.Top - 8));
+            await Until("partly visible refresh", () => Task.FromResult(!tile.Covered && !tile.Suspended && tile.Requests.Count > before));
+            if (await tile.Browser.ExecuteScriptAsync("window.beforeCover") != "true")
+                throw new Exception("Covered tile was reloaded");
+            await tile.Browser.ExecuteScriptAsync("""
+                window.draft = document.body.appendChild(document.createElement("div"))
+                draft.contentEditable = "true"
+                draft.dataset.testid = "tweetTextarea_0"
+                draft.textContent = "draft"
+                """);
+            await Until("editing", () => Task.FromResult(tile.Editing));
+            cover.Move(new Windows.Graphics.PointInt32(r.Left - 8, r.Top - 8));
+            await Until("covered draft", () => Task.FromResult(tile.Covered));
+            await Task.Delay(3500);
+            if (tile.Suspended) throw new Exception("Suspended during editing");
+            cover.Hide();
+            await Until("exposed draft", () => Task.FromResult(!tile.Covered));
+            await tile.Browser.ExecuteScriptAsync("window.draft.remove()");
+            await Until("editing finished", () => Task.FromResult(!tile.Editing));
+            Log("verified", ("coveredRequests", 0), ("partialResume", true), ("draftPreserved", true));
+        }
+        finally { cover.Destroy(); }
     }
 
     async Task VerifyTransfer(Tile tile)

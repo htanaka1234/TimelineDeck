@@ -76,6 +76,8 @@ sealed partial class Program
 
     async Task Benchmark()
     {
+        // Include the same occlusion checks and stalled-timer recovery as a live deck.
+        WatchVisibility();
         bool smoke = args.Contains("--smoke");
         int rounds = smoke ? 1 : 5, duration = smoke ? 6000 : 60000, trials = smoke ? 2 : 50;
         if (args.Contains("--resume-only")) rounds = 0;
