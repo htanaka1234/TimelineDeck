@@ -51,8 +51,16 @@ sealed partial class Program
         input["url"] = t.Url;
         input["profile"] = t.Profile;
         input["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var result = await Shell.ExecuteScriptAsync("window.liteRefresh(" + input.ToJsonString() + ")");
-        return JsonNode.Parse(result);
+        // One account budget and one clock per sender, even after moving a tile.
+        if (this != Root) input["remote"] = true;
+        var result = JsonNode.Parse(await Root.Shell.ExecuteScriptAsync("window.liteRefresh(" + input.ToJsonString() + ")"));
+        if (this != Root && type is "tick" or "finish")
+        {
+            if (!closed && tiles.ContainsValue(t) && result?["timer"] is { } timer)
+                Emit("signal", new Signal((string)t.Config["key"]!, "timer", timer.ToJsonString(), t.Profile));
+            return result?["command"];
+        }
+        return result;
     }
 
     async void RecordTraffic(Tile t, string type, JsonObject data)
@@ -60,7 +68,8 @@ sealed partial class Program
         try
         {
             if (await Evaluate(t, type, data) is JsonArray limits && !closed && !restarting)
-                Emit("signal", new Signal("", "limits", limits.ToJsonString()));
+                foreach (var h in hosts.Where(h => h.Shell != null && !h.closed))
+                    h.Emit("signal", new Signal("", "limits", limits.ToJsonString()));
         }
         catch (Exception ex) { if (!closed && !restarting) Fail(ex); }
     }

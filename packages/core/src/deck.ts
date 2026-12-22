@@ -16,7 +16,7 @@ import type {
 } from './model'
 
 type Subscribe<T> = (listener: (data: T) => void) => () => void
-export type TilePoint = { x: number; y: number }
+export type TilePoint = { x: number; y: number; clientX?: number; clientY?: number }
 export type DownloadSettings = { folder: string; system: boolean; ask: boolean }
 export type DownloadAction = 'get' | 'choose' | 'reset' | 'ask' | 'direct'
 
@@ -35,6 +35,7 @@ export interface DeckHost {
 }
 
 export interface DeckCapabilities {
+  openDeck?: (id: string) => Promise<void>
   closePanel?: () => void
   detachSearch?: (profile: string, url: string) => void
   test?: {

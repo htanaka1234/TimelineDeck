@@ -21,6 +21,9 @@ await writeFile('dist/ui/index.html', html)
 const common = await readFile(new URL(import.meta.resolve('@timelinedeck/web/style.css')), 'utf8')
 const lite = await readFile('ui.css', 'utf8')
 await writeFile('dist/ui/style.css', common + '\n' + lite)
+await cp('../../dist/app.ico', 'dist/app.ico').catch((error) => {
+  if (error.code !== 'ENOENT') throw error
+})
 await cp('../../tests/lite/perf/account.html', 'dist/account.html')
 await cp('../../tests/lite/lookup.html', 'dist/lookup.html')
 await cp('../../tests/lite/perf/filter.html', 'dist/filter.html')

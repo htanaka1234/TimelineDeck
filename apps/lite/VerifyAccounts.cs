@@ -134,6 +134,12 @@ sealed partial class Program
             case 0:
                 await Register("alice");
                 await Register("bob");
+                if (args.Contains("--windows"))
+                {
+                    await VerifyWindows(Owner("alice"));
+                    Log("windows");
+                    break;
+                }
                 await CheckDecks();
                 await Session("alice");
                 if (args.Contains("--reading")) await VerifyReading(Change, Check, Columns(), Owner("alice"), Owner("bob"));
@@ -141,6 +147,11 @@ sealed partial class Program
                     throw new Exception("Changed primary");
                 break;
             case 2:
+                if (args.Contains("--windows"))
+                {
+                    await VerifyRestoredWindows(Change);
+                    break;
+                }
                 await Session("alice");
                 await Session("bob");
                 Log("restored", ("accounts", "alice,bob"));
@@ -183,6 +194,7 @@ sealed partial class Program
                     await Until("filtered paint", async () => await tile.Browser.ExecuteScriptAsync("!!window.filterResult") == "true");
                     Console.WriteLine(await tile.Browser.ExecuteScriptAsync("({type:'filter',target:'lite',...window.filterResult})"));
                 }
+                if (args.Contains("--transfer-perf")) await VerifyTransfer(Owner("bob"));
                 if (args.Contains("--account-perf")) await MeasureAccount(tiles.Values.Single());
                 break;
             default: throw new Exception("Unexpected account count");

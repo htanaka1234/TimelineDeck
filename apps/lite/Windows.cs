@@ -1,0 +1,286 @@
+using Microsoft.UI.Windowing;
+using System.Drawing;
+using System.Text.Json.Nodes;
+using Windows.Graphics;
+
+namespace TimelineDeck.Lite;
+
+sealed partial class Program
+{
+    // All deck controllers live on one dispatcher and share a settings writer.
+    static readonly List<Program> hosts = [];
+    static Program Root => hosts[0];
+    Positions? positions;
+    Tray? tray;
+    bool parked;
+    string[] group = [];
+    string[]? restoring;
+
+    void SelectInitialWindow()
+    {
+        if (fixtures || StorageTest || StartTest || startup?["decks"] is not JsonArray decks) return;
+        var ids = decks.OfType<JsonObject>().Select(d => d["id"]?.ToString()).OfType<string>().ToArray();
+        var active = startup["active"]?.ToString();
+        if (active == null || !ids.Contains(active)) return;
+        positions = new(folder);
+        restoring = positions.Restore(ids, active);
+        startup["active"] = restoring[0];
+    }
+    string[] DeckIds() => state["decks"]!.AsArray().Select(d => (string)d!["id"]!).ToArray();
+    string[] OpenIds() => hosts.Where(h => !h.parked).Select(h => h.deck).Distinct().ToArray();
+    Rectangle Bounds => new(window.Position.X, window.Position.Y, window.Size.Width, window.Size.Height);
+    static RectInt32 Physical(Rectangle r) => new(r.X, r.Y, r.Width, r.Height);
+    static Rectangle[] WorkAreas()
+    {
+        var areas = DisplayArea.FindAll();
+        var result = new Rectangle[areas.Count];
+        for (int i = 0; i < result.Length; i++)
+        {
+            var a = areas[i];
+            var r = a.WorkArea;
+            result[i] = new Rectangle(a.OuterBounds.X + r.X, a.OuterBounds.Y + r.Y, r.Width, r.Height);
+        }
+        return result;
+    }
+
+    void Remember()
+    {
+        if (parked || closed || deck == "" || Root.positions == null) return;
+        if (presenter.State == OverlappedPresenterState.Restored)
+            Root.positions.Set(deck, Bounds, false);
+        else if (presenter.State == OverlappedPresenterState.Maximized && Root.positions.Get(deck) is { } prior)
+            Root.positions.Set(deck, prior.Bounds, true);
+    }
+
+    void SaveWindows()
+    {
+        if (Root.positions == null || Root.restoring != null || state == null) return;
+        foreach (var h in hosts) h.Remember();
+        Root.positions.Save(OpenIds(), DeckIds());
+    }
+
+    int pendingSave;
+    async void ScheduleSave()
+    {
+        if (Root.positions == null || parked || Root.restoring != null) return;
+        int version = ++pendingSave;
+        await Task.Delay(350);
+        if (!closed && !restarting && version == pendingSave && !parked) SaveWindows();
+    }
+
+    void FitWindow()
+    {
+        if (Root.positions == null || Root.restoring != null || parked || presenter.State != OverlappedPresenterState.Restored) return;
+        // Snapped frames may extend beyond the work area by the invisible resize border.
+        var outer = Bounds;
+        var visible = DwmGetWindowAttribute(Handle, 9, out ScreenRect frame, 16) == 0
+            ? Rectangle.FromLTRB(frame.Left, frame.Top, frame.Right, frame.Bottom) : outer;
+        var fitted = Positions.Fit(visible, WorkAreas());
+        if (fitted != visible)
+            window.MoveAndResize(Physical(new Rectangle(outer.X + fitted.X - visible.X,
+                outer.Y + fitted.Y - visible.Y, outer.Width + fitted.Width - visible.Width,
+                outer.Height + fitted.Height - visible.Height)));
+        SaveWindows();
+    }
+
+    void WatchWindows()
+    {
+        if (fixtures || StorageTest || StartTest) return;
+        window.Closing += (_, e) =>
+        {
+            if (restarting || Root.positions == null || Root.restoring != null || state == null) return;
+            e.Cancel = true;
+            WindowAction(() =>
+            {
+                if (closed || parked) return;
+                if (OpenIds().Length > 1) Park();
+                else if (Root.tray?.Available == true) HideAll();
+                else Root.Quit();
+            });
+        };
+    }
+
+    static async void WindowAction(Action action)
+    {
+        await changes.WaitAsync();
+        try { if (!Root.closed && !restarting) action(); }
+        finally { changes.Release(); }
+    }
+
+    void Quit()
+    {
+        SaveWindows();
+        Root.window.Destroy();
+    }
+
+    void Present()
+    {
+        var d = state["decks"]!.AsArray().FirstOrDefault(d => (string?)d!["id"] == deck);
+        if (d == null || fixtures || StartTest) return;
+        var top = (bool?)d["alwaysOnTop"] == true;
+        if (presenter.IsAlwaysOnTop != top) presenter.IsAlwaysOnTop = top;
+        var title = (string?)d["title"] + " – TimelineDeck Lite";
+        if (window.Title != title) window.Title = title;
+    }
+
+    void RestoreBounds(bool keepOrigin = false, int minimum = 1)
+    {
+        var saved = Root.positions?.Get(deck);
+        var r = saved?.Bounds ?? Bounds;
+        if (keepOrigin) r.Location = Bounds.Location;
+        window.MoveAndResize(Physical(Positions.Fit(r, WorkAreas(), minimum)));
+        if (!keepOrigin && saved?.Maximized == true) presenter.Maximize();
+    }
+
+    async Task RestoreWindows()
+    {
+        if (fixtures || StorageTest || StartTest) return;
+        positions ??= new(folder);
+        var ids = restoring != null && restoring.All(DeckIds().Contains) ? restoring : positions.Restore(DeckIds(), deck);
+        restoring = null;
+        if (deck != ids[0]) state["active"] = deck = ids[0];
+        RestoreBounds();
+        if (!AccountTest || args.Contains("--windows"))
+            tray = new(Handle, () => WindowAction(RestoreGroup), () => WindowAction(HideAll), () => WindowAction(Quit), (string?)state["prefs"]?["language"] == "en");
+        Publish();
+        foreach (var id in ids.Skip(1)) await OpenDeck(id);
+        SaveWindows();
+    }
+
+    void HideDeck()
+    {
+        parked = true;
+        window.Hide();
+        SetVisible(false);
+        foreach (var t in tiles.Values)
+            if ((string?)t.Config["mode"] == "column" && (int?)t.Config["display"]?["refreshSeconds"] is > 0 and int seconds)
+                _ = Evaluate(t, "park", new() { ["seconds"] = seconds });
+    }
+
+    void Park()
+    {
+        Remember();
+        HideDeck();
+        Publish();
+        SaveWindows();
+    }
+
+    void HideAll()
+    {
+        var ids = OpenIds();
+        if (ids.Length == 0) return;
+        SaveWindows();
+        Root.group = ids;
+        foreach (var h in hosts.Where(h => !h.parked)) h.HideDeck();
+    }
+
+    async Task RestoreTimer(string key, Tile t)
+    {
+        var timer = await Evaluate(t, "resume");
+        if (!closed && !parked && timer != null && tiles.GetValueOrDefault(key) == t)
+            Emit("signal", new Signal(key, "timer", timer.ToJsonString(), t.Profile));
+    }
+
+    void BringForward()
+    {
+        if (parked)
+            foreach (var (key, t) in tiles)
+                if (AutoEnabled(t)) _ = RestoreTimer(key, t);
+        parked = false;
+        if (presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
+        window.Show();
+        SetVisible(true);
+    }
+
+    void RestoreGroup()
+    {
+        var ids = Root.group;
+        Root.group = [];
+        foreach (var h in hosts)
+            if (!h.parked || ids.Contains(h.deck)) h.BringForward();
+        Publish();
+    }
+
+    async Task NavigateDeck(string target)
+    {
+        if (hosts.FirstOrDefault(h => h.deck == target) is { } existing)
+            existing.BringForward();
+        else
+        {
+            Remember();
+            var next = state.DeepClone();
+            next["active"] = target;
+            var width = await Shell.ExecuteScriptAsync($"liteMinimum({next.ToJsonString()})");
+            if (parked || closed || !int.TryParse(width, out var minimum)) return;
+            state["active"] = deck = target;
+            RestoreBounds(true, (int)Math.Ceiling(minimum * Scale) + window.Size.Width - window.ClientSize.Width);
+        }
+        Publish();
+        SaveWindows();
+    }
+
+    async Task<Program> OpenDeck(string id, Rectangle? bounds = null, Tile? moved = null)
+    {
+        var h = hosts.FirstOrDefault(h => h.deck == id);
+        if (h == null)
+        {
+            h = new Program(args, perf, fixtures, folder, hardware)
+            {
+                storage = new Storage(AccountFile), env = env, sessions = sessions, scope = scope, paths = paths, browsers = browsers,
+                deck = id, state = state.DeepClone().AsObject(), revision = revision,
+                presenter = OverlappedPresenter.Create()
+            };
+            h.state["active"] = id;
+            h.window = AppWindow.Create(h.presenter);
+            h.ShowWindow();
+            if (bounds.HasValue) h.window.MoveAndResize(Physical(bounds.Value));
+            else h.RestoreBounds();
+            if (moved != null) Adopt(h, moved);
+            h.ui = await env.CreateCoreWebView2ControllerAsync(TileWindow.Parent(h.Handle));
+            await h.SetupShell();
+            await h.Load((h.state, pages));
+        }
+        h.BringForward();
+        Publish();
+        SaveWindows();
+        return h;
+    }
+
+    void Publish(Program? destination = null)
+    {
+        var ids = DeckIds();
+        int next = hosts.Max(h => h.revision) + 1;
+        // Reuse a parked window (and its draft) when it becomes the fallback deck.
+        if (!hosts.Any(h => !h.parked && ids.Contains(h.deck)) && hosts.Any(h => !h.parked))
+            hosts.FirstOrDefault(h => h.deck == ids[0])?.BringForward();
+        foreach (var h in hosts)
+        {
+            if (h != this) h.state = state.DeepClone().AsObject();
+            if (h.deck != "" && !ids.Contains(h.deck))
+            {
+                foreach (var key in h.tiles.Keys.ToArray()) h.CloseTile(key);
+                h.ClearTiles();
+                if (h.parked || hosts.Any(w => w != h && !w.parked && ids.Contains(w.deck)))
+                {
+                    h.parked = true;
+                    h.window.Hide();
+                    h.deck = "";
+                    if (h != Root)
+                        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
+                        {
+                            if (!h.closed) h.window.Destroy();
+                        });
+                }
+                else h.deck = ids[0];
+            }
+            h.state["active"] = h.deck == "" ? ids[0] : h.deck;
+            h.revision = next;
+        }
+        if (destination != null && parked) destination.Emit("snapshot", destination.Snapshot());
+        foreach (var h in hosts.Where(h => h != destination && h.deck != "" && h.Shell != null))
+        {
+            if (destination == null) h.Present();
+            h.Emit("snapshot", h.Snapshot());
+        }
+    }
+}

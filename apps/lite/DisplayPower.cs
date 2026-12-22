@@ -45,6 +45,7 @@ sealed partial class Program
 
     nint DisplayMessage(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data)
     {
+        if (!closed && message is 0x232 or 0x7e) FitWindow(); // WM_EXITSIZEMOVE, WM_DISPLAYCHANGE
         if (!closed && message == SessionChange && wParam is 7 or 8) // WTS_SESSION_LOCK / UNLOCK
         {
             sessionLocked = wParam == 7;

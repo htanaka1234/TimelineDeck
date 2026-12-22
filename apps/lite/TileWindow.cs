@@ -63,13 +63,19 @@ sealed class TileWindow
 
     public void Place(Rect box, Rect clip, double dpiScale)
     {
-        scale = dpiScale;
         int Px(double value) => (int)Math.Round(value * dpiScale);
         int x = Px(clip.X), y = Px(clip.Y);
-        (left, top, width, height) = (x, y, Px(clip.Right) - x, Px(clip.Bottom) - y);
-        if (!SetWindowPos(handle, 0, left, top, width, height, NoActivate))
-            throw new Win32Exception();
-        pixels = new Rect(Px(box.X) - x, Px(box.Y) - y, Px(box.Right) - Px(box.X), Px(box.Bottom) - Px(box.Y));
+        var bounds = (x, y, Px(clip.Right) - x, Px(clip.Bottom) - y);
+        if (scale != dpiScale || bounds != (left, top, width, height))
+        {
+            scale = dpiScale;
+            (left, top, width, height) = bounds;
+            if (!SetWindowPos(handle, 0, left, top, width, height, NoActivate))
+                throw new Win32Exception();
+        }
+        var next = new Rect(Px(box.X) - x, Px(box.Y) - y, Px(box.Right) - Px(box.X), Px(box.Bottom) - Px(box.Y));
+        if (next == pixels) return;
+        pixels = next;
         if (Controller != null) Controller.Bounds = pixels;
     }
 
@@ -103,6 +109,7 @@ sealed class TileWindow
     public void MoveTo(nint parent)
     {
         if (SetParent(handle, parent) == 0) throw new Win32Exception();
+        width = -1; // SetParent changes the coordinate space even for equal-sized decks.
         Controller!.NotifyParentWindowPositionChanged();
     }
 

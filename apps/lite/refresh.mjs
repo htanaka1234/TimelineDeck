@@ -35,6 +35,8 @@ export function createRefresh() {
       return false
     }
     if (type === 'finish') return target.clock.complete(now)
+    if (type === 'park') return target.clock.park(input.seconds, now)
+    if (type === 'resume') return target.clock.resume(now)
     if (type === 'pause') return target.clock.pause()
     if (type === 'response' || type === 'page') {
       let reading, operation

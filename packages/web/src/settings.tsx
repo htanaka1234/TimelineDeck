@@ -395,7 +395,7 @@ function Decks({
                       {account.name} · {d.columns.length} {t('タイル', 'tiles')}
                     </small>
                   </div>
-                  {window.deck.capabilities.desktop && confirm !== d.id && (
+                  {(window.deck.capabilities.desktop || window.deck.capabilities.openDeck) && confirm !== d.id && (
                     <IconButton
                       icon={opened ? BringToFront : AppWindow}
                       label={

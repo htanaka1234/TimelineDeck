@@ -1,6 +1,7 @@
+import { flushSync } from 'react-dom'
 import { filtersBy, showsRegions } from '@timelinedeck/core/filters'
 import { connectDeck } from '@timelinedeck/core/wire-deck'
-import { applyChange } from '@timelinedeck/core/workspace'
+import { applyChange, minimumWidth, transferTile } from '@timelinedeck/core/workspace'
 import { samplePosts } from '@timelinedeck/core/sample-posts'
 import { columnUrl, validState } from '@timelinedeck/core/model'
 import { port } from './port.mjs'
@@ -21,6 +22,7 @@ window.liteRefresh = (input) => {
   if (input.type === 'close') timers.delete(input.sender)
   if (input.type !== 'tick' && input.type !== 'finish') return result
   const timer = input.type === 'finish' ? result : result.timer
+  if (input.remote) return { timer, command: result?.command }
   if (timer) {
     const { sender, key, profile } = input
     timers.set(sender, { key, profile, type: 'timer', value: JSON.stringify(timer) })
@@ -56,11 +58,46 @@ window.reduceChange = (state, { deck, change, clear }) => {
   return updated
 }
 
-const connected = connectDeck(port).then(({ client, close }) => {
+window.liteMinimum = (state) => minimumWidth(state.decks.find((d) => d.id === state.active), state.prefs)
+let incomingTile
+window.moveLiteTile = (state, tile, destination) => {
+  if (destination.point) {
+    if (!window.liteInsertion) return null
+    destination.drop = window.liteInsertion(destination.point, true) ?? undefined
+  }
+  const updated = transferTile(state, state.active, tile, destination)
+  if (updated === state || !validState(updated)) return null
+  if (destination.point) incomingTile = tile
+  return updated
+}
+
+const connected = connectDeck(port).then(({ client, close, request }) => {
+  client.capabilities.openDeck = (id) => request('openDeck', { id })
+  client.capabilities.tileDrag = {
+    dragTile(deck, point) {
+      port.send(JSON.stringify({ v: 1, kind: 'event', name: 'drag', deck, point }))
+    },
+    onTileDrag(listener) {
+      window.liteInsertion = listener
+      return () => {
+        delete window.liteInsertion
+      }
+    },
+    dropTile(deck, tile, point) {
+      return request('dropTile', { deck, tile, point })
+    },
+  }
   window.addEventListener('pagehide', close)
   let posts = samplePosts
   const boot = client.boot
   client.boot = async () => ({ ...(await boot()), demoPosts: posts })
+  const snapshots = client.onSnapshot
+  client.onSnapshot = (receive) => snapshots((snapshot) => {
+    if (!incomingTile) return receive(snapshot)
+    // Commit the incoming layout before yielding to the next animation frame.
+    incomingTile = undefined
+    flushSync(() => receive(snapshot))
+  })
   const sync = client.sync
   client.sync = (layout) => {
     const mounts = layout.mounts.map((mount) => {

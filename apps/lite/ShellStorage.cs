@@ -12,7 +12,7 @@ sealed partial class Program
     JsonObject? startup;
     string scope = "";
     string? warning;
-    bool restarting, picking;
+    static bool restarting, picking;
     bool StorageTest => args.Contains("--verify-storage") || args.Contains("--storage-perf") || StartTest;
 
     static JsonObject PathValues(StoragePaths value) =>
@@ -164,7 +164,7 @@ sealed partial class Program
         if (!reuseBrowser || AccountTest || (StorageTest && !verify))
         {
             relaunch = !StorageTest && !AccountTest;
-            window.Destroy();
+            Root.window.Destroy();
             return;
         }
 
@@ -182,9 +182,12 @@ sealed partial class Program
                 start.RedirectStandardOutput = true;
                 Log("handoff", ("browser", Shell.BrowserProcessId));
             }
-            ClearTiles();
-            window.Hide();
-            accountLock?.Dispose();
+            foreach (var h in hosts)
+            {
+                h.ClearTiles();
+                h.window.Hide();
+            }
+            Root.accountLock?.Dispose();
             using var child = System.Diagnostics.Process.Start(start)!;
             // Keep dispatching WebView2 messages. Never retain the old shell indefinitely
             // if the next process fails during startup.
@@ -199,12 +202,12 @@ sealed partial class Program
             }
         }
         catch (Exception ex) { Fail(ex); }
-        finally { if (!closed) window.Destroy(); }
+        finally { if (!closed) Root.window.Destroy(); }
     }
 
     bool ApplyStorage(JsonObject request)
     {
-        if (panels.Pending != null || request["paths"] is not JsonObject values) return false;
+        if (hosts.Any(h => h.panels.Pending != null) || request["paths"] is not JsonObject values) return false;
         try
         {
             var next = ReadPaths(values);

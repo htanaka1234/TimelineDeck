@@ -99,6 +99,7 @@ sealed partial class Program
         this.perf = perf;
         this.fixtures = fixtures;
         this.folder = folder;
+        hosts.Add(this);
     }
 
     // A soft limit lets same-site tiles share a renderer without overriding site isolation.
@@ -114,18 +115,23 @@ sealed partial class Program
     {
         window.Title = "TimelineDeck Lite";
         window.ResizeClient(new SizeInt32(StartWidth, StartHeight));
-        ShowStart();
-        if (sessions != null) OpenEarly();
+        if (this == Root) ShowStart();
+        if (this == Root && sessions != null) OpenEarly();
         if (perf || StartTest)
         {
             window.Move(new PointInt32(0, 0));
             presenter.IsAlwaysOnTop = true;
         }
         WatchDisplay();
+        WatchWindows();
         if ((!fixtures && !AccountTest && !StorageTest) || args.Contains("--verify")) WatchVisibility();
         window.Destroying += (_, _) =>
         {
             closed = true;
+            outline?.Dispose();
+            tray?.Dispose();
+            if (this == Root)
+                foreach (var child in hosts.Skip(1).ToArray()) child.window.Destroy();
             ClearTiles();
             // Release the host message subscription before WebView2 tears down its channel.
             if (ui != null)
@@ -133,6 +139,7 @@ sealed partial class Program
                 if (Shell != null) Shell.WebMessageReceived -= Receive;
                 ui.Close();
             }
+            if (this != Root) { hosts.Remove(this); return; }
             accountLock?.Dispose();
             DispatcherQueue.GetForCurrentThread().EnqueueEventLoopExit();
         };
@@ -150,6 +157,7 @@ sealed partial class Program
                 accountLock = File.Open(Path.Combine(folder, "accounts.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
             }
             ReadStorage();
+            SelectInitialWindow();
             Mark("read");
             var environment = options == null ? null : CreateEnvironment(await options);
             var initial = !perf && fixtures ? (args.Contains("--columns=24") ? "24" : "4") : "demo";
@@ -194,50 +202,13 @@ sealed partial class Program
                 if (closed) return;
                 OpenEarly();
             }
-            void Resize()
-            {
-                var size = window.ClientSize;
-                ui.Bounds = new Windows.Foundation.Rect(0, 0, size.Width, size.Height);
-            }
-            void UpdateVisibility()
-            {
-                if (!perf || args.Contains("--verify"))
-                    SetVisible(window.IsVisible && presenter.State != OverlappedPresenterState.Minimized);
-            }
-            UpdateVisibility();
-            window.Changed += (_, change) =>
-            {
-                if (closed || restarting) return;
-                if (change.DidSizeChange) Resize();
-                if (change.DidPositionChange)
-                {
-                    ui.NotifyParentWindowPositionChanged();
-                    foreach (var tile in tiles.Values) tile.View.Controller?.NotifyParentWindowPositionChanged();
-                }
-                UpdateVisibility();
-            };
-            Resize();
-            ui.IsVisible = true;
-            if (startView != null)
-            {
-                startView.Raise();
-                foreach (var tile in tiles.Values) tile.View.Raise();
-            }
-            Shell = ui.CoreWebView2;
-            Mark("browser");
-            if (perf && args.Contains("--layers")) await MeasureLayer("browser");
-            Shell.NavigationStarting += (_, a) =>
-            {
-                a.Cancel = a.Uri != Home;
-                if (!a.Cancel) bridge.Reset();
-            };
-            Shell.NewWindowRequested += (_, a) => a.Handled = true;
-            Shell.WebMessageReceived += Receive;
+            await SetupShell();
             (var model, browsers) = await data;
             await Load(model);
             GoLive();
             await HandOver();
             SaveStart();
+            await RestoreWindows();
             if (traceStorage)
             {
                 // Sample after paint. Keep the first process of each kind on the host timeline.
@@ -272,6 +243,50 @@ sealed partial class Program
         catch (Exception ex) { Fail(ex); }
     }
 
+    async Task SetupShell()
+    {
+        void Resize()
+        {
+            var size = window.ClientSize;
+            ui.Bounds = new Windows.Foundation.Rect(0, 0, size.Width, size.Height);
+        }
+        void UpdateVisibility()
+        {
+            if (!perf || args.Contains("--verify"))
+                SetVisible(window.IsVisible && presenter.State != OverlappedPresenterState.Minimized);
+        }
+        UpdateVisibility();
+        window.Changed += (_, change) =>
+        {
+            if (closed || restarting) return;
+            if (change.DidPresenterChange || change.DidSizeChange || change.DidPositionChange) ScheduleSave();
+            if (change.DidSizeChange) Resize();
+            if (change.DidPositionChange)
+            {
+                ui.NotifyParentWindowPositionChanged();
+                foreach (var tile in tiles.Values) tile.View.Controller?.NotifyParentWindowPositionChanged();
+            }
+            UpdateVisibility();
+        };
+        Resize();
+        ui.IsVisible = true;
+        if (startView != null)
+        {
+            startView.Raise();
+            foreach (var tile in tiles.Values) tile.View.Raise();
+        }
+        Shell = ui.CoreWebView2;
+        Mark("browser");
+        if (perf && args.Contains("--layers")) await MeasureLayer("browser");
+        Shell.NavigationStarting += (_, a) =>
+        {
+            a.Cancel = a.Uri != Home;
+            if (!a.Cancel) bridge.Reset();
+        };
+        Shell.NewWindowRequested += (_, a) => a.Handled = true;
+        Shell.WebMessageReceived += Receive;
+    }
+
     static void Fail(Exception ex)
     {
         Console.Error.WriteLine(ex);
@@ -293,7 +308,7 @@ sealed partial class Program
 
     async Task Load((JsonObject State, Dictionary<string, string> Pages) data)
     {
-        if (live == null)
+        if (live == null && this == Root)
         {
             ClearTiles();
             (state, pages) = data;
@@ -325,7 +340,7 @@ sealed partial class Program
         tiles.Clear();
     }
 
-    object Snapshot() => new DeckSnapshot(state, revision, [deck]);
+    object Snapshot() => new DeckSnapshot(state, revision, OpenIds());
     void Send(object message) => Shell.PostWebMessageAsString(LiteJson.Encode(message));
     void Emit(string name, object payload)
     {
@@ -333,7 +348,7 @@ sealed partial class Program
         if (live is { Task.IsCompleted: false }) held.Add(message);
         else Send(message);
     }
-    readonly SemaphoreSlim changes = new(1);
+    static readonly SemaphoreSlim changes = new(1);
     readonly Bridge bridge = new();
 
     async void Receive(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -345,6 +360,7 @@ sealed partial class Program
             if (Bridge.Parse(text) is not JsonObject m) return;
             if ((string?)m["kind"] == "event")
             {
+                if ((string?)m["name"] == "drag" && (string?)m["deck"] == deck) Drag(m["point"] as JsonObject);
                 if ((string?)m["name"] == "detachSearch") DetachSearch((string?)m["profile"], (string?)m["url"]);
                 if ((string?)m["name"] == "closePanel")
                 {
@@ -388,7 +404,7 @@ sealed partial class Program
                     break;
                 case "boot":
                     Mark("boot");
-                    result = new BootData(state, revision, [deck], new JsonObject(), false, [],
+                    result = new BootData(state, revision, OpenIds(), new JsonObject(), false, [],
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), browsers: browsers,
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning);
                     break;
@@ -414,8 +430,9 @@ sealed partial class Program
                     try
                     {
                         if (!await Apply(p)) break;
+                        Publish();
+                        if (p["change"]?["type"]?.ToString() is "remove-deck" or "remove-column") SaveWindows();
                         result = Snapshot();
-                        Emit("snapshot", result);
                     }
                     finally { changes.Release(); }
                     break;
@@ -428,6 +445,19 @@ sealed partial class Program
                     }
                     finally { changes.Release(); }
                     break;
+                case "dropTile":
+                    await changes.WaitAsync();
+                    try { result = await Drop(p); }
+                    finally { changes.Release(); }
+                    break;
+                case "openDeck":
+                    await changes.WaitAsync();
+                    try
+                    {
+                        if ((string?)p["id"] is string name && DeckIds().Contains(name)) await OpenDeck(name);
+                    }
+                    finally { changes.Release(); }
+                    break;
                 case "navigate":
                     await changes.WaitAsync();
                     try
@@ -435,9 +465,7 @@ sealed partial class Program
                         if ((string?)p["id"] is string target && target != deck &&
                             state["decks"]!.AsArray().Any(d => (string?)d!["id"] == target))
                         {
-                            state["active"] = deck = target;
-                            revision++;
-                            Emit("snapshot", Snapshot());
+                            await NavigateDeck(target);
                         }
                     }
                     finally { changes.Release(); }

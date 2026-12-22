@@ -6,13 +6,17 @@ sealed partial class Program
 {
     readonly Panels panels = new();
     // Pending logins are disposable until registration commits. Retry interrupted cleanup at launch.
-    readonly HashSet<string> cleanup = new(), retired = new();
+    static readonly HashSet<string> cleanup = new(), retired = new();
     string AccountFile => Path.Combine(folder, "accounts.json");
     bool AccountTest => args.Contains("--verify-accounts");
 
     void SaveAccounts(JsonObject updated, StoragePaths? next = null, bool restore = false)
     {
-        if (fixtures) return;
+        if (!fixtures) Storage.Write(AccountFile, EncodeAccounts(updated, next, restore), backup: next != null);
+    }
+
+    string EncodeAccounts(JsonObject updated, StoragePaths? next = null, bool restore = false)
+    {
         static JsonArray Ids(IEnumerable<string> ids) => new(ids.Select(id => (JsonNode)id).ToArray());
         var data = new JsonObject
         {
@@ -22,17 +26,13 @@ sealed partial class Program
             ["retired"] = restore ? new JsonArray() : Ids(retired),
             ["cleanup"] = restore ? new JsonArray() : Ids(cleanup)
         };
-        Storage.Write(AccountFile, data.ToJsonString(), backup: next != null);
+        return data.ToJsonString();
     }
 
     async Task Discard(string id, JsonObject updated)
     {
-        foreach (var (tile, result) in searches.ToArray())
-            if (tile.Profile == id) result.Destroy();
-        panels.Retire(id);
+        foreach (var host in hosts) host.RemoveViews(id);
         retired.Add(id);
-        foreach (var (key, tile) in tiles.ToArray())
-            if (tile.Profile == id) CloseTile(key);
         try
         {
             await Profiles.DeleteAsync(sessions, scope + id, Handle);
@@ -45,6 +45,15 @@ sealed partial class Program
             if (!closed) Emit("signal", new Signal("", "clearFailed", ""));
             if (AccountTest) throw;
         }
+    }
+
+    void RemoveViews(string id)
+    {
+        foreach (var (tile, result) in searches.ToArray())
+            if (tile.Profile == id) result.Destroy();
+        panels.Retire(id);
+        foreach (var (key, tile) in tiles.ToArray())
+            if (tile.Profile == id) CloseTile(key);
     }
 
     async Task SetPanel(JsonObject? panel)
@@ -71,7 +80,7 @@ sealed partial class Program
 
     async Task<bool> Apply(JsonObject request)
     {
-        if (restarting || (string?)request["deck"] != deck) return false;
+        if (parked || restarting || (string?)request["deck"] != deck) return false;
         var change = request["change"]!;
         var type = (string?)change["type"];
         var register = type == "register" ? (string?)change["profile"]?["id"] : null;
@@ -80,7 +89,7 @@ sealed partial class Program
         if (type == "remove-profile" && (remove == null || !Registered(remove))) return false;
         var stamp = revision;
         var json = await Shell.ExecuteScriptAsync($"reduceChange({state.ToJsonString()},{request.ToJsonString()})");
-        if (closed || stamp != revision || Shell.Source != Home || JsonNode.Parse(json) is not JsonObject updated)
+        if (closed || parked || stamp != revision || Shell.Source != Home || JsonNode.Parse(json) is not JsonObject updated)
             return false;
         if (register != null) cleanup.Remove(register);
         if (remove != null) cleanup.Add(remove);
@@ -95,8 +104,7 @@ sealed partial class Program
             return false;
         }
         state = updated;
-        deck = (string)state["active"]!;
-        revision++;
+        if (DeckIds().Contains(deck)) state["active"] = deck;
         if (register != null) panels.Reset();
         if (remove != null) await Discard(remove, state);
         return true;

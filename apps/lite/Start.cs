@@ -51,6 +51,7 @@ sealed partial class Program
             var key = reader.ReadString();
             if (key != StartKey()) return;
             var layout = reader.ReadString();
+            if (restoring != null && JsonNode.Parse(layout)?["deck"]?.ToString() != restoring[0]) return;
             var regions = Regions(JsonNode.Parse(reader.ReadString())!.AsArray());
             var offset = (int)reader.BaseStream.Position;
             start = new(key, layout, regions, StartWidth, StartHeight, Task.Run(() =>
@@ -161,7 +162,7 @@ sealed partial class Program
         try
         {
             await Task.Delay(1000);
-            if (fixtures || startup != null || args.Contains("--no-start-view") || !Current()) return;
+            if (this != Root || fixtures || startup != null || args.Contains("--no-start-view") || !Current()) return;
             var key = StartKey();
             var layout = layoutText!;
             if (savedStart == key + layout) return;

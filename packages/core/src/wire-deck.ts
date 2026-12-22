@@ -253,7 +253,7 @@ export async function connectDeck(port: TextPort) {
         },
       }
     }
-    return { client, close: wire.close }
+    return { client, close: wire.close, request: wire.request }
   } catch (error) {
     wire.close()
     throw error

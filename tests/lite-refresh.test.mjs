@@ -27,6 +27,15 @@ const response = {
   },
 }
 
+test('Lite keeps the paced deadline while a deck is in the tray', () => {
+  const refresh = createRefresh()
+  const until = refresh({ ...tile, type: 'park', seconds: 120 })
+  assert.equal(until, now + 120000)
+  const resumed = refresh({ ...tile, type: 'resume', now: now + 20000 })
+  assert.equal(resumed.remaining, 100)
+  assert.equal(refresh({ ...tile, type: 'resume', now: until }), undefined)
+})
+
 for (const [path, operation] of [
   ['/search?q=test&f=live', 'SearchTimeline'],
   ['/i/lists/123', 'ListLatestTweetsTimeline'],

@@ -1,0 +1,232 @@
+using System.Runtime.InteropServices;
+using Microsoft.UI.Windowing;
+using Windows.Graphics;
+
+namespace TimelineDeck.Lite;
+
+sealed partial class Program
+{
+    [DllImport("user32.dll", EntryPoint = "GetWindowRect")]
+    static extern bool ReadTestBounds(nint hwnd, out ScreenRect bounds);
+    [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")]
+    static extern nint TestForeground();
+
+    async Task VerifyWindows(string account)
+    {
+        if (!AccountTest) throw new InvalidOperationException("Requires isolated account fixtures");
+        if (tray?.Available != true) throw new Exception("Tray icon was not registered");
+        var first = deck;
+        var home = state["decks"]!.AsArray().Single(d => (string?)d!["id"] == first)!;
+        var key = (string)home["columns"]!.AsArray().Single(c => (string?)c!["profile"] == account)!["id"]!;
+        async Task<Program> Create(string title)
+        {
+            var id = Guid.NewGuid().ToString();
+            await Shell.ExecuteScriptAsync($$"""
+                window.created=null;
+                deck.change('{{first}}',{type:'create-deck',id:'{{id}}',title:'{{title}}',primary:'{{account}}'})
+                    .then(ok=>window.created=ok)
+                """);
+            await Until("create " + title, async () => await Shell.ExecuteScriptAsync("window.created") == "true");
+            return await OpenDeck(id);
+        }
+
+        var second = await Create("Second");
+        var third = await Create("Third");
+        await second.Shell.ExecuteScriptAsync($$"""
+            deck.panel({mode:'compose',deck:'{{second.deck}}',primary:'{{account}}',profile:'{{account}}'})
+            """);
+        await Until("shared Alice login", async () => second.tiles.TryGetValue("compose", out var composer) &&
+            composer.Ready && composer.Exposed && composer.Profile == account &&
+            await composer.Browser.ExecuteScriptAsync("document.body?.dataset.account==='alice' && !!document.querySelector('[data-testid=tweetButton]')") == "true");
+        var draft = second.tiles["compose"];
+        await draft.Browser.ExecuteScriptAsync("""
+            document.body.append(Object.assign(document.createElement('textarea'),{id:'draft',value:'unsent'}))
+            """);
+        var limit = new System.Text.Json.Nodes.JsonObject
+        {
+            ["operation"] = "HomeTimeline", ["status"] = 200, ["limit"] = 5, ["remaining"] = 2,
+            ["reset"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 60000
+        };
+        await second.Evaluate(draft, "page", new() { ["reading"] = limit });
+        if (await Shell.ExecuteScriptAsync($"liteRefresh({{type:'limits',now:Date.now()}}).some(r=>r.profile==='{account}' && r.remaining===2)") != "true")
+            throw new Exception("Account rate budget not shared");
+        third.Park();
+        HideAll();
+        await Until("all parked", () => Task.FromResult(new[] { this, second, third }.All(p => p.parked && !p.window.IsVisible)));
+        RestoreGroup();
+        await Until("restore open group", () => Task.FromResult(window.IsVisible && second.window.IsVisible &&
+            !third.window.IsVisible && third.parked && OpenIds().ToHashSet().SetEquals([first, second.deck])));
+        if (second.tiles.GetValueOrDefault("compose") != draft ||
+            await draft.Browser.ExecuteScriptAsync("document.querySelector('#draft')?.value==='unsent'") != "true")
+            throw new Exception("Parked composer lost its unsent text");
+        second.Park();
+        Log("restored-windows", ("draft", true));
+
+        var display = DisplayArea.GetFromWindowId(window.Id, DisplayAreaFallback.Primary);
+        var area = display.WorkArea;
+        area.X += display.OuterBounds.X;
+        area.Y += display.OuterBounds.Y;
+        window.MoveAndResize(new RectInt32(area.X, area.Y, Math.Min((int)(760 * Scale), area.Width / 2),
+            Math.Min((int)(600 * Scale), area.Height)));
+        await Until("source tile visible", () => Task.FromResult(tiles.TryGetValue(key, out var source) &&
+            source.Ready && source.Exposed && source.View.Controller!.IsVisible));
+        var tile = tiles[key];
+        var browser = tile.Browser;
+        var controller = tile.View.Controller;
+        var version = tile.Version;
+        var origin = await browser.ExecuteScriptAsync("performance.timeOrigin");
+        await browser.ExecuteScriptAsync("""
+            const scroller=document.createElement('div')
+            scroller.id='scroll-proof'
+            scroller.style.cssText='height:80px;overflow:auto'
+            scroller.innerHTML='<textarea style="height:900px"></textarea>'
+            scroller.firstChild.value='still typing'
+            document.body.prepend(scroller)
+            scroller.scrollTop=173
+            """);
+        const string Preserved = """
+            document.body.dataset.account==='alice' &&
+            document.querySelector('#scroll-proof textarea')?.value==='still typing' &&
+            document.querySelector('#scroll-proof')?.scrollTop===173
+            """;
+        async Task Retained(Program target)
+        {
+            await Until("attached to " + target.deck, () => Task.FromResult(target.tiles.ContainsKey(key) &&
+                target.tiles[key].Ready && target.tiles[key].Exposed && target.tiles[key].View.Controller!.IsVisible));
+            if (hosts.Count(p => p.tiles.ContainsKey(key)) != 1 || target.tiles[key].Browser != browser ||
+                target.tiles[key].View.Controller != controller || target.tiles[key].Version != version ||
+                await browser.ExecuteScriptAsync("performance.timeOrigin") != origin ||
+                await browser.ExecuteScriptAsync(Preserved) != "true")
+                throw new Exception("Tile reloaded or lost input, scroll or login in " + target.deck);
+        }
+
+        async Task Drag(Program from, int x, int y) => await from.Shell.ExecuteScriptAsync(
+            $"deck.capabilities.tileDrag.dragTile('{from.deck}',{{tile:'{key}',x:{x},y:{y}}})");
+        async Task Drop(Program from, int x, int y) => await from.Shell.ExecuteScriptAsync($$"""
+            window.dropOK=null;
+            deck.capabilities.tileDrag.dropTile('{{from.deck}}','{{key}}',{x:{{x}},y:{{y}},title:'Detached'})
+                .then(ok=>window.dropOK=ok)
+            """);
+        bool Outline() => outline is { Handle: not 0 } && IsWindowVisible(outline.Handle);
+        int x = (int)Math.Round((area.X + area.Width - 20) / Scale);
+        int y = (int)Math.Round((area.Y + area.Height / 2) / Scale);
+        await Retained(this);
+        var foreground = TestForeground();
+        await Until("header ready", async () => await Shell.ExecuteScriptAsync($"document.getElementById('web-{key}').closest('.column').querySelector('.col-title').getBoundingClientRect().width>0") == "true");
+        await Shell.ExecuteScriptAsync($"document.getElementById('web-{key}').closest('.column').querySelector('.col-title').focus()");
+        var title = await Shell.ExecuteScriptAsync($$"""
+            (()=>{const r=document.getElementById('web-{{key}}').closest('.column').querySelector('.col-title').getBoundingClientRect()
+                return {x:r.left+r.width/2,y:r.top+r.height/2,type:'mousePressed',buttons:1,button:'left',clickCount:1} })()
+            """);
+        await Shell.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", title);
+        await Shell.ExecuteScriptAsync($$"""
+            document.getElementById('web-{{key}}').closest('.column').querySelector('.col-title').dispatchEvent(
+              new PointerEvent('pointermove',{pointerId:1,isPrimary:true,bubbles:true,buttons:1,
+                screenX:{{x}},screenY:{{y}},clientX:innerWidth+80,clientY:150}))
+            """);
+        await Until("outside preview", () => Task.FromResult(Outline()));
+        if (TestForeground() != foreground) throw new Exception("Preview stole focus");
+        foreach (string type in new[] { "keyDown", "keyUp" })
+            await Shell.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+                $"{{\"type\":\"{type}\",\"key\":\"Escape\",\"code\":\"Escape\",\"windowsVirtualKeyCode\":27}}");
+        await Until("Escape clears preview", () => Task.FromResult(!Outline()));
+        await Shell.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+            """{"type":"mouseReleased","button":"left","buttons":0,"x":30,"y":150}""");
+        await Until("cancel outside preview", () => Task.FromResult(!Outline()));
+        await Retained(this);
+        if (hosts.Count != 3) throw new Exception("Cancel created a window");
+
+        await Drag(this, x, y);
+        await Until("preview before detach", () => Task.FromResult(Outline()));
+        if (!ReadTestBounds(outline!.Handle, out var bounds)) throw new Exception("Missing preview bounds");
+        await Drop(this, x, y);
+        await Until("detach response", async () => await Shell.ExecuteScriptAsync("window.dropOK") == "true");
+        await Until("detached window", () => Task.FromResult(!Outline() &&
+            hosts.Any(p => p != this && !p.parked && p.tiles.ContainsKey(key))));
+        var detached = hosts.Single(p => p != this && !p.parked && p.tiles.ContainsKey(key));
+        var detachedId = detached.deck;
+        await Retained(detached);
+        if (!ReadTestBounds(detached.Handle, out var actual) || actual != bounds)
+            throw new Exception($"Preview {bounds} differs from detached window {actual}");
+
+        await Until("return destination", () => Task.FromResult(tiles.Values.Any(t => t.Exposed && t.Ready)));
+        var remaining = tiles.Values.Single(t => t.Exposed && t.Ready);
+        var clip = remaining.View.Clip;
+        x = (int)Math.Round(clip.Left / Scale + 15);
+        y = (int)Math.Round((clip.Top + clip.Bottom) / (2 * Scale));
+        await Drag(detached, x, y);
+        await Until("target insertion line", async () =>
+            await Shell.ExecuteScriptAsync("!!document.querySelector('.column[class*=insert-]')") == "true");
+        // Deny replacement of the isolated settings file for one drop.
+        using (File.Open(AccountFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            await Drop(detached, x, y);
+            await Until("failed persistence", async () => await detached.Shell.ExecuteScriptAsync("window.dropOK===false") == "true");
+            await Retained(detached);
+        }
+        await Drag(detached, x, y);
+        await Drop(detached, x, y);
+        await Retained(this);
+        await Until("empty deck removed", () => Task.FromResult((!hosts.Contains(detached) || detached.parked) &&
+            !OpenIds().Contains(detachedId) && !DeckIds().Contains(detachedId)));
+        Log("round-trip", ("reloads", 0), ("scroll", 173), ("scale", Scale));
+
+        if (hosts.Any(h => h.fixturePosts.Count > 0)) throw new Exception("Unexpected request from local page");
+        await Shell.ExecuteScriptAsync($"deck.capabilities.openDeck('{second.deck}')");
+        await Until("reopen second", () => Task.FromResult(!second.parked));
+        await second.Shell.ExecuteScriptAsync($$"""
+            deck.change('{{second.deck}}',{type:'window',patch:{alwaysOnTop:true,pinSidebar:true,narrowSidebar:true} })
+            """);
+        await Until("per-deck presenter", () => Task.FromResult(second.presenter.IsAlwaysOnTop && !presenter.IsAlwaysOnTop));
+        var removed = third.deck;
+        await second.Shell.ExecuteScriptAsync($"deck.change('{second.deck}',{{type:'remove-deck',id:'{removed}'}})");
+        await Until("removed hidden deck", () => Task.FromResult(DeckIds().Length == 2));
+        await Shell.ExecuteScriptAsync($"window.stale=null;deck.change('{first}',{{type:'rename-deck',id:'{removed}',title:'stale'}}).then(()=>window.stale=true)");
+        await Until("late rename", async () => await Shell.ExecuteScriptAsync("window.stale") == "true");
+        if (DeckIds().Length != 2 || state["decks"]!.AsArray().Any(d => (string?)d!["title"] == "stale"))
+            throw new Exception("Deleted deck edited");
+        second.window.MoveAndResize(new RectInt32(65, 45, 700, 490));
+        second.Remember();
+        second.presenter.Maximize();
+        await Until("maximize second", () => Task.FromResult(second.presenter.State == OverlappedPresenterState.Maximized));
+        SaveWindows();
+    }
+
+    async Task VerifyRestoredWindows(Func<string, Task> change)
+    {
+        var second = hosts.Single(p => p != this);
+        var d = state["decks"]!.AsArray().Single(d => (string?)d!["id"] == second.deck)!;
+        if (OpenIds().Length != 2 || (string?)d["title"] != "Second" || !second.presenter.IsAlwaysOnTop ||
+            presenter.IsAlwaysOnTop || (bool?)d["pinSidebar"] != true || (bool?)d["narrowSidebar"] != true ||
+            second.presenter.State != OverlappedPresenterState.Maximized)
+            throw new Exception("Wrong restored windows or deck settings");
+        second.presenter.Restore();
+        if (second.Bounds != new System.Drawing.Rectangle(65, 45, 700, 490))
+            throw new Exception("Restored normal bounds: " + second.Bounds);
+        var first = deck;
+        var hidden = Guid.NewGuid().ToString();
+        await change($"{{type:'create-deck',id:'{hidden}',title:'Hidden'}}");
+        await change($"{{type:'rename-deck',id:'{hidden}',title:'Renamed'}}");
+        await change($"{{type:'move-deck',id:'{hidden}',to:0}}");
+        if (DeckIds()[0] != hidden || OpenIds().Contains(hidden) || deck != first ||
+            (string?)state["decks"]![0]!["title"] != "Renamed") throw new Exception("Hidden deck became active");
+        var origin = Bounds.Location;
+        positions!.Set(hidden, new System.Drawing.Rectangle(150, 120, 180, 440), false);
+        await Shell.ExecuteScriptAsync($"deck.navigate('{hidden}')");
+        await Until("switch deck", () => Task.FromResult(deck == hidden));
+        if (Bounds.Location != origin || Width < 270) throw new Exception("Deck switch moved or shrank the window");
+        await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:2})");
+        await Until("narrow settings", async () =>
+            await Shell.ExecuteScriptAsync("(() => {const r=document.querySelector('.modal-head')?.getBoundingClientRect();return !!r && r.left>=0 && r.right<=innerWidth})()") == "true");
+        await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+        await Until("settings closed", () => Task.FromResult(!panels.Active));
+        await change($"{{type:'remove-deck',id:'{second.deck}'}}");
+        await Until("close deleted deck", () => Task.FromResult(hosts.Count == 1));
+        await change($"{{type:'remove-deck',id:'{hidden}'}}");
+        if (deck != first) throw new Exception("Missing fallback deck");
+        await Shell.ExecuteScriptAsync($"window.deleted=null;deck.change('{first}',{{type:'remove-deck',id:'{first}'}}).then(ok=>window.deleted=ok)");
+        await Until("protect final deck", async () => await Shell.ExecuteScriptAsync("window.deleted===false") == "true");
+        if (DeckIds().Single() != first) throw new Exception("Last deck removed");
+        Log("windows-restored", ("count", 2), ("maximized", true), ("areas", WorkAreas().Length));
+    }
+}

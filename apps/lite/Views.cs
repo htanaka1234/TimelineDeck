@@ -9,6 +9,7 @@ sealed partial class Program
 {
     sealed class Tile(nint parent, string url, string profile, Tile? original = null)
     {
+        public Program Owner = null!;
         public readonly string Url = url, Profile = profile;
         public readonly TileWindow View = new(parent);
         public readonly List<long> Requests = new();
@@ -46,8 +47,10 @@ sealed partial class Program
 
     void Sync(JsonObject layout)
     {
-        if ((string?)layout["deck"] != deck || layout["mounts"] is not JsonArray mounts) return;
-        var columns = state["decks"]!.AsArray().First(d => (string?)d!["id"] == deck)!["columns"]!.AsArray().ToDictionary(c => (string)c!["id"]!);
+        if (parked || (string?)layout["deck"] != deck || layout["mounts"] is not JsonArray mounts) return;
+        var activeDeck = state["decks"]!.AsArray().FirstOrDefault(d => (string?)d!["id"] == deck);
+        if (activeDeck == null) return;
+        var columns = activeDeck["columns"]!.AsArray().ToDictionary(c => (string)c!["id"]!);
         bool searchOpen = !panels.Active && mounts.OfType<JsonObject>().Any(m => (string?)m["mode"] == "search");
         var watched = columns.Values.Where(c => (string?)c!["kind"] == "notifications")
             .Select(c => (string?)c!["profile"]).ToHashSet();
@@ -56,7 +59,7 @@ sealed partial class Program
         {
             if ((string?)mount["key"] is not string key || (string?)mount["profile"] is not string profile ||
                 (string?)mount["url"] is not string url) continue;
-            if (fixtures && !pages.ContainsKey(key)) continue;
+            if (key == departing || (fixtures && !pages.ContainsKey(key))) continue;
             if (!panels.Matches(mount, state) && (panels.Active || !Registered(profile) ||
                 !columns.TryGetValue(key, out var col) || col == null || !Bridge.Matches(mount, col))) continue;
             active.Add(key);
@@ -246,8 +249,9 @@ sealed partial class Program
 
     async void Attach(string id, Tile t)
     {
-        bool Current() => !closed && (searches.ContainsKey(t) ||
-            (tiles.TryGetValue(id, out var front) && (front == t || front.Next == t)));
+        t.Owner = this;
+        bool Current() => !t.Owner.closed && (t.Owner.searches.ContainsKey(t) ||
+            (t.Owner.tiles.TryGetValue(id, out var front) && (front == t || front.Next == t)));
         try
         {
             if (live is { Task.IsCompleted: false })
@@ -266,14 +270,14 @@ sealed partial class Program
                 if (!Current() || t.Original != null || (string?)t.Config["mode"] != "column" ||
                     !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) ||
                     !uri.AbsolutePath.Contains("/graphql/", StringComparison.Ordinal)) return;
-                _ = Evaluate(t, "started", new JsonObject {
+                _ = t.Owner.Evaluate(t, "started", new JsonObject {
                     ["path"] = uri.GetLeftPart(UriPartial.Path), ["method"] = e.Request.Method
                 });
             };
             browser.WebResourceResponseReceived += (_, e) =>
             {
                 if (!Current() || (string?)t.Config["mode"] != "column") return;
-                try { ObserveResponse(t, e); }
+                try { t.Owner.ObserveResponse(t, e); }
                 catch (COMException) { /* A cancelled request may no longer have response headers. */ }
             };
             browser.NavigationStarting += (_, a) =>
@@ -283,10 +287,10 @@ sealed partial class Program
                 t.Zoom = 1;
                 t.Navigation = a.NavigationId;
                 t.Loaded = t.Rendered = false;
-                StopLookups(t);
+                t.Owner.StopLookups(t);
                 t.Version++;
                 t.Ready = t.Deciding = t.Pointed = t.Editing = false;
-                FinishRefresh(t);
+                t.Owner.FinishRefresh(t);
                 t.Previous = null;
                 t.LastNumber = null;
             };
@@ -299,23 +303,23 @@ sealed partial class Program
                     a.Cancel = !IsGuestUrl(a.Uri);
                     if (a.Cancel)
                     {
-                        if (Current() && t.Exposed && a.IsUserInitiated && !a.IsRedirected && !AccountTest && !StorageTest && Registered(t.Profile))
-                            Links.Open(state, a.Uri, t.Profile);
+                        if (Current() && t.Exposed && a.IsUserInitiated && !a.IsRedirected && !AccountTest && !StorageTest && t.Owner.Registered(t.Profile))
+                            Links.Open(t.Owner.state, a.Uri, t.Profile);
                     }
                 };
                 bool composing = false;
                 browser.SourceChanged += (_, _) =>
                 {
-                    if (Current() && !searches.ContainsKey(t) && t.Original == null && IsGuestUrl(browser.Source))
+                    if (Current() && !t.Owner.searches.ContainsKey(t) && t.Original == null && IsGuestUrl(browser.Source))
                     {
-                        Emit("signal", new Signal(id, "location", browser.Source, t.Profile));
+                        t.Owner.Emit("signal", new Signal(id, "location", browser.Source, t.Profile));
                         if (id != "compose") return;
                         var path = new Uri(browser.Source).AbsolutePath;
                         if (path is "/compose/post" or "/compose/tweet") composing = true;
                         else if (composing && !path.StartsWith("/i/flow/", StringComparison.Ordinal))
                         {
                             composing = false;
-                            Emit("signal", new Signal(id, "close", "", t.Profile));
+                            t.Owner.Emit("signal", new Signal(id, "close", "", t.Profile));
                         }
                     }
                 };
@@ -323,8 +327,8 @@ sealed partial class Program
             browser.NewWindowRequested += (_, a) =>
             {
                 a.Handled = true;
-                if (Current() && t.Exposed && a.IsUserInitiated && !fixtures && !AccountTest && !StorageTest && Registered(t.Profile))
-                    Links.Open(state, a.Uri, t.Profile);
+                if (Current() && t.Exposed && a.IsUserInitiated && !fixtures && !AccountTest && !StorageTest && t.Owner.Registered(t.Profile))
+                    Links.Open(t.Owner.state, a.Uri, t.Profile);
             };
             // Child windows cover React visually, but the shell still animates underneath.
             browser.NavigationCompleted += (_, a) =>
@@ -336,8 +340,8 @@ sealed partial class Program
                     t.Failed = !t.Loaded;
                     return;
                 }
-                if (a.IsSuccess && !searches.ContainsKey(t) && IsGuestUrl(browser.Source))
-                    Emit("signal", new Signal(id, "loading", "0"));
+                if (a.IsSuccess && !t.Owner.searches.ContainsKey(t) && IsGuestUrl(browser.Source))
+                    t.Owner.Emit("signal", new Signal(id, "loading", "0"));
             };
             browser.WebMessageReceived += (sender, a) =>
             {
@@ -351,15 +355,15 @@ sealed partial class Program
                 {
                     t.Send(new Response(requestId, new Hello((string?)t.Config["mode"] == "column" ? ["pageRates"] : [])));
                     t.Ready = true;
-                    firstReady.TrySetResult();
+                    t.Owner.firstReady.TrySetResult();
                     if (t.Original != null)
                     {
-                        ApplyZoom(t);
+                        t.Owner.ApplyZoom(t);
                         t.Notify("config", t.Config);
                     }
                     else
                     {
-                        Configure(t);
+                        t.Owner.Configure(t);
                         if (t.Heads != null) t.Notify("heads", t.Heads);
                     }
                 }
@@ -369,40 +373,40 @@ sealed partial class Program
                         frame["type"]?.ToString() == "rendered") t.Rendered = frame["value"]?.ToString() == "1";
                     return;
                 }
-                if (searches.TryGetValue(t, out var result))
+                if (t.Owner.searches.TryGetValue(t, out var result))
                 {
                     if (t.Ready && msg["name"]?.ToString() == "guest" && msg["payload"] is JsonObject signal)
                     {
                         if (signal["type"]?.ToString() == "post-menu" && signal["value"] is JsonObject menu)
-                            PostMenu(id, t, menu);
+                            t.Owner.PostMenu(id, t, menu);
                         if (signal["type"]?.ToString() == "key" && signal["value"]?.ToString() == "escape")
                             Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
                             {
-                                if (searches.ContainsKey(t)) result.Destroy();
+                                if (t.Owner.searches.ContainsKey(t)) result.Destroy();
                             });
                     }
                     return;
                 }
                 if (t.Ready && msg["name"]?.ToString() == "numbers" && msg["payload"] is JsonValue number && number.TryGetValue<bool>(out var pressed))
-                    Emit("signal", new Signal(id, "tile-numbers", pressed ? "1" : "0"));
+                    t.Owner.Emit("signal", new Signal(id, "tile-numbers", pressed ? "1" : "0"));
                 bool column = (string?)t.Config["mode"] == "column";
                 if (column && t.Ready && msg["name"]?.ToString() == "rate" &&
                     msg["payload"] is JsonObject reading && text.Length <= 1024)
-                    RecordTraffic(t, "page", new JsonObject { ["reading"] = reading.DeepClone() });
+                    t.Owner.RecordTraffic(t, "page", new JsonObject { ["reading"] = reading.DeepClone() });
                 if (!t.Ready || msg["name"]?.ToString() != "guest" || msg["payload"] is not JsonObject p) return;
                 var type = p["type"]?.ToString();
                 if (type == "post-menu" && p["value"] is JsonObject menuTarget && (column || id is "search" or "quick"))
-                    PostMenu(id, t, menuTarget);
+                    t.Owner.PostMenu(id, t, menuTarget);
                 if (p["value"] != null && (p["value"] is not JsonValue v || !v.TryGetValue<string>(out _))) return;
                 var value = (string?)p["value"];
                 if (type == "editing")
                 {
                     t.Editing = !string.IsNullOrEmpty(value);
-                    Configure(t);
+                    t.Owner.Configure(t);
                 }
                 if (column)
                 {
-                    LookupSignal(t, type, value);
+                    t.Owner.LookupSignal(t, type, value);
                     if (type == "heads" && value is { Length: <= 8192 })
                     {
                         try
@@ -414,25 +418,25 @@ sealed partial class Program
                     if (type == "listName" && value is { Length: > 0 and <= 160 } &&
                         new Uri(a.Source).AbsolutePath.TrimEnd('/').Split('/') is ["", "i", "lists", var list] &&
                         list.Length > 0 && list.All(char.IsAsciiDigit))
-                        Emit("signal", new Signal(id, type, new JsonObject { ["id"] = list, ["name"] = value }.ToJsonString(), t.Profile));
+                        t.Owner.Emit("signal", new Signal(id, type, new JsonObject { ["id"] = list, ["name"] = value }.ToJsonString(), t.Profile));
                     if (type == "prior" && t.Exposed && value != null && IsGuestUrl(value))
-                        Emit("signal", new Signal(id, type, value, t.Profile));
+                        t.Owner.Emit("signal", new Signal(id, type, value, t.Profile));
                     if (type == "pointed") t.Pointed = value == "1";
                     if (type == "refresh-tick" && value != null)
                     {
                         t.LastTick = Environment.TickCount64;
-                        Tick(id, t, value);
+                        t.Owner.Tick(id, t, value);
                     }
-                    if (type is "incremental" or "incremental-dom") RefreshStep(t, type, value);
+                    if (type is "incremental" or "incremental-dom") t.Owner.RefreshStep(t, type, value);
                     if (type == "notifications-increased" && int.TryParse(value, out int count) && count > 0)
-                        foreach (var target in tiles.Values)
+                        foreach (var target in hosts.SelectMany(h => h.tiles.Values))
                             if (target.Profile == t.Profile && new Uri(target.Url).AbsolutePath.StartsWith("/notifications", StringComparison.Ordinal))
                                 target.Unread = count;
                 }
                 if (type == "key" && (!t.Exposed || value == "submit")) return;
                 if (type is "auto" or "focus" or "key" or "tile-numbers" or "wheel" ||
-                    (id == "login" && panels.Pending == t.Profile && type is "auth-options" or "identity"))
-                    Emit("signal", new Signal(id, type, value ?? "", t.Profile));
+                    (id == "login" && t.Owner.panels.Pending == t.Profile && type is "auth-options" or "identity"))
+                    t.Owner.Emit("signal", new Signal(id, type, value ?? "", t.Profile));
             };
             script ??= File.ReadAllText(Path.Combine(Assets, "guest.js"));
             if (StartTest) WatchFrame(browser);

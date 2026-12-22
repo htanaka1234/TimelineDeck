@@ -1,5 +1,17 @@
 # TimelineDeck Lite 開発版
 
+## 複数のデッキ / Multiple decks
+
+サイドバーや設定のデッキ一覧から「別ウィンドウで開く」を選びます。見出しを別の窓の挿入線までドラッグすると、タイルを移せます。窓の外で離すと、枠の位置に新しいデッキが開きます。Esc で取り消せます。
+
+タイトルバーの閉じるボタンでそのデッキをしまいます。通知領域のアイコンを右クリックして表示中の窓をまとめてしまい、ダブルクリックで戻せます。しまった窓の下書きは終了まで残ります。アプリを終了するにはアイコンのメニューで「TimelineDeck Lite を終了」を選びます。次回は前回のグループを開きます。
+
+Choose **Open in a new window** from the deck list. Drag a tile header to the insertion line in another window or release it outside to create a deck at the preview outline. Press Esc to cancel.
+
+Use the title bar to hide a deck. Right-click the tray icon to hide the open group and double-click to restore it. Drafts in hidden windows last until you quit from the tray menu. The next launch restores the group.
+
+`node tests/lite/accounts.mjs $lite --windows` は一時プロファイルで窓間移動、取消、収納と再起動を検証します。`--transfer-perf` は [L08 の計測手順](../../docs/lite-l08-performance.md)で 50 回移動します。
+
 ## 閲覧と投稿 / Reading and posting
 
 検索結果の「別窓で開く」は現在の WebView2 を新しい窓に移します。タイルの禁止・許可ワードは検索結果には適用されません。デッキの終了時やアカウント削除時に、その検索窓も閉じます。

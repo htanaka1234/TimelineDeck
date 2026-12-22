@@ -688,7 +688,7 @@ function App({ boot }: { boot: Boot }) {
   async function navigate(id: string, separate = false) {
     setNavigation('columns')
     if (!sidebar) setPreview(false)
-    if (separate) await window.deck.capabilities.desktop?.openDeck(id)
+    if (separate) await (window.deck.capabilities.openDeck ?? window.deck.capabilities.desktop?.openDeck)?.(id)
     else await window.deck.navigate(id)
     if (panel?.mode === 'settings') closePanel()
   }
@@ -878,6 +878,8 @@ function App({ boot }: { boot: Boot }) {
           setInsertion(null)
           window.deck.capabilities.tileDrag?.dragTile(state.active, {
             tile: key,
+            clientX: e.clientX,
+            clientY: e.clientY,
             x: Math.round(e.screenX),
             y: Math.round(e.screenY),
           })
@@ -893,6 +895,8 @@ function App({ boot }: { boot: Boot }) {
           if (window.deck.capabilities.tileDrag && beyond(e)) {
             void window.deck.capabilities.tileDrag
               ?.dropTile(state.active, key, {
+                clientX,
+                clientY,
                 x: Math.round(screenX),
                 y: Math.round(screenY),
                 title: title(column),
@@ -2297,7 +2301,7 @@ function App({ boot }: { boot: Boot }) {
                       onClick={() => setPanel({ mode: 'help' })}
                     />
                     {fullscreenButton}
-                    {window.deck.capabilities.desktop && (
+                    {(window.deck.capabilities.desktop || window.deck.capabilities.openDeck) && (
                       <IconButton
                         icon={PictureInPicture2}
                         size={16}
@@ -2407,7 +2411,7 @@ function App({ boot }: { boot: Boot }) {
                           <span>{title}</span>
                           {active && <Check size={16} />}
                         </button>
-                        {!active && window.deck.capabilities.desktop && (
+                        {!active && (window.deck.capabilities.desktop || window.deck.capabilities.openDeck) && (
                           <IconButton
                             icon={opened ? BringToFront : AppWindow}
                             label={
