@@ -62,7 +62,9 @@ sealed partial class Program
                 }
                 else
                 {
-                    html = filterFixture ? File.ReadAllText(Path.Combine(Assets, "filter.html")) : home;
+                    html = args.Contains("--media") && uri.AbsolutePath == "/home"
+                        ? File.ReadAllText(Path.Combine(Assets, "media.html"))
+                        : filterFixture ? File.ReadAllText(Path.Combine(Assets, "filter.html")) : home;
                 }
             }
             var body = new MemoryStream(Encoding.UTF8.GetBytes(html)).AsRandomAccessStream();

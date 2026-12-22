@@ -53,6 +53,7 @@ sealed partial class Program
                     tiles[key] = next;
                     bool focused = front.View.Focused;
                     StopLookups(front);
+                    front.CancelMedia();
                     front.View.Close();
                     FinishRefresh(next);
                     Emit("signal", new Signal(key, "location", next.Browser.Source, next.Profile));

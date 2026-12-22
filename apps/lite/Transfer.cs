@@ -64,6 +64,7 @@ sealed partial class Program
     void Adopt(Program target, Tile t)
     {
         var key = (string)t.Config["key"]!;
+        t.CancelMedia();
         StopLookups(t);
         FinishRefresh(t);
         t.View.MoveTo(target.Handle);

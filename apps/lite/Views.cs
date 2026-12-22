@@ -10,6 +10,15 @@ sealed partial class Program
     sealed class Tile(nint parent, string url, string profile, Tile? original = null)
     {
         public Program Owner = null!;
+        public readonly Bridge Document = new("guest");
+        public MediaTransfer? Transfer;
+        public bool Viewer;
+
+        public void CancelMedia()
+        {
+            if (Transfer != null) _ = Transfer.Close();
+            Transfer = null;
+        }
         public readonly string Url = url, Profile = profile;
         public readonly TileWindow View = new(parent);
         public readonly List<long> Requests = new();
@@ -38,6 +47,7 @@ sealed partial class Program
     void CloseTile(string key)
     {
         if (!tiles.Remove(key, out var tile)) return;
+        tile.CancelMedia();
         StopLookups(tile);
         _ = Evaluate(tile, "close");
         tile.Network?.Stop();
@@ -133,6 +143,7 @@ sealed partial class Program
     void Configure(Tile t)
     {
         if (!t.Ready) return;
+        if (t.Transfer != null && (bool?)state["prefs"]?["download"] != true) t.CancelMedia();
         bool show = t.Exposed && !t.Covered &&
             (searches.ContainsKey(t) ? !displayOff && !sessionLocked && !sleeping : !hidden);
         if (t.Next is { } next)
@@ -285,6 +296,9 @@ sealed partial class Program
                 if (!Current() || !IsGuestUrl(a.Uri)) return;
                 t.LastTick = Environment.TickCount64;
                 t.Zoom = 1;
+                t.CancelMedia();
+                t.Document.Reset();
+                if (t.Viewer) t.Owner.Expand(id, t, false);
                 t.Navigation = a.NavigationId;
                 t.Loaded = t.Rendered = false;
                 t.Owner.StopLookups(t);
@@ -350,10 +364,14 @@ sealed partial class Program
                 try { text = a.TryGetWebMessageAsString(); }
                 catch (Exception ex) when (ex is ArgumentException or COMException) { return; }
                 if (Bridge.Parse(text) is not JsonObject msg) return;
-                if (!t.Ready && msg["method"]?.ToString() == "hello" && msg["params"] is JsonObject hello &&
+                if (!t.Ready && msg["kind"]?.ToString() == "request" && msg["method"]?.ToString() == "hello" && msg["params"] is JsonObject hello &&
                     hello["role"]?.ToString() == "guest" && msg["id"] is JsonValue request && request.TryGetValue<string>(out var requestId))
                 {
-                    t.Send(new Response(requestId, new Hello((string?)t.Config["mode"] == "column" ? ["pageRates"] : [])));
+                    if (!t.Document.Accept(requestId, "hello", hello, "")) return;
+                    var mode = (string?)t.Config["mode"];
+                    string[] capabilities = mode == "column" ? ["pageRates", "saveMedia"] :
+                        mode == "search" ? ["saveMedia"] : [];
+                    t.Send(new Response(requestId, new Hello(capabilities)));
                     t.Ready = true;
                     t.Owner.firstReady.TrySetResult();
                     if (t.Original != null)
@@ -373,6 +391,7 @@ sealed partial class Program
                         frame["type"]?.ToString() == "rendered") t.Rendered = frame["value"]?.ToString() == "1";
                     return;
                 }
+                if (t.Ready && t.Owner.HandleMedia(t, msg)) return;
                 if (t.Owner.searches.TryGetValue(t, out var result))
                 {
                     if (t.Ready && msg["name"]?.ToString() == "guest" && msg["payload"] is JsonObject signal)
@@ -406,6 +425,8 @@ sealed partial class Program
                 }
                 if (column)
                 {
+                    if (type == "expand" && value is "0" or "1")
+                        t.Owner.Expand(id, t, value == "1");
                     t.Owner.LookupSignal(t, type, value);
                     if (type == "heads" && value is { Length: <= 8192 })
                     {
@@ -440,7 +461,8 @@ sealed partial class Program
             };
             script ??= File.ReadAllText(Path.Combine(Assets, "guest.js"));
             if (StartTest) WatchFrame(browser);
-            await browser.AddScriptToExecuteOnDocumentCreatedAsync(fixturePrelude + script + (StartTest ? FrameProbe : ""));
+            var probe = AccountTest && (args.Contains("--media-perf") || args.Contains("--media")) ? "window.liteMediaProbe=true;" : "";
+            await browser.AddScriptToExecuteOnDocumentCreatedAsync(fixturePrelude + probe + script + (StartTest ? FrameProbe : ""));
             if (Current()) browser.Navigate(t.Url);
         }
         catch (Exception ex)

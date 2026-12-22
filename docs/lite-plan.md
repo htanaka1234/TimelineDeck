@@ -145,10 +145,14 @@ Electron の [複数窓試験](../tests/multiwindow.mjs)と [タイル試験](..
 
 ## L09　画像と動画を保存する
 
-- [ ] L07 後に Media と Bridge で [wire-media](../packages/core/src/wire-media.ts) の URL と分割転送を受ける。保存先はホストが決める。
-- [ ] 単体で送信元、サイズ、順序を検証し、取消や遷移で一時ファイルを消す。
-- [ ] 実画面で動画を拡大して保存を取り消し、再操作で元解像度の PNG を開く。閉じると元の投稿に戻る。
-- [ ] 性能は 32 MiB の転送でダイアログ待ちを除き、main の JSON 経路比 120% 超で失敗。
+- [x] [Media](../apps/lite/Media.cs) と [Bridge](../apps/lite/Bridge.cs) で [wire-media](../packages/core/src/wire-media.ts) の URL と分割転送を受ける。保存設定と送信元を確認し、Windows のファイル選択画面で保存先を決める。
+- [x] [受信側の単体試験](../tests/lite/MediaTests.cs)で文書、URL、128 MiB の上限、順序、Base64、取消、遷移、タイムアウト時の一時ファイル削除を確認した。
+- [x] [実窓試験](../apps/lite/VerifyMedia.cs)で同じ投稿の 2 窓のうち片方だけを縮小し、動画拡大中の更新停止と再開を確認した。保存を一度取り消し、再試行で 640 × 320 の PNG を開いて画素を検査した。投稿位置を 140 px ずらして閉じると元の表示位置に戻った。保存先選択と Explorer 呼び出し、CDN 応答は試験用に置き換えた。
+- [x] [32 MiB の JSON 転送](lite-l09-performance.md)はダイアログ待ちを除く 50 回の p95 で、変更前の main が 1,708.6 ms、Lite は 572.5 ms。上限 2,050.32 ms 以内で、全回のファイル内容が一致した。共通の Base64 変換を最適化した後の Electron は参考値 303.3 ms。
+
+回帰試験では `npm run check`、`npm test`（158 件合格、1 件スキップ）、.NET Release（36 件合格）、`node tests/wire-ui.mjs`、Lite の Native AOT 版で `--media`、`--reading`、`--windows` が通った。`--verify` は初回に通知の未読数増加後の再読み込みでタイムアウトした。コードを変更せず単独で再実行すると、既読処理 1 回と再読み込みを含めて全項目が通った。初回の原因は未特定。
+
+ユーザー判断で L09 は合格。Windows の保存ダイアログと Explorer の実動作、実際の X の配信サーバーからの保存の 2 件は確認待ちとする。
 
 ## L10　Web タイルと拡張の対応範囲を確定する
 

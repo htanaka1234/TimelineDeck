@@ -333,6 +333,7 @@ sealed partial class Program
         foreach (var result in searches.Values.ToArray()) result.Destroy();
         foreach (var tile in tiles.Values)
         {
+            tile.CancelMedia();
             tile.Network?.Stop();
             tile.Next?.View.Close();
             tile.View.Close();

@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace TimelineDeck.Lite;
 
 // One session per navigation. A request sequence is local to one document.
-sealed class Bridge
+sealed class Bridge(string role = "deck")
 {
     string? session;
     int last;
@@ -32,7 +32,7 @@ sealed class Bridge
         if (parts.Length != 2 || !Guid.TryParseExact(parts[0], "D", out _) || !int.TryParse(parts[1], out var seq)) return false;
         if (method == "hello")
         {
-            if (session != null || parameters["role"]?.ToString() != "deck" || seq != 1) return false;
+            if (session != null || parameters["role"]?.ToString() != role || seq != 1) return false;
             session = parts[0];
         }
         if (parts[0] != session || seq <= last) return false;

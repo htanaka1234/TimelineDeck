@@ -9,6 +9,7 @@
     <Compile Include="../../apps/lite/Bridge.cs" />
     <Compile Include="../../apps/lite/Panels.cs" />
     <Compile Include="../../apps/lite/Positions.cs" />
+    <Compile Include="../../apps/lite/MediaTransfer.cs" />
     <Compile Include="../../apps/lite/Storage.cs" />
     <Compile Include="../../apps/lite/Links.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />

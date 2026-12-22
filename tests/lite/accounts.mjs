@@ -8,18 +8,32 @@ import { promisify } from 'node:util'
 
 const [, , lite, perf] = process.argv
 assert.ok(
-  lite && (!perf || ['--account-perf', '--filter-perf', '--reading', '--windows', '--transfer-perf'].includes(perf)),
-  'Expected Lite.exe [--account-perf|--filter-perf|--reading|--windows|--transfer-perf]',
+  lite &&
+    (!perf ||
+      [
+        '--account-perf',
+        '--filter-perf',
+        '--reading',
+        '--windows',
+        '--transfer-perf',
+        '--media',
+        '--media-perf',
+      ].includes(perf)),
+  'Expected Lite.exe [--account-perf|--filter-perf|--reading|--windows|--transfer-perf|--media|--media-perf]',
 )
 const run = randomUUID()
 const dir = join(tmpdir(), 'TimelineDeck-Accounts-' + run)
 await mkdir(dir)
 try {
-  const phases = perf === '--windows' ? ['windows', 'windows-restored'] : ['deck-isolation', 'deleted', 'verified']
+  const phases = perf?.startsWith('--media')
+    ? ['media-verified']
+    : perf === '--windows'
+      ? ['windows', 'windows-restored']
+      : ['deck-isolation', 'deleted', 'verified']
   for (const phase of phases) {
     const { stdout } = await promisify(execFile)(lite, ['--verify-accounts', ...(perf ? [perf] : [])], {
       env: { ...process.env, LITE_ACCOUNT_RUN: run },
-      timeout: 120000,
+      timeout: perf === '--media-perf' ? 360000 : 120000,
     })
     process.stdout.write(stdout)
     const rows = stdout
@@ -30,6 +44,7 @@ try {
       rows.some((row) => row.type === phase),
       'Missing ' + phase,
     )
+    if (perf === '--media-perf') assert.equal(rows.find((r) => r.type === 'media-perf')?.samples.length, 50)
     if (phase === 'verified' && perf === '--transfer-perf')
       assert.equal(rows.find((r) => r.type === 'transfer-perf')?.samples?.length, 50)
     if (perf === '--reading') {

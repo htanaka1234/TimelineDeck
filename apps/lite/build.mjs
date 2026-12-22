@@ -25,6 +25,7 @@ await cp('../../dist/app.ico', 'dist/app.ico').catch((error) => {
   if (error.code !== 'ENOENT') throw error
 })
 await cp('../../tests/lite/perf/account.html', 'dist/account.html')
+await cp('../../tests/lite/media.html', 'dist/media.html')
 await cp('../../tests/lite/lookup.html', 'dist/lookup.html')
 await cp('../../tests/lite/perf/filter.html', 'dist/filter.html')
 await cp('../../assets', 'dist/ui/assets', { recursive: true })

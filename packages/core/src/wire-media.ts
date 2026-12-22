@@ -8,7 +8,8 @@ function result(value: unknown): SaveResult {
   return value === 'ok' || value === 'cancel' ? value : 'error'
 }
 
-function encode(bytes: Uint8Array) {
+function encode(bytes: Uint8Array): string {
+  if ('toBase64' in bytes && typeof bytes.toBase64 === 'function') return bytes.toBase64()
   let binary = ''
   for (let i = 0; i < bytes.length; i += 4096) binary += String.fromCharCode(...bytes.subarray(i, i + 4096))
   return btoa(binary)

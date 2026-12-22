@@ -1,0 +1,99 @@
+<!doctype html>
+<meta charset="utf-8" />
+<style>
+  body {
+    margin: 0;
+    overflow-anchor: none;
+  }
+  #clip {
+    position: relative;
+    aspect-ratio: 2;
+  }
+  video {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    inset: 0;
+  }
+</style>
+<main>
+  <div data-testid="primaryColumn">
+    <a data-testid="AppTabBar_Profile_Link"></a>
+    <div id="before" style="height: 560px"></div>
+    <article data-testid="tweet">
+      <a href="/demo/status/123"><time>Local media</time></a>
+      <div style="width: 268px; display: flex; flex-direction: column">
+        <div data-testid="tweetText" id="caption">Clip</div>
+        <div style="width: 100%">
+          <div id="clip" data-testid="videoComponent"><video muted playsinline></video></div>
+        </div>
+        <div role="group">Actions</div>
+      </div>
+      <div style="width: 240px">
+        <div id="photos" style="position: relative">
+          <div style="padding-bottom: 50%"></div>
+          <div data-testid="tweetPhoto" style="position: absolute; inset: 0">
+            <img alt="Photo" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />
+          </div>
+        </div>
+      </div>
+      <div style="width: 268px; display: flex; flex-direction: row">
+        <div id="link-text" data-testid="tweetText">Link</div>
+        <div data-testid="card.wrapper">
+          <a href="#preview" style="display: flex; flex-direction: row">
+            <div>
+              <div id="preview" data-testid="card.layoutLarge.media" style="aspect-ratio: 2"><img /></div>
+            </div>
+            <div id="headline" data-testid="card.layoutLarge.detail">Example</div>
+          </a>
+        </div>
+      </div>
+    </article>
+    <div style="height: 2400px"></div>
+  </div>
+</main>
+<script>
+  const account = document.cookie.match(/(?:^|;\s*)testAccount=([^;]+)/)?.[1] || 'anonymous'
+  document.body.dataset.account = account
+  const profile = document.querySelector('a')
+  profile.textContent = '@' + account
+  if (account !== 'anonymous') profile.href = '/' + account
+
+  function geometry() {
+    const rect = (s) => document.querySelector(s).getBoundingClientRect()
+    const below = (media, text) =>
+      media.top >= text.bottom && Math.abs(media.left + media.width / 2 - text.left - text.width / 2) < 1
+    const clip = rect('#clip')
+    const text = rect('#caption')
+    const actions = rect('[role=group]')
+    const preview = rect('#preview')
+    const photos = rect('#photos')
+    return [
+      photos.width,
+      photos.height,
+      clip.width,
+      clip.height,
+      text.width,
+      actions.width,
+      below(clip, text),
+      actions.top >= clip.bottom,
+      preview.width,
+      below(preview, rect('#link-text')),
+      rect('#headline').top >= preview.bottom,
+    ].join()
+  }
+
+  function startVideo() {
+    const canvas = document.createElement('canvas')
+    canvas.width = 640
+    canvas.height = 320
+    const context = canvas.getContext('2d')
+    const video = document.querySelector('video')
+    video.muted = true
+    video.srcObject = canvas.captureStream(5)
+    context.fillStyle = '#22cc55'
+    setInterval(() => context.fillRect(0, 0, canvas.width, canvas.height), 100)
+    video.play()
+    window.scrollTo({ top: 500, behavior: 'instant' })
+  }
+</script>

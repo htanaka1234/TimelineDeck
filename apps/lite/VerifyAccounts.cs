@@ -134,6 +134,13 @@ sealed partial class Program
             case 0:
                 await Register("alice");
                 await Register("bob");
+                if (args.Contains("--media") || args.Contains("--media-perf"))
+                {
+                    if (args.Contains("--media")) await VerifyMedia(Change, Owner("alice"));
+                    else await MeasureMedia(Change, Owner("alice"));
+                    Log("media-verified");
+                    break;
+                }
                 if (args.Contains("--windows"))
                 {
                     await VerifyWindows(Owner("alice"));

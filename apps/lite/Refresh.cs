@@ -32,7 +32,7 @@ sealed partial class Program
     bool Available(Tile t) => !t.Pointed && Active(t);
 
     bool Active(Tile t) => !closed && !restarting && !hidden && t.Ready && t.Exposed && !t.Covered &&
-        !t.Editing && !Idle() && (bool?)t.Config["expanded"] != true &&
+        !t.Viewer && !t.Editing && !Idle() && (bool?)t.Config["expanded"] != true &&
         (bool?)t.Config["busy"] != true && tiles.ContainsValue(t);
 
     // Keep decisions in the trusted shell. A guest cannot choose a sender or an account.

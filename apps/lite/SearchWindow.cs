@@ -40,6 +40,7 @@ sealed partial class Program
         result.Destroying += (_, _) =>
         {
             searches.Remove(tile);
+            tile.CancelMedia();
             tile.View.Close();
         };
         result.Changed += (_, _) => Resize();

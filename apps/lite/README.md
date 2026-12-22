@@ -1,5 +1,13 @@
 # TimelineDeck Lite 開発版
 
+## 画像・動画の保存 / Saving photos and videos
+
+設定で「画像と動画の拡大」をオンにし、「拡大時の保存ボタン（画像、動画、フレーム）」をオンにします。タイル内の拡大ボタンから保存を選びます。フレームは動画の元の解像度の PNG です。保存先を選ぶとエクスプローラーで保存したファイルを選択します。キャンセルした場合は、ボタンが有効になってから再度保存できます。
+
+Turn on **Enlarge photos and videos** and **Save buttons in the media viewer** in Settings. Enlarge the attachment and choose a save button. Video frames are saved as PNG files at the source resolution. Choose a destination to reveal the saved file in Explorer. If you cancel, wait for the button to become available and try again.
+
+`node tests/lite/accounts.mjs $lite --media` は試験用の 2 窓で縮小表示、拡大、取消、PNG の画素と投稿位置、URL と転送中断を確認します。保存先の選択と Explorer の呼び出しは試験用に置き換えます。32 MiB 転送の測定方法は [L09 の記録](../../docs/lite-l09-performance.md)を参照してください。
+
 ## 複数のデッキ / Multiple decks
 
 サイドバーや設定のデッキ一覧から「別ウィンドウで開く」を選びます。見出しを別の窓の挿入線までドラッグすると、タイルを移せます。窓の外で離すと、枠の位置に新しいデッキが開きます。Esc で取り消せます。
