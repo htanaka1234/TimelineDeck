@@ -80,6 +80,11 @@ sealed partial class Program
             long now = Environment.TickCount64;
             foreach (var tile in tiles.Values)
             {
+                if (tile.Web)
+                {
+                    RefreshWeb(tile, now);
+                    continue;
+                }
                 if (!tile.Ready || !tile.Exposed || tile.Covered || tile.Refreshing || tile.Deciding ||
                     (string?)tile.Config["mode"] != "column" || !AutoEnabled(tile) || now - tile.LastTick < 1500) continue;
                 tile.Notify("command", "refresh-watchdog");

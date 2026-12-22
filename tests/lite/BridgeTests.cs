@@ -39,6 +39,24 @@ public class BridgeTests
         Assert.False(Bridge.Matches(mount, column));
     }
 
+    [Fact]
+    public void WebColumnsNeverSelectTheXBridgeEvenOnX()
+    {
+        var column = new JsonObject { ["id"] = "1", ["kind"] = "web", ["profile"] = "A", ["url"] = "https://x.com/home" };
+        var mount = new JsonObject { ["key"] = "1", ["mode"] = "column", ["profile"] = "A", ["url"] = "https://x.com/home" };
+        Assert.False(Bridge.Matches(mount, column));
+        mount["mode"] = "web";
+        Assert.True(Bridge.Matches(mount, column));
+        foreach (var url in new[] { "javascript:alert(1)", "file:///c:/deck", "https://user@example.com/" })
+        {
+            column["url"] = url;
+            mount["url"] = url;
+            Assert.False(Bridge.Matches(mount, column));
+        }
+        column["kind"] = "home";
+        Assert.False(Bridge.Matches(mount, column));
+    }
+
     [Theory]
     [InlineData("not json")]
     [InlineData("{\"v\":2}")]

@@ -19,7 +19,10 @@ sealed partial class Program
             if (Transfer != null) _ = Transfer.Close();
             Transfer = null;
         }
-        public readonly string Url = url, Profile = profile;
+        public readonly string Profile = profile;
+        public string Url = url;
+        public bool Web { get; init; }
+        public string? WebRequest;
         public readonly TileWindow View = new(parent);
         public readonly List<long> Requests = new();
         public JsonObject Config = new();
@@ -49,7 +52,7 @@ sealed partial class Program
         if (!tiles.Remove(key, out var tile)) return;
         tile.CancelMedia();
         StopLookups(tile);
-        _ = Evaluate(tile, "close");
+        if (!tile.Web) _ = Evaluate(tile, "close");
         tile.Network?.Stop();
         tile.Next?.View.Close();
         tile.View.Close();
@@ -70,34 +73,50 @@ sealed partial class Program
             if ((string?)mount["key"] is not string key || (string?)mount["profile"] is not string profile ||
                 (string?)mount["url"] is not string url) continue;
             if (key == departing || (fixtures && !pages.ContainsKey(key))) continue;
-            if (!panels.Matches(mount, state) && (panels.Active || !Registered(profile) ||
+            bool web = (string?)mount["mode"] == "web";
+            bool knownProfile = (web && profile == "") || Registered(profile);
+            if (!panels.Matches(mount, state) && (panels.Active || !knownProfile ||
                 !columns.TryGetValue(key, out var col) || col == null || !Bridge.Matches(mount, col))) continue;
             active.Add(key);
-            if (tiles.TryGetValue(key, out var old) && (old.Profile != profile || old.Url != url)) CloseTile(key);
+            if (tiles.TryGetValue(key, out var old) && (old.Profile != profile || old.Web != web || (!web && old.Url != url))) CloseTile(key);
+            if (web && (url == "" || StorageTest || (AccountTest && !LocalWeb(url))))
+            {
+                CloseTile(key);
+                continue;
+            }
             bool added = !tiles.TryGetValue(key, out var tile);
             if (tile == null)
             {
-                tile = new Tile(Handle, url, profile);
+                tile = new Tile(Handle, url, profile) { Web = web };
                 tiles.Add(key, tile);
             }
             tile.Config = mount.DeepClone().AsObject();
+            if (web)
+            {
+                tile.Config["blockNewWindows"] = columns[key]!["blockNewWindows"]?.DeepClone();
+                if (tile.Ready && tile.Previous != deck) ReportWeb(key, tile);
+                tile.Url = url;
+            }
             tile.Config.Remove("box");
             tile.Config.Remove("tileNumber");
-            var prefs = state["prefs"]!.DeepClone().AsObject();
-            var selected = mount["mode"]?.ToString() == "column" && mount["display"]?["wordIds"] is JsonArray ids
-                ? ids.Select(id => id!.ToString()).ToHashSet() : null;
-            foreach (var field in new[] { "blockedWords", "allowedWords" })
+            if (!web)
             {
-                if (selected is not { Count: > 0 }) prefs.Remove(field);
-                else if (prefs[field] is JsonArray rules)
-                    for (int i = rules.Count - 1; i >= 0; i--)
-                        if (!selected.Contains(rules[i]!["id"]!.ToString())) rules.RemoveAt(i);
+                var prefs = state["prefs"]!.DeepClone().AsObject();
+                var selected = mount["mode"]?.ToString() == "column" && mount["display"]?["wordIds"] is JsonArray ids
+                    ? ids.Select(id => id!.ToString()).ToHashSet() : null;
+                foreach (var field in new[] { "blockedWords", "allowedWords" })
+                {
+                    if (selected is not { Count: > 0 }) prefs.Remove(field);
+                    else if (prefs[field] is JsonArray rules)
+                        for (int i = rules.Count - 1; i >= 0; i--)
+                            if (!selected.Contains(rules[i]!["id"]!.ToString())) rules.RemoveAt(i);
+                }
+                tile.Config["prefs"] = prefs;
+                tile.Config["en"] = (bool)layout["en"]!;
+                foreach (var flag in new[] { "initial", "staging" }) tile.Config[flag] = false;
+                tile.Config["busy"] = searchOpen && (string?)mount["mode"] == "column";
+                tile.Config["watchNotifications"] = watched.Contains(profile);
             }
-            tile.Config["prefs"] = prefs;
-            tile.Config["en"] = (bool)layout["en"]!;
-            foreach (var flag in new[] { "initial", "staging" }) tile.Config[flag] = false;
-            tile.Config["busy"] = searchOpen && (string?)mount["mode"] == "column";
-            tile.Config["watchNotifications"] = watched.Contains(profile);
             tile.Exposed = false;
             if (mount["box"] is JsonObject b)
             {
@@ -162,6 +181,16 @@ sealed partial class Program
             t.LastTick = Environment.TickCount64;
             t.Browser.Resume();
             t.Suspended = false;
+        }
+        if (t.Web)
+        {
+            if (t.Config["mode"]?.ToString() == "web" && t.WebRequest != t.Url)
+            {
+                t.WebRequest = t.Url;
+                t.Browser.Navigate(t.Url);
+            }
+            if (!show && !t.Suspended) Suspend(t);
+            return;
         }
         var data = t.Config.ToJsonString();
         if (data != t.Previous)
@@ -270,9 +299,15 @@ sealed partial class Program
                 await StartTurn(t);
                 if (!Current()) return;
             }
-            await t.View.InitializeAsync(sessions, fixtures ? null : scope + t.Profile);
+            var profile = t.Web && t.Profile == "" ? "web:" + scope : scope + t.Profile;
+            await t.View.InitializeAsync(sessions, fixtures ? null : profile);
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
+            if (t.Web)
+            {
+                AttachWeb(id, t, Current);
+                return;
+            }
             if (t.Original != null) t.View.StageBehind(t.Original.View);
             browser.ProcessFailed += (_, _) => { if (t.Original != null) t.Failed = true; };
             if (!fixtures) browser.AddWebResourceRequestedFilter("https://*/graphql/*", CoreWebView2WebResourceContext.All);
@@ -451,7 +486,7 @@ sealed partial class Program
                     if (type is "incremental" or "incremental-dom") t.Owner.RefreshStep(t, type, value);
                     if (type == "notifications-increased" && int.TryParse(value, out int count) && count > 0)
                         foreach (var target in hosts.SelectMany(h => h.tiles.Values))
-                            if (target.Profile == t.Profile && new Uri(target.Url).AbsolutePath.StartsWith("/notifications", StringComparison.Ordinal))
+                            if (!target.Web && target.Profile == t.Profile && new Uri(target.Url).AbsolutePath.StartsWith("/notifications", StringComparison.Ordinal))
                                 target.Unread = count;
                 }
                 if (type == "key" && (!t.Exposed || value == "submit")) return;

@@ -66,11 +66,13 @@ sealed partial class Program
         var key = (string)t.Config["key"]!;
         t.CancelMedia();
         StopLookups(t);
-        FinishRefresh(t);
+        if (!t.Web) FinishRefresh(t);
         t.View.MoveTo(target.Handle);
         tiles.Remove(key);
         t.Owner = target;
         t.Covered = false;
+        t.Changing = false;
+        t.SuspendVersion++;
         t.Pointed = false;
         target.tiles.Add(key, t);
     }
@@ -80,7 +82,7 @@ sealed partial class Program
         outline?.Hide();
         if (parked || (string?)request["deck"] != deck || request["point"] is not JsonObject point ||
             (string?)request["tile"] is not string key || !tiles.TryGetValue(key, out var t) ||
-            !t.Ready || (string?)t.Config["mode"] != "column") return false;
+            !t.Ready || (string?)t.Config["mode"] is not ("column" or "web")) return false;
         var p = ScreenPoint(point);
         var target = Target(p);
         if (target != hover) Drag(null);

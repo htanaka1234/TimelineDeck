@@ -40,12 +40,17 @@ sealed class Bridge(string role = "deck")
         return method != "change" || parameters["deck"]?.ToString() == deck;
     }
 
+    public static bool WebUrl(string? value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0 && uri.Host.Length > 0;
+
     public static bool Matches(JsonObject mount, JsonNode column)
     {
+        if (mount["key"]?.ToString() != column["id"]?.ToString() ||
+            mount["profile"]?.ToString() != column["profile"]?.ToString() ||
+            mount["url"]?.ToString() != column["url"]?.ToString()) return false;
+        if (column["kind"]?.ToString() == "web")
+            return mount["mode"]?.ToString() == "web" && (column["url"]?.ToString() == "" || WebUrl(column["url"]?.ToString()));
         return mount["mode"]?.ToString() == "column" &&
-            mount["key"]?.ToString() == column["id"]?.ToString() &&
-            mount["profile"]?.ToString() == column["profile"]?.ToString() &&
-            mount["url"]?.ToString() == column["url"]?.ToString() &&
             Uri.TryCreate(mount["url"]?.ToString(), UriKind.Absolute, out var url) &&
             url.Scheme == "https" && url.IsDefaultPort && url.Host is "x.com" or "twitter.com";
     }

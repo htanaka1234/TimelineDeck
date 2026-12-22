@@ -132,6 +132,11 @@ sealed partial class Program
         switch (Accounts().Count)
         {
             case 0:
+                if (args.Contains("--web") || args.Contains("--web-perf") || args.Contains("--web-add"))
+                {
+                    await VerifyWeb(Change);
+                    break;
+                }
                 await Register("alice");
                 await Register("bob");
                 if (args.Contains("--media") || args.Contains("--media-perf"))

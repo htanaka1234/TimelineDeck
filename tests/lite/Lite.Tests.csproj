@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../apps/lite/Bridge.cs" />
+    <Compile Include="../../apps/lite/Extensions.cs" />
     <Compile Include="../../apps/lite/Panels.cs" />
     <Compile Include="../../apps/lite/Positions.cs" />
     <Compile Include="../../apps/lite/MediaTransfer.cs" />

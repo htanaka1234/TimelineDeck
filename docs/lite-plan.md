@@ -156,10 +156,15 @@ Electron の [複数窓試験](../tests/multiwindow.mjs)と [タイル試験](..
 
 ## L10　Web タイルと拡張の対応範囲を確定する
 
-- [ ] L08 後に WebTiles と Extensions で通常の Web ページを X 用ブリッジから分離する。拡張の対応可否は [既存の試験手順](store-extensions.md)で個別に判定する。
-- [ ] 単体でプロファイル別の有効状態と削除取消を検証する。
-- [ ] 実画面で 2 色の Web タイルを開き、対象だけにポップアップと撮影結果が対応するか確認する。非互換なら該当機能を非公開にし、未対応 ID を残す。機能差を許容するかは配布前に判断する。
-- [ ] 性能は拡張なしの Web タイル初回描画が main 比 110% 超で失敗。
+- [x] [WebTiles](../apps/lite/WebTiles.cs) で通常の Web ページを X 用ブリッジから分離した。HTTP と HTTPS のアドレス入力、戻る・進む、窓間移動後のページと履歴、ホストへのメッセージ遮断を[実窓で確認](../apps/lite/VerifyWeb.cs)した。
+- [x] [Extensions](../apps/lite/Extensions.cs) のプロファイル別設定、再読み込みと削除取消を[単体で検証](../tests/lite/ExtensionTests.cs)した。
+- [x] 赤と青の実窓で [MV3 の試験用拡張](../apps/lite/VerifyExtensions.cs)を開いた。ポップアップとワーカーの対象が一致せず、撮影も拒否されたため、拡張 UI は非公開。EXT-01〜04 は未対応として残した。
+- [ ] [ストア版の個別試験](store-extensions.md#lite-の対応範囲)は実物未確認。拡張を提供しない機能差を許容するかは配布前に判断する。
+- [x] [拡張なしの Web タイル追加から初回描画](lite-l10-performance.md)までの p95 は main 139.0 ms、Lite 143.8 ms と 136.8 ms（各 50 回）。上限 152.9 ms 以内。
+
+`npm test` は 158 件合格、1 件スキップ、.NET Release は 39 件合格。`node tests/web-tile.mjs` と Lite の Native AOT 版の `--web`、`--windows`、`--media`、`--reading` を実行した。コントローラーの準備を早めた後は `--web`、`--windows` と性能試験を再実行した。
+
+ユーザー判断で L10 は合格。拡張機能の EXT-01〜04 は未対応のままとする。
 
 ## L11　Windows 配布候補を検証する
 

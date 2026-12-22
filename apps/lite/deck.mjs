@@ -1,9 +1,9 @@
 import { flushSync } from 'react-dom'
 import { filtersBy, showsRegions } from '@timelinedeck/core/filters'
 import { connectDeck } from '@timelinedeck/core/wire-deck'
-import { applyChange, minimumWidth, transferTile } from '@timelinedeck/core/workspace'
+import { applyChange, minimumWidth, planLink, transferTile } from '@timelinedeck/core/workspace'
 import { samplePosts } from '@timelinedeck/core/sample-posts'
-import { columnUrl, validState } from '@timelinedeck/core/model'
+import { columnUrl, validState, webAddress } from '@timelinedeck/core/model'
 import { port } from './port.mjs'
 import { readLiteSettings } from './settings.mjs'
 import { createRefresh } from './refresh.mjs'
@@ -41,6 +41,14 @@ window.readLiteSettings = (text) => {
   } catch {
     return 'invalid'
   }
+}
+
+window.liteWebAddress = (state, deck, { tile, url, shift }) => {
+  const address = webAddress(url)
+  if (!address) return null
+  if (shift && state.prefs.preferredBrowser === 'web')
+    return planLink(state, deck, address, undefined, { type: 'adjacent', tile })?.change
+  return { type: 'edit-column', id: tile, patch: { url: address } }
 }
 
 window.reduceChange = (state, { deck, change, clear }) => {

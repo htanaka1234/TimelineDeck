@@ -24,7 +24,7 @@ sealed partial class Program
         // and controllers must be created on the UI thread.
         var hardware = args.Contains("--hardware");
         var layers = args.Contains("--perf") && args.Contains("--layers");
-        var options = layers ? null : Task.Run(() => CreateOptions(hardware));
+        var options = layers ? null : Task.Run(() => CreateOptions(hardware, args));
         var loop = DispatcherQueueController.CreateOnCurrentThread();
         loop.DispatcherQueue.TryEnqueue(() =>
         {
@@ -103,8 +103,9 @@ sealed partial class Program
     }
 
     // A soft limit lets same-site tiles share a renderer without overriding site isolation.
-    static CoreWebView2EnvironmentOptions CreateOptions(bool hardware) => new()
+    static CoreWebView2EnvironmentOptions CreateOptions(bool hardware, string[] args) => new()
     {
+        AreBrowserExtensionsEnabled = args.Contains("--verify-accounts") && args.Contains("--web"),
         AdditionalBrowserArguments = "--renderer-process-limit=2" + (hardware ? "" : " --disable-gpu")
     };
 
@@ -174,7 +175,7 @@ sealed partial class Program
                 ShowWindow();
                 await MeasureLayer("window");
             }
-            env = await (environment ?? CreateEnvironment(CreateOptions(hardware)));
+            env = await (environment ?? CreateEnvironment(CreateOptions(hardware, args)));
             if (closed) return;
             Mark("environment");
             var parent = TileWindow.Parent(Handle);
@@ -187,7 +188,7 @@ sealed partial class Program
             // The shell needs only its own environment. Prepare a separate session
             // directory while its controller starts, before any guest can attach.
             var sessionEnvironment = string.Equals(paths.session, paths.profile, StringComparison.OrdinalIgnoreCase)
-                ? null : CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.session), CreateOptions(hardware));
+                ? null : CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.session), CreateOptions(hardware, args));
 
             // With one data folder the tiles can open alongside the shell.
             if (sessionEnvironment == null) sessions = env;
@@ -381,7 +382,8 @@ sealed partial class Program
                     (t.Exposed || key == "login"))
                 {
                     var action = command["action"]?.ToString();
-                    if (action == "reload" && !fixtures) t.Browser.Reload();
+                    if (t.Web) WebCommand(t, action);
+                    else if (action == "reload" && !fixtures) t.Browser.Reload();
                     else t.Notify("command", action);
                 }
                 return;
@@ -401,7 +403,7 @@ sealed partial class Program
                     Mark("hello");
                     await RestoreStartup();
                     Mark("validated");
-                    result = new Hello(fixtures ? [] : ["storage"]);
+                    result = new Hello(fixtures ? [] : ["storage", "web"]);
                     break;
                 case "boot":
                     Mark("boot");
@@ -431,6 +433,8 @@ sealed partial class Program
                     try
                     {
                         if (!await Apply(p)) break;
+                        if ((string?)p["change"]?["type"] == "add-column" && p["change"]?["column"]?["kind"]?.ToString() == "web")
+                            PrepareWeb((string)p["change"]!["column"]!["id"]!);
                         Publish();
                         if (p["change"]?["type"]?.ToString() is "remove-deck" or "remove-column") SaveWindows();
                         result = Snapshot();
@@ -469,6 +473,11 @@ sealed partial class Program
                             await NavigateDeck(target);
                         }
                     }
+                    finally { changes.Release(); }
+                    break;
+                case "webAddress" when !fixtures:
+                    await changes.WaitAsync();
+                    try { result = await WebAddress(p); }
                     finally { changes.Release(); }
                     break;
                 case "link":

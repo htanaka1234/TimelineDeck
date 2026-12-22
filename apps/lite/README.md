@@ -1,5 +1,13 @@
 # TimelineDeck Lite 開発版
 
+## Web タイル / Web tiles
+
+「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。現時点ではサイトからの権限要求を拒否し、拡張機能の追加や操作は提供しません。
+
+Choose **Web browsing** when adding a tile and enter an HTTP or HTTPS URL. Web tiles without an account share a dedicated browsing profile. Selecting an account uses its session. Neither mode injects the X scripts. Lite currently denies site permission requests and keeps browser extensions unavailable.
+
+`node tests/lite/web.mjs $lite` でローカルの赤と青のページを開き、履歴、窓間移動と[拡張の互換性](../../docs/store-extensions.md#lite-の対応範囲)を検証します。通常起動では拡張を読み込みません。計測方法は [L10 の記録](../../docs/lite-l10-performance.md)を参照してください。
+
 ## 画像・動画の保存 / Saving photos and videos
 
 設定で「画像と動画の拡大」をオンにし、「拡大時の保存ボタン（画像、動画、フレーム）」をオンにします。タイル内の拡大ボタンから保存を選びます。フレームは動画の元の解像度の PNG です。保存先を選ぶとエクスプローラーで保存したファイルを選択します。キャンセルした場合は、ボタンが有効になってから再度保存できます。
