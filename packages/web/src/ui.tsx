@@ -2185,7 +2185,7 @@ function App({ boot }: { boot: Boot }) {
             e.stopPropagation()
           }}
           onPointerLeave={(e) => {
-            if (!pointerOver(e, '.topbar')) hideLater()
+            if (!pointerOver(e, '.topbar:hover')) hideLater()
           }}
           onKeyDown={reveal}
           onFocus={reveal}
@@ -2668,7 +2668,7 @@ function App({ boot }: { boot: Boot }) {
           data-wide-posts={prefs.widePostText || undefined}
           className={drag || incoming ? 'surface reordering' : titlesVisible ? 'surface show-head' : 'surface'}
           onPointerLeave={(e) => {
-            if (titlesVisible && !drag && !pointerOver(e, '.col-head')) setTitleState('hidden')
+            if (titlesVisible && !drag && !pointerOver(e, '.col-head:hover')) setTitleState('hidden')
           }}
           onWheel={(e) => {
             if (expanded) return
