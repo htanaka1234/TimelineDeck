@@ -1,0 +1,26 @@
+name: Air alpha.9 x64
+on:
+  push:
+    branches: [codex/air-alpha9-af83de3]
+permissions:
+  contents: read
+jobs:
+  air:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: af83de3bc1e2817cd18ea15b0b435f2e37e0ad55
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.23.0'
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: node --test tests/lite-settings.test.mjs tests/lite-refresh.test.mjs tests/lite/perf/metrics.test.mjs
+      - run: node --test --test-name-pattern="toolbar starts pinned|sidebar pinned|valid deck signals" tests/workspace.test.mjs tests/wire.test.mjs
+      - run: dotnet test tests/lite/Lite.Tests.csproj -c Release
+      - run: pwsh -NoProfile -File scripts/lite/package.ps1 -Arch x64 -Version 1.0.0-alpha.9
