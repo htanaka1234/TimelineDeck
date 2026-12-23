@@ -50,6 +50,16 @@ sealed class TileWindow
     public nint InputWindow { get; private set; }
     Program.WindowProc? input;
 
+    public string? HoverEdge(int x, int y, double zoom, bool jumpUp)
+    {
+        // Input is relative to the full WebView, including the part behind the title.
+        if (pixels.X + x < 0 || pixels.X + x >= width || pixels.Y + y < 0 || pixels.Y + y >= height)
+            return null;
+        if (y >= 30 * scale || (jumpUp && Math.Abs(x - pixels.Width / 2) <= (12 * zoom + 10) * scale))
+            return "body";
+        return $"title:{Math.Floor(x / scale / 4 + 0.5) * 4}";
+    }
+
     public async Task InitializeAsync(CoreWebView2Environment env, string? profile = null, Program.WindowProc? onInput = null)
     {
         var parent = Parent(handle);

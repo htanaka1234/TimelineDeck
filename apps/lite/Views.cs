@@ -14,6 +14,8 @@ sealed partial class Program
         public MediaTransfer? Transfer;
         public bool Viewer;
         public string? HeadButtons;
+        public string? LastEdge;
+        public long LastEdgeAt;
 
         public void CancelMedia()
         {

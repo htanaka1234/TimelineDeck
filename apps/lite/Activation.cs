@@ -30,7 +30,22 @@ sealed partial class Program
 
     nint TileInput(string key, Tile tile, nint hwnd, uint message, nuint w, nint l)
     {
-        const uint MouseActivate = 0x21, MouseWheel = 0x20a;
+        const uint MouseActivate = 0x21, MouseMove = 0x200, MouseWheel = 0x20a, MouseLeave = 0x2a3;
+        bool move = message == MouseMove && (w & 0x73) == 0; // No mouse buttons held.
+        if ((move || message is MouseLeave or 0x201 or 0x204 or 0x207 or 0x20b) &&
+            !closed && !hidden && tile.Exposed && !tile.Viewer && tiles.GetValueOrDefault(key) == tile &&
+            (string?)tile.Config["mode"] == "column" && (bool?)tile.Config["expanded"] != true)
+        {
+            var edge = move ? tile.View.HoverEdge((short)l, (short)(l >> 16), tile.Zoom,
+                tile.HeadButtons?.Contains('u') == true) : "leave";
+            long now = Environment.TickCount64;
+            if (edge != null && (edge != tile.LastEdge || now - tile.LastEdgeAt >= 150))
+            {
+                tile.LastEdge = edge;
+                tile.LastEdgeAt = now;
+                Emit("signal", new Signal(key, "edge", edge, tile.Profile));
+            }
+        }
         bool click = message == MouseActivate && (l & 0xffff) == 1 && (l >> 16 & 0xffff) is 0x201 or 0x203;
         bool wheel = message == MouseWheel && (w >> 16 & 0xffff) != 0 && (w & 0xc) == 0 &&
             (bool?)state["prefs"]?["activateOnScroll"] != false;
