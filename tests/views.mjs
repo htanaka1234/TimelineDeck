@@ -291,12 +291,19 @@ try {
   })
   assert.deepEqual(edges, ['title', 'body', 'title'], 'Native pointer sequence was interrupted')
   assert.deepEqual(await viewport(), { ...normal, clip: 44 })
+  const leaveTitle = () =>
+    page
+      .locator('.col-head')
+      .first()
+      .dispatchEvent('pointerout', { clientX: 80, clientY: normal.top + 22 })
+  // A covering window receives the pointer while its coordinates still fall inside the title.
+  await leaveTitle()
+  await until(async () => (await viewport())?.clip === 3, 'Covered title stayed open')
+  await moveInView(90, 20)
+  await until(async () => (await viewport())?.clip === 44, 'Title did not reopen')
   await page.mouse.move(80, normal.top + 22)
   // The native/renderer handoff may report a leave inside the same title.
-  await page
-    .locator('.col-head')
-    .first()
-    .dispatchEvent('pointerout', { clientX: 80, clientY: normal.top + 22 })
+  await leaveTitle()
   await moveInView(9)
   await wait(350)
   assert.deepEqual(await viewport(), { ...normal, clip: 44 })
