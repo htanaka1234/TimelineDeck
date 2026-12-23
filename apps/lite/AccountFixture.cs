@@ -14,10 +14,27 @@ sealed partial class Program
     {
         string? handle = null;
         var home = File.ReadAllText(Path.Combine(Assets, "account.html"));
+        if (args.Contains("--first-login"))
+            home += """
+                <div data-testid="SideNav_AccountSwitcher_Button"><span><img></span></div>
+                <script>
+                  const image = document.querySelector('img')
+                  image.parentElement.dataset.testid = 'UserAvatar-Container-' + account
+                  image.src = 'https://pbs.twimg.com/profile_images/' + account
+                </script>
+                """;
         browser.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         browser.WebResourceRequested += (_, request) =>
         {
             var uri = new Uri(request.Request.Uri);
+            if (uri.Host == "pbs.twimg.com" && uri.AbsolutePath.StartsWith("/profile_images/"))
+            {
+                var color = uri.AbsolutePath.EndsWith("/alice") ? "red" : "blue";
+                var svg = $"<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><rect width='32' height='32' fill='{color}'/></svg>";
+                request.Response = sessions.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(svg)).AsRandomAccessStream(),
+                    200, "OK", "Content-Type: image/svg+xml\r\nAccess-Control-Allow-Origin: *");
+                return;
+            }
             if (request.Request.Method == "POST") fixturePosts.Add(uri.AbsoluteUri);
             var page = request.ResourceContext == CoreWebView2WebResourceContext.Document &&
                 uri.Scheme == "https" && uri.Host == "x.com" && uri.IsDefaultPort;

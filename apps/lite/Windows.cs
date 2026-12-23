@@ -1,5 +1,6 @@
 using Microsoft.UI.Windowing;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Windows.Graphics;
 
@@ -25,6 +26,10 @@ sealed partial class Program
         if (!closed && !restarting) Emit("signal", new Signal("", "caption", "leave"));
     }
 
+    [DllImport("user32.dll")] static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+
     void Caption(string? action)
     {
         if (closed || restarting) return;
@@ -38,6 +43,9 @@ sealed partial class Program
             case "close-window": PostMessageW(Handle, 0x0010, 0, 0); break; // WM_CLOSE
             case "drag-window" when GetCursorPos(out var point):
                 // Let Windows handle snapping, moving from maximized and multi-monitor coordinates.
+                const int swapButton = 23, leftButton = 1, rightButton = 2;
+                if (GetAsyncKeyState(GetSystemMetrics(swapButton) == 0 ? leftButton : rightButton) >= 0) return;
+                ReleaseCapture();
                 PostMessageW(Handle, 0x00A1, 2, (point.Y << 16) | (point.X & 0xffff));
                 break;
         }

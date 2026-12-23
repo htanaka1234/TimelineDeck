@@ -622,10 +622,11 @@ function loginChoices() {
 
 // Only use X's account switcher, never an author in the timeline. The shell
 // receives a small local image and keeps its existing image security policy.
+const accountSwitcher = '[data-testid=SideNav_AccountSwitcher_Button]'
 let avatarSource = ''
 function scanAvatar(handle: string) {
   const avatar = document.querySelector<HTMLImageElement>(
-    `[data-testid=SideNav_AccountSwitcher_Button] [data-testid="UserAvatar-Container-${handle}" i] img`,
+    `${accountSwitcher} [data-testid="UserAvatar-Container-${handle}" i] img`,
   )
   const src = avatar?.currentSrc || avatar?.src
   if (!src || src === avatarSource || !src.startsWith('https://pbs.twimg.com/profile_images/')) return
@@ -692,7 +693,7 @@ function scan() {
   if (config.staging || config.initial) return prepareFrame()
   const handle =
     get('a[data-testid=AppTabBar_Profile_Link]')?.getAttribute('href')?.split('/')[1] ||
-    get('[data-testid=SideNav_AccountSwitcher_Button]')?.innerText.match(/@(\w+)/)?.[1]
+    get(accountSwitcher)?.innerText.match(/@(\w+)/)?.[1]
   if (handle && isHandle(handle)) {
     changed('identity', handle)
     scanAvatar(handle)
@@ -1328,7 +1329,14 @@ function start() {
   document.addEventListener('scrollend', scheduleTextLayout)
   const reflow = new ResizeObserver(keepPostInPlace)
   reflow.observe(document.body)
-  document.addEventListener('load', keepPostInPlace, true)
+  document.addEventListener(
+    'load',
+    (event) => {
+      keepPostInPlace()
+      if (event.target instanceof HTMLImageElement && event.target.closest(accountSwitcher)) schedule()
+    },
+    true,
+  )
   document.addEventListener('focusin', () => {
     if (config?.mode === 'column' && !config.staging && editing()) changed('editing', 'draft')
   })

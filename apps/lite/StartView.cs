@@ -120,7 +120,6 @@ sealed class StartView
                 if (drag is { } start && (w & 1) != 0 &&
                     (Math.Abs((short)l - start.X) >= 4 || Math.Abs((short)(l >> 16) - start.Y) >= 4))
                 {
-                    ReleaseCapture();
                     caption("drag-window");
                     return 0;
                 }
@@ -132,9 +131,9 @@ sealed class StartView
             case 0x0203: // WM_LBUTTONDBLCLK
             case 0x0201: // WM_LBUTTONDOWN
                 pressed = Hit(l);
-                if (pressed == null && (short)(l >> 16) < toolbar.BarHeight)
+                if ((short)(l >> 16) < toolbar.BarHeight)
                 {
-                    if (message == 0x0203) { caption("maximize"); return 0; }
+                    if (pressed == null && message == 0x0203) { caption("maximize"); return 0; }
                     drag = ((short)l, (short)(l >> 16));
                 }
                 SetCapture(handle);
