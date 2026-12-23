@@ -2656,11 +2656,15 @@ function App({ boot }: { boot: Boot }) {
                   <SettingsIcon size={17} />
                   {!narrow && settingsTitle}
                 </button>
-                {!narrow && window.deck.capabilities.desktop && (
+                {!narrow && windowAction && (
                   <IconButton
                     icon={Power}
-                    label={t('TimelineDeck を終了', 'Quit TimelineDeck')}
-                    onClick={() => window.deck.capabilities.desktop?.tools('quit')}
+                    label={
+                      info.runtime.name === 'WebView2'
+                        ? t('TimelineDeck Air を終了', 'Quit TimelineDeck Air')
+                        : t('TimelineDeck を終了', 'Quit TimelineDeck')
+                    }
+                    onClick={() => windowAction('quit')}
                   />
                 )}
               </div>

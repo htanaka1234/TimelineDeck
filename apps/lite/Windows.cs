@@ -41,6 +41,9 @@ sealed partial class Program
                 else presenter.Maximize();
                 break;
             case "close-window": PostMessageW(Handle, 0x0010, 0, 0); break; // WM_CLOSE
+            case "quit":
+                Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() => WindowAction(Root.Quit));
+                break;
             case "drag-window" when GetCursorPos(out var point):
                 // Let Windows handle snapping, moving from maximized and multi-monitor coordinates.
                 const int swapButton = 23, leftButton = 1, rightButton = 2;
