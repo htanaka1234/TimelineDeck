@@ -72,6 +72,14 @@ sealed partial class Program
             PatBlt((nint)wParam, 0, 0, client.Right, client.Bottom, blackness);
             return 1;
         }
+        if (message == 0x0024 && panel != null && lParam != 0) // WM_GETMINMAXINFO
+        {
+            DefSubclassProc(hwnd, message, wParam, lParam);
+            var scale = TileWindow.GetDpiForWindow(hwnd) / 96.0;
+            Marshal.WriteInt32(lParam, 24, (int)((PanelMode == "settings" ? 680 : 480) * scale));
+            Marshal.WriteInt32(lParam, 28, (int)(360 * scale));
+            return 0;
+        }
         // WM_NCCALCSIZE: use the title area for the client. On maximize the
         // resize frame lies outside the work area, so keep its full inset.
         if (message == 0x0083 && lParam != 0)

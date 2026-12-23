@@ -10,17 +10,24 @@ sealed partial class Program
 
     void DetachSearch(string? profile, string? url)
     {
-        if (!tiles.TryGetValue("search", out var tile) || !tile.Exposed || !tile.Ready ||
+        var owner = DeckHosts.FirstOrDefault(h => h.deck == deck);
+        if (owner == null || !tiles.TryGetValue("search", out var tile) || !tile.Exposed || !tile.Ready ||
             tile.Profile != profile || tile.Url != url || !panels.Matches(tile.Config, state)) return;
+        tiles.Remove("search");
+        panels.Reset();
+        tile.Owner = owner;
+        owner.ShowSearch(tile);
+        Caption("close-window");
+    }
 
+    void ShowSearch(Tile tile)
+    {
         var frame = OverlappedPresenter.Create();
         var result = AppWindow.Create(frame);
         result.Title = (bool)tile.Config["en"]! ? "Search · TimelineDeck Air" : "検索 · TimelineDeck Air";
         result.ResizeClient(new SizeInt32(680, 720));
         var parent = Microsoft.UI.Win32Interop.GetWindowFromWindowId(result.Id);
         tile.View.MoveTo(parent);
-        tiles.Remove("search");
-        panels.Reset();
         searches.Add(tile, result);
         tile.Covered = false;
         void Resize()
@@ -46,6 +53,5 @@ sealed partial class Program
         result.Changed += (_, _) => Resize();
         result.Show();
         Resize();
-        Emit("signal", new Signal("search", "key", "escape", tile.Profile));
     }
 }

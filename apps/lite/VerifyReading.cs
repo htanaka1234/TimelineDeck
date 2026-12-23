@@ -9,20 +9,20 @@ sealed partial class Program
         string Key(string owner) => (string)columns.Single(c => (string?)c!["profile"] == owner)!["id"]!;
         var a = Key(alice);
         var b = Key(bob);
-        async Task<Tile> Visible(string key, string owner)
+        async Task<Tile> Visible(Program host, string key, string owner)
         {
-            await Until("visible " + key + " " + owner, () => Task.FromResult(tiles.TryGetValue(key, out var t) &&
+            await Until("visible " + key + " " + owner, () => Task.FromResult(host.tiles.TryGetValue(key, out var t) &&
                 t.Ready && t.Profile == owner && t.Exposed && t.View.Controller!.IsVisible));
-            return tiles[key];
+            return host.tiles[key];
         }
-        var first = await Visible(a, alice);
-        var other = await Visible(b, bob);
+        var first = await Visible(this, a, alice);
+        var other = await Visible(this, b, bob);
         LookupSignal(other, "profile-preview", "fixture");
         await Until("isolated profile", () => Task.FromResult(
             Cached(other, "fixture")?["text"]?.ToString() == "Local profile for bob"));
         if (Cached(first, "fixture") != null) throw new Exception("Shared profile cache");
         await change($"{{type:'edit-column',id:'{b}',patch:{{profile:'{alice}'}}}}");
-        var second = await Visible(b, alice);
+        var second = await Visible(this, b, alice);
         await change($"{{type:'edit-column',id:'{a}',patch:{{refreshSeconds:0,filter:{{regions:[],languages:['ja'],showRegion:false}}}}}}");
         foreach (var tile in new[] { first, second })
             await tile.Browser.ExecuteScriptAsync("""
@@ -43,7 +43,7 @@ sealed partial class Program
             copy["id"] = key;
             copy["profile"] = alice;
             await change($"{{type:'add-column',column:{copy.ToJsonString()},below:'{a}'}}");
-            await Visible(key, alice);
+            await Visible(this, key, alice);
         }
         await change($"{{type:'edit-column',id:'{a}',patch:{{height:{{unit:'px',value:180}}}}}}");
         await change("{type:'equalize'}");
@@ -72,29 +72,34 @@ sealed partial class Program
                 await tile.Browser.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
                     $$"""{"type":"{{phase}}","modifiers":2,"key":"{{key}}","windowsVirtualKeyCode":{{code}}}""");
         }
-        await Visible("compose", alice);
+        var compose = await WaitPanel("compose");
+        await Visible(compose, "compose", alice);
         Log("composer-alice");
-        await Shell.ExecuteScriptAsync("document.querySelector('.profile-select button').click()");
-        await check("!!document.querySelector('.profile-select .account-option')");
-        await Shell.ExecuteScriptAsync("[...document.querySelectorAll('.profile-select .account-option')].find(b=>b.textContent.includes('bob')).click()");
-        var composer = await Visible("compose", bob);
+        await compose.Shell.ExecuteScriptAsync("document.querySelector('.profile-select button').click()");
+        await Until("posting accounts", async () => await compose.Shell.ExecuteScriptAsync(
+            "!!document.querySelector('.profile-select .account-option')") == "true");
+        await compose.Shell.ExecuteScriptAsync("[...document.querySelectorAll('.profile-select .account-option')].find(b=>b.textContent.includes('bob')).click()");
+        var composer = await Visible(compose, "compose", bob);
         await Until("bob fixture", async () => await composer.Browser.ExecuteScriptAsync("document.body?.dataset.account==='bob' && document.readyState==='complete' && !!document.querySelector('style') && !!document.querySelector('button')") == "true");
         composer.View.Controller!.MoveFocus(Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason.Programmatic);
         await Shortcut(composer, "Enter", 13);
-        await Until("post request", () => Task.FromResult(fixturePosts.Count > 0));
-        if (!panels.Active || !composer.Exposed) throw new Exception("Premature close");
+        await Until("post request", () => Task.FromResult(compose.fixturePosts.Count > 0));
+        if (!compose.window.IsVisible || !composer.Exposed) throw new Exception("Premature close");
         await composer.Browser.ExecuteScriptAsync("history.pushState({},'', '/home')");
-        await Until("posted", () => Task.FromResult(!panels.Active && (string?)state["decks"]![0]!["lastPoster"] == bob));
+        await WaitPanelClosed("compose");
+        await Until("posted", () => Task.FromResult((string?)state["decks"]![0]!["lastPoster"] == bob));
         foreach (var owner in new[] { bob, alice })
         {
             if (owner == alice) await change("{type:'preferences',patch:{reset:true}}");
             await check("!!document.querySelector('button.write')");
             await Shell.ExecuteScriptAsync("document.querySelector('button.write').click()");
-            await Visible("compose", owner);
-            await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
-            await Until("cancel compose", () => Task.FromResult(!panels.Active && !tiles.ContainsKey("compose")));
+            var draft = await WaitPanel("compose");
+            await Visible(draft, "compose", owner);
+            await draft.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+            await WaitPanelClosed("compose");
+            if (draft.fixturePosts.Count != 0) throw new Exception("Cancelled draft posted");
         }
-        if (fixturePosts is not ["https://post.invalid/bob"]) throw new Exception("Unexpected posts " + string.Join(",", fixturePosts));
-        Log("reading", ("post", fixturePosts.Single()));
+        if (compose.fixturePosts is not ["https://post.invalid/bob"]) throw new Exception("Unexpected posts " + string.Join(",", compose.fixturePosts));
+        Log("reading", ("post", compose.fixturePosts.Single()));
     }
 }

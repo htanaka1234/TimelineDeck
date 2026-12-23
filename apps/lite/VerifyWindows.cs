@@ -102,10 +102,11 @@ sealed partial class Program
         await second.Shell.ExecuteScriptAsync($$"""
             deck.panel({mode:'compose',deck:'{{second.deck}}',primary:'{{account}}',profile:'{{account}}'})
             """);
-        await Until("shared Alice login", async () => second.tiles.TryGetValue("compose", out var composer) &&
+        var compose = await second.WaitPanel("compose");
+        await Until("shared Alice login", async () => compose.tiles.TryGetValue("compose", out var composer) &&
             composer.Ready && composer.Exposed && composer.Profile == account &&
             await composer.Browser.ExecuteScriptAsync("document.body?.dataset.account==='alice' && !!document.querySelector('[data-testid=tweetButton]')") == "true");
-        var draft = second.tiles["compose"];
+        var draft = compose.tiles["compose"];
         await draft.Browser.ExecuteScriptAsync("""
             document.body.append(Object.assign(document.createElement('textarea'),{id:'draft',value:'unsent'}))
             """);
@@ -180,11 +181,12 @@ sealed partial class Program
         await change($"{{type:'edit-column',id:'{key}',patch:{{refreshSeconds:0}}}}");
         third.Park();
         HideAll();
-        await Until("all parked", () => Task.FromResult(new[] { this, second, third }.All(p => p.parked && !p.window.IsVisible)));
+        await Until("all parked", () => Task.FromResult(
+            new[] { this, second, third, compose }.All(p => !p.window.IsVisible && p.parked)));
         RestoreGroup();
-        await Until("restore open group", () => Task.FromResult(window.IsVisible && second.window.IsVisible &&
+        await Until("restore open group", () => Task.FromResult(window.IsVisible && second.window.IsVisible && compose.window.IsVisible &&
             !third.window.IsVisible && third.parked && OpenIds().ToHashSet().SetEquals([first, second.deck])));
-        if (second.tiles.GetValueOrDefault("compose") != draft ||
+        if (compose.tiles.GetValueOrDefault("compose") != draft ||
             await draft.Browser.ExecuteScriptAsync("document.querySelector('#draft')?.value==='unsent'") != "true")
             throw new Exception("Parked composer lost its unsent text");
         second.Park();
@@ -256,7 +258,7 @@ sealed partial class Program
             """{"type":"mouseReleased","button":"left","buttons":0,"x":30,"y":150}""");
         await Until("cancel outside preview", () => Task.FromResult(!Outline()));
         await Retained(this);
-        if (hosts.Count != 3) throw new Exception("Cancel created a window");
+        if (DeckHosts.Count() != 3) throw new Exception("Cancel created a window");
 
         await Drag(this, x, y);
         await Until("preview before detach", () => Task.FromResult(Outline()));
@@ -293,7 +295,8 @@ sealed partial class Program
             !OpenIds().Contains(detachedId) && !DeckIds().Contains(detachedId)));
         Log("round-trip", ("reloads", 0), ("scroll", 173), ("scale", Scale));
 
-        if (hosts.Any(h => h.fixturePosts.Count > 0)) throw new Exception("Unexpected request from local page");
+        if (compose.fixturePosts.Count > 0 || hosts.Any(h => h.fixturePosts.Count > 0))
+            throw new Exception("Unexpected request from local page");
         await Shell.ExecuteScriptAsync($"deck.capabilities.openDeck('{second.deck}')");
         await Until("reopen second", () => Task.FromResult(!second.parked));
         async Task Reopen(int seconds, int delay, bool reload)
@@ -370,10 +373,11 @@ sealed partial class Program
         await Until("switch deck", () => Task.FromResult(deck == hidden));
         if (Bounds.Location != origin || Width < 270) throw new Exception("Deck switch moved or shrank the window");
         await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:2})");
-        await Until("narrow settings", async () =>
-            await Shell.ExecuteScriptAsync("(() => {const r=document.querySelector('.modal-head')?.getBoundingClientRect();return !!r && r.left>=0 && r.right<=innerWidth})()") == "true");
-        await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
-        await Until("settings closed", () => Task.FromResult(!panels.Active));
+        var settings = await WaitPanel("settings");
+        await Until("settings from narrow deck", async () =>
+            await settings.Shell.ExecuteScriptAsync("(() => {const r=document.querySelector('.modal-head')?.getBoundingClientRect();return !!r && r.left>=0 && r.right<=innerWidth})()") == "true");
+        await settings.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+        await WaitPanelClosed("settings");
         await change($"{{type:'remove-deck',id:'{second.deck}'}}");
         await Until("close deleted deck", () => Task.FromResult(hosts.Count == 1));
         await change($"{{type:'remove-deck',id:'{hidden}'}}");

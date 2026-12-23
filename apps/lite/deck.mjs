@@ -79,7 +79,7 @@ window.moveLiteTile = (state, tile, destination) => {
   return updated
 }
 
-const connected = connectDeck(port).then(({ client, close, request }) => {
+const connected = connectDeck(port).then(({ client, close, request, on }) => {
   if (client.capabilities.storage) {
     client.capabilities.help = async (action) => {
       const result = await request('help', { action }, 300000)
@@ -108,7 +108,11 @@ const connected = connectDeck(port).then(({ client, close, request }) => {
   window.addEventListener('pagehide', close)
   let posts = samplePosts
   const boot = client.boot
-  client.boot = async () => ({ ...(await boot()), demoPosts: posts })
+  client.boot = async () => {
+    const data = await boot()
+    posts = data.demoPosts ?? samplePosts
+    return { ...data, demoPosts: posts }
+  }
   const snapshots = client.onSnapshot
   client.onSnapshot = (receive) => snapshots((snapshot) => {
     if (!incomingTile) return receive(snapshot)
@@ -135,11 +139,16 @@ const connected = connectDeck(port).then(({ client, close, request }) => {
     }
   }
   const demoListeners = new Set()
+  window.liteDemo = (post, action) => {
+    posts = action ? posts.map((p) => (p.id === post.id ? { ...p, [action]: !p[action] } : p)) : [post, ...posts]
+    return posts
+  }
+  on('posts', (next) => {
+    posts = next
+    for (const fn of demoListeners) fn(posts)
+  })
   client.capabilities.demo = {
-    async demo(post, action) {
-      posts = action ? posts.map((p) => (p.id === post.id ? { ...p, [action]: !p[action] } : p)) : [post, ...posts]
-      for (const fn of demoListeners) fn(posts)
-    },
+    demo: (post, action) => request('demo', { post, action }),
     onPosts(fn) {
       demoListeners.add(fn)
       fn(posts)

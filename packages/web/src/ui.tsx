@@ -392,7 +392,7 @@ function App({ boot }: { boot: Boot }) {
   const closePanel = () => {
     if (window.deck.capabilities.desktop) return void window.deck.capabilities.desktop.tools('close-window')
     window.deck.capabilities.closePanel?.()
-    show(undefined)
+    if (!boot.panel) show(undefined)
   }
   function setSidebar(pinSidebar: boolean) {
     void change({ type: 'window', patch: { pinSidebar } })
@@ -1427,7 +1427,7 @@ function App({ boot }: { boot: Boot }) {
               if (!(await change({ type: 'register', profile: p }))) return
               if (next === 'column') await window.deck.panel({ mode: 'add', profile: p.id })
               if (next === 'deck') await window.deck.panel({ mode: 'settings', page: 3, newDeckProfile: p.id })
-              if (next === 'finish' || window.deck.capabilities.desktop) close()
+              if (next === 'finish' || boot.panel || window.deck.capabilities.desktop) close()
             }}
           />
         )

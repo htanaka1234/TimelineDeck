@@ -43,41 +43,52 @@ sealed partial class Program
 
         async Task Register(string handle)
         {
+            Program? settings = null;
             if (handle != "alice" || !args.Contains("--first-login"))
             {
                 await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:2})");
-                await Check("!!document.querySelector('.settings-body button.secondary.wide')");
-                await Shell.ExecuteScriptAsync("document.querySelector('.settings-body button.secondary.wide').click()");
+                settings = await WaitPanel("settings");
+                await Until("add account", async () => await settings.Shell.ExecuteScriptAsync(
+                    "!!document.querySelector('.settings-body button.secondary.wide')") == "true");
+                await settings.Shell.ExecuteScriptAsync("document.querySelector('.settings-body button.secondary.wide').click()");
             }
-            await Check("!!document.querySelector('[data-auth=app]')");
-            await Shell.ExecuteScriptAsync("document.querySelector('dialog footer button').click()");
-            await Check("document.querySelector('#web-login')?.clientWidth === Math.min(innerWidth, 660)");
-            await Until("usable login viewport", async () => tiles.TryGetValue("login", out var view) &&
+            var auth = await WaitPanel("login");
+            Task CheckLogin(string js) => Until(js, async () => await auth.Shell.ExecuteScriptAsync(js) == "true");
+            await CheckLogin("!!document.querySelector('[data-auth=app]')");
+            await auth.Shell.ExecuteScriptAsync("document.querySelector('dialog footer button').click()");
+            await CheckLogin("document.querySelector('#web-login')?.clientWidth === Math.min(innerWidth, 660)");
+            await Until("usable login viewport", async () => auth.tiles.TryGetValue("login", out var view) &&
                 view.Exposed && view.View.Controller!.IsVisible &&
                 await view.Browser.ExecuteScriptAsync("innerWidth >= 400 && innerHeight >= 400") == "true");
-            await Shell.ExecuteScriptAsync("document.querySelector('dialog footer button').click()");
-            await Check("!!document.querySelector('[data-auth=app]')");
+            await auth.Shell.ExecuteScriptAsync("document.querySelector('dialog footer button').click()");
+            await CheckLogin("!!document.querySelector('[data-auth=app]')");
             if (handle == "bob")
             {
-                var login = tiles["login"];
+                var login = auth.tiles["login"];
                 var foreign = login.Config.DeepClone();
                 foreign["profile"] = Owner("alice");
-                Sync(new JsonObject { ["deck"] = deck, ["mounts"] = new JsonArray(foreign) });
-                if (tiles.GetValueOrDefault("login") != login || login.Profile == Owner("alice"))
+                auth.Sync(new JsonObject { ["deck"] = deck, ["mounts"] = new JsonArray(foreign) });
+                if (auth.tiles.GetValueOrDefault("login") != login || login.Profile == Owner("alice"))
                     throw new Exception("Foreign login layout accepted");
             }
-            await Check("Array.from(document.querySelectorAll('[data-auth]'),b=>b.dataset.auth).sort().join()==='app,sms'");
-            await Shell.ExecuteScriptAsync("document.querySelector('[data-auth=app]').click()");
-            await Check($"document.querySelector('.account-setup .success')?.textContent.includes('@{handle}')");
+            await CheckLogin("Array.from(document.querySelectorAll('[data-auth]'),b=>b.dataset.auth).sort().join()==='app,sms'");
+            await auth.Shell.ExecuteScriptAsync("document.querySelector('[data-auth=app]').click()");
+            await CheckLogin($"document.querySelector('.account-setup .success')?.textContent.includes('@{handle}')");
             if (handle == "alice")
-                await Shell.ExecuteScriptAsync("document.querySelector('.account-setup button.primary').click()");
+                await auth.Shell.ExecuteScriptAsync("document.querySelector('.account-setup button.primary').click()");
             else
             {
-                await Shell.ExecuteScriptAsync("[...document.querySelectorAll('.account-setup button')].find(b=>b.textContent.includes('デッキを作成')).click()");
-                await Check("document.querySelector('.deck-create')?.textContent.includes('bob')");
-                await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+                await auth.Shell.ExecuteScriptAsync("[...document.querySelectorAll('.account-setup button')].find(b=>b.textContent.includes('デッキを作成')).click()");
+                settings = await WaitPanel("settings");
+                await Until("create Bob's deck", async () => await settings.Shell.ExecuteScriptAsync(
+                    "document.querySelector('.deck-create')?.textContent.includes('bob')") == "true");
             }
-            await Check("!document.querySelector('.modal-head')");
+            await WaitPanelClosed("login");
+            if (settings != null)
+            {
+                await settings.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+                await WaitPanelClosed("settings");
+            }
             var column = ReadDeck("demo").State["decks"]![0]!["columns"]![0]!;
             column["profile"] = Owner(handle);
             column["refreshSeconds"] = 0;
@@ -129,11 +140,12 @@ sealed partial class Program
             if (Accounts()[0]!["searches"]!.AsArray().Count != 2 || Accounts()[1]!["searches"]!.AsArray().Count != 0)
                 throw new Exception("Saved searches not isolated");
             await Shell.ExecuteScriptAsync($"deck.panel({{mode:'search',profile:'{bob}',url:'https://x.com/search?q=test'}})");
-            await Until("search", async () => tiles.TryGetValue("search", out var search) && search.Ready && search.Exposed &&
+            var results = await WaitPanel("search");
+            await Until("search", async () => results.tiles.TryGetValue("search", out var search) && search.Ready && search.Exposed &&
                 await search.Browser.ExecuteScriptAsync("document.body.dataset.account==='bob'") == "true");
-            var stale = tiles["search"].Config.DeepClone();
-            await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
-            await Until("search closed", () => Task.FromResult(!panels.Active && !tiles.ContainsKey("search")));
+            var stale = results.tiles["search"].Config.DeepClone();
+            await results.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+            await WaitPanelClosed("search");
             Sync(new JsonObject { ["deck"] = deck, ["mounts"] = new JsonArray(stale) });
             if (tiles.ContainsKey("search")) throw new Exception("Closed search reopened");
             Log("deck-isolation");

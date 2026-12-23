@@ -27,7 +27,7 @@ sealed partial class Program
 
     Program? Target(Point p)
     {
-        var candidates = hosts.Where(h => !h.parked && !h.closed && h.window.IsVisible &&
+        var candidates = DeckHosts.Where(h => !h.parked && !h.closed && h.window.IsVisible &&
             !IsIconic(h.Handle) && h.Bounds.Contains(p)).ToArray();
         if (candidates.Length < 2) return candidates.FirstOrDefault();
         var seen = new HashSet<nint>();
@@ -87,7 +87,7 @@ sealed partial class Program
         var target = Target(p);
         if (target != hover) Drag(null);
         hover = null;
-        if (target == this || target?.panels.Active == true) return false;
+        if (target == this) return false;
         var id = target?.deck ?? Guid.NewGuid().ToString();
         var destination = new JsonObject { ["id"] = id, ["type"] = target == null ? "new" : "deck" };
         if (target == null) destination["title"] = (string?)point["title"] ?? "TimelineDeck";

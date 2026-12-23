@@ -6,7 +6,7 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    int fixtureLogins;
+    static int fixtureLogins;
     bool filterFixture;
     readonly List<string> fixturePosts = new();
 

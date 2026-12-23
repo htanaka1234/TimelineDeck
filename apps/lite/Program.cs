@@ -94,6 +94,7 @@ sealed partial class Program
     readonly Dictionary<string, Tile> tiles = new();
     CoreWebView2Environment env = null!;
     JsonObject state = null!;
+    static JsonArray? demoPosts;
     JsonArray? browsers;
     Dictionary<string, string> pages = new();
     string deck = "";
@@ -182,7 +183,7 @@ sealed partial class Program
             accountLock?.Dispose();
             DispatcherQueue.GetForCurrentThread().EnqueueEventLoopExit();
         };
-        window.Show();
+        if (panel == null) window.Show();
         Mark("window");
     }
 
@@ -342,6 +343,11 @@ sealed partial class Program
             foreach (var tile in tiles.Values) tile.View.Raise();
         }
         Shell = ui.CoreWebView2;
+        if (panel != null)
+            Shell.DocumentTitleChanged += (_, _) =>
+            {
+                if (!closed && Shell.DocumentTitle.Length > 0) window.Title = Shell.DocumentTitle + " Air";
+            };
         // Honor the same app-region drag gaps as Electron in the trusted UI only.
         Shell.Settings.IsNonClientRegionSupportEnabled = true;
         Mark("browser");
@@ -378,6 +384,7 @@ sealed partial class Program
     {
         if (this == Root && earlyLayout == null)
         {
+            demoPosts = null;
             ClearTiles();
             (state, pages) = data;
             deck = (string)state["active"]!;
@@ -391,8 +398,9 @@ sealed partial class Program
         if (!await done.Task.WaitAsync(TimeSpan.FromSeconds(15))) throw new Exception("UI navigation failed");
         Shell.NavigationCompleted -= Loaded;
         Mark("document");
-        if (args.Contains("--storage-perf") || StoragePhase == "migrated") await MeasureStorage();
-        await Until("React boot", async () => await Shell.ExecuteScriptAsync("!!document.querySelector('.app, #web-login, .auth-methods')") == "true");
+        if (this == Root && (args.Contains("--storage-perf") || StoragePhase == "migrated")) await MeasureStorage();
+        var selector = panel == null ? ".app" : "#root.panel-window > :first-child";
+        await Until("React boot", async () => closed || await Shell.ExecuteScriptAsync($"!!document.querySelector('{selector}')") == "true");
         Mark("react");
     }
 
@@ -431,14 +439,9 @@ sealed partial class Program
             {
                 if (m["name"]?.ToString() == "caption") Caption(m["action"]?.ToString());
                 if ((string?)m["name"] == "watchCaptionExit") await WatchCaptionExit(Value(m, "height"));
-                if ((string?)m["name"] == "drag" && (string?)m["deck"] == deck) Drag(m["point"] as JsonObject);
+                if (panel == null && (string?)m["name"] == "drag" && (string?)m["deck"] == deck) Drag(m["point"] as JsonObject);
                 if ((string?)m["name"] == "detachSearch") DetachSearch((string?)m["profile"], (string?)m["url"]);
-                if ((string?)m["name"] == "closePanel")
-                {
-                    await changes.WaitAsync();
-                    try { await SetPanel(null); }
-                    finally { changes.Release(); }
-                }
+                if ((string?)m["name"] == "closePanel" && panel != null) Caption("close-window");
                 if ((string?)m["name"] == "painted") shellPainted?.Invoke();
                 if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout) ShellLayout(layout);
                 if ((string?)m["name"] == "command" && m["payload"] is JsonObject command &&
@@ -476,7 +479,7 @@ sealed partial class Program
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
                             feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers,
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning,
-                        captionMaximized = Maximized, firstLogin);
+                        captionMaximized = Maximized, firstLogin, panel, demoPosts);
                     firstLogin = false;
                     break;
                 case "help" when !fixtures:
@@ -506,9 +509,9 @@ sealed partial class Program
                     try
                     {
                         if (!await Apply(p)) break;
-                        if ((string?)p["change"]?["type"] == "add-column" && p["change"]?["column"]?["kind"]?.ToString() == "web")
-                            PrepareWeb((string)p["change"]!["column"]!["id"]!);
                         Publish();
+                        if ((string?)p["change"]?["type"] == "add-column" && p["change"]?["column"]?["kind"]?.ToString() == "web")
+                            DeckHosts.FirstOrDefault(h => h.deck == deck)?.PrepareWeb((string)p["change"]!["column"]!["id"]!);
                         if (p["change"]?["type"]?.ToString() is "remove-deck" or "remove-column") SaveWindows();
                         result = Snapshot();
                     }
@@ -518,12 +521,24 @@ sealed partial class Program
                     await changes.WaitAsync();
                     try
                     {
-                        if (fixtures) Emit("panel", p["panel"]!);
-                        else await SetPanel(p["panel"]!.AsObject());
+                        if (p["panel"] is JsonObject next) await OpenPanel(next);
                     }
                     finally { changes.Release(); }
                     break;
-                case "dropTile":
+                case "demo" when p["post"] is JsonObject post:
+                    await changes.WaitAsync();
+                    try
+                    {
+                        var script = $"window.liteDemo({post.ToJsonString()},{p["action"]?.ToJsonString() ?? "null"})";
+                        if (JsonNode.Parse(await Root.Shell.ExecuteScriptAsync(script)) is JsonArray posts)
+                        {
+                            demoPosts = posts;
+                            foreach (var h in hosts.Where(h => h.Shell != null)) h.Emit("posts", posts);
+                        }
+                    }
+                    finally { changes.Release(); }
+                    break;
+                case "dropTile" when panel == null:
                     await changes.WaitAsync();
                     try { result = await Drop(p); }
                     finally { changes.Release(); }
@@ -540,7 +555,7 @@ sealed partial class Program
                     await changes.WaitAsync();
                     try
                     {
-                        if ((string?)p["id"] is string target && target != deck &&
+                        if ((string?)p["id"] is string target && (panel != null || target != deck) &&
                             state["decks"]!.AsArray().Any(d => (string?)d!["id"] == target))
                         {
                             await NavigateDeck(target);
@@ -558,6 +573,7 @@ sealed partial class Program
                     break;
                 default: Send(new Failure(id, "Unsupported method")); return;
             }
+            if (closed) return;
             Send(new Response(id, result));
             if (method == "boot") Mark("sent");
             if (method == "help" && restarting)

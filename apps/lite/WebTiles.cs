@@ -11,7 +11,7 @@ sealed partial class Program
     // Start controller creation while React lays out the committed column.
     void PrepareWeb(string key)
     {
-        if (fixtures || StorageTest || panels.Active || tiles.ContainsKey(key)) return;
+        if (fixtures || StorageTest || panel != null || tiles.ContainsKey(key)) return;
         var active = state["decks"]!.AsArray().FirstOrDefault(d => (string?)d!["id"] == deck);
         var column = active?["columns"]!.AsArray().FirstOrDefault(c => (string?)c!["id"] == key);
         if ((string?)column?["kind"] != "web" || (string?)column["url"] is not string url ||
@@ -24,7 +24,7 @@ sealed partial class Program
 
     async Task<bool> WebAddress(JsonObject request)
     {
-        if (panels.Active || request["tile"]?.ToString() is not string key ||
+        if (panel != null || request["tile"]?.ToString() is not string key ||
             request["url"]?.GetValueKind() != System.Text.Json.JsonValueKind.String ||
             !state["decks"]!.AsArray().Any(d => (string?)d!["id"] == deck &&
                 d["columns"]!.AsArray().Any(c => (string?)c!["id"] == key && (string?)c["kind"] == "web"))) return false;

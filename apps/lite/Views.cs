@@ -68,7 +68,8 @@ sealed partial class Program
         var activeDeck = state["decks"]!.AsArray().FirstOrDefault(d => (string?)d!["id"] == deck);
         if (activeDeck == null) return;
         var columns = activeDeck["columns"]!.AsArray().ToDictionary(c => (string)c!["id"]!);
-        bool searchOpen = !panels.Active && mounts.OfType<JsonObject>().Any(m => (string?)m["mode"] == "search");
+        bool searchOpen = panel == null && (PanelWindow(PanelKey("search")) != null ||
+            mounts.OfType<JsonObject>().Any(m => (string?)m["mode"] == "search"));
         bool prioritizeFour = firstColumn != null && CanCache && FourColumns(layout);
         var watched = columns.Values.Where(c => (string?)c!["kind"] == "notifications")
             .Select(c => (string?)c!["profile"]).ToHashSet();
@@ -80,7 +81,8 @@ sealed partial class Program
             if (key == departing || (fixtures && !pages.ContainsKey(key))) continue;
             bool web = (string?)mount["mode"] == "web";
             bool knownProfile = (web && profile == "") || Registered(profile);
-            if (!panels.Matches(mount, state) && (panels.Active || !knownProfile ||
+            if (panel != null && !panels.Active) continue;
+            if (!panels.Matches(mount, state) && (panel != null || !knownProfile ||
                 !columns.TryGetValue(key, out var col) || col == null || !Bridge.Matches(mount, col))) continue;
             active.Add(key);
             if (tiles.TryGetValue(key, out var old) && (old.Profile != profile || old.Web != web || (!web && old.Url != url))) CloseTile(key);
@@ -163,7 +165,7 @@ sealed partial class Program
         foreach (var result in searches.Keys) Configure(result);
         if (hidden == !visible) return;
         hidden = !visible;
-        if (visible && !perf) ScanVisibility();
+        if (visible && !perf && !AccountTest && !StorageTest) ScanVisibility();
         foreach (var tile in tiles.Values)
             if (tile.Exposed) Configure(tile);
     }

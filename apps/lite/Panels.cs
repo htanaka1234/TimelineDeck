@@ -38,6 +38,7 @@ sealed class Panels
     public bool Open(JsonObject panel, JsonObject state)
     {
         var mode = Text(panel["mode"]);
+        bool Available(string id) => Registered(state, id) || id == "demo" && state["profiles"] is JsonArray { Count: 0 };
         switch (mode)
         {
             case "login":
@@ -50,12 +51,12 @@ sealed class Panels
                 current = mode == "login" ? new Login(id) : new Setup(id);
                 break;
             case "compose":
-                if (Text(panel["profile"]) is not string author || !Registered(state, author) ||
+                if (Text(panel["profile"]) is not string author || !Available(author) ||
                     Text(panel["deck"]) != Text(state["active"])) return false;
                 current = new Compose(author);
                 break;
             case "search":
-                if (Text(panel["profile"]) is not string owner || !Registered(state, owner) ||
+                if (Text(panel["profile"]) is not string owner || !Available(owner) ||
                     Text(panel["url"]) is not string url || (url != "" && !Allowed(url))) return false;
                 current = new Search(owner, url);
                 break;

@@ -35,6 +35,13 @@ sealed partial class Program
 
     async Task VerifyRelease()
     {
+        await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:6})");
+        var settings = await WaitPanel("settings");
+        await settings.VerifyReleaseSettings();
+    }
+
+    async Task VerifyReleaseSettings()
+    {
         async Task Click(string action)
         {
             var selector = $"document.querySelector('.settings-body [data-tool={action}]')";
@@ -44,7 +51,6 @@ sealed partial class Program
             if (action is not ("updates" or "package-update")) await Until(action, () => Task.FromResult(helpActions.ContainsKey(action)));
         }
 
-        await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:6})");
         if (args.Contains("--package-test"))
         {
             await Click("package-update");

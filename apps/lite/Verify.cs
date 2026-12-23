@@ -36,6 +36,16 @@ sealed partial class Program
         Log("toolbar", ("hiddenAfterExit", true));
     }
 
+    async Task<Program> WaitPanel(string key)
+    {
+        var id = PanelKey(key);
+        await Until(key + " window", () => Task.FromResult(PanelWindow(id)?.panelReady == true));
+        return PanelWindow(id)!;
+    }
+
+    Task WaitPanelClosed(string key) =>
+        Until(key + " closed", () => Task.FromResult(PanelWindow(PanelKey(key)) == null));
+
     async Task Verify()
     {
         Task Check(string test) => Until(test, async () => await Shell.ExecuteScriptAsync(test) == "true");
@@ -53,13 +63,27 @@ sealed partial class Program
         await Shell.ExecuteScriptAsync("document.querySelector('[data-post=test] .bm').click()");
         await Check("!!document.querySelector('[data-post=test] .bm.active')");
         await Shell.ExecuteScriptAsync("window.deck.panel({mode:'settings',page:0})");
-        await Check("!!document.querySelector('.settings-body')");
-        await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
-        await Check("!document.querySelector('.settings-body')");
-        await Shell.ExecuteScriptAsync($"window.deck.change('{deck}',{{type:'preferences',patch:{{pageZoom:125}}}})");
+        var settings = await WaitPanel("settings");
+        if (settings.Handle == Handle || await settings.Shell.ExecuteScriptAsync("!!document.querySelector('.settings-body')") != "true")
+            throw new Exception("Expected separate settings window");
+        var deckBounds = Bounds;
+        var before = settings.Bounds;
+        settings.window.MoveAndResize(new(before.X + 16, before.Y + 16, before.Width, before.Height - 40));
+        await Until("move and resize settings", () => Task.FromResult(
+            settings.Bounds.Location != before.Location && settings.Bounds.Height < before.Height));
+        if (Bounds != deckBounds) throw new Exception("Moving settings changed the deck bounds");
+        await Check("!!document.querySelector('.post') && !document.querySelector('.settings-body')");
+        await Shell.ExecuteScriptAsync("document.querySelector('[data-post=test] .bm').click()");
+        await Check("!!document.querySelector('[data-post=test] .bm:not(.active)')");
+        await settings.Shell.ExecuteScriptAsync($"window.deck.change('{deck}',{{type:'preferences',patch:{{pageZoom:125}}}})");
         await Until("change", () => Task.FromResult((int?)state["prefs"]!["pageZoom"] == 125));
         await Shell.ExecuteScriptAsync("window.deck.boot().then(b=>window.currentZoom=b.state.prefs.pageZoom)");
         await Check("window.currentZoom===125");
+        await Shell.ExecuteScriptAsync("window.deck.panel({mode:'settings',page:2}).then(()=>window.reopened=true)");
+        await Check("window.reopened===true");
+        if (await WaitPanel("settings") != settings) throw new Exception("Settings window duplicated");
+        await settings.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+        await WaitPanelClosed("settings");
         await Load("demo");
         await Check("!!document.querySelector('.post')&&!document.querySelector('[data-post=test]')");
         Log("verified", ("demo", true), ("settings", true), ("reset", true));
@@ -159,9 +183,12 @@ sealed partial class Program
         Log("verified", ("rateHeaders", true));
         VerifyStaleLayout();
         await Shell.ExecuteScriptAsync("window.deck.panel({mode:'settings',page:0})");
-        await Check("!!document.querySelector('.settings-body')");
-        await Until("settings above tiles", () => Task.FromResult(tiles.Values.All(t => !t.View.Controller!.IsVisible)));
-        Log("verified", ("settingsAboveTiles", true));
+        settings = await WaitPanel("settings");
+        await Check("!!document.querySelector('.surface') && !document.querySelector('.settings-body')");
+        if (!tiles.Values.Any(t => t.Exposed)) throw new Exception("Settings replaced deck tiles");
+        PostMessageW(settings.Handle, 0x10, 0, 0);
+        await WaitPanelClosed("settings");
+        Log("verified", ("independentSettings", true));
         // Isolate automatic refresh tests from the desktop cursor. The
         // notification and handoff trials inject their own enter/leave events.
         fixturePrelude = "document.addEventListener('mouseenter',e=>{if(e.isTrusted)e.stopPropagation()},true);";

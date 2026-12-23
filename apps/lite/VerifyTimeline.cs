@@ -150,12 +150,15 @@ sealed partial class Program
 
         var saved = state["profiles"]![0]!["searches"]!.ToJsonString();
         await Point("#original .deck-prior", true);
-        await Until("prior query", () => Task.FromResult(tiles.TryGetValue("search", out var search) &&
+        var prior = await WaitPanel("search");
+        await Until("prior query", () => Task.FromResult(prior.tiles.TryGetValue("search", out var search) &&
             search.Ready && search.Exposed && search.Profile == first.Profile &&
             Uri.UnescapeDataString(search.Url.Replace('+',' ')).Contains("q=from:fixture include:nativeretweets until_time:1704067200&") &&
             search.Url.Contains("f=live")));
-        await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
-        await Until("close prior", () => Task.FromResult(!panels.Active && first.Exposed && !tiles.ContainsKey("search")));
+        if (!first.Exposed || !first.View.Controller!.IsVisible) throw new Exception("Search hid the timeline");
+        await prior.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+        await WaitPanelClosed("search");
+        await Until("close prior", () => Task.FromResult(first.Exposed && !tiles.ContainsKey("search")));
         if (state["profiles"]![0]!["searches"]!.ToJsonString() != saved) throw new Exception("Saved prior query");
         Log("prior");
 
@@ -237,12 +240,14 @@ sealed partial class Program
             await Until("menu " + choice, () => Task.FromResult(fixtureMenuResult != null));
             if (fixtureMenuResult != expected) throw new Exception($"Menu {choice}: {fixtureMenuResult}");
         }
-        await Until("X search", () => Task.FromResult(tiles.TryGetValue("search", out var search) &&
+        var results = await WaitPanel("search");
+        await Until("X search", () => Task.FromResult(results.tiles.TryGetValue("search", out var search) &&
             search.Ready && search.Exposed && search.Url.Contains("q=A+%26+B&") &&
             search.Config["prefs"]!["blockedWords"] == null && search.Config["prefs"]!["allowedWords"] == null));
-        var detached = tiles["search"];
-        await Shell.ExecuteScriptAsync("document.querySelector('.detach-search').click()");
-        await Until("independent result", () => Task.FromResult(!panels.Active && first.Exposed &&
+        var detached = results.tiles["search"];
+        await results.Shell.ExecuteScriptAsync("document.querySelector('.detach-search').click()");
+        await WaitPanelClosed("search");
+        await Until("independent result", () => Task.FromResult(first.Exposed &&
             searches.ContainsKey(detached) && detached.Exposed && detached.View.Controller!.IsVisible));
         await detached.Browser.ExecuteScriptAsync("""
             document.querySelector('main>div').innerHTML=
@@ -261,12 +266,14 @@ sealed partial class Program
         await Until("inherited filter", () => Task.FromResult(
             second.Config["display"]?["filter"]?["languages"]?[0]?.ToString() == "en"));
         await Shell.ExecuteScriptAsync($"deck.panel({{mode:'settings',page:2,edit:{state["profiles"]![0]!.ToJsonString()}}})");
-        await Until("account defaults", async () => await Shell.ExecuteScriptAsync("!!document.querySelector('.remove-account')") == "true");
-        if (await Shell.ExecuteScriptAsync("!!document.querySelector('.apply-account-defaults:enabled')") != "true")
+        var settings = await WaitPanel("settings");
+        await Until("account defaults", async () => await settings.Shell.ExecuteScriptAsync("!!document.querySelector('.remove-account')") == "true");
+        if (await settings.Shell.ExecuteScriptAsync("!!document.querySelector('.apply-account-defaults:enabled')") != "true")
             throw new Exception("Missing account defaults action");
-        await Shell.ExecuteScriptAsync("document.querySelector('.apply-account-defaults').click()");
-        await Until("applied filter", async () => await Shell.ExecuteScriptAsync("document.querySelector('.apply-account-defaults')?.disabled") == "true");
-        await Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+        await settings.Shell.ExecuteScriptAsync("document.querySelector('.apply-account-defaults').click()");
+        await Until("applied filter", async () => await settings.Shell.ExecuteScriptAsync("document.querySelector('.apply-account-defaults')?.disabled") == "true");
+        await settings.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+        await WaitPanelClosed("settings");
         await Until("settings closed", () => Task.FromResult(first.Exposed &&
             first.Config["display"]?["filter"]?["languages"]?[0]?.ToString() == "en" &&
             (bool?)first.Config["display"]?["images"]?["blur"] == true));

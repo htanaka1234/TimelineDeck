@@ -26,7 +26,7 @@ sealed partial class Program
         Shell.WebMessageReceived -= Frame;
     }
 
-    readonly Queue<string?> selections = new();
+    static readonly Queue<string?> selections = new();
     string? TestPick(string kind)
     {
         var name = selections.Dequeue();
@@ -41,13 +41,16 @@ sealed partial class Program
             await MeasureStart();
             return;
         }
-        async Task Run(string js) => await Shell.ExecuteScriptAsync(js);
-        Task Check(string js) => Until(js, async () => await Shell.ExecuteScriptAsync(js) == "true");
+        var current = this;
+        async Task Run(string js) => await current.Shell.ExecuteScriptAsync(js);
+        Task Check(string js) => Until(js, async () => await current.Shell.ExecuteScriptAsync(js) == "true");
         async Task Open()
         {
             await Run("deck.panel({mode:'settings',page:5})");
+            current = await WaitPanel("settings");
             await Check("!!document.querySelector('.settings .path')");
             await Run("[...document.querySelectorAll('button')].find(b=>b.textContent==='保存先と設定の復元').click()");
+            current = await WaitPanel("storage");
             await Check("!!document.querySelector('.storage-form')");
         }
         async Task Select(string name)
@@ -91,7 +94,7 @@ sealed partial class Program
                 }
                 await Select("first.json");
                 await Select(Path.Combine("electron", "deck.json"));
-                if (await Shell.ExecuteScriptAsync("profile.value===session.value && profile.value===paths.profile") != "true")
+                if (await current.Shell.ExecuteScriptAsync("profile.value===session.value && profile.value===paths.profile") != "true")
                     throw new Exception("Imported paths leaked");
                 selections.Enqueue("画面");
                 selections.Enqueue("セッション");
@@ -119,6 +122,7 @@ sealed partial class Program
                 await Check("restored.info.storage.profile.endsWith('画面') && restored.info.storage.session.endsWith('セッション')");
                 await Check("Array.isArray(restored.info.browsers) && restored.info.browsers.every(b=>b.id && b.name && b.path)");
                 await Run("deck.panel({mode:'settings',page:5})");
+                current = await WaitPanel("settings");
                 await Check("!!document.querySelector('.settings .path')");
                 selections.Enqueue(null);
                 selections.Enqueue("export.json");

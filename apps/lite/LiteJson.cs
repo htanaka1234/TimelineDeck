@@ -13,7 +13,9 @@ sealed record Hello(string[] capabilities, int v = 1);
 sealed record Signal(string key, string type, string? value,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? profile = null);
 sealed record DeckSnapshot(JsonObject state, int revision, string[] open);
-sealed record BootData(JsonObject state, int revision, string[] open, JsonObject avatars, bool idle, object[] limits, BootInfo info, string? warning = null, bool maximized = false, bool firstLogin = false);
+sealed record BootData(JsonObject state, int revision, string[] open, JsonObject avatars, bool idle, object[] limits, BootInfo info, string? warning = null, bool maximized = false, bool firstLogin = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? panel = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonArray? demoPosts = null);
 sealed record BootInfo(RuntimeInfo runtime, string version = "0.1", string arch = "x64", bool english = false,
     bool dark = false, bool hideLoadedPlaceholder = true, JsonArray? browsers = null,
     string? data = null, string? settingsFile = null, StoragePaths? storage = null, bool feed = false,

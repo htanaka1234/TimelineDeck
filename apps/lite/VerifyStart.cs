@@ -132,12 +132,16 @@ sealed partial class Program
         }
         if (click == "compose")
         {
-            await Until("compose panel", () => Task.FromResult(tiles.ContainsKey("compose") && panels.Active));
+            var compose = await WaitPanel("compose");
+            await Until("compose panel", () => Task.FromResult(compose.tiles.ContainsKey("compose") && compose.panels.Active));
             replayed = click;
         }
         if (click == "search")
+        {
+            var search = await WaitPanel("search");
             await Until("replayed click", async () =>
-                (replayed = await Shell.ExecuteScriptAsync("document.querySelector('.app') ? '' : document.body.innerText.slice(0, 20)")) != "\"\"");
+                (replayed = await search.Shell.ExecuteScriptAsync("document.body.innerText.slice(0, 20)")) != "\"\"");
+        }
         if (pendingIo != null) Console.WriteLine("sql-io:" + string.Join(";", await pendingIo));
         using var process = System.Diagnostics.Process.GetCurrentProcess();
         stages["processToMain"] = (mainEntry - process.StartTime.ToUniversalTime()).TotalMilliseconds;

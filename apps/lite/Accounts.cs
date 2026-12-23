@@ -4,7 +4,7 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    readonly Panels panels = new();
+    Panels panels = new();
     // Pending logins are disposable until registration commits. Retry interrupted cleanup at launch.
     static readonly HashSet<string> cleanup = new(), retired = new();
     string AccountFile => Path.Combine(folder, "accounts.json");
@@ -18,9 +18,15 @@ sealed partial class Program
     string EncodeAccounts(JsonObject updated, StoragePaths? next = null, bool restore = false)
     {
         static JsonArray Ids(IEnumerable<string> ids) => new(ids.Select(id => (JsonNode)id).ToArray());
+        var saved = updated.DeepClone();
+        if (panel != null && !restore && !OpenIds().Contains(deck))
+        {
+            var fallback = OpenIds().FirstOrDefault(id => saved["decks"]!.AsArray().Any(d => (string?)d!["id"] == id));
+            if (fallback != null) saved["active"] = fallback;
+        }
         var data = new JsonObject
         {
-            ["state"] = updated.DeepClone(),
+            ["state"] = saved,
             ["storage"] = PathValues(next ?? paths),
             ["scope"] = restore ? Guid.NewGuid().ToString() : scope,
             ["retired"] = restore ? new JsonArray() : Ids(retired),
@@ -56,31 +62,9 @@ sealed partial class Program
             if (tile.Profile == id) CloseTile(key);
     }
 
-    async Task SetPanel(JsonObject? panel)
-    {
-        if (restarting) return;
-        storage.Reset();
-        var pending = panels.Pending;
-        if (panel == null) panels.Reset();
-        else if (!panels.Open(panel, state)) return;
-        if (pending != null && panels.Pending != pending) await Discard(pending, state);
-        if (panels.Pending is string id && cleanup.Add(id))
-        {
-            try { SaveAccounts(state); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                cleanup.Remove(id);
-                panels.Reset();
-                Emit("signal", new Signal("", "error", ex.Message));
-                return;
-            }
-        }
-        if (panel != null) Emit("panel", panel);
-    }
-
     async Task<bool> Apply(JsonObject request)
     {
-        if (parked || restarting || (string?)request["deck"] != deck) return false;
+        if (closed || parked || restarting || (string?)request["deck"] != deck) return false;
         var change = request["change"]!;
         var type = (string?)change["type"];
         var register = type == "register" ? (string?)change["profile"]?["id"] : null;

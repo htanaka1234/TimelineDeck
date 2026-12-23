@@ -45,6 +45,7 @@ sealed partial class Program
 
     // All deck controllers live on one dispatcher and share a settings writer.
     static readonly List<Program> hosts = [];
+    static IEnumerable<Program> DeckHosts => hosts.Where(h => h.panel == null);
     static Program Root => hosts[0];
     Positions? positions;
     Tray? tray;
@@ -63,7 +64,7 @@ sealed partial class Program
         startup["active"] = restoring[0];
     }
     string[] DeckIds() => state["decks"]!.AsArray().Select(d => (string)d!["id"]!).ToArray();
-    string[] OpenIds() => hosts.Where(h => !h.parked).Select(h => h.deck).Distinct().ToArray();
+    string[] OpenIds() => DeckHosts.Where(h => !h.parked).Select(h => h.deck).Distinct().ToArray();
     Rectangle Bounds => new(window.Position.X, window.Position.Y, window.Size.Width, window.Size.Height);
     static RectInt32 Physical(Rectangle r) => new(r.X, r.Y, r.Width, r.Height);
     static Rectangle[] WorkAreas()
@@ -91,14 +92,14 @@ sealed partial class Program
     void SaveWindows()
     {
         if (Root.positions == null || Root.restoring != null || state == null) return;
-        foreach (var h in hosts) h.Remember();
+        foreach (var h in DeckHosts) h.Remember();
         Root.positions.Save(OpenIds(), DeckIds());
     }
 
     int pendingSave;
     async void ScheduleSave()
     {
-        if (Root.positions == null || parked || Root.restoring != null) return;
+        if (panel != null || Root.positions == null || parked || Root.restoring != null) return;
         int version = ++pendingSave;
         await Task.Delay(350);
         if (!closed && !restarting && version == pendingSave && !parked) SaveWindows();
@@ -121,6 +122,15 @@ sealed partial class Program
 
     void WatchWindows()
     {
+        if (panel != null)
+        {
+            window.Closing += (_, e) =>
+            {
+                e.Cancel = true;
+                Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(ClosePanel);
+            };
+            return;
+        }
         if (fixtures || StorageTest || StartTest) return;
         window.Closing += (_, e) =>
         {
@@ -152,9 +162,12 @@ sealed partial class Program
     void Present()
     {
         var d = state["decks"]!.AsArray().FirstOrDefault(d => (string?)d!["id"] == deck);
-        if (d == null || fixtures || StartTest) return;
+        if (d == null || ((fixtures || StartTest) && panel == null)) return;
         var top = (bool?)d["alwaysOnTop"] == true;
+        if (panel != null && PanelMode is not ("compose" or "search"))
+            top = DeckHosts.Any(h => !h.parked && h.presenter.IsAlwaysOnTop);
         if (presenter.IsAlwaysOnTop != top) presenter.IsAlwaysOnTop = top;
+        if (panel != null) return;
         var title = (string?)d["title"] + " – TimelineDeck Air";
         if (window.Title != title) window.Title = title;
     }
@@ -201,6 +214,7 @@ sealed partial class Program
     void Park()
     {
         Remember();
+        ReleaseChildren();
         HideDeck(closingDeck: true);
         Publish();
         SaveWindows();
@@ -254,13 +268,20 @@ sealed partial class Program
         var ids = Root.group;
         Root.group = [];
         foreach (var h in hosts)
-            if (!h.parked || ids.Contains(h.deck)) h.BringForward();
+            if (!h.parked || ids.Contains(h.deck) || h.panel != null) h.BringForward();
         Publish();
     }
 
     async Task NavigateDeck(string target)
     {
-        if (hosts.FirstOrDefault(h => h.deck == target) is { } existing)
+        if (panel != null)
+        {
+            if (DeckHosts.FirstOrDefault(h => h.deck == deck && !h.parked) is { } owner)
+                await owner.NavigateDeck(target);
+            else await OpenDeck(target);
+            return;
+        }
+        if (DeckHosts.FirstOrDefault(h => h.deck == target) is { } existing)
             existing.BringForward();
         else
         {
@@ -269,6 +290,7 @@ sealed partial class Program
             next["active"] = target;
             var width = await Shell.ExecuteScriptAsync($"liteMinimum({next.ToJsonString()})");
             if (parked || closed || !int.TryParse(width, out var minimum)) return;
+            ReleaseChildren();
             state["active"] = deck = target;
             RestoreBounds(true, (int)Math.Ceiling(minimum * Scale) + window.Size.Width - window.ClientSize.Width);
         }
@@ -276,26 +298,38 @@ sealed partial class Program
         SaveWindows();
     }
 
+    Program NewHost(string id, JsonObject? child = null)
+    {
+        var h = new Program(args, perf, fixtures, folder, hardware)
+        {
+            storage = new Storage(AccountFile), env = env, sessions = sessions, scope = scope, paths = paths, browsers = browsers,
+            deck = id, state = state.DeepClone().AsObject(), revision = revision, pages = pages, panel = child,
+            presenter = OverlappedPresenter.Create()
+        };
+        h.state["active"] = id;
+        h.window = AppWindow.Create(h.presenter);
+        h.ShowWindow();
+        return h;
+    }
+
+    async Task LoadHost()
+    {
+        ui = await env.CreateCoreWebView2ControllerAsync(TileWindow.Parent(Handle));
+        if (closed) { ui.Close(); return; }
+        await SetupShell();
+        await Load((state, pages));
+    }
+
     async Task<Program> OpenDeck(string id, Rectangle? bounds = null, Tile? moved = null)
     {
-        var h = hosts.FirstOrDefault(h => h.deck == id);
+        var h = DeckHosts.FirstOrDefault(h => h.deck == id);
         if (h == null)
         {
-            h = new Program(args, perf, fixtures, folder, hardware)
-            {
-                storage = new Storage(AccountFile), env = env, sessions = sessions, scope = scope, paths = paths, browsers = browsers,
-                deck = id, state = state.DeepClone().AsObject(), revision = revision,
-                presenter = OverlappedPresenter.Create()
-            };
-            h.state["active"] = id;
-            h.window = AppWindow.Create(h.presenter);
-            h.ShowWindow();
+            h = NewHost(id);
             if (bounds.HasValue) h.window.MoveAndResize(Physical(bounds.Value));
             else h.RestoreBounds();
             if (moved != null) Adopt(h, moved);
-            h.ui = await env.CreateCoreWebView2ControllerAsync(TileWindow.Parent(h.Handle));
-            await h.SetupShell();
-            await h.Load((h.state, pages));
+            await h.LoadHost();
         }
         h.BringForward();
         Publish();
@@ -308,16 +342,21 @@ sealed partial class Program
         var ids = DeckIds();
         int next = hosts.Max(h => h.revision) + 1;
         // Reuse a parked window (and its draft) when it becomes the fallback deck.
-        if (!hosts.Any(h => !h.parked && ids.Contains(h.deck)) && hosts.Any(h => !h.parked))
-            hosts.FirstOrDefault(h => h.deck == ids[0])?.BringForward();
-        foreach (var h in hosts)
+        if (!DeckHosts.Any(h => !h.parked && ids.Contains(h.deck)) && DeckHosts.Any(h => !h.parked))
+            DeckHosts.FirstOrDefault(h => h.deck == ids[0])?.BringForward();
+        foreach (var h in hosts.ToArray())
         {
             if (h != this) h.state = state.DeepClone().AsObject();
-            if (h.deck != "" && !ids.Contains(h.deck))
+            if (h.panel != null && !ids.Contains(h.deck))
+            {
+                if (h.ScopedPanel) { h.window.Destroy(); continue; }
+                h.deck = ids[0];
+            }
+            else if (h.deck != "" && !ids.Contains(h.deck))
             {
                 foreach (var key in h.tiles.Keys.ToArray()) h.CloseTile(key);
                 h.ClearTiles();
-                if (h.parked || hosts.Any(w => w != h && !w.parked && ids.Contains(w.deck)))
+                if (h.parked || DeckHosts.Any(w => w != h && !w.parked && ids.Contains(w.deck)))
                 {
                     h.parked = true;
                     h.window.Hide();
