@@ -89,6 +89,8 @@ const connected = connectDeck(port).then(({ client, close, request }) => {
   }
   client.capabilities.openDeck = (id) => request('openDeck', { id })
   client.capabilities.caption = (action) => port.send(JSON.stringify({ v: 1, kind: 'event', name: 'caption', action }))
+  client.capabilities.watchCaptionExit = (height) =>
+    port.send(JSON.stringify({ v: 1, kind: 'event', name: 'watchCaptionExit', height }))
   client.capabilities.tileDrag = {
     dragTile(deck, point) {
       port.send(JSON.stringify({ v: 1, kind: 'event', name: 'drag', deck, point }))

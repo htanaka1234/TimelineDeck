@@ -11,6 +11,20 @@ sealed partial class Program
     bool initialBoundsRestored;
     bool Maximized => presenter.State == OverlappedPresenterState.Maximized;
 
+    double watchedCaptionHeight;
+    async Task WatchCaptionExit(double height)
+    {
+        bool watching = watchedCaptionHeight > 0;
+        watchedCaptionHeight = height;
+        if (watching) return;
+        while (!closed && !restarting && !hidden && !Maximized && (bool?)state["prefs"]?["pinToolbar"] != true &&
+            GetCursorPos(out var point) && TileWindow.ContainsPoint(Handle, point) && ScreenToClient(Handle, ref point) &&
+            point.X >= 0 && point.X < window.ClientSize.Width && point.Y >= 0 && point.Y < watchedCaptionHeight * Scale)
+            await Task.Delay(50);
+        watchedCaptionHeight = 0;
+        if (!closed && !restarting) Emit("signal", new Signal("", "caption", "leave"));
+    }
+
     void Caption(string? action)
     {
         if (closed || restarting) return;
