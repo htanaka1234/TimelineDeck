@@ -61,6 +61,27 @@ sealed partial class Program
     {
         if (!AccountTest) throw new InvalidOperationException("Requires isolated account fixtures");
         if (tray?.Available != true) throw new Exception("Tray icon was not registered");
+        await change("{type:'window',patch:{pinSidebar:false}}");
+        await Until("sidebar edge", async () => await Shell.ExecuteScriptAsync("!!document.querySelector('.drawer-edge')") == "true");
+        await Shell.ExecuteScriptAsync("""
+            document.querySelector('.drawer-edge').dispatchEvent(new PointerEvent('pointerover', {bubbles:true,pointerType:'mouse'}))
+            """);
+        await Until("sidebar preview", async () => await Shell.ExecuteScriptAsync("!!document.querySelector('aside')") == "true");
+        const string aligned = """
+            (()=>{
+              const zone=document.querySelector('.drawer-zone').getBoundingClientRect()
+              const panel=document.querySelector('aside').getBoundingClientRect()
+              return panel.left===zone.left && panel.top===zone.top && panel.bottom===zone.bottom
+            })()
+            """;
+        var preview = await Shell.ExecuteScriptAsync(aligned);
+        await Shell.ExecuteScriptAsync("document.querySelector('.drawer-edge').click()");
+        await Until("pinned sidebar", async () => await Shell.ExecuteScriptAsync("!!document.querySelector('.drawer-open aside')") == "true");
+        var pinned = await Shell.ExecuteScriptAsync(aligned);
+        Log("sidebar", ("preview", preview), ("pinned", pinned));
+        if (preview != "true" || pinned != "true")
+            throw new Exception($"Sidebar alignment: preview={preview}, pinned={pinned}");
+
         var first = deck;
         var home = state["decks"]!.AsArray().Single(d => (string?)d!["id"] == first)!;
         var key = (string)home["columns"]!.AsArray().Single(c => (string?)c!["profile"] == account)!["id"]!;
