@@ -588,7 +588,8 @@ async function testDeckTransfers() {
     console.log('Detached tiles, moved between windows and removed empty decks on move and close')
 
     const profile = { id: id(), handle: 'test', name: 'Test', color: '#0066cc', badge: 'T' }
-    const live = register(state, profile)
+    const source = { ...profile, id: id(), handle: 'source' }
+    const live = register(register(state, source), profile)
     const timeline = makeColumn(profile, 'home', { ...defaults, refreshSeconds: 0 })
     const web = makeWebTile(310, 'https://example.org/')
     live.decks[0].columns = [timeline, web]
@@ -633,6 +634,9 @@ async function testDeckTransfers() {
       const before = await read(main, true)
       assert.deepEqual(before[1].slice(1, 3), [530, 'unsent draft'])
       const split = await detach()
+      const saved = JSON.parse(await readFile(path.join(dir, 'deck.json'), 'utf8'))
+      assert.equal(saved.decks.find((d) => d.id === live.active).primary, source.id)
+      assert.equal(saved.decks.find((d) => d.id !== live.active).primary, tile === web ? source.id : profile.id)
       const win = await app.browserWindow(split)
       await until(() => read(win), 'Missing detached page ' + tile.url)
       assert.deepEqual(await read(win), before)

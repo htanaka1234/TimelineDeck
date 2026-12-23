@@ -126,7 +126,7 @@ export function transferTile(
       {
         id: destination.id,
         title: destination.title,
-        primary: origin.primary,
+        primary: state.profiles.some((p) => p.id === tile.profile) ? tile.profile : origin.primary,
         ...initialDeckOptions,
         columns: [detached],
       },
