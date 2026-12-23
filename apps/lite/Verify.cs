@@ -9,6 +9,9 @@ sealed partial class Program
 {
     async Task VerifyToolbarHover()
     {
+        await Shell.ExecuteScriptAsync("document.querySelector('.window-group > button[aria-pressed=true]').click()");
+        await Until("toolbar unpinned", async () => await Shell.ExecuteScriptAsync(
+            "!!document.querySelector('.window-group > button[aria-pressed=false]')") == "true");
         if (!GetCursorPos(out var cursor)) throw new Exception("Cannot read pointer position");
         var gap = ScreenPoint(new JsonObject { ["clientX"] = 300d, ["clientY"] = 20d });
         var origin = window.Position;
@@ -37,6 +40,8 @@ sealed partial class Program
     {
         Task Check(string test) => Until(test, async () => await Shell.ExecuteScriptAsync(test) == "true");
         await Check("!!document.querySelector('.post')");
+        await Check("!!document.querySelector('.window-group > button[aria-pressed=true]')");
+        await Check("!!document.querySelector('#navigation button[aria-keyshortcuts=F9][aria-pressed=true]')");
         var originalRevision = revision;
         await Shell.ExecuteScriptAsync("window.deck.change('wrong',{type:'preferences',patch:{pageZoom:175}}).then(()=>window.denied=false,()=>window.denied=true)");
         await Check("window.denied===true");

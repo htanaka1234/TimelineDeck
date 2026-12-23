@@ -170,6 +170,8 @@ try {
   if (process.platform === 'win32') {
     assert.ok(await app.evaluate(({ BrowserWindow }) => globalThis.testDeck.isWindowMessageHooked(0x218)))
   }
+  await page.keyboard.press('F9')
+  await page.getByRole('button', { name: '操作バーを自動で隠す' }).click()
   await page.keyboard.press('F10')
   await click('X にログイン')
   const login = await panelWindow(app, 'login')

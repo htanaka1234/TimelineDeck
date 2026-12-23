@@ -12,6 +12,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   webAddress,
+  initialDeckOptions,
   type Box,
   type Column,
   webExtensionProfile,
@@ -672,7 +673,7 @@ export class Desktop {
   }
   private detachedBounds(sender: Surface, column: Column, { x, y }: Electron.Point) {
     const area = screen.getDisplayNearestPoint({ x, y }).workArea
-    const width = minimumWidth({ columns: [column] }, this.state.prefs)
+    const width = minimumWidth({ ...initialDeckOptions, columns: [column] }, this.state.prefs)
     const height = Math.max(minimumDeckHeight, sender.win.getBounds().height)
     return fitWindow({ x, y, width, height }, [area])
   }

@@ -273,7 +273,6 @@ try {
     await closePanel(app, '適用', 'edit')
     await at('')
     assert.ok(await tile.getByRole('button', { name: '戻る', exact: true }).isDisabled())
-    await page.locator('.drawer-edge').hover()
     await page.locator('.add-button').click()
     const add = page.getByRole('navigation', { name: 'タイルを追加' })
     await add.getByRole('button', { name: 'Webブラウジング', exact: true }).click()

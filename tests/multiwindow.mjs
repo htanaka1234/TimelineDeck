@@ -643,6 +643,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
   b.columns[0].width = 350
   const c = { ...initialState().decks[0], title: '予備' }
   group.decks.push(b, c)
+  for (const deck of group.decks) deck.pinSidebar = false
   await writeFile(file, JSON.stringify(group))
   const { app, page } = await launch(true)
   try {

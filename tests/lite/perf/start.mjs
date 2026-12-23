@@ -81,6 +81,8 @@ async function run() {
   for (const name of ['previous', 'legacy']) if (option(name)) targets[name] = resolve(option(name))
   const profile = { id: randomUUID(), handle: 'bob', name: 'Bob', badge: 'B', color: '#336699' }
   const state = register(initialState(), profile)
+  state.prefs.pinToolbar = false
+  state.decks[0].pinSidebar = false
   state.decks[0].columns = ['home', 'notifications', 'mentions', 'bookmarks'].map((kind) =>
     makeColumn(profile, kind, state.prefs.defaults),
   )

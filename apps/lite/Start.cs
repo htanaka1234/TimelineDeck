@@ -18,7 +18,7 @@ sealed partial class Program
         var prefs = startup?["prefs"] as JsonObject;
         bool demo = startup?["profiles"] is not JsonArray { Count: > 0 };
         bool english = prefs?["language"]?.ToString() == "en", light = prefs?["theme"]?.ToString() is "light" or "system";
-        bool pinned = prefs?["pinToolbar"]?.ToString() == "true";
+        bool pinned = startup == null || prefs?["pinToolbar"]?.ToString() == "true";
         StartToolbar Toolbar() => new(window.ClientSize.Width, TileWindow.GetDpiForWindow(Handle),
             english, light, demo, pinned, Maximized);
         window.Changed += (_, change) =>

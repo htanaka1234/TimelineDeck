@@ -86,6 +86,13 @@ const { app, page, snap, resize, click, titles, errors } = await launch()
 let savedFonts
 try {
   await resize(1472, 910)
+  await page.mouse.move(400, 300)
+  for (const name of ['サイドバーを自動的に隠す', '操作バーを自動で隠す']) {
+    const pin = page.getByRole('button', { name, exact: true })
+    assert.equal(await pin.getAttribute('aria-pressed'), 'true')
+    await pin.click()
+  }
+  await page.waitForSelector('.drawer-edge')
   await page.mouse.move(420, 10)
   await snap('deck')
   const checkActions = async () => {
@@ -494,7 +501,7 @@ try {
   await columns.first().waitFor({ state: 'detached' })
   assert.deepEqual(await placement(), beforeSwitch)
   assert.equal(await columns.count(), 0)
-  await page.locator('.drawer-edge').hover()
+  await page.getByRole('button', { name: 'サイドバーを自動的に隠す' }).waitFor()
   await page.locator('.deck-select').click()
   await click('メインデッキ')
   await columns.nth(3).waitFor()

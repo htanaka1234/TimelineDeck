@@ -37,7 +37,7 @@ sealed partial class Program
         return null;
     }
 
-    Rectangle Detached(Point p) => Positions.Preview(p, new Size((int)(460 * Scale),
+    Rectangle Detached(Point p) => Positions.Preview(p, new Size((int)Math.Ceiling((310 + 204) * Scale),
         (int)(620 * Scale)), WorkAreas());
 
     JsonObject ClientPoint(Point screen)

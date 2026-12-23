@@ -150,6 +150,7 @@ export interface State {
 }
 export const demo: Profile = { id: 'demo', name: 'Haruto', handle: 'haru_note', badge: 'H', color: '#248bf8' }
 export const defaults: Display = { width: 0, sidebar: false, composer: false, header: true, refreshSeconds: 60 }
+export const initialDeckOptions = { pinSidebar: true } satisfies DeckOptions
 export const initialPrefs: Preferences = {
   theme: 'dark',
   activateOnScroll: true,
@@ -315,6 +316,7 @@ export function initialState(): State {
     id: id(),
     title: '',
     primary: '',
+    ...initialDeckOptions,
     columns: [
       makeColumn(demo, 'home', defaults),
       makeColumn(demo, 'notifications', defaults),
@@ -322,7 +324,14 @@ export function initialState(): State {
       makeColumn(demo, 'bookmarks', defaults),
     ],
   }
-  return { profiles: [], primary: '', decks: [deck], active: deck.id, searches: [], prefs: initialPrefs }
+  return {
+    profiles: [],
+    primary: '',
+    decks: [deck],
+    active: deck.id,
+    searches: [],
+    prefs: { ...initialPrefs, pinToolbar: true },
+  }
 }
 export function move<T>(list: T[], from: number, to: number) {
   if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list

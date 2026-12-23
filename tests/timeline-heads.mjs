@@ -8,6 +8,7 @@ import { until } from './windows.mjs'
 export async function testTimelineHeads(app, page) {
   const profile = { id: id(), handle: 'heads', name: 'Test', badge: 'T', color: '#3388cc' }
   const state = register(initialState(), profile)
+  state.decks[0].pinSidebar = false
   const timeline = makeColumn(profile, 'lists', { ...defaults, refreshSeconds: 0 }, 'https://x.com/i/lists/56789')
   const sibling = makeColumn(profile, 'home', { ...defaults, refreshSeconds: 0 })
   state.decks[0].columns = [timeline, sibling]

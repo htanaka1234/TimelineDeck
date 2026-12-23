@@ -23,6 +23,8 @@ try {
   await testProfileCard(app, page)
   const profile = { id: id(), handle: 'fixture', name: 'Test', badge: 'T', color: '#3388cc' }
   const state = register(initialState(), profile)
+  state.prefs.pinToolbar = false
+  state.decks[0].pinSidebar = false
   const make = (url, refreshSeconds = 60) => makeColumn(profile, 'url', { ...defaults, refreshSeconds }, url)
   const list = make('https://x.com/i/lists/12345')
   const live = make(queryUrl('alpha 3', true))

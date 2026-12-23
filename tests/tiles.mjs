@@ -484,7 +484,7 @@ async function testDeckTransfers() {
     await dragOutside()
     const [initial] = await outline()
     assert.equal(initial.focusable, false)
-    assert.equal(initial.bounds.width, 367 + 12)
+    assert.equal(initial.bounds.width, 367 + 204)
     assert.equal(initial.bounds.height, (await main.evaluate((w) => w.getBounds())).height)
     await page.mouse.move(300, 150)
     await until(async () => !(await outline()).length, 'Outline remained over original deck')
@@ -527,7 +527,6 @@ async function testDeckTransfers() {
     }
     const moved = await tiles.first().getAttribute('id')
     const other = await detach(true)
-    await other.locator('.drawer-edge').click()
     assert.equal(await other.locator('.column').getAttribute('id'), moved)
     assert.equal(await other.locator('.deck-select').getAttribute('aria-label'), 'ホーム')
     await until(async () => (await tiles.count()) === 3, 'Detached tile remained in original deck')
@@ -645,10 +644,8 @@ async function testDeckTransfers() {
       await until(async () => (await tiles.count()) === 1, 'Waiting for source removal')
       const box = await tiles.first().boundingBox()
       const row = await page.locator('.rail-target').first().boundingBox()
-      await split.locator('.drawer-edge').click()
       await split.locator('.rail-target').first().hover()
       await split.mouse.down()
-      // Opening the sidebar can widen the detached window and shift it left at the screen edge.
       const right = await win.evaluate((w) => w.getContentBounds())
       const x = tile === web ? row.x + row.width * 0.8 : box.x + 65
       const y = tile === web ? row.y + row.height / 2 : box.y + box.height * 0.75

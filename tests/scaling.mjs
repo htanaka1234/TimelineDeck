@@ -188,6 +188,7 @@ try {
 
   const account = { id: id(), handle: 'test', name: 'Test', color: '#0000ff', badge: 'T' }
   const state = register(initialState(), account)
+  state.decks[0].pinSidebar = false
   state.decks[0].columns = [1, 2, 3].map((n) =>
     makeColumn(account, 'lists', { ...defaults, refreshSeconds: 0 }, 'https://x.com/i/lists/34' + n),
   )

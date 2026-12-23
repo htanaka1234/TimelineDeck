@@ -15,6 +15,7 @@ import type { WordList, WordRule } from './words.ts'
 import {
   deckOptionKeys,
   demo,
+  initialDeckOptions,
   makeWebTile,
   tileDefaults,
   move,
@@ -122,7 +123,13 @@ export function transferTile(
     if (target) return state
     decks = [
       ...state.decks,
-      { id: destination.id, title: destination.title, primary: origin.primary, columns: [detached] },
+      {
+        id: destination.id,
+        title: destination.title,
+        primary: origin.primary,
+        ...initialDeckOptions,
+        columns: [detached],
+      },
     ]
   } else {
     if (!target || target.columns.some((c) => c.id === id)) return state
@@ -282,6 +289,7 @@ export function applyChange(state: State, target: string, change: Change): State
             id: change.id,
             title: change.title,
             primary: change.primary || state.primary,
+            ...initialDeckOptions,
             columns: [],
           },
         ],

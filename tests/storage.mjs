@@ -178,7 +178,6 @@ await run(false, async ({ app, page, click, snapshot }) => {
   })
   await page.getByText('一時デモ投稿', { exact: true }).first().waitFor()
   assert.equal(await page.evaluate(async () => (await window.deck.boot()).demoPosts[0].bookmark), true)
-  await page.keyboard.press('F9')
   await click('設定')
   const settings = await panelWindow(app, 'settings')
   await panelClick(app, '全般', 'settings')

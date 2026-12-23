@@ -161,7 +161,6 @@ try {
     ),
     'The old max-width clipped notification text',
   )
-  await page.keyboard.press('F9')
   await page.getByRole('button', { name: '設定', exact: true }).first().click()
   const settings = await panelWindow(app, 'settings')
   await panelClick(app, 'タイルの既定値', 'settings')
