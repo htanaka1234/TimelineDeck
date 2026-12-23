@@ -76,6 +76,7 @@ type Pane = Omit<RefreshTarget, 'missedUpdates'> & {
   headButtons?: string
   clips?: Box[]
   timeline?: string
+  shared?: { reads: Set<number>; reloading: boolean; emptySince?: number; next?: unknown[] }
   host: View
   view: WebContentsView
   lifecycle?: TileLifecycle
@@ -139,7 +140,8 @@ export class ViewSessions {
     ipcMain.on('timeline-posts', (event, posts) => {
       const pane = this.owners.get(event.sender.id)
       if (
-        pane?.spec.sharedTimeline &&
+        pane?.shared &&
+        pane.ready &&
         event.senderFrame === event.sender.mainFrame &&
         atBase(event.sender.getURL(), pane.spec.url) &&
         Array.isArray(posts)
@@ -257,6 +259,7 @@ export class ViewSessions {
       }
       const completed = (details: { id: number; webContentsId?: number }) => {
         const pane = this.owners.get(details.webContentsId ?? -1)
+        pane?.shared?.reads.delete(details.id)
         pane?.owner?.completed(pane, details.id)
       }
       ses.webRequest.onCompleted(filter, completed)
@@ -278,27 +281,27 @@ export class ViewSessions {
           return
         const source = this.owners.get(details.webContentsId ?? -1)
         if (source?.owner && atBase(source.view.webContents.getURL(), source.spec.url)) {
-          if (adoptsOperation(source.spec.url, operation)) source.operation = operation
+          if (!(source.shared && source.operation === 'Bookmarks') && adoptsOperation(source.spec.url, operation))
+            source.operation = operation
         }
         const now = Date.now()
-        if (
-          this.limits.record(
-            profile + '/' + operation,
-            details.webContentsId,
-            readLimit(details.responseHeaders, details.statusCode, now),
-            now,
-          )
-        )
-          this.limitsChanged()
+        const key = profile + '/' + operation
+        const limit = readLimit(details.responseHeaders, details.statusCode, now)
+        const changed =
+          source?.shared && !limit && details.statusCode === 429
+            ? this.limits.observePage(key, source.view.webContents.id, { operation, status: 429 }, now)
+            : this.limits.record(key, details.webContentsId, limit, now)
+        if (changed) this.limitsChanged()
       })
       // X also polls independently of our own timers. Leave writes and sign-in alone.
       ses.webRequest.onBeforeRequest(filter, (request, respond) => {
         if (this.previews.limited(request)) return respond({ cancel: true })
+        const pane = this.owners.get(request.webContentsId ?? -1)
         const timeline = timelineRequest(request.url, request.method)
+        if (request.resourceType === 'xhr' || timeline) pane?.shared?.reads.add(request.id)
         if (!timeline) return respond({ cancel: false })
         const { operation } = timeline
         // Columns can share an account/session. Stop only the originating timeline.
-        const pane = this.owners.get(request.webContentsId ?? -1)
         // A quoted preview can require X's post-detail player. Keep the
         // originating timeline paused even while X resolves that post.
         const cancel = pane ? !pane.owner || pane.owner.beforeRequest(pane, request.id, timeline) : false
@@ -410,6 +413,21 @@ export class Views {
       // their paused clocks, without asking X for data or waking the page.
       const timers: Signal[] = []
       for (const pane of this.panes.values()) {
+        if (pane.shared) {
+          // Keep the previous snapshot throughout a slow load. Only expire
+          // an empty result after the page and its observed reads settle.
+          const shared = pane.shared
+          if (shared.reloading && pane.ready && !shared.reads.size && !pane.view.webContents.isLoading()) {
+            shared.emptySince ??= Date.now()
+            if (Date.now() - shared.emptySince >= 45000) {
+              shared.reloading = false
+              this.finishClock(pane)
+              this.publishTimeline(pane, [])
+            }
+          } else shared.emptySince = undefined
+          this.refreshTick(pane, this.sharedReady(pane) ? 'ready' : 'paused', timers)
+          continue
+        }
         if (this.idle || pane.viewer || pane.spec.expanded || !this.visible(pane)) {
           this.refreshTick(pane, 'paused', timers)
         } else if (
@@ -508,7 +526,8 @@ export class Views {
   }
   guest(e: Electron.IpcMainEvent, type: unknown, value: unknown) {
     const pane = this.sessions.owners.get(e.sender.id)
-    if (!pane || e.senderFrame !== e.sender.mainFrame || !isXPage(e.sender.getURL())) return
+    if (!pane || pane.spec.sharedTimeline || e.senderFrame !== e.sender.mainFrame || !isXPage(e.sender.getURL()))
+      return
     const signal = parseGuestSignal(type, value)
     if (!signal) return
     const key = pane.spec.key
@@ -841,7 +860,25 @@ export class Views {
     menu.popup({ window: owner })
   }
   publishTimeline(pane: Pane, posts: unknown[]) {
-    pane.timeline = JSON.stringify({ source: pane.spec.sharedTimeline, posts })
+    const wc = pane.view.webContents
+    const shared = pane.shared!
+    if (shared.reloading && atBase(wc.getURL(), pane.spec.url)) {
+      if (!posts.length || wc.isLoading() || shared.reads.size) {
+        shared.next = posts.length ? posts : undefined
+        return
+      }
+    }
+    if (shared.reloading || (!pane.rendered && posts.length)) {
+      shared.reloading = false
+      shared.next = undefined
+      if (pane.clock.refreshing) this.finishClock(pane)
+      else {
+        pane.clock = new RefreshClock()
+        pane.clock.start(pane.spec.display.refreshSeconds, false, Date.now())
+      }
+    }
+    pane.rendered = posts.length > 0
+    pane.timeline = JSON.stringify(posts)
     this.report(pane, 'timeline-posts', pane.timeline)
   }
   private report(p: Pane, type: string, value = '', batch?: Signal[]) {
@@ -856,7 +893,18 @@ export class Views {
       else this.win.webContents.send('signal', signal)
     }
   }
+  private sharedReady(pane: Pane) {
+    return (
+      pane.rendered && !pane.shared?.reloading && !pane.shared?.reads.size && !pane.view.webContents.isLoading()
+    )
+  }
+  private flushTimeline(pane: Pane) {
+    const shared = pane.shared
+    if (shared?.next && !shared.reads.size && !pane.view.webContents.isLoading())
+      this.publishTimeline(pane, shared.next)
+  }
   completed(pane: Pane, request: number) {
+    if (pane.shared) return this.flushTimeline(pane)
     pane.refresher.requestCompleted(request)
   }
   beforeRequest(source: Pane, requestId: number, request: TimelineRequest) {
@@ -894,7 +942,13 @@ export class Views {
   collectTopics(topics: Map<string, Topic[]>, visible: Set<string>) {
     for (const p of this.panes.values()) {
       const { spec } = p
-      if (spec.mode !== 'column' || !spec.snoozedTopics?.length || new URL(spec.url).pathname !== '/home') continue
+      if (
+        spec.sharedTimeline ||
+        spec.mode !== 'column' ||
+        !spec.snoozedTopics?.length ||
+        new URL(spec.url).pathname !== '/home'
+      )
+        continue
       topics.set(spec.profile, spec.snoozedTopics)
       if (
         !this.idle &&
@@ -926,7 +980,7 @@ export class Views {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
-        preload: path.join(__dirname, 'guest.cjs'),
+        preload: path.join(__dirname, spec.sharedTimeline ? 'timeline-reader.cjs' : 'guest.cjs'),
         webSecurity: true,
         navigateOnDragDrop: false,
       },
@@ -939,6 +993,7 @@ export class Views {
     const wc = view.webContents
     if (spec.sharedTimeline) wc.setAudioMuted(true)
     const pane: Pane = {
+      shared: spec.sharedTimeline ? { reads: new Set(), reloading: false } : undefined,
       shift: trackShift(wc),
       owner: this,
       spec,
@@ -951,7 +1006,10 @@ export class Views {
       // Only an author's region needs another page. X can defer mounting
       // Home indefinitely if we park its viewport while looking for ads.
       initial: !current && spec.mode === 'column' && filtersBy(spec.display.filter, 'regions'),
-      operation: defaultOperation(spec.url, spec.display.homeTab),
+      operation:
+        spec.sharedTimeline && kindOf(spec.url) === 'bookmarks'
+          ? 'Bookmarks'
+          : defaultOperation(spec.url, spec.display.homeTab),
       clock: new RefreshClock(),
       refresher: undefined as unknown as TileRefresh,
     }
@@ -1002,6 +1060,10 @@ export class Views {
       if (owner.pending.get(spec.key) === pane) return owner.cancelReload(spec.key, true)
       if (owner.panes.get(spec.key) !== pane) return
       pane.failed = true
+      if (pane.shared?.reloading) {
+        pane.shared.reloading = false
+        owner.finishClock(pane)
+      }
       pane.refresher.uncover()
       pane.editing = undefined
       host.setVisible(false)
@@ -1009,13 +1071,13 @@ export class Views {
       owner.configure()
     }
     wc.setWindowOpenHandler(({ url }) => {
-      if (webUrl(url)) pane.owner?.openFromPane(pane, url)
+      if (!spec.sharedTimeline && webUrl(url)) pane.owner?.openFromPane(pane, url)
       return { action: 'deny' }
     })
     wc.on('will-navigate', (e, url) => {
       if (isXPage(url)) return
       e.preventDefault()
-      if (webUrl(url)) pane.owner?.openFromPane(pane, url)
+      if (!spec.sharedTimeline && webUrl(url)) pane.owner?.openFromPane(pane, url)
     })
     wc.on('will-redirect', (e, url, _inPlace, main) => {
       if (main && !isXPage(url)) {
@@ -1071,6 +1133,7 @@ export class Views {
     wc.on('did-start-loading', () => pane.owner?.report(pane, 'loading', '1'))
     wc.on('did-stop-loading', () => {
       pane.owner?.report(pane, 'loading', '0')
+      if (pane.shared) pane.owner?.flushTimeline(pane)
       if (pane.owner?.pending.get(spec.key) === pane) pane.owner?.finishReload(spec.key)
     })
     wc.on('did-start-navigation', (_e, url, inPlace, main) => {
@@ -1085,6 +1148,10 @@ export class Views {
         if (pane.viewer) pane.owner?.report(pane, 'expand', '0')
         pane.viewer = false
         pane.rendered = false
+        if (pane.shared) {
+          pane.shared.reads.clear()
+          pane.shared.next = undefined
+        }
         pane.ready = false
         pane.editing = undefined
         pane.owner?.configure()
@@ -1100,8 +1167,7 @@ export class Views {
       const path = new URL(current).pathname
       // The viewer owns the temporary X detail route and closes it on exit.
       if (!pane.viewer) pane.owner?.report(pane, 'location', current)
-      if (pane.spec.sharedTimeline && !atBase(current, pane.spec.url))
-        pane.owner?.report(pane, 'timeline-fallback', pane.spec.sharedTimeline)
+      if (pane.spec.sharedTimeline && !atBase(current, pane.spec.url)) pane.owner?.publishTimeline(pane, [])
       if (spec.mode === 'compose') {
         if (/^\/compose\/(post|tweet)/.test(path)) pane.composerSeen = true
         else if (pane.composerSeen && !/^\/i\/flow\//.test(path)) {
@@ -1124,6 +1190,10 @@ export class Views {
       if (!isXPage(wc.getURL())) return
       pane.ready = true
       pane.failed = false
+      if (spec.sharedTimeline) {
+        const tab = kindOf(spec.url) === 'home' ? (spec.display.homeTab ?? 'forYou') : undefined
+        wc.send('read-timeline', spec.url, tab)
+      }
       if (pane.heads) wc.send('heads', pane.heads)
       // A delayed About lookup must not hide X's own retry or sign-in UI.
       // The guest keeps filtering and marks unresolved authors as pending.
@@ -1248,8 +1318,7 @@ export class Views {
         const image = await wc.capturePage()
         return image.isEmpty() ? null : image.toDataURL()
       },
-      showStill: (image) =>
-        p.spec.sharedTimeline ? p.refresher.stillReady() : p.owner?.report(p, 'still', image),
+      showStill: (image) => p.owner?.report(p, 'still', image),
       setThrottling: (enabled) => wc.setBackgroundThrottling(enabled),
       position: () => p.owner?.position(p),
       recover() {
@@ -1368,7 +1437,7 @@ export class Views {
       const staging = this.pending.get(p.spec.key) === p
       const visible = this.visible(p)
       p.lifecycle?.setHidden(!visible && !staging && p.ready && !p.failed && !p.initial && p.editing !== 'draft')
-      if (!p.ready) continue
+      if (!p.ready || p.spec.sharedTimeline) continue
       if (p.refresher.active && !this.canRefresh(p)) p.refresher.stop()
       if (this.idle || p.viewer || p.spec.expanded || !visible || !p.spec.display.refreshSeconds) p.clock.pause()
       const { box, sharedTiles, tileNumber, ...spec } = p.spec
@@ -1471,6 +1540,9 @@ export class Views {
       )
         return
     }
+    // Sharing belongs to the request, even when its first tile moves or switches to X.
+    if (data.mounts.some((m) => m.sharedTimeline))
+      data = { ...data, mounts: data.mounts.map((m) => (m.sharedTimeline ? { ...m, key: m.sharedTimeline } : m)) }
     if (this.guarded === undefined) this.updateActivation()
     const ticket = ++this.sequence
     const idleChanged = this.layout?.prefs.idleMinutes !== data.prefs.idleMinutes
@@ -1607,6 +1679,7 @@ export class Views {
         const { spec } = p
         if (
           spec.mode !== 'column' ||
+          spec.sharedTimeline ||
           this.sessions.loads.isWaiting(p) ||
           watchesUnread(spec) ||
           p.failed ||
@@ -1652,6 +1725,16 @@ export class Views {
     const pane = this.panes.get(key)
     if (!pane) return
     const wc = pane.view.webContents
+    if (pane.shared) {
+      if (action !== 'reload' || !pane.ready || !this.sharedReady(pane) || !atBase(wc.getURL(), pane.spec.url))
+        return
+      if (this.sessions.limits.blocked(pane.spec.profile + '/' + pane.operation, Date.now())) return
+      pane.shared.reloading = true
+      pane.shared.emptySince = undefined
+      pane.ready = false
+      wc.reload()
+      return
+    }
     if (action === 'still-ready') return pane.refresher.stillReady()
     if (action === 'still-cancel') return pane.refresher.stop()
     if (!['header-leave', 'header-enter'].includes(action)) pane.refresher.stop()

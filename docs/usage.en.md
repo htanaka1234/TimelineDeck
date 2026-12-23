@@ -207,6 +207,8 @@ Turn on **Settings → Appearance → Posts → Lightweight timelines (experimen
 
 Within a deck, Home, search and bookmark tiles share an X page when the account, URL, Home tab and refresh interval match. Each tile keeps its own scroll position, language filters, word rules and repost settings. Tiles that filter or show regions keep the standard X view.
 
+The shared X page reloads once per refresh interval. Set the interval to 0 to stop automatic reloads. Updates from X itself still appear. While a reload is in progress, tiles keep their previous posts and ignore additional reload requests. Automatic reloads pause when all matching tiles are hidden, when the computer is idle or when a rate limit blocks requests. Text view does not switch Home tabs automatically. Select **Use X view** if posts from your selected tab do not appear.
+
 The text view shows posts currently loaded on the X page. Select a post to open its details in X with that tile’s account, view media, reply or quote. Select **Use X view** to browse older posts or check sign-in for one tile. Turn off the setting to restore X views for all tiles.
 
 ### Choose a Home tab and control reposts

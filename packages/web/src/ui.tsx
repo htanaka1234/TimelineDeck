@@ -580,10 +580,10 @@ function App({ boot }: { boot: Boot }) {
     const column = columns.find((c) => c.id === key)
     const source = sources.get(key)
     if (source) {
-      if (action === 'reload' || action === 'base') window.deck.command(source.leader, action)
+      if (action === 'reload') window.deck.command(source.id, action)
       else if (action === 'top' || action === 'bottom') feed(key)?.scrollTo({ top: action === 'top' ? 0 : 1e7 })
       else if (action === 'focus') feed(key)?.focus({ preventScroll: true })
-      else if (action === 'wheel-focus') window.deck.command(source.leader, action)
+      else if (action === 'wheel-focus') window.deck.command(source.id, action)
       return
     }
     if (!column || supported(column)) window.deck.command(key, action)
@@ -1119,15 +1119,11 @@ function App({ boot }: { boot: Boot }) {
     }
   }
   function signal({ key, type, value = '', profile: who }: Signal) {
-    const source = sources.get(key)
     if (type === 'timeline-posts') {
-      const snapshot = JSON.parse(value)
-      if (source && source.leader === key && source.id === snapshot.source)
-        setTimelines((prev) => new Map(prev).set(source.id, snapshot.posts))
-      return
-    }
-    if (type === 'timeline-fallback') {
-      if (source && source.id === value) original(source.tiles)
+      if (Array.from(sources.values()).some((source) => source.id === key)) {
+        const posts: TimelinePost[] = JSON.parse(value)
+        setTimelines((prev) => new Map(prev).set(key, posts))
+      }
       return
     }
     const target = panel && keyOf(panel) === key ? panel : undefined
@@ -1628,7 +1624,7 @@ function App({ boot }: { boot: Boot }) {
   }
   // Both surfaces render the same controls and the same timer snapshot.
   function columnControls(c: Column) {
-    const p = page(sources.get(c.id)?.leader ?? c.id)
+    const p = page(sources.get(c.id)?.id ?? c.id)
     const web = c.kind === 'web'
     const enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
@@ -1691,7 +1687,7 @@ function App({ boot }: { boot: Boot }) {
                           'X の制限に合わせて間隔を延長中・残り ',
                           'Slower refresh due to X rate limit · remaining ',
                         )
-                      : incrementalTimeline(c.url)
+                      : !sources.has(c.id) && incrementalTimeline(c.url)
                         ? t('差分更新まで残り ', 'Refresh in ')
                         : t('再読み込みまで残り ', 'Reload in ')) + time
     const statusLabel: Record<string, string> = {
@@ -2081,7 +2077,7 @@ function App({ boot }: { boot: Boot }) {
             prefs={prefs}
             en={en}
             posts={timelines.get(source.id)}
-            error={page(source.leader).error}
+            error={page(source.id).error}
             open={(url) => search('', false, url, c.profile)}
             original={() => original([c.id])}
           />

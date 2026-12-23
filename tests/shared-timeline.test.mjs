@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
+import { resolveLayout } from '@timelinedeck/core/layout'
 import { parseSettings } from '@timelinedeck/core/settings'
 import { filterPosts, timelineSources } from '@timelinedeck/core/shared-timeline'
 
@@ -45,6 +46,35 @@ test('only equivalent timeline requests share a source', () => {
     [...shared.values()].map((s) => s.leader),
     [0, 0, 2, 3, 4, 5, 6].map((i) => columns[i].id),
   )
+})
+
+test('the host only accepts one shared page for a saved source and rejects stale URLs', () => {
+  const profile = { id: id(), name: 'Sample', handle: 'fixture', badge: 'F', color: '#0055ff' }
+  const state = register(initialState(), profile)
+  state.prefs = { ...state.prefs, sharedTimeline: true }
+  const [deck] = state.decks
+  const home = makeColumn(profile, 'home', defaults)
+  deck.columns = [home, { ...home, id: id() }]
+  const sharedTimeline = timelineSources(state, deck.columns, new Set()).get(home.id).id
+  const mount = {
+    key: home.id,
+    profile: profile.id,
+    url: home.url,
+    mode: 'column',
+    display: defaults,
+    sharedTimeline,
+  }
+  const mounts = [
+    { ...mount, url: 'https://x.com/notifications' },
+    { ...mount, display: { ...defaults, homeTab: 'following' } },
+    mount,
+    { ...mount, key: deck.columns[1].id },
+  ]
+  const resolve = () =>
+    resolveLayout(state, { deck: deck.id, mounts }, undefined, new Set([deck.id]), false).mounts
+  assert.deepEqual(resolve(), [mount])
+  state.prefs.sharedTimeline = false
+  assert.deepEqual(resolve(), [])
 })
 
 test('blocked words win over allowed quotes and each tile filters its own copy', () => {

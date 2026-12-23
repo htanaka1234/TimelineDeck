@@ -34,6 +34,6 @@ export function tickRefresh(
   const { factor, wait } = limits.pace(bucket, readActiveDemand(), now)
   const { timer, run } = clock.update(factor, wait, state === 'notice' || state === 'pending', permit)
   if (!run) return { timer }
-  if (!followsTimeline(spec.url, interval)) return { timer, command: 'reload' }
+  if (spec.sharedTimeline || !followsTimeline(spec.url, interval)) return { timer, command: 'reload' }
   return { timer, command: missedUpdates === 1 ? 'retry-timeline' : 'refresh-timeline' }
 }

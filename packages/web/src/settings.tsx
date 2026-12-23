@@ -977,8 +977,8 @@ export function Settings({
                 id="shared-timeline"
                 label={t('タイムラインの軽量表示（試験版）', 'Lightweight timelines (experimental)')}
                 detail={t(
-                  'ホーム・検索・ブックマークで、同じアカウントと取得条件のタイルが投稿を共有します。本文のみを表示し、詳細や返信は X で開きます。',
-                  'Home, search and bookmark tiles with the same account and settings share posts. Read text here and open X for details and replies.',
+                  '同じ条件のタイルで X が表示した投稿を共有します。指定した間隔で共有元のページを再読み込みします。0 秒で自動更新を停止します。',
+                  'Matching tiles share posts displayed by X. The shared page reloads at the selected interval. Set it to 0 to stop automatic reloads.',
                 )}
                 checked={p.sharedTimeline === true}
                 change={(sharedTimeline) => pref({ sharedTimeline })}

@@ -11,7 +11,7 @@ const account = { id: id(), name: 'Sample', handle: 'fixture', badge: 'F', color
 const other = { ...account, id: id(), handle: 'other', name: 'Other' }
 const column = (profile, kind = 'home') => makeColumn(profile, kind, { ...defaults, refreshSeconds: 0 })
 
-async function run(columns, sharedTimeline, check) {
+async function run(columns, sharedTimeline, check, setup = installPages) {
   const dir = await mkdtemp(path.resolve('.test-shared-'))
   const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
   const app = await _electron.launch({
@@ -28,31 +28,7 @@ async function run(columns, sharedTimeline, check) {
     state.prefs = { ...state.prefs, pinToolbar: true, sharedTimeline }
     state.decks[0].pinSidebar = true
     state.decks[0].columns = columns
-    await app.evaluate(({ session }, profiles) => {
-      globalThis.testDeck.setContentSize(1300, 740)
-      globalThis.homeRequests = 0
-      for (const { id, handle } of profiles) {
-        session.fromPartition('persist:deck-' + id).protocol.handle('https', (req) => {
-          const url = new URL(req.url)
-          if (url.origin !== 'https://x.com' || url.pathname === '/favicon.ico')
-            return new Response('', { status: 404 })
-          if (url.pathname === '/home') globalThis.homeRequests++
-          const post = (n, lang) => `<div data-testid="cellInnerDiv"><article data-testid="tweet">
-            <a href="/${handle}/status/${n}"><time>4m</time></a>
-            <div data-testid="tweetText" lang="${lang}">${handle} ${url.pathname} ${lang} #${n}</div>
-          </article></div>`
-          const rows = Array.from({ length: 32 }, (_, i) => post(i + 1, i % 2 ? 'en' : 'ja')).join('')
-          return new Response(
-            `<!doctype html><main data-testid="primaryColumn">${rows}</main>
-            <script>window.appendPosts=()=>document.querySelector('main').insertAdjacentHTML('beforeend',
-              ${JSON.stringify(post(33, 'ja') + post(34, 'en'))})</script>`,
-            {
-              headers: { 'content-type': 'text/html; charset=utf-8' },
-            },
-          )
-        })
-      }
-    }, state.profiles)
+    await setup(app, state.profiles)
     assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), state))
     await page.reload()
     page.setDefaultTimeout(10000)
@@ -60,6 +36,34 @@ async function run(columns, sharedTimeline, check) {
   } finally {
     await app.close()
   }
+}
+
+async function installPages(app, profiles) {
+  await app.evaluate(({ session }, profiles) => {
+    globalThis.testDeck.setContentSize(1300, 740)
+    globalThis.homeRequests = 0
+    for (const { id, handle } of profiles) {
+      session.fromPartition('persist:deck-' + id).protocol.handle('https', (req) => {
+        const url = new URL(req.url)
+        if (url.origin !== 'https://x.com' || url.pathname === '/favicon.ico')
+          return new Response('', { status: 404 })
+        if (url.pathname === '/home') globalThis.homeRequests++
+        const post = (n, lang) => `<div data-testid="cellInnerDiv"><article data-testid="tweet">
+            <a href="/${handle}/status/${n}"><time>4m</time></a>
+            <div data-testid="tweetText" lang="${lang}">${handle} ${url.pathname} ${lang} #${n}</div>
+          </article></div>`
+        const rows = Array.from({ length: 32 }, (_, i) => post(i + 1, i % 2 ? 'en' : 'ja')).join('')
+        return new Response(
+          `<!doctype html><main data-testid="primaryColumn"><div role="tablist"><button role="tab" aria-selected="true">For you</button></div>${rows}</main>
+            <script>window.appendPosts=()=>document.querySelector('main').insertAdjacentHTML('beforeend',
+              ${JSON.stringify(post(33, 'ja') + post(34, 'en'))})</script>`,
+          {
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          },
+        )
+      })
+    }
+  }, profiles)
 }
 
 function loaded(app, count) {
@@ -168,9 +172,11 @@ async function verify() {
       'Post detail did not open',
     )
     await closePanel(app, '閉じる', 'search')
+    const beforeOriginal = await requests()
     await ja.locator('.open-original').click()
     await ja.waitFor({ state: 'detached' })
     await loaded(app, 4)
+    assert.equal(await requests(), beforeOriginal + 1)
     await en.getByText('fixture /home en #2', { exact: true }).waitFor()
     assert.ok(await second.isVisible())
     await app.evaluate(({ session, webContents }, profile) => {
@@ -180,12 +186,210 @@ async function verify() {
         .find((wc) => wc.session === partition && wc.getURL() === 'https://x.com/home')
       return home.executeJavaScript("history.pushState(null, '', '/i/flow/login')")
     }, other.id)
-    await second.waitFor({ state: 'detached' })
+    await second.locator('article').first().waitFor({ state: 'detached' })
+    assert.ok(await second.locator('.open-original').isVisible())
     assert.ok(await en.isVisible())
     await toggle(false)
     await page.locator('.shared-timeline').first().waitFor({ state: 'detached' })
     await loaded(app, 4)
   })
+}
+
+async function installTrafficPages(app) {
+  await app.evaluate(async ({ session, WebContentsView }, profile) => {
+    const reference = session.fromPartition('reference')
+    const shared = session.fromPartition('persist:deck-' + profile)
+    globalThis.traces = { plain: [], shared: [] }
+    const html = `<!doctype html><main>
+      <div role="tablist"><button role="tab" aria-selected="true">For you</button></div>
+      <article data-testid="tweet"><a href="/fixture/status/1"><time>now</time></a>
+        <div data-testid="tweetText">Loading</div></article></main>
+      <script>
+        for (const type of ['wheel', 'click']) document.addEventListener(type, () => fetch('/unexpected-' + type))
+        async function load() {
+          const first = await (await fetch('/bootstrap')).text()
+          const second = first === 'left' ? 'right' : 'left'
+          await Promise.all([fetch('/' + first), fetch('/' + second)])
+          await fetch('/joined')
+          document.querySelector('[data-testid=tweetText]').textContent = 'Joined'
+        }
+        window.done = load()
+      </script>`
+    for (const [name, partition] of [
+      ['plain', reference],
+      ['shared', shared],
+    ]) {
+      partition.protocol.handle('https', async (request) => {
+        const log = globalThis.traces[name]
+        log.push(request.method + ' ' + request.url)
+        if (request.url === 'https://x.com/home')
+          return new Response(html, { headers: { 'Content-Type': 'text/html' } })
+        if (request.url === 'https://x.com/bootstrap') return new Response(name === 'plain' ? 'left' : 'right')
+        if (name === 'shared' && request.url === 'https://x.com/right')
+          await new Promise((resolve) => {
+            globalThis.releaseRead = resolve
+          })
+        return new Response('ok')
+      })
+    }
+    const view = new WebContentsView({ webPreferences: { session: reference } })
+    try {
+      await view.webContents.loadURL('https://x.com/home')
+      await view.webContents.executeJavaScript('window.done')
+    } finally {
+      view.webContents.close()
+    }
+  }, account.id)
+}
+
+async function verifyTraffic() {
+  const columns = [column(account), column(account)]
+  for (const tile of columns) tile.refreshSeconds = 5
+  await run(
+    columns,
+    true,
+    async (app, page) => {
+      const traces = () => app.evaluate(() => globalThis.traces)
+      const expected = (...paths) => paths.map((path) => 'GET https://x.com/' + path)
+      await page.locator('.shared-timeline').getByText('Loading', { exact: true }).nth(1).waitFor()
+      await until(async () => (await traces()).shared.length >= 4, 'Missing parallel requests')
+      const start = expected('home', 'bootstrap')
+      const parallel = expected('left', 'right')
+      const { plain } = await traces()
+      assert.deepEqual(plain.slice(0, 2), start)
+      assert.deepEqual(plain.slice(2, 4).sort(), parallel)
+      assert.deepEqual(plain.slice(4), expected('joined'))
+      await page.getByRole('button', { name: '全タイルを更新' }).click()
+      await wait(5500)
+      const blocked = (await traces()).shared
+      assert.deepEqual(blocked.slice(0, 2), start)
+      assert.deepEqual(blocked.slice(2).sort(), parallel)
+      console.log('Reference and shared request order:', plain.slice(2, 4), blocked.slice(2))
+      await app.evaluate(() => globalThis.releaseRead())
+      await page.locator('.shared-timeline').getByText('Joined', { exact: true }).nth(1).waitFor()
+      assert.deepEqual((await traces()).shared, [...blocked, ...expected('joined')])
+    },
+    installTrafficPages,
+  )
+}
+
+async function installReloadPages(app, profiles) {
+  await app.evaluate(({ session }, profiles) => {
+    globalThis.testDeck.setContentSize(1580, 740)
+    globalThis.loads = { fixture: [], other: [], stopped: [] }
+    for (const { id, handle } of profiles) {
+      session.fromPartition('persist:deck-' + id).protocol.handle('https', async (req) => {
+        const path = new URL(req.url).pathname
+        if (path === '/i/api/graphql/test/HomeTimeline') return new Response('', { status: 429 })
+        if (path === '/feed') {
+          await new Promise((resolve) => {
+            globalThis.resumeFeed = resolve
+          })
+          return new Response('ok')
+        }
+        if (!['/home', '/i/bookmarks'].includes(path)) return new Response('', { status: 404 })
+        const name = path === '/home' ? handle : 'stopped'
+        const n = globalThis.loads[name].push(Date.now())
+        const rows = Array.from(
+          { length: 40 },
+          (_, i) =>
+            `<article data-testid="tweet"><a href="/fixture/status/${i + 1}"><time>now</time></a>
+            <div data-testid="tweetText">${name} v${n} #${i}</div></article>`,
+        ).join('')
+        const delay = name === 'fixture' && n === 2
+        const html = `<!doctype html><main><div role="tablist"><button role="tab" aria-selected="true">For you</button></div>
+          ${delay ? '' : rows}</main><script>
+          ${delay ? "fetch('/feed').then(() => document.querySelector('main').insertAdjacentHTML('beforeend'," + JSON.stringify(rows) + '))' : ''}
+          ${name === 'other' ? "fetch('/i/api/graphql/test/HomeTimeline')" : ''}
+          </script>`
+        return new Response(html, { headers: { 'Content-Type': 'text/html' } })
+      })
+    }
+  }, profiles)
+}
+
+async function verifyReload() {
+  const timed = (profile) => ({ ...column(profile), refreshSeconds: 5 })
+  const columns = [timed(account), timed(account), column(account, 'bookmarks'), timed(other)]
+  await run(
+    columns,
+    true,
+    async (app, page) => {
+      const loads = () => app.evaluate(() => globalThis.loads)
+      const guest = () =>
+        app.evaluate(
+          ({ webContents, session }, id) =>
+            webContents
+              .getAllWebContents()
+              .filter(
+                (w) =>
+                  w.session === session.fromPartition('persist:deck-' + id) && w.getURL() === 'https://x.com/home',
+              )
+              .map((w) => w.id),
+          account.id,
+        )
+      const feeds = page.locator('.shared-timeline')
+      const positions = () => feeds.evaluateAll((els) => els.slice(0, 2).map((el) => el.scrollTop))
+      await feeds.getByText('fixture v1 #0', { exact: true }).nth(1).waitFor()
+      await loaded(app, 3)
+      const source = await guest()
+      assert.equal(source.length, 1)
+      await feeds.evaluateAll((els) => {
+        els[0].scrollTop = 120
+        els[1].scrollTop = 300
+      })
+      await until(() => app.evaluate(() => !!globalThis.resumeFeed), 'Automatic reload did not start')
+      const [first, second] = (await loads()).fixture
+      assert.ok(second - first >= 5000)
+      await page.keyboard.press('F5')
+      await wait(5500)
+      assert.equal((await loads()).fixture.length, 2)
+      assert.deepEqual(await positions(), [120, 300])
+      assert.equal(await feeds.getByText('fixture v1 #0', { exact: true }).count(), 2)
+      await app.evaluate(() => globalThis.resumeFeed())
+      await feeds.getByText('fixture v2 #0', { exact: true }).nth(1).waitFor()
+      assert.deepEqual(await positions(), [120, 300])
+      await setIdleSeconds(app, 7200)
+      await wait(6200)
+      assert.equal((await loads()).fixture.length, 2)
+      await app.evaluate(() => globalThis.testDeck.setContentSize(620, 740))
+      await feeds.last().evaluate((el) => {
+        el.closest('.surface').scrollLeft = 10000
+      })
+      await until(
+        () =>
+          feeds
+            .nth(1)
+            .evaluate(
+              (el) => el.getBoundingClientRect().right <= el.closest('.surface').getBoundingClientRect().left,
+            ),
+        'Shared source still visible',
+      )
+      await setIdleSeconds(app, 0)
+      await wait(6200)
+      assert.equal((await loads()).fixture.length, 2)
+      await feeds.first().evaluate((el) => {
+        el.closest('.surface').scrollLeft = 0
+      })
+      await feeds.getByText('fixture v3 #0', { exact: true }).nth(1).waitFor()
+      assert.deepEqual(await guest(), source)
+      const log = await loads()
+      assert.equal(log.fixture.length, 3)
+      assert.equal(log.stopped.length, 1)
+      assert.equal(log.other.length, 1)
+      await page.getByRole('button', { name: '全タイルを更新' }).click()
+      await feeds.getByText('fixture v4 #0', { exact: true }).nth(1).waitFor()
+      await feeds.getByText('stopped v2 #0', { exact: true }).waitFor()
+      await wait(1200)
+      const manual = await loads()
+      assert.equal(manual.fixture.length, 4)
+      assert.equal(manual.other.length, 1)
+      assert.equal(manual.stopped.length, 2)
+      assert.deepEqual(await guest(), source)
+      console.log('Shared reload, idle, visibility, zero interval and 429 passed', manual)
+    },
+    installReloadPages,
+  )
 }
 
 async function benchmark(count, shared) {
@@ -228,6 +432,8 @@ async function benchmark(count, shared) {
 if (process.argv.includes('--bench')) {
   for (const count of [4, 24]) for (const shared of [false, true]) await benchmark(count, shared)
 } else {
+  await verifyTraffic()
+  await verifyReload()
   await verify()
   console.log('shared timeline passed')
 }

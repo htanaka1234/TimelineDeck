@@ -127,10 +127,14 @@ export function receiveRegions(results: Record<string, string>) {
 // same plain text for copying and filtering, including already hidden rows.
 export function tweetText(text: Element) {
   if (!text.querySelector('img, br')) return text.textContent ?? ''
-  const body = text.cloneNode(true) as Element
-  for (const img of body.querySelectorAll('img')) img.replaceWith(img.alt)
-  for (const br of body.querySelectorAll('br')) br.replaceWith('\n')
-  return body.textContent ?? ''
+  const walker = text.ownerDocument.createTreeWalker(text, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  let body = ''
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType === Node.TEXT_NODE) body += node.textContent
+    else if (node instanceof HTMLImageElement) body += node.alt
+    else if (node instanceof HTMLBRElement) body += '\n'
+  }
+  return body
 }
 
 function postRow(post: Element) {

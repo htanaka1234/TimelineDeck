@@ -156,6 +156,11 @@ export class RateLimits {
     if (pause && now >= pause.until) this.pauses.delete(key)
     return !!this.record(key, sender, sample, now, 'page') || (!!pause && now >= pause.until)
   }
+  // Manual refreshes may use reserved capacity, but never a known empty budget.
+  blocked(key: string, now: number) {
+    const b = this.buckets.get(key)
+    return (this.pauses.get(key)?.until ?? 0) > now || (!!b && b.reset > now && b.remaining === 0)
+  }
   exhausted(key: string, now: number) {
     if ((this.pauses.get(key)?.until ?? 0) > now) return true
     const b = this.buckets.get(key)

@@ -1,3 +1,4 @@
+import { timelineSources } from './shared-timeline.ts'
 import type { SaveMedia } from './media.ts'
 import {
   kindOf,
@@ -76,7 +77,26 @@ export function resolveLayout(
   const deck = decks.find((d) => d.id === layout.deck)
   if (!deck) return
   // Ignore a layout queued before an account, column or deck was removed.
+  const shared = layout.mounts.some((m) => m.sharedTimeline)
+    ? timelineSources({ ...state, active: deck.id }, deck.columns, new Set())
+    : undefined
+  const seen = new Set<string>()
   const mounts = layout.mounts.filter((m) => {
+    if (m.sharedTimeline) {
+      const tile = deck.columns.find((c) => c.id === m.key)
+      if (
+        panel ||
+        m.mode !== 'column' ||
+        !tile ||
+        tile.profile !== m.profile ||
+        tile.url !== m.url ||
+        tile.homeTab !== m.display.homeTab ||
+        shared?.get(m.key)?.id !== m.sharedTimeline ||
+        seen.has(m.sharedTimeline)
+      )
+        return false
+      seen.add(m.sharedTimeline)
+    }
     if (m.mode === 'login') return panel?.mode === 'login' && m.profile === panel.profile.id
     if (m.mode === 'web') return !panel && deck.columns.some((c) => c.id === m.key && c.kind === 'web')
     if (!profiles.some((p) => p.id === m.profile)) return false

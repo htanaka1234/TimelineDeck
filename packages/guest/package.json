@@ -6,6 +6,7 @@
     "check": "tsc --noEmit"
   },
   "exports": {
+    "./home-tabs": "./src/home-tabs.ts",
     "./guest": "./src/guest.ts",
     "./timeline-filter": "./src/timeline-filter.ts",
     "./about": "./src/about.ts",
