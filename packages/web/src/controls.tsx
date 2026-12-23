@@ -504,6 +504,7 @@ export function Modal({
   )
 }
 export function Switch({
+  id,
   label,
   checked,
   change,
@@ -512,6 +513,7 @@ export function Switch({
 }: {
   label: string
   checked: boolean
+  id?: string
   change: (v: boolean) => void
   detail?: string
   disabled?: boolean
@@ -525,6 +527,7 @@ export function Switch({
       <input
         type="checkbox"
         role="switch"
+        id={id}
         checked={checked}
         disabled={disabled}
         onChange={(e) => change(e.target.checked)}

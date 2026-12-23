@@ -114,6 +114,7 @@ export interface Deck extends DeckOptions {
 }
 export interface Preferences {
   theme: Theme
+  sharedTimeline?: boolean
   pinToolbar?: boolean
   activateOnScroll: boolean
   widePostText: boolean
@@ -482,6 +483,7 @@ export function validState(s: State) {
       s.searches.every((u) => !!xUrl(u)) &&
       validDisplay(pref.defaults) &&
       !pref.defaults.wordIds?.length &&
+      (pref.sharedTimeline === undefined || typeof pref.sharedTimeline === 'boolean') &&
       (pref.pinToolbar === undefined || typeof pref.pinToolbar === 'boolean') &&
       deckOptionKeys.every((key) => !Object.hasOwn(pref, key)) &&
       (pref.fontSize === undefined ||
@@ -517,6 +519,8 @@ export function validState(s: State) {
 export type Mode = 'column' | 'web' | 'login' | 'compose' | 'search'
 export type Box = { x: number; y: number; width: number; height: number }
 export type Mount = {
+  sharedTimeline?: string
+  sharedTiles?: { key: string; box: Mount['box'] }[]
   blockNewWindows?: boolean
   resizeLeft?: boolean
   tileNumber?: number

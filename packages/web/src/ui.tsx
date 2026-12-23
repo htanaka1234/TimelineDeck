@@ -100,6 +100,8 @@ import {
 import type { RefreshTimer } from '@timelinedeck/core/refresh'
 import { stacks, fixed, dragPair, type Drop } from '@timelinedeck/core/tiles'
 import { resizeFrom } from '@timelinedeck/dom/column-resize'
+import { timelineSources, type TimelineSource, type TimelinePost } from '@timelinedeck/core/shared-timeline'
+import { SharedTimeline } from './shared-timeline'
 import { WebTile } from './web-tile'
 import { useAddons } from './web-addons'
 
@@ -151,6 +153,7 @@ function overSearchText(input: HTMLInputElement, x: number) {
 
 function useWebViews(
   state: State,
+  sources: Map<string, TimelineSource>,
   panel: Panel | undefined,
   en: boolean,
   expanded: string,
@@ -206,6 +209,9 @@ function useWebViews(
           const web = c.kind === 'web'
           if (web && !window.deck.capabilities.web) continue
           if (!web && !state.profiles.length) continue
+          const source = sources.get(c.id)
+          if (source && source.leader !== c.id) continue
+          const display = columnDisplay(state, c)
           const active = !expanded || expanded === c.id
           mounts.push({
             key: c.id,
@@ -214,10 +220,12 @@ function useWebViews(
             profile: c.profile,
             snoozedTopics: c.kind === 'home' ? snoozedTopicsOf(state, account(state, c.profile)) : undefined,
             url: columnUrl(c, account(state, c.profile)),
-            display: columnDisplay(state, c),
+            sharedTimeline: source?.id,
+            display: source ? { ...display, filter: undefined, wordIds: undefined, showReposts: true } : display,
             mode: web ? 'web' : 'column',
             expanded: expanded === c.id,
             box: active ? rect(c.id) : null,
+            sharedTiles: source?.tiles.slice(1).map((key) => ({ key, box: active ? rect(key) : null })),
           })
         }
       if (!panel && results && state.profiles.some((p) => p.id === results.profile))
@@ -290,7 +298,7 @@ function useWebViews(
       window.removeEventListener('resize', sync)
       observer.disconnect()
     }
-  }, [state, panel, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion, numbers])
+  }, [state, sources, panel, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion, numbers])
 }
 function App({ boot }: { boot: Boot }) {
   const [limits, setLimits] = useState(boot.limits)
@@ -473,6 +481,23 @@ function App({ boot }: { boot: Boot }) {
   const current = columns[index]
   const offline = !state.profiles.length
   const { prefs } = state
+  const [originals, setOriginals] = useState(new Set<string>())
+  const sources = React.useMemo(
+    () =>
+      info.runtime.name === 'Electron' && !panel
+        ? timelineSources(state, columns, originals)
+        : new Map<string, TimelineSource>(),
+    [state, columns, originals, info, panel],
+  )
+  const [timelines, setTimelines] = useState(new Map<string, TimelinePost[]>())
+  useEffect(() => {
+    if (!prefs.sharedTimeline && originals.size) setOriginals(new Set())
+    const active = new Set(Array.from(sources.values(), (source) => source.id))
+    setTimelines((prev) => (prev.size ? new Map([...prev].filter(([id]) => active.has(id))) : prev))
+  }, [sources])
+  function original(ids: string[]) {
+    setOriginals((prev) => new Set([...prev, ...ids]))
+  }
   const siteStyle = { fontFamily: siteFontFamily(prefs) }
   const profile = account(state, deck.primary)
   const postingAccount = prefs.reset ? profile.id : deck.lastPoster || profile.id
@@ -553,6 +578,14 @@ function App({ boot }: { boot: Boot }) {
   }
   function command(key: string, action: string) {
     const column = columns.find((c) => c.id === key)
+    const source = sources.get(key)
+    if (source) {
+      if (action === 'reload' || action === 'base') window.deck.command(source.leader, action)
+      else if (action === 'top' || action === 'bottom') feed(key)?.scrollTo({ top: action === 'top' ? 0 : 1e7 })
+      else if (action === 'focus') feed(key)?.focus({ preventScroll: true })
+      else if (action === 'wheel-focus') window.deck.command(source.leader, action)
+      return
+    }
     if (!column || supported(column)) window.deck.command(key, action)
   }
   // Apply the restored preferences before measuring native tile bounds.
@@ -563,6 +596,7 @@ function App({ boot }: { boot: Boot }) {
   }, [dark, en, prefs.fontSize])
   useWebViews(
     state,
+    sources,
     panel,
     en,
     expanded,
@@ -1085,6 +1119,17 @@ function App({ boot }: { boot: Boot }) {
     }
   }
   function signal({ key, type, value = '', profile: who }: Signal) {
+    const source = sources.get(key)
+    if (type === 'timeline-posts') {
+      const snapshot = JSON.parse(value)
+      if (source && source.leader === key && source.id === snapshot.source)
+        setTimelines((prev) => new Map(prev).set(source.id, snapshot.posts))
+      return
+    }
+    if (type === 'timeline-fallback') {
+      if (source && source.id === value) original(source.tiles)
+      return
+    }
     const target = panel && keyOf(panel) === key ? panel : undefined
     if (target?.mode === 'search' && who && target.profile !== who) return
     if (type === 'tile-numbers') return setNumbers(value === '1')
@@ -1188,7 +1233,7 @@ function App({ boot }: { boot: Boot }) {
   }
   const signals = useRef(signal)
   signals.current = signal
-  useEffect(() => window.deck.onSignal((e) => signals.current(e)), [])
+  useLayoutEffect(() => window.deck.onSignal((e) => signals.current(e)), [])
   function onKey(e: KeyboardEvent, panel?: Panel) {
     const target = e.target as HTMLElement | null
     const edit = !!(target?.isContentEditable || target?.closest?.('input,textarea,select'))
@@ -1583,7 +1628,7 @@ function App({ boot }: { boot: Boot }) {
   }
   // Both surfaces render the same controls and the same timer snapshot.
   function columnControls(c: Column) {
-    const p = page(c.id)
+    const p = page(sources.get(c.id)?.leader ?? c.id)
     const web = c.kind === 'web'
     const enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
@@ -1809,6 +1854,7 @@ function App({ boot }: { boot: Boot }) {
     )
   }
   function columnView(c: Column, i: number, group: Column[], row: number, stackIndex: number) {
+    const source = sources.get(c.id)
     const shown = columnDisplay(state, c)
     const web = c.kind === 'web'
     const active = current?.id === c.id
@@ -2028,6 +2074,17 @@ function App({ boot }: { boot: Boot }) {
               />
             </div>
           </div>
+        ) : source ? (
+          <SharedTimeline
+            key={source.id}
+            column={shown}
+            prefs={prefs}
+            en={en}
+            posts={timelines.get(source.id)}
+            error={page(source.leader).error}
+            open={(url) => search('', false, url, c.profile)}
+            original={() => original([c.id])}
+          />
         ) : (
           guest(c.id, true)
         )}
@@ -2378,7 +2435,12 @@ function App({ boot }: { boot: Boot }) {
                     className="reload-all"
                     title={reloadTitle}
                     aria-label={reloadTitle}
-                    onClick={() => columns.forEach((c) => reload(c.id))}
+                    onClick={() => {
+                      for (const c of columns) {
+                        const source = sources.get(c.id)
+                        if (!source || source.leader === c.id) reload(c.id)
+                      }
+                    }}
                   >
                     <RefreshCw size={17} />
                     {!narrow && <span>{reloadTitle}</span>}

@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
+import { parseSettings } from '@timelinedeck/core/settings'
+import { filterPosts, timelineSources } from '@timelinedeck/core/shared-timeline'
+
+test('sharing is opt-in and survives settings round trips', () => {
+  const state = initialState()
+  const read = () => parseSettings(JSON.stringify(state), {}).state.prefs.sharedTimeline
+  assert.ok(!read())
+  for (const enabled of [true, false]) {
+    state.prefs = { ...state.prefs, sharedTimeline: enabled }
+    assert.equal(read(), enabled)
+  }
+  state.prefs.sharedTimeline = 'true'
+  assert.throws(read)
+})
+
+test('only equivalent timeline requests share a source', () => {
+  const profile = { id: id(), name: 'Sample', handle: 'fixture', badge: 'F', color: '#0055ff' }
+  const state = register(initialState(), profile)
+  const home = () => makeColumn(profile, 'home', defaults)
+  const search = (params) => makeColumn(profile, 'search', defaults, 'https://x.com/search?' + params)
+  const columns = [
+    home(),
+    { ...home(), showReposts: false },
+    { ...home(), homeTab: 'following' },
+    { ...home(), refreshSeconds: 0 },
+    search('q=a'),
+    search('q=b'),
+    search('q=a&f=live'),
+    search('q=a&f=user'),
+    makeColumn(profile, 'notifications', defaults),
+    { ...home(), filter: { regions: ['JP'], languages: [], showRegion: false } },
+  ]
+  const sources = () => timelineSources(state, columns, new Set())
+  assert.equal(sources().size, 0)
+  state.prefs = { ...state.prefs, sharedTimeline: true }
+  const shared = sources()
+  assert.deepEqual(
+    [...shared.keys()],
+    columns.slice(0, 7).map((c) => c.id),
+  )
+  assert.deepEqual(
+    [...shared.values()].map((s) => s.leader),
+    [0, 0, 2, 3, 4, 5, 6].map((i) => columns[i].id),
+  )
+})
+
+test('blocked words win over allowed quotes and each tile filters its own copy', () => {
+  const prefs = {
+    blockedWords: [{ id: 'block', pattern: 'hidden', ignoreCase: true }],
+    allowedWords: [{ id: 'allow', pattern: 'keep', ignoreCase: false }],
+  }
+  const posts = [
+    { text: 'Hidden', quotedTexts: ['keep'], quote: true },
+    { text: 'Post', quotedTexts: ['keep'], quote: true, repost: true },
+    { text: 'Other', repost: true },
+  ]
+  assert.deepEqual(filterPosts(posts, { wordIds: ['block', 'allow'], showReposts: false }, prefs), [posts[1]])
+  assert.equal(filterPosts(posts, {}, prefs).length, 3)
+})

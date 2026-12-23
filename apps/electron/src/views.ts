@@ -74,7 +74,8 @@ type Pane = Omit<RefreshTarget, 'missedUpdates'> & {
   list?: { id: string; name: string }
   heads?: Head[]
   headButtons?: string
-  clip?: Box
+  clips?: Box[]
+  timeline?: string
   host: View
   view: WebContentsView
   lifecycle?: TileLifecycle
@@ -135,6 +136,16 @@ export class ViewSessions {
       for (const views of loadOrder()) yield* views.timelinePanes()
     })
     ipcMain.on('guest', (event, type, value) => this.owners.get(event.sender.id)?.owner?.guest(event, type, value))
+    ipcMain.on('timeline-posts', (event, posts) => {
+      const pane = this.owners.get(event.sender.id)
+      if (
+        pane?.spec.sharedTimeline &&
+        event.senderFrame === event.sender.mainFrame &&
+        atBase(event.sender.getURL(), pane.spec.url) &&
+        Array.isArray(posts)
+      )
+        pane.owner?.publishTimeline(pane, posts)
+    })
     ipcMain.handle(
       'save-media',
       (event, format, data) => this.owners.get(event.sender.id)?.owner?.download(event, format, data) ?? 'error',
@@ -175,6 +186,7 @@ export class ViewSessions {
       pane.failed ||
       spec.profile !== pane.spec.profile ||
       spec.url !== pane.spec.url ||
+      spec.sharedTimeline !== pane.spec.sharedTimeline ||
       spec.display.refreshSeconds !== pane.spec.display.refreshSeconds
     ) {
       this.discard(key)
@@ -327,6 +339,7 @@ export class ViewSessions {
 export class Views {
   private web: WebTiles
   private panes = new Map<string, Pane>()
+  private replayTimelines = false
   private arriving = new Set<string>()
   private pending = new Map<string, Pane>()
   private layout?: ViewLayout
@@ -374,6 +387,7 @@ export class Views {
     win.on('blur', clearNumbers)
     activateOnFirstClick(win, (x, y, wheel) => this.pageClick(x, y, wheel))
     win.webContents.on('dom-ready', () => {
+      this.replayTimelines = true
       this.guarded = undefined
       activateOnFirstClick(win)
     })
@@ -426,8 +440,8 @@ export class Views {
         const previous = this.exposed
         this.exposed = exposed
         if (paused === this.paused) {
-          for (const { clip } of this.panes.values()) {
-            if (clip && exposed(clip) !== previous(clip)) {
+          for (const { clips } of this.panes.values()) {
+            if (clips && clips.some(exposed) !== clips.some(previous)) {
               this.configure()
               break
             }
@@ -465,7 +479,7 @@ export class Views {
     if (wheel && !this.layout?.prefs.activateOnScroll) return false
     for (const pane of this.panes.values()) {
       const { spec, host, view } = pane
-      if (spec.mode !== 'column' || !spec.box || !host.getVisible()) continue
+      if (spec.sharedTimeline || spec.mode !== 'column' || !spec.box || !host.getVisible()) continue
       const clip = host.getBounds()
       if (x < clip.x || x >= clip.x + clip.width || y < clip.y || y >= clip.y + clip.height) continue
       const wc = view.webContents
@@ -826,6 +840,10 @@ export class Views {
     menu.once('menu-will-close', () => setOpen(false))
     menu.popup({ window: owner })
   }
+  publishTimeline(pane: Pane, posts: unknown[]) {
+    pane.timeline = JSON.stringify({ source: pane.spec.sharedTimeline, posts })
+    this.report(pane, 'timeline-posts', pane.timeline)
+  }
   private report(p: Pane, type: string, value = '', batch?: Signal[]) {
     if (
       this.layout &&
@@ -919,6 +937,7 @@ export class Views {
     this.win.contentView.addChildView(host)
     view.setBackgroundColor('#10151c')
     const wc = view.webContents
+    if (spec.sharedTimeline) wc.setAudioMuted(true)
     const pane: Pane = {
       shift: trackShift(wc),
       owner: this,
@@ -1081,6 +1100,8 @@ export class Views {
       const path = new URL(current).pathname
       // The viewer owns the temporary X detail route and closes it on exit.
       if (!pane.viewer) pane.owner?.report(pane, 'location', current)
+      if (pane.spec.sharedTimeline && !atBase(current, pane.spec.url))
+        pane.owner?.report(pane, 'timeline-fallback', pane.spec.sharedTimeline)
       if (spec.mode === 'compose') {
         if (/^\/compose\/(post|tweet)/.test(path)) pane.composerSeen = true
         else if (pane.composerSeen && !/^\/i\/flow\//.test(path)) {
@@ -1123,7 +1144,7 @@ export class Views {
     return fail
   }
   private visible(p: Pane) {
-    return !this.paused && !!p.clip && p.host.getVisible() && this.exposed(p.clip)
+    return !this.paused && p.host.getVisible() && !!p.clips?.some(this.exposed)
   }
   private checkIdle() {
     if (!this.layout || this.win.isDestroyed()) return
@@ -1227,7 +1248,8 @@ export class Views {
         const image = await wc.capturePage()
         return image.isEmpty() ? null : image.toDataURL()
       },
-      showStill: (image) => p.owner?.report(p, 'still', image),
+      showStill: (image) =>
+        p.spec.sharedTimeline ? p.refresher.stillReady() : p.owner?.report(p, 'still', image),
       setThrottling: (enabled) => wc.setBackgroundThrottling(enabled),
       position: () => p.owner?.position(p),
       recover() {
@@ -1349,7 +1371,7 @@ export class Views {
       if (!p.ready) continue
       if (p.refresher.active && !this.canRefresh(p)) p.refresher.stop()
       if (this.idle || p.viewer || p.spec.expanded || !visible || !p.spec.display.refreshSeconds) p.clock.pause()
-      const { box, tileNumber, ...spec } = p.spec
+      const { box, sharedTiles, tileNumber, ...spec } = p.spec
       // Ctrl must not reapply page styles or reset timeline observers.
       if (tileNumber !== p.tileNumber || (!p.previous && tileNumber)) {
         p.tileNumber = tileNumber
@@ -1378,24 +1400,37 @@ export class Views {
     }
   }
   private position(p: Pane) {
-    p.clip = undefined
-    const b = p.spec.box
+    p.clips = undefined
+    const b = p.spec.box ?? p.spec.sharedTiles?.find((tile) => tile.box)?.box
     if (!b || !this.layout || p.failed || this.win.isDestroyed()) {
       p.host.setVisible(false)
       return
     }
     // Only clip the host. X keeps its viewport and scroll position as overlays come and go.
     const edge = p.spec.mode === 'column' || p.spec.key === 'quick' ? this.layout.left : 0
-    const clip = clipView(b, edge, this.win.getContentSize())
+    const size = this.win.getContentSize()
+    const clips = []
+    const first = clipView(b, edge, size)
+    if (first) clips.push(first)
+    for (const tile of p.spec.sharedTiles ?? []) {
+      const area = tile.box && clipView(tile.box, edge, size)
+      if (area) clips.push(area)
+    }
+    const clip = clips[0]
     if (!clip) {
       p.host.setVisible(false)
       return
     }
     // Preserve X's viewport and visibility while the shell shows the captured frame.
-    const parked = p.initial || p.refresher.showsStill
-    p.clip = clip
+    const parked = p.spec.sharedTimeline || p.initial || p.refresher.showsStill
+    p.clips = clips
     p.host.setBounds(parked ? { ...clip, x: -clip.width } : clip)
-    p.view.setBounds({ x: b.x - clip.x, y: b.y - clip.y, width: b.width, height: b.height })
+    p.view.setBounds({
+      x: p.spec.sharedTimeline ? 0 : b.x - clip.x,
+      y: p.spec.sharedTimeline ? 0 : b.y - clip.y,
+      width: b.width,
+      height: b.height,
+    })
     p.host.setVisible(this.panes.get(p.spec.key) === p)
   }
   *timelinePanes() {
@@ -1413,7 +1448,7 @@ export class Views {
       if (pane.clock.refreshing) this.finishClock(pane)
       this.panes.delete(key)
       pane.host.setVisible(false)
-      pane.clip = undefined
+      pane.clips = undefined
       pane.spec = { ...pane.spec, box: null, expanded: false }
       pane.pointed = pane.nativeHover = false
       this.detach(pane)
@@ -1428,7 +1463,7 @@ export class Views {
   async sync(data: ViewLayout) {
     // A layout sent before the drop must not dispose a newly attached page.
     for (const key of this.arriving) {
-      if (data.mounts.some((m) => m.key === key)) continue
+      if (data.mounts.some((m) => m.key === key || m.sharedTiles?.some((tile) => tile.key === key))) continue
       if (
         this.state()
           .decks.find((d) => d.id === data.deck)
@@ -1458,13 +1493,23 @@ export class Views {
     if (ticket !== this.sequence || this.win.isDestroyed()) return
     this.web.sync(data, this.arriving, webSessions)
     for (const [key, p] of this.panes) {
-      if (!mounts.some((m) => key === m.key && p.spec.url === m.url && p.spec.profile === m.profile))
+      if (
+        !mounts.some(
+          (m) =>
+            key === m.key &&
+            p.spec.url === m.url &&
+            p.spec.profile === m.profile &&
+            p.spec.sharedTimeline === m.sharedTimeline,
+        )
+      )
         this.remove(key)
     }
     for (const spec of mounts) {
       const existing = this.panes.get(spec.key)
       const pane = existing ?? this.restore(data.deck, spec) ?? this.create(spec)
       if (existing && this.arriving.has(spec.key)) this.reportPage(pane)
+      else if (existing && this.replayTimelines && pane.timeline)
+        this.report(pane, 'timeline-posts', pane.timeline)
       const show = !pane.spec.box && !!spec.box
       if (pane.spec.display.homeTab !== spec.display.homeTab && kindOf(spec.url) === 'home') {
         pane.heads = undefined
@@ -1498,6 +1543,7 @@ export class Views {
       }
     }
     this.arriving.clear()
+    this.replayTimelines = false
     this.configure()
     return true
   }
@@ -1523,6 +1569,7 @@ export class Views {
   private reportPage(pane: Pane) {
     const wc = pane.view.webContents
     this.report(pane, 'location', wc.getURL())
+    if (pane.timeline) this.report(pane, 'timeline-posts', pane.timeline)
     if (pane.list) this.report(pane, 'listName', JSON.stringify(pane.list))
     this.report(pane, 'loading', wc.isLoading() ? '1' : '0')
   }
@@ -1570,7 +1617,7 @@ export class Views {
         const expires = p.clock.park(spec.display.refreshSeconds, now)
         if (expires <= now) continue
         p.host.setVisible(false)
-        p.clip = undefined
+        p.clips = undefined
         p.spec = { ...spec, box: null, expanded: false }
         p.pointed = p.nativeHover = p.viewer = p.quoteVideo = false
         keep.set(p, expires)

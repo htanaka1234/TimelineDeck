@@ -7,6 +7,7 @@
   },
   "exports": {
     "./guest": "./src/guest.ts",
+    "./timeline-filter": "./src/timeline-filter.ts",
     "./about": "./src/about.ts",
     "./snooze": "./src/snooze.ts",
     "./observe": "./src/observe.ts"

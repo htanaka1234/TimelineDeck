@@ -1,0 +1,71 @@
+import { useMemo } from 'react'
+import type { Column, Preferences } from '@timelinedeck/core/model'
+import { filterPosts, type TimelinePost } from '@timelinedeck/core/shared-timeline'
+
+export function SharedTimeline({
+  column,
+  prefs,
+  en,
+  posts,
+  error,
+  open,
+  original,
+}: {
+  column: Column
+  prefs: Preferences
+  en: boolean
+  posts?: TimelinePost[]
+  error?: string
+  open: (url: string) => void
+  original: () => void
+}) {
+  const visible = useMemo(
+    () => posts && filterPosts(posts, column, prefs),
+    [posts, column.filter, column.wordIds, column.showReposts, prefs],
+  )
+  const t = (ja: string, english: string) => (en ? english : ja)
+  return (
+    <div className="web" id={'web-' + column.id}>
+      <span className="web-clip" />
+      <div className="shared-timeline" id={'feed-' + column.id} tabIndex={0}>
+        <div className="shared-bar">
+          {t('軽量表示', 'Text view')}
+          <button className="secondary open-original" onClick={original}>
+            {t('X 表示に戻す', 'Use X view')}
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {!error && !visible?.length && (
+          <p>
+            {!posts
+              ? t('読み込み中…', 'Loading…')
+              : posts.length
+                ? t('条件に合うポストはありません', 'No matching posts')
+                : t('ポストを取得できません。X 表示で確認できます。', 'No posts available. Check the X view.')}
+          </p>
+        )}
+        {visible?.map((post) => (
+          <article key={post.url}>
+            <button onClick={() => open(post.url)}>
+              <strong>{post.author}</strong>
+              <small>
+                {post.repost && t('リポスト · ', 'Repost · ')}
+                {post.ad && t('広告 · ', 'Ad · ')}
+                {post.time}
+              </small>
+              <span>{post.text || t('X でポストを見る', 'View post on X')}</span>
+              {post.quotedTexts?.map((text, i) => (
+                <blockquote key={i}>{text}</blockquote>
+              ))}
+            </button>
+          </article>
+        ))}
+        {!!visible?.length && (
+          <button className="secondary" onClick={original}>
+            {t('X で続きを見る', 'Continue in X')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

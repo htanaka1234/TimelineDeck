@@ -201,6 +201,14 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 **Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header. Only the width applies to web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
+### Try lightweight timelines in Electron
+
+Turn on **Settings → Appearance → Posts → Lightweight timelines (experimental)**. The switch is off by default. Changes are saved and apply to open decks.
+
+Within a deck, Home, search and bookmark tiles share an X page when the account, URL, Home tab and refresh interval match. Each tile keeps its own scroll position, language filters, word rules and repost settings. Tiles that filter or show regions keep the standard X view.
+
+The text view shows posts currently loaded on the X page. Select a post to open its details in X with that tile’s account, view media, reply or quote. Select **Use X view** to browse older posts or check sign-in for one tile. Turn off the setting to restore X views for all tiles.
+
 ### Choose a Home tab and control reposts
 
 Under **Tile settings → Home timeline**, select **For you** (default) or **Following**, then **Apply**. Duplicate Home for the same account to view both tabs side by side. TimelineDeck selects the chosen tab whenever the tile opens, including when the X page header is hidden.

@@ -2304,6 +2304,53 @@ footer > span {
   position: relative;
   place-items: center;
 }
+.shared-timeline {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding-bottom: 16px;
+  text-align: center;
+}
+.shared-bar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+.shared-timeline article button {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  font-size: var(--post-size, 15px);
+}
+.shared-timeline article button:hover {
+  background: var(--over);
+}
+.shared-timeline small {
+  margin-left: 8px;
+  color: var(--muted);
+}
+.shared-timeline article span {
+  display: block;
+  color: var(--body);
+}
+.shared-timeline blockquote {
+  margin: 6px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+}
 .web-column .col-head {
   position: relative;
   flex: 0 0 44px;

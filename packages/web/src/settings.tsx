@@ -972,6 +972,18 @@ export function Settings({
               </label>
             )}
             <h3>{t('ポスト', 'Posts')}</h3>
+            {info.runtime.name === 'Electron' && (
+              <Switch
+                id="shared-timeline"
+                label={t('タイムラインの軽量表示（試験版）', 'Lightweight timelines (experimental)')}
+                detail={t(
+                  'ホーム・検索・ブックマークで、同じアカウントと取得条件のタイルが投稿を共有します。本文のみを表示し、詳細や返信は X で開きます。',
+                  'Home, search and bookmark tiles with the same account and settings share posts. Read text here and open X for details and replies.',
+                )}
+                checked={p.sharedTimeline === true}
+                change={(sharedTimeline) => pref({ sharedTimeline })}
+              />
+            )}
             <Switch
               label={t('ポスト本文を広く表示', 'Widen post text')}
               detail={t(
