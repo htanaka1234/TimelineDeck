@@ -22,9 +22,11 @@ import {
   Heart,
   Home,
   Image,
+  Layers,
   Link2,
   List,
   Mail,
+  Plus,
   Settings,
   Search,
   Users,
@@ -1095,6 +1097,46 @@ export function BrowserSelect({
         )}
       </div>
     </div>
+  )
+}
+
+export type ProfileDestination = 'column' | 'deck'
+
+export function ProfileActions({
+  setup,
+  valid,
+  save,
+}: {
+  setup?: boolean
+  valid: boolean
+  save: (next?: ProfileDestination) => Promise<void>
+}) {
+  const t = useText()
+  const [saving, setSaving] = useState(false)
+  async function finish(next?: ProfileDestination) {
+    if (saving || !valid) return
+    setSaving(true)
+    try {
+      await save(next)
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <>
+      <button className="secondary" disabled={saving || !valid} onClick={() => finish('deck')}>
+        <Layers size={16} />
+        {setup ? t('設定を完了してデッキを作成', 'Finish and create a deck') : t('デッキを作成', 'Create a deck')}
+      </button>
+      <button className="secondary" disabled={saving || !valid} onClick={() => finish('column')}>
+        <Plus size={16} />
+        {setup ? t('設定を完了してタイルを追加', 'Finish and add a tile') : t('タイルを追加', 'Add a tile')}
+      </button>
+      <button className="primary" disabled={saving || !valid} onClick={() => finish()}>
+        <Check size={16} />
+        {setup ? t('設定を完了', 'Finish setup') : t('保存', 'Save')}
+      </button>
+    </>
   )
 }
 

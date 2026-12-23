@@ -6,7 +6,7 @@ import { yazl } from 'playwright-core/lib/utilsBundle'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
-import { paintHiddenWindow, until } from './windows.mjs'
+import { closePanel, paintHiddenWindow, panelWindow, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-accounts-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
@@ -175,6 +175,36 @@ await run(async ({ app, page, change, addon, sessions }) => {
   }, column.url)
   const isolated = ['undefined', 'undefined', 'undefined']
   assert.deepEqual(access, [isolated, isolated])
+
+  const editCarol = async () => {
+    await page.evaluate(() => window.deck.panel({ mode: 'settings', page: 2 }))
+    const accounts = await panelWindow(app, 'settings')
+    await accounts.locator('.line').filter({ hasText: 'carol' }).getByRole('button', { name: '編集' }).click()
+    return accounts
+  }
+  const current = () => page.evaluate(async () => (await window.deck.boot()).state)
+  const before = await current()
+  await app.evaluate(({ session }, id) => {
+    session.fromPartition('persist:deck-' + id).protocol.handle('https', () => new Response('fixture'))
+  }, c.id)
+  await page.evaluate((profile) => window.deck.panel({ mode: 'add', profile }), b.id)
+  await panelWindow(app, 'add')
+  const editor = await editCarol()
+  await editor.getByLabel('表示名', { exact: true }).fill('Carol')
+  await closePanel(app, 'タイルを追加', 'settings')
+  await closePanel(app, 'ホーム', 'add')
+  const withTile = await current()
+  assert.equal(withTile.profiles.find((p) => p.id === c.id).name, 'Carol')
+  assert.equal(withTile.decks.find((d) => d.id === before.active).columns.at(-1).profile, c.id)
+
+  const accounts = await editCarol()
+  await accounts.getByRole('button', { name: 'デッキを作成', exact: true }).click()
+  await accounts.getByPlaceholder('デッキ名').fill('Carol')
+  await closePanel(app, '作成', 'settings')
+  const after = await current()
+  assert.equal(after.decks.at(-1).primary, c.id)
+  assert.equal(after.primary, before.primary)
+  assert.deepEqual(after.profiles.map((p) => p.id), [b.id, c.id])
 })
 const settings = path.join(dir, 'extensions', 'settings.json')
 const config = JSON.parse(await readFile(settings, 'utf8'))

@@ -20,7 +20,6 @@ import {
   Plus,
   Trash2,
   FolderOpen,
-  Check,
   Pencil,
 } from 'lucide-react'
 import {
@@ -33,6 +32,8 @@ import {
   ImageFields,
   IconButton,
   Modal,
+  ProfileActions,
+  type ProfileDestination,
   ProfileFields,
   Profiles,
   RefreshInterval,
@@ -284,6 +285,7 @@ interface SettingsProps {
   info: Info
   close: () => void
   login: () => void
+  create: (profile: string, next: ProfileDestination) => Promise<void>
   storage: () => void
   first: SettingsPage
   notify: (m: string) => void
@@ -650,6 +652,7 @@ export function Settings({
   info,
   close,
   login,
+  create,
   storage,
   first,
   notify,
@@ -1276,24 +1279,16 @@ export function Settings({
         <footer className="account-actions">
           <Badge profile={edit} />
           <span className="grow">@{edit.handle}</span>
-          <button
-            className="primary"
-            disabled={!edit.name.trim()}
-            onClick={async () => {
+          <ProfileActions
+            valid={!!edit.name.trim()}
+            save={async (next) => {
               const { name, badge, color, edge } = edit
-              if (
-                await change({
-                  type: 'profile',
-                  id: edit.id,
-                  patch: { name, badge, color, edge },
-                })
-              )
-                setEdit(undefined)
+              const saved = await change({ type: 'profile', id: edit.id, patch: { name, badge, color, edge } })
+              if (!saved) return
+              if (next) await create(edit.id, next)
+              else setEdit(undefined)
             }}
-          >
-            <Check size={16} />
-            {t('保存', 'Save')}
-          </button>
+          />
         </footer>
       )}
     </Modal>

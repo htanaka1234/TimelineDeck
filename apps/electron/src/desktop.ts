@@ -517,6 +517,7 @@ export class Desktop {
       if (
         existing === sender ||
         existing.warm ||
+        (panel.mode === 'add' && sender?.panel) ||
         ['settings', 'detail', 'picture', 'search'].includes(panel.mode)
       ) {
         existing.panel = panel

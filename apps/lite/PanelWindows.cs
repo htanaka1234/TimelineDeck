@@ -51,7 +51,8 @@ sealed partial class Program
         var key = PanelKey(mode, column);
         var existing = PanelWindow(key);
         if (mode == "setup" && existing != this) return;
-        if (existing != null && existing != this && mode is not ("settings" or "detail" or "picture" or "search"))
+        if (existing != null && existing != this && mode is not ("settings" or "detail" or "picture" or "search")
+            && !(mode == "add" && panel != null))
         {
             existing.BringForward();
             return;

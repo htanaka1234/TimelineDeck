@@ -1614,7 +1614,6 @@ try {
     (await savedState()).decks.map((d) => d.primary),
     [two.id, one.id],
   )
-  await page.locator('.drawer-edge').click()
   await click('設定')
   await panelClick(app, 'アカウント', 'settings')
   const defaultsPanel = await panelWindow(app, 'settings')

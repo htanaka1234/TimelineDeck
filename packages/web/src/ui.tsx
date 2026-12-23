@@ -76,6 +76,7 @@ import {
   IconButton,
   kinds,
   Modal,
+  type ProfileDestination,
   Profiles,
   RateBars,
   titleOf,
@@ -1303,6 +1304,12 @@ function App({ boot }: { boot: Boot }) {
   }
   function renderPanel(panel: Panel) {
     const close = closePanel
+    async function create(profile: string, next: ProfileDestination) {
+      if (next === 'column') await window.deck.panel({ mode: 'add', profile })
+      else await window.deck.panel({ mode: 'settings', page: 3, newDeckProfile: profile })
+      if (panel.mode === 'settings' && next === 'deck') return
+      if (boot.panel || window.deck.capabilities.desktop) close()
+    }
     switch (panel.mode) {
       case 'add':
         return (
@@ -1364,6 +1371,7 @@ function App({ boot }: { boot: Boot }) {
             change={change}
             close={close}
             login={login}
+            create={create}
             storage={() => setPanel({ mode: 'storage' })}
             first={panel}
             info={info}
@@ -1426,9 +1434,8 @@ function App({ boot }: { boot: Boot }) {
             close={close}
             done={async (p, next) => {
               if (!(await change({ type: 'register', profile: p }))) return
-              if (next === 'column') await window.deck.panel({ mode: 'add', profile: p.id })
-              if (next === 'deck') await window.deck.panel({ mode: 'settings', page: 3, newDeckProfile: p.id })
-              if (next === 'finish' || boot.panel || window.deck.capabilities.desktop) close()
+              if (next) await create(p.id, next)
+              else close()
             }}
           />
         )

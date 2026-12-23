@@ -2511,6 +2511,7 @@ footer > span {
   white-space: nowrap;
 }
 .account-actions {
+  flex-wrap: wrap;
   padding-inline: 24px;
 }
 .account-actions .badge {
@@ -2518,6 +2519,7 @@ footer > span {
   height: 28px;
 }
 .account-actions .grow {
+  min-width: 5em;
   color: var(--sub);
   overflow: hidden;
   text-overflow: ellipsis;
