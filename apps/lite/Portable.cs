@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 
@@ -5,7 +6,8 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    static readonly string LiteVersion = typeof(Program).Assembly.GetName().Version!.ToString(3);
+    static readonly string LiteVersion = typeof(Program).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
     static string? installedUpdate;
     static bool updating;
     Update.Candidate? candidate;
@@ -27,7 +29,7 @@ sealed partial class Program
         if (fixtures || StorageTest || AccountTest) return;
         try
         {
-            var file = Path.Combine(AppContext.BaseDirectory, "lite-product.json");
+            var file = Path.Combine(AppContext.BaseDirectory, "air-product.json");
             if (!File.Exists(file)) return;
             var m = JsonNode.Parse(Storage.Read(file));
             if (m is not JsonObject || m["product"]?.ToString() != Update.Product ||
@@ -66,7 +68,7 @@ sealed partial class Program
                 if (closed || restarting) return "failed";
                 if (ReleaseTest) AnswerUpdateDialog();
                 var question = english ? "Exit and update via WinGet?" : "アプリを終了し、WinGet で更新しますか？";
-                if (MessageBox(Handle, question + "\n\n" + command.ArgumentList[2], "TimelineDeck Lite", 0x124) != 6) return "";
+                if (MessageBox(Handle, question + "\n\n" + command.ArgumentList[2], "TimelineDeck Air", 0x124) != 6) return "";
                 if (ReleaseTest) Log("package-start", ("arguments", string.Join(" ", command.ArgumentList)));
                 else
                 {
@@ -97,15 +99,15 @@ sealed partial class Program
             var parent = Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))!.FullName;
             var destination = Path.Combine(parent, next.Folder);
             var text = (string?)state["prefs"]?["language"] == "en"
-                ? $"Install TimelineDeck Lite {next.Version} and restart? The current folder will be kept."
-                : $"TimelineDeck Lite {next.Version} に更新して再起動しますか？ 現在のフォルダーは残ります。";
+                ? $"Install TimelineDeck Air {next.Version} and restart? The current folder will be kept."
+                : $"TimelineDeck Air {next.Version} に更新して再起動しますか？ 現在のフォルダーは残ります。";
             // Leave the WebView2 message callback before entering a modal Windows dialog.
             await Task.Yield();
             if (closed || restarting) return "failed";
             if (!prepareUpdate)
             {
                 if (ReleaseTest) AnswerUpdateDialog();
-                if (MessageBox(Handle, text + "\n\n" + destination, "TimelineDeck Lite", 0x124) != 6)
+                if (MessageBox(Handle, text + "\n\n" + destination, "TimelineDeck Air", 0x124) != 6)
                     return "zip " + next.Version;
             }
             else Emit("signal", new Signal("", "updates", "downloading"));

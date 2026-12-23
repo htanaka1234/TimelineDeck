@@ -25,7 +25,7 @@ sealed partial class Program
         }
         if (args.Contains("--verify") && !args.Contains("--perf"))
         {
-            Console.Error.WriteLine("Use node tests/lite/perf/run.mjs Lite.exe --verify to run with isolated data.");
+            Console.Error.WriteLine("Use node tests/lite/perf/run.mjs Air.exe --verify to run with isolated data.");
             Environment.ExitCode = 2;
             return;
         }
@@ -49,7 +49,7 @@ sealed partial class Program
                 new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
             var perf = args.Contains("--perf");
             var fixtures = perf || args.Contains("--fixture");
-            var folder = fixtures ? Path.Combine(Environment.GetEnvironmentVariable("TIMELINE_PERF_DIR") ?? Path.GetTempPath(), "TimelineDeck-Lite-" + Guid.NewGuid())
+            var folder = fixtures ? Path.Combine(Environment.GetEnvironmentVariable("TIMELINE_PERF_DIR") ?? Path.GetTempPath(), "TimelineDeck-Air-" + Guid.NewGuid())
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimelineDeckLite", "WebView2");
             if (args.Contains("--verify-accounts"))
             {
@@ -134,7 +134,7 @@ sealed partial class Program
     void ShowWindow()
     {
         WatchDisplay();
-        window.Title = "TimelineDeck Lite";
+        window.Title = "TimelineDeck Air";
         window.ResizeClient(new SizeInt32(StartWidth, StartHeight));
         // AppWindow's size calculation includes the system caption even
         // though WM_NCCALCSIZE has assigned that space to the client.

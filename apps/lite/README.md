@@ -1,14 +1,31 @@
-# TimelineDeck Lite 開発版
+# TimelineDeck Air
+
+TimelineDeck Air（開発名 Lite）は WebView2 を使う Windows 版です。α9 では x64 用の ZIP を配布します。
+
+## 開発中の性能比較
+
+Windows x64 でローカルの試験ページを表示し、表示列ごとに毎分12回取得した定常区間を比べました。各60秒、5回の中央値です。CPU 時間は全プロセスの合計、メモリは各区間終了時の合計です。
+
+| 表示列 / 全列 | CPU 時間 ms/分（Electron → Air） | Private Bytes MiB（Electron → Air） |
+| --- | ---: | ---: |
+| 4 / 4 | 749.84 → 203.12 | 326.20 → 208.20 |
+| 2 / 4 | 265.57 → 140.59 | 325.45 → 207.59 |
+| 24 / 24 | 3,484.24 → 2,202.70 | 1,191.39 → 319.31 |
+| 2 / 24 | 765.53 → 390.62 | 1,181.03 → 314.96 |
+
+[起動試験](../../docs/lite-start-caption.md)では、保存済みの配置で再起動すると、操作バーが入力を受け付けるまでの中央値は Electron 535 ms、Air 141 ms でした。一方、4列すべての本文が見えるまでには Electron 657 ms、Air 767 ms かかりました（各21回）。
+
+[両版の比較](../../docs/lite-refresh-split.md)は Electron 45.7.0 と Air（WebView2 159.0.4402.78）で行いました。その後に [Electron の更新処理も改善](../../docs/electron-refresh.md)しています。公開版同士や実際の X で同じ差が出るとは限りません。
 
 ## Windows ZIP 版 / Windows ZIP
 
-**ローカル検証用です。** ZIP を書き込み可能な専用フォルダーにすべて展開し、`Start-Lite.cmd` を実行します。Windows App Runtime 1.8 と WebView2 Evergreen Runtime が必要です。通常は Electron 版と別の保存先を使います。「設定」→「データ管理」から設定フォルダーを開けます。「バージョン情報」で環境情報のコピー、ライセンスの表示ができます。環境情報に保存先やアカウントは含みません。
+ZIP を書き込み可能な専用フォルダーにすべて展開し、`Start-Air.cmd` を実行します。Windows App Runtime 1.8 と WebView2 Evergreen Runtime が必要です。通常は Electron 版と別の保存先を使います。「設定」→「データ管理」から設定フォルダーを開けます。「バージョン情報」で環境情報のコピー、ライセンスの表示ができます。環境情報に保存先やアカウントは含みません。
 
-既定の ZIP では更新は無効です。更新対応版では「バージョン情報」を開きます。ZIP 版は版と展開先を確認して承認し、取り消す場合は「いいえ」を選びます。事前取得が有効な版では「更新を確認」で取得と検証を開始し、「更新して再起動」で新版に切り替えます。旧フォルダーは残ります。WinGet 版では表示された ID を確認してから承認します。削除するときは Lite を終了して展開したフォルダーだけを削除します。設定と閲覧データは残ります。Electron 版のフォルダーや共用ランタイムは削除しません。
+既定の ZIP では更新は無効です。更新対応版では「バージョン情報」を開きます。ZIP 版は版と展開先を確認して承認し、取り消す場合は「いいえ」を選びます。事前取得が有効な版では「更新を確認」で取得と検証を開始し、「更新して再起動」で新版に切り替えます。旧フォルダーは残ります。WinGet 版では表示された ID を確認してから承認します。削除するときは Air を終了して展開したフォルダーだけを削除します。設定と閲覧データは残ります。Electron 版のフォルダーや共用ランタイムは削除しません。
 
-**Local testing only.** Extract the entire ZIP to its own writable folder and run `Start-Lite.cmd`. Windows App Runtime 1.8 and WebView2 Evergreen Runtime are required. Open Settings → Data to locate Lite settings. About lets you copy version and platform information or view licenses. The copied text excludes accounts and paths.
+Extract the entire ZIP to its own writable folder and run `Start-Air.cmd`. Windows App Runtime 1.8 and WebView2 Evergreen Runtime are required. Open Settings → Data to locate Air settings. About lets you copy version and platform information or view licenses. The copied text excludes accounts and paths.
 
-Updates are disabled by default. In About, ZIP builds with updates enabled show the version and destination for approval. Select No to cancel. On builds that prepare updates in advance, select Check updates to download and verify the update, then Update and restart to apply it. The previous folder remains available. On WinGet builds, confirm the displayed package ID before approving. To uninstall a ZIP build, quit Lite and remove only its extracted folders. This keeps settings and browsing data. Leave Electron and shared runtimes installed.
+Updates are disabled by default. In About, ZIP builds with updates enabled show the version and destination for approval. Select No to cancel. On builds that prepare updates in advance, select Check updates to download and verify the update, then Update and restart to apply it. The previous folder remains available. On WinGet builds, confirm the displayed package ID before approving. To uninstall a ZIP build, quit Air and remove only its extracted folders. This keeps settings and browsing data. Leave Electron and shared runtimes installed.
 
 [ローカル配布試験と制限 / Release tests and limitations](../../docs/lite-l11-release.md)
 
@@ -26,7 +43,7 @@ With **Activate on timeline scroll** enabled, scrolling vertically selects the t
 
 「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。現時点ではサイトからの権限要求を拒否し、拡張機能の追加や操作は提供しません。
 
-Choose **Web browsing** when adding a tile and enter an HTTP or HTTPS URL. Web tiles without an account share a dedicated browsing profile. Selecting an account uses its session. Neither mode injects the X scripts. Lite currently denies site permission requests and keeps browser extensions unavailable.
+Choose **Web browsing** when adding a tile and enter an HTTP or HTTPS URL. Web tiles without an account share a dedicated browsing profile. Selecting an account uses its session. Neither mode injects the X scripts. Air currently denies site permission requests and keeps browser extensions unavailable.
 
 `node tests/lite/web.mjs $lite` でローカルの赤と青のページを開き、履歴、窓間移動と[拡張の互換性](../../docs/store-extensions.md#lite-の対応範囲)を検証します。通常起動では拡張を読み込みません。計測方法は [L10 の記録](../../docs/lite-l10-performance.md)を参照してください。
 
@@ -42,7 +59,7 @@ Turn on **Enlarge photos and videos** and **Save buttons in the media viewer** i
 
 サイドバーや設定のデッキ一覧から「別ウィンドウで開く」を選びます。見出しを別の窓の挿入線までドラッグすると、タイルを移せます。窓の外で離すと、枠の位置に新しいデッキが開きます。Esc で取り消せます。
 
-タイトルバーの閉じるボタンでそのデッキをしまいます。通知領域のアイコンを右クリックして表示中の窓をまとめてしまい、ダブルクリックで戻せます。しまった窓の下書きは終了まで残ります。アプリを終了するにはアイコンのメニューで「TimelineDeck Lite を終了」を選びます。次回は前回のグループを開きます。
+タイトルバーの閉じるボタンでそのデッキをしまいます。通知領域のアイコンを右クリックして表示中の窓をまとめてしまい、ダブルクリックで戻せます。しまった窓の下書きは終了まで残ります。アプリを終了するにはアイコンのメニューで「TimelineDeck Air を終了」を選びます。次回は前回のグループを開きます。
 
 複数のデッキから 1 つを閉じた場合、次の更新時刻より前に開き直すと、ページとスクロール位置を保って残り時間から再開します。更新時刻を過ぎた列、自動更新をオフにした列、通知列は開き直すと読み込みます。
 
@@ -68,19 +85,19 @@ Choose languages, regions and word rules in tile settings. Press Ctrl + K to sea
 
 [固定 UI の先行表示](../../docs/lite-start-view.md)では、初回も再起動も検索などの操作バーと窓ボタンをネイティブで 1 段に表示する。窓操作はその場で実行し、検索などのクリックは React に引き継ぐ。画面画像は保存しない。[4 枚優先の起動試験](../../docs/lite-start-caption.md)は `node tests/lite/perf/start.mjs $lite --priority --only=lite,electron --fresh=21 --count=21`。初回は新しいブラウザー保存先に検証済みの配置情報を渡す。配置情報もない場合は `--priority` を `--cold` に変更する。T1 は固定 UI の入力受付、T2 は表示中の 4 枚の描画完了。
 
-[Native AOT 化後の CPU と起動の再比較](../../docs/lite-aot-cpu.md)では、新着確認の開始時刻を揃え、更新中の CSS 再解析とレイアウト確認を減らした。起動計測では Electron と Lite の React 検出間隔を 15 ms に統一した。
+[Native AOT 化後の CPU と起動の再比較](../../docs/lite-aot-cpu.md)では、新着確認の開始時刻を揃え、更新中の CSS 再解析とレイアウト確認を減らした。起動計測では Electron と Air の React 検出間隔を 15 ms に統一した。
 
-[初回コントローラーの調査と Native AOT 版の実測](../../docs/lite-controller.md)に基づき、Release の発行には Native AOT を使う。通常の `dotnet build` で作った実行ファイルとは異なる。実測に使うのは `publish` 内の Lite.exe。
+[初回コントローラーの調査と Native AOT 版の実測](../../docs/lite-controller.md)に基づき、Release の発行には Native AOT を使う。通常の `dotnet build` で作った実行ファイルとは異なる。実測に使うのは `publish` 内の Air.exe。
 
 [Electron との起動時間差の内訳](../../docs/lite-gap.md)を測り、WebView2 の設定を DispatcherQueue と並行して準備するようにした。`--startup --frames --timing` で描画計測後にページ内の経過時間も取得できる。
 
-[起動処理の並行化と Electron との比較](../../docs/lite-parallel.md)では、AppWindow の表示準備と WebView2 コントローラーの初期化を重ねた。旧版の実行ファイルを指定すると `--startup --previous-lite=$previous` で新旧 Lite と既定設定の Electron を順に起動できる。
+[起動処理の並行化と Electron との比較](../../docs/lite-parallel.md)では、AppWindow の表示準備と WebView2 コントローラーの初期化を重ねた。旧版の実行ファイルを指定すると `--startup --previous-lite=$previous` で新旧 Air と既定設定の Electron を順に起動できる。
 
-[CPU 時間とサイクル数の比較](../../docs/lite-accounting.md)に基づき、Lite だけで動的 PGO を無効にした。新着更新はゲスト内で準備し、取得の直前にホストが表示状態を確認する。
+[CPU 時間とサイクル数の比較](../../docs/lite-accounting.md)に基づき、Air だけで動的 PGO を無効にした。新着更新はゲスト内で準備し、取得の直前にホストが表示状態を確認する。
 
 Windows App SDK の AppWindow に WebView2 を直接配置し、既存の React 画面を開く。各タイルは子ウィンドウで表示範囲を切り取る。未登録時はデモを表示する。通常起動で「設定」→「アカウント」→「X アカウントを追加」を選ぶと X のログイン画面が開く。設定完了後にホームのタイルを追加する。実際の X 認証は[手動確認待ち](../../docs/specs/manual.md#auth-02)。
 
-Lite は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の設定、Cookie、拡張機能を読み込まない。
+Air は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の設定、Cookie、拡張機能を読み込まない。
 
 ### ローカル試験の範囲
 
@@ -95,16 +112,16 @@ Lite は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごと
 
 ## 設定を復元する
 
-1. Electron 版の設定を JSON にエクスポートする。Lite は旧版のファイルを自動検索しない。
-2. Lite で「設定」→「データ管理」→「保存先と設定の復元」→「JSON を選択」を開く。上限は 16 MiB。ファイル名とアカウント数、デッキ数を確認する。
-3. Lite の保存先を確認して「復元して再起動」を押す。JSON 内の保存先は使わない。既存の `accounts.json` があれば、同じ場所に `accounts.json.<識別子>.bak` を残す。
+1. Electron 版の設定を JSON にエクスポートする。Air は旧版のファイルを自動検索しない。
+2. Air で「設定」→「データ管理」→「保存先と設定の復元」→「JSON を選択」を開く。上限は 16 MiB。ファイル名とアカウント数、デッキ数を確認する。
+3. Air の保存先を確認して「復元して再起動」を押す。JSON 内の保存先は使わない。既存の `accounts.json` があれば、同じ場所に `accounts.json.<識別子>.bak` を残す。
 4. 起動後に列順と保存済み検索を確認する。復元したアカウントには新しいログイン領域を使う。必要に応じて各アカウントでログインする。
 
-画面とセッションの保存先をどちらも変えない場合は、再起動した Lite がコントローラーを取得するまで終了する Lite の画面用 WebView2 を最長 5 秒間保持し、同じブラウザープロセスを再利用する。旧タイルは再起動前に閉じる。保存先を変更した場合や手動で終了した場合は、この引き継ぎを行わない。
+画面とセッションの保存先をどちらも変えない場合は、再起動した Air がコントローラーを取得するまで終了する Air の画面用 WebView2 を最長 5 秒間保持し、同じブラウザープロセスを再利用する。旧タイルは再起動前に閉じる。保存先を変更した場合や手動で終了した場合は、この引き継ぎを行わない。
 
 「データ管理」の「エクスポート」はデッキやアカウント、検索、表示設定を出力する。Cookie、拡張機能本体、ホスト固有の保存先は含めない。設定本体の場所は固定。別の保存先を指定すると、その配下の `TimelineDeckLite.WebView2` に画面用またはセッション用のデータを保存する。既存データは移動しない。起動時に設定が壊れていた場合は元ファイルを別名で保管し、デモ画面にバックアップ名を表示する。
 
-[GPU 支援の比較結果](../../docs/lite-gpu.md)に基づき、WebView2 の GPU 支援は既定で無効にしている。`& $lite --software` で無効を明示し、`& $lite --hardware` で WebView2 標準の GPU 設定を試せる。切り替える前に Lite をすべて終了する。OS の設定は変更しない。
+[GPU 支援の比較結果](../../docs/lite-gpu.md)に基づき、WebView2 の GPU 支援は既定で無効にしている。`& $lite --software` で無効を明示し、`& $lite --hardware` で WebView2 標準の GPU 設定を試せる。切り替える前に Air をすべて終了する。OS の設定は変更しない。
 
 [2 タイル表示の CPU 計測](../../docs/lite-cpu.md)では、読み込み後の回転表示を止めた効果を検証した。`--columns=24 --two-only` は測定直前に React 側で動作中の列のスピナー数を出力する。
 
@@ -116,7 +133,7 @@ Windows x64 でリポジトリのルートから実行する。Node.js 24、.NET
 npm ci
 node apps/lite/build.mjs
 dotnet publish apps/lite/Lite.csproj -c Release
-$lite = "apps/lite/bin/Release/net10.0-windows10.0.19041.0/win-x64/publish/Lite.exe"
+$lite = "apps/lite/bin/Release/net10.0-windows10.0.19041.0/win-x64/publish/Air.exe"
 & $lite
 ```
 
@@ -167,7 +184,7 @@ foreach ($trial in 0..15) {
 
 `current` は現在の IME、`reselect` はその再選択、`ms` は Microsoft IME、`bare` は入力サービスとキーボード配列の有効化を省く対照、`factory` は現在の IME のクラスファクトリを先に取得する。時間は ms、`cyclesM` は有効化中のスレッドのサイクル数（百万単位）。trial 0 は予熱。[ブラウザー本体との比較結果](../../docs/lite-storage-start.md#入力方式と-tsf-の起動時間)も参照。
 
-初期化前の待ち時間を調べる場合は、Windows x64 の PowerShell 7 で次のコマンドを実行する。1 行目は一時保存先を A→A→B→B と使い、2 行目は同じ保存先で 3 回ごとに前のブラウザーの終了を待つ。診断中の時間は性能判定に使わない。`wait/2/8old/main` は旧ブラウザーの最初のスレッドへの同期送信待ちを示す。`browserAfterHostMs` は旧 Lite の終了から旧ブラウザーの終了まで、`readyToPaintMs` は前回の React 確認から次の初回表示までの推定時間。後者はアプリの終了と次回のプロセス起動、測定器の処理も含む。
+初期化前の待ち時間を調べる場合は、Windows x64 の PowerShell 7 で次のコマンドを実行する。1 行目は一時保存先を A→A→B→B と使い、2 行目は同じ保存先で 3 回ごとに前のブラウザーの終了を待つ。診断中の時間は性能判定に使わない。`wait/2/8old/main` は旧ブラウザーの最初のスレッドへの同期送信待ちを示す。`browserAfterHostMs` は旧 Air の終了から旧ブラウザーの終了まで、`readyToPaintMs` は前回の React 確認から次の初回表示までの推定時間。後者はアプリの終了と次回のプロセス起動、測定器の処理も含む。
 
 ```powershell
 pwsh -NoProfile -File tests/lite/perf/browser-waits.ps1 -Lite $lite
@@ -178,7 +195,7 @@ pwsh -NoProfile -File tests/lite/perf/browser-waits.ps1 -Lite $lite -TrackChildr
 
 3 行目は A→A→B→B の各起動で旧ブラウザーの子プロセスも追跡する。`oldUtilityExitMs` と `oldGpuExitMs` は、新ブラウザーの生成を 0 ms とした前回の最初の Utility と GPU の終了時刻。負の値は生成前に終了したことを示す。追跡しなかった場合や対象の生成時刻を照合できなかった場合、終了を確認できなかった場合は `null`。
 
-4 行目は旧ブラウザーの最初のスレッドを別タスクで追跡する。`oldMainAfterHost` は旧 Lite 終了からの経過 ms と、Windows が記録したスレッド状態または待機理由の組。観測できなかった場合は空文字、追跡しなかった場合は `null`。新ブラウザー生成からの経過時間に直すには各標本から `browserAfterHostMs - exitMs` を引く。標本間の状態は不明であり、診断処理の影響もある。
+4 行目は旧ブラウザーの最初のスレッドを別タスクで追跡する。`oldMainAfterHost` は旧 Air 終了からの経過 ms と、Windows が記録したスレッド状態または待機理由の組。観測できなかった場合は空文字、追跡しなかった場合は `null`。新ブラウザー生成からの経過時間に直すには各標本から `browserAfterHostMs - exitMs` を引く。標本間の状態は不明であり、診断処理の影響もある。
 
 旧ブラウザーの終了時に見つかった [Windows のスレッド列挙](../../docs/lite-storage-start.md#旧ブラウザーの終了時に呼ばれる関数)と、起動時に ATOK から呼ばれた[プロセス列挙](../../docs/lite-storage-start.md#atok-とプロセス列挙)を単独で測るには、x64 の Developer PowerShell で次を実行する。各回のスレッド数またはプロセス数、スナップショット作成・列挙・合計の時間（ms）、実行サイクル数（百万単位）を出力する。trial 0 は予熱。スレッド名やプロセス ID は出力しない。
 
@@ -189,9 +206,9 @@ if ($LASTEXITCODE) { throw 'Thread snapshot build failed' }
 .test-sdk/threads.exe --processes
 ```
 
-[復元試験](../../tests/lite/storage.mjs)は一時領域で Electron 版と Lite を同時に起動する。ファイル選択ダイアログの戻り値だけを試験用に置き換え、復元、再起動、エクスポート、破損時の通知を実画面で確認する。[初回表示の比較](../../tests/lite/perf/storage.mjs)では両版を各 1 回予熱し、先に起動する版を交互に変えながら各 50 回測る。`--trace` で各回の起動時刻と処理の内訳を JSON Lines で出力する。保存したログを `node tests/lite/perf/report.mjs docs/lite-storage-draw.jsonl` のように渡すと、両版の p95、合否、Lite の p95 に該当する回の内訳、起動順別の中央値を確認できる。`startup` は作成要求からコントローラー取得までをブラウザー、GPU、レンダラーの生成時刻で区切る。時刻が欠けた回や生成順が異なる回はこの内訳だけから除き、対象件数を `startup.samples` に示す。Lite は初回表示の計測後に WebView2 のプロセス一覧を取得し、種類ごとに最初の生成時刻を `startBrowser`、`startGpu`、`startRenderer` などに記録する。[測定結果と読み方](../../docs/lite-storage-start.md)を参照。
+[復元試験](../../tests/lite/storage.mjs)は一時領域で Electron 版と Air を同時に起動する。ファイル選択ダイアログの戻り値だけを試験用に置き換え、復元、再起動、エクスポート、破損時の通知を実画面で確認する。[初回表示の比較](../../tests/lite/perf/storage.mjs)では両版を各 1 回予熱し、先に起動する版を交互に変えながら各 50 回測る。`--trace` で各回の起動時刻と処理の内訳を JSON Lines で出力する。保存したログを `node tests/lite/perf/report.mjs docs/lite-storage-draw.jsonl` のように渡すと、両版の p95、合否、Air の p95 に該当する回の内訳、起動順別の中央値を確認できる。`startup` は作成要求からコントローラー取得までをブラウザー、GPU、レンダラーの生成時刻で区切る。時刻が欠けた回や生成順が異なる回はこの内訳だけから除き、対象件数を `startup.samples` に示す。Air は初回表示の計測後に WebView2 のプロセス一覧を取得し、種類ごとに最初の生成時刻を `startBrowser`、`startGpu`、`startRenderer` などに記録する。[測定結果と読み方](../../docs/lite-storage-start.md)を参照。
 
-[アカウント試験](../../tests/lite/accounts.mjs)は一時領域で Lite を 3 回起動する。ローカル応答で A と B を登録し、別デッキでの共有、保存済み検索、再起動後の Cookie、A 削除後の B の利用を検証する。実際の X には接続しない。`--account-perf` を付けると、B のホームを 50 回再読み込みする。[Electron 版の計測](../../tests/lite/perf/accounts.mjs)も同じ HTML を使う。
+[アカウント試験](../../tests/lite/accounts.mjs)は一時領域で Air を 3 回起動する。ローカル応答で A と B を登録し、別デッキでの共有、保存済み検索、再起動後の Cookie、A 削除後の B の利用を検証する。実際の X には接続しない。`--account-perf` を付けると、B のホームを 50 回再読み込みする。[Electron 版の計測](../../tests/lite/perf/accounts.mjs)も同じ HTML を使う。
 
 `--verify` はウィンドウを表示してデモ投稿、設定、別デッキの拒否、ゲストの分離、Ctrl の番号、選択変更、拡大、別窓への移動を確認する。移動結果は `transfer.preserved` に出力する。通常起動の保存機能は検証対象に含まれない。
 
@@ -213,7 +230,7 @@ if ($LASTEXITCODE) { throw 'Thread snapshot build failed' }
 
 ## 比較の再現
 
-`--layers` は空窓、空の WebView2、React デモ表示後の順で 3 秒ずつ待って Private Bytes を採取する。待ち時間を含むため、起動時間は別の `--startup` で測る。Lite のログに含まれる `stages` は C# 側の経過時間。集計器が差分を取り、各区間の中央値と p95 を返す。`outside` は外部から計測した起動時間と C# 内の計測時間の差。
+`--layers` は空窓、空の WebView2、React デモ表示後の順で 3 秒ずつ待って Private Bytes を採取する。待ち時間を含むため、起動時間は別の `--startup` で測る。Air のログに含まれる `stages` は C# 側の経過時間。集計器が差分を取り、各区間の中央値と p95 を返す。`outside` は外部から計測した起動時間と C# 内の計測時間の差。
 
 同じモニターと電源モードで各コマンドを順番に実行する。1280 × 680 の表示領域とタイトルバーが収まる画面を使う。ポインターをテスト窓の外に置き、計測中は窓を隠したり操作したりしない。両版は試験用に最前面に表示され、復帰の検証ではタイルの色が切り替わる。
 
@@ -228,9 +245,9 @@ node tests/lite/perf/report.mjs electron.jsonl lite.jsonl electron-start.jsonl l
 - 予備計測は `--smoke`、列数固定は `--columns=4` または `--columns=24`、復帰だけの再計測は `--resume-only` を付ける。予備計測は 6 秒 1 回で、性能判定に使わない。
 - 全列、2 列、全非表示を 60 秒ずつ 5 周する。先頭 2 タイルは独立し、残りは最大 4 段で縦積みにする。更新ボタンは取得後 4 秒で再出現する。取得数と非表示時の通信を照合する。
 - [外部計測](../../tests/lite/perf/run.mjs)は起動したプロセスの子孫を含め、開始と終了で CPU 時間、Private Bytes、ワーキングセットを記録する。PID と生成時刻で識別する。構成が変わった区間の CPU は無効とし、有効数を表示する。両端の間に起動して終了した短命なプロセスは拾えない。ワーキングセットの合算には共有ページの重複がある。
-- 起動は新しいデータ領域でプロセスを起動してから React の `.app` を確認するまで。OS のキャッシュは消去しない。復帰は表示要求から先頭ページの resume 後 2 回目の requestAnimationFrame までを両版ともに計測する。これは画面への最終出力時刻の近似。別途、色が変わったフレームを Electron はフレーム購読、Lite は PNG 取得で確認する。取得方法の異なる `captureP95` は直接比較しない。
+- 起動は新しいデータ領域でプロセスを起動してから React の `.app` を確認するまで。OS のキャッシュは消去しない。復帰は表示要求から先頭ページの resume 後 2 回目の requestAnimationFrame までを両版ともに計測する。これは画面への最終出力時刻の近似。別途、色が変わったフレームを Electron はフレーム購読、Air は PNG 取得で確認する。取得方法の異なる `captureP95` は直接比較しない。
 - `--startup` は 50 回起動する。復帰も各列数で 50 回測る。集計はメモリと CPU が中央値、起動と復帰が p95。全ログは UTF-8 で保存する。
-- [Electron の設定別比較](../../docs/electron-options.md)では `--startup --electron-comparison` で Electron 4 条件と GPU 無効の Lite を交互に起動する。
+- [Electron の設定別比較](../../docs/electron-options.md)では `--startup --electron-comparison` で Electron 4 条件と GPU 無効の Air を交互に起動する。
 
 ### Windows 実機での追加試験
 

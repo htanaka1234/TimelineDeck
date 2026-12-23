@@ -141,7 +141,7 @@ sealed partial class Program
         if (d == null || fixtures || StartTest) return;
         var top = (bool?)d["alwaysOnTop"] == true;
         if (presenter.IsAlwaysOnTop != top) presenter.IsAlwaysOnTop = top;
-        var title = (string?)d["title"] + " – TimelineDeck Lite";
+        var title = (string?)d["title"] + " – TimelineDeck Air";
         if (window.Title != title) window.Title = title;
     }
 

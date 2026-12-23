@@ -59,7 +59,7 @@ sealed class Tray : IDisposable
             CallbackMessage = Callback,
             IconHandle = ownedIcon != 0 ? ownedIcon : LoadIconW(0, 32512)
         };
-        const string name = "TimelineDeck Lite";
+        const string name = "TimelineDeck Air";
         for (int i = 0; i < name.Length; i++) data.Tooltip[i] = name[i];
         Install();
     }
@@ -98,7 +98,7 @@ sealed class Tray : IDisposable
             AppendMenuW(menu, 0, 1, english ? "Restore deck windows" : "デッキウィンドウを復元");
             AppendMenuW(menu, 0, 2, english ? "Hide deck windows" : "デッキウィンドウをしまう");
             AppendMenuW(menu, 0x800, 0, null);
-            AppendMenuW(menu, 0, 3, english ? "Quit TimelineDeck Lite" : "TimelineDeck Lite を終了");
+            AppendMenuW(menu, 0, 3, english ? "Quit TimelineDeck Air" : "TimelineDeck Air を終了");
             SetForegroundWindow(data.Window);
             const uint RightButton = 2, ReturnCommand = 0x100;
             var selected = TrackPopupMenuEx(menu, RightButton | ReturnCommand, x, y, data.Window, 0);

@@ -112,7 +112,7 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
           'profile',
           t('プロファイルの保存先', 'Profile folder'),
           info.runtime.name === 'WebView2'
-            ? t('Lite の画面用プロファイルを保存します。', 'Stores the Lite interface profile.')
+            ? t('Air の画面用プロファイルを保存します。', 'Stores the Air interface profile.')
             : t('アプリのプロファイルと拡張機能を保存します。', 'Stores the app profile and extensions.'),
         )}
         {folder(

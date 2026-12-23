@@ -16,6 +16,8 @@ X Corp. does not provide or endorse this app.
 
 The Personal window in the background shows Haru’s Home and Notifications. The Work window stacks Haru Studio’s bookmarks above Haru’s personal mentions on the left, with photo search results on the right. Hold **Ctrl** to see each tile’s number. The example uses fictional accounts and posts.
 
+**[TimelineDeck Air](apps/lite/README.md)** is a Windows x64 alternative using WebView2. In development tests with 24 visible columns, private memory was 319 MiB for Air and 1,191 MiB for Electron. [Conditions and startup results](docs/releases/v1.0.0-alpha.9.md#english)
+
 ## Install on Windows x64 or ARM64
 
 1. Download the installer from [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases). Choose `-x64.exe` for Intel or AMD PCs and `-arm64.exe` for Arm PCs. Alpha builds are unsigned.

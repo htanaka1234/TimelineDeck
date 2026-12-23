@@ -1170,7 +1170,7 @@ export function Settings({
               <img src="mark-64.png" alt="" width={48} />
               <div>
                 <strong>
-                  {info.runtime.name === 'WebView2' ? 'TimelineDeck Lite' : 'TimelineDeck'} {info.version}
+                  {info.runtime.name === 'WebView2' ? 'TimelineDeck Air' : 'TimelineDeck'} {info.version}
                 </strong>
                 <small>
                   {info.runtime.name} {info.runtime.version} · {info.arch}

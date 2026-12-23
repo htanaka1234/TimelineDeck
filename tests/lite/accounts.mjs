@@ -20,7 +20,7 @@ assert.ok(
         '--media',
         '--media-perf',
       ].includes(perf)),
-  'Expected Lite.exe [--account-perf|--filter-perf|--reading|--windows|--transfer-perf|--media|--media-perf]',
+  'Expected Air.exe [--account-perf|--filter-perf|--reading|--windows|--transfer-perf|--media|--media-perf]',
 )
 const run = randomUUID()
 const dir = join(tmpdir(), 'TimelineDeck-Accounts-' + run)

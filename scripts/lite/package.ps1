@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('x64', 'arm64')] [string] $Arch = 'x64',
-    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')] [string] $Version = '0.1.0',
+    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-alpha\.[0-9]+)?$')] [string] $Version = '1.0.0-alpha.9',
     [string] $OutputDir = 'out/lite',
     [switch] $EnableFeed,
     [switch] $PrepareUpdate,
@@ -10,13 +10,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($EnableFeed -and $WinGetId) { throw 'Choose either the Lite feed or WinGet.' }
+if ($EnableFeed -and $Version.Contains('-')) { throw 'The update feed requires a stable version.' }
+if ($EnableFeed -and $WinGetId) { throw 'Choose either the Air feed or WinGet.' }
 if ($PrepareUpdate -and !$EnableFeed) { throw 'Preparing an update requires -EnableFeed.' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 $Arch = $Arch.ToLowerInvariant()
-$product = 'TimelineDeck.Lite'
-$releases = 'https://github.com/htanaka1234/TimelineDeck-Lite/releases'
-$name = "TimelineDeck-Lite-$Version-win-$Arch.zip"
+$product = 'TimelineDeck.Air'
+$releases = 'https://github.com/htanaka1234/TimelineDeck-Air/releases'
+$name = "TimelineDeck-Air-$Version-win-$Arch.zip"
 $output = [IO.Path]::GetFullPath($OutputDir, $PWD.Path)
 $sdk = "$root/.test-sdk"
 
@@ -52,14 +53,14 @@ function Write-LiteNotices($destination) {
 }
 
 function New-LiteArchive($publish, $stage) {
-    $exe = Get-Item -LiteralPath "$publish/Lite.exe"
+    $exe = Get-Item -LiteralPath "$publish/Air.exe"
     $reader = [IO.BinaryReader]::new($exe.OpenRead())
     try {
         $reader.BaseStream.Position = 0x3c
         $reader.BaseStream.Position = $reader.ReadInt32()
         $machine = if ($Arch -eq 'x64') { 0x8664 } else { 0xaa64 }
         if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $machine) {
-            throw "Lite.exe does not target $Arch"
+            throw "Air.exe does not target $Arch"
         }
     } finally { $reader.Dispose() }
     New-Item -ItemType Directory -Path "$stage/dist/ui" -Force | Out-Null
@@ -73,20 +74,20 @@ function New-LiteArchive($publish, $stage) {
     Copy-Item -LiteralPath "$publish/dist/ui/mark-64.png" -Destination "$stage/dist/ui"
     Copy-Item -LiteralPath "$publish/dist/app.ico" -Destination "$stage/dist"
     Copy-Item -LiteralPath "$root/assets" -Destination "$stage/dist/ui" -Recurse
-    Copy-Item -LiteralPath "$PSScriptRoot/Start-Lite.cmd" -Destination $stage
+    Copy-Item -LiteralPath "$PSScriptRoot/Start-Air.cmd" -Destination $stage
     Write-LiteNotices "$stage/NOTICE.txt"
     Get-Content -Raw "$root/LICENSE", "$stage/NOTICE.txt" | Set-Content "$stage/LICENSE.txt" -Encoding utf8NoBOM
-    $manifest = [ordered]@{ product = $product; version = $Version; arch = $Arch; launcher = 'Start-Lite.cmd' }
-    if ($EnableFeed) { $manifest.feed = "$releases/latest/download/lite-$Arch.json" }
+    $manifest = [ordered]@{ product = $product; version = $Version; arch = $Arch; launcher = 'Start-Air.cmd' }
+    if ($EnableFeed) { $manifest.feed = "$releases/latest/download/air-$Arch.json" }
     if ($PrepareUpdate) { $manifest.prepare = $true }
     if ($WinGetId) { $manifest.wingetId = $WinGetId }
-    $manifest | ConvertTo-Json | Set-Content "$stage/lite-product.json" -Encoding utf8NoBOM
+    $manifest | ConvertTo-Json | Set-Content "$stage/air-product.json" -Encoding utf8NoBOM
 
     $zip = "$stage.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
-        foreach ($entry in 'Lite.exe','Start-Lite.cmd','lite-product.json','LICENSE.txt','NOTICE.txt','dist/ui/mark-64.png',
+        foreach ($entry in 'Air.exe','Start-Air.cmd','air-product.json','LICENSE.txt','NOTICE.txt','dist/ui/mark-64.png',
             'dist/guest.js','dist/guest-light.js','dist/words.js','dist/ui/ui.js',
             'WebView2Loader.dll','Microsoft.WindowsAppRuntime.Bootstrap.dll','Microsoft.Web.WebView2.Core.dll') {
             if (!$archive.GetEntry($entry).Length) { throw "Empty or missing entry $entry" }
@@ -103,11 +104,11 @@ function New-LiteArchive($publish, $stage) {
     }
     [IO.Directory]::CreateDirectory($output) | Out-Null
     Copy-Item -LiteralPath $zip -Destination "$output/$name"
-    $release | ConvertTo-Json | Set-Content -LiteralPath "$output/lite-$Arch.json" -Encoding utf8NoBOM
+    $release | ConvertTo-Json | Set-Content -LiteralPath "$output/air-$Arch.json" -Encoding utf8NoBOM
     [pscustomobject]@{ Zip = "$output/$name"; Bytes = $release.size; InstalledBytes = $installed; SHA256 = $release.sha256 }
 }
 
-$temp = [IO.Directory]::CreateTempSubdirectory('TimelineDeck-Lite-')
+$temp = [IO.Directory]::CreateTempSubdirectory('TimelineDeck-Air-')
 try {
     $dotnet = 'dotnet'
     if (Test-Path "$sdk/dotnet.exe") {
@@ -117,14 +118,14 @@ try {
         $env:NUGET_PACKAGES = "$sdk/nuget"
     }
     & node "$root/apps/lite/build.mjs"
-    if ($LASTEXITCODE) { throw 'Lite UI build failed' }
+    if ($LASTEXITCODE) { throw 'Air UI build failed' }
     $publish = Join-Path $temp.FullName 'publish'
     & $dotnet publish "$root/apps/lite/Lite.csproj" -c Release -r "win-$Arch" "-p:Version=$Version" -p:PublishAot=true -o $publish
     if ($LASTEXITCODE) { throw "Native AOT publish failed for win-$Arch" }
     New-LiteArchive $publish (Join-Path $temp.FullName 'stage')
 } finally {
     if ($temp.Parent.FullName -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and
-        $temp.Name.StartsWith('TimelineDeck-Lite-')) {
+        $temp.Name.StartsWith('TimelineDeck-Air-')) {
         Remove-Item -LiteralPath $temp.FullName -Recurse -Force
     }
 }

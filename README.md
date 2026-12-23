@@ -16,6 +16,8 @@ TimelineDeck は、[X](https://x.com/) の閲覧に特化したタイル型ブ�
 
 奥の「日常」では個人アカウントのホームと通知を確認。手前の「仕事」では、左に仕事用のブックマークと個人用のメンションを縦に並べ、右に写真の検索結果を表示しています。**Ctrl** を押すと、各タイルの右上に番号が出ます。画像は架空のアカウントと投稿を使ったデモです。
 
+**[TimelineDeck Air](apps/lite/README.md)** は WebView2 を使う Windows x64 版です。開発時に24列を表示した試験では、Private Bytes の中央値は Air が319 MiB、Electron 版が1,191 MiB でした。[測定条件と起動時間の比較](docs/releases/v1.0.0-alpha.9.md)
+
 ## Windows x64・ARM64 にインストールする
 
 1. [配布ページ](https://github.com/htanaka1234/TimelineDeck/releases)から、Intel・AMD 搭載 PC では末尾が `-x64.exe`、Arm 搭載 PC では `-arm64.exe` のインストーラーをダウンロードします。現在は未署名のα版です。

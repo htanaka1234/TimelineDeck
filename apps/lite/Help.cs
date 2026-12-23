@@ -18,7 +18,7 @@ sealed partial class Program
         {
             if (action == "feedback")
             {
-                var text = $"TimelineDeck Lite {LiteVersion} • WebView2 {env.BrowserVersionString} • Windows {LiteArch}";
+                var text = $"TimelineDeck Air {LiteVersion} • WebView2 {env.BrowserVersionString} • Windows {LiteArch}";
                 if (AccountTest) helpActions[action] = text;
                 else
                 {

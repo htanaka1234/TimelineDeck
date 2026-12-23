@@ -15,7 +15,7 @@ const folder = join(tmpdir(), 'TimelineDeck-Accounts-' + run)
 const original = join(root, 'Lite 旧版')
 const electron = join(root, 'Electron')
 const arch = process.arch
-const next = join(root, 'TimelineDeck-Lite-0.1.1-win-' + arch)
+const next = join(root, 'TimelineDeck-Air-0.1.1-win-' + arch)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const hash = async (file) =>
   createHash('sha256')
@@ -30,10 +30,10 @@ try {
     ['next', '0.1.1'],
   ]) {
     const dir = resolve('out/lite', stage)
-    const feed = join(dir, 'lite-' + arch + '.json')
+    const feed = join(dir, 'air-' + arch + '.json')
     const metadata = JSON.parse(await readFile(feed, 'utf8'))
-    const file = join(dir, `TimelineDeck-Lite-${version}-win-${arch}.zip`)
-    assert.equal(metadata.product, 'TimelineDeck.Lite')
+    const file = join(dir, `TimelineDeck-Air-${version}-win-${arch}.zip`)
+    assert.equal(metadata.product, 'TimelineDeck.Air')
     assert.equal(metadata.version, version)
     assert.equal(metadata.arch, arch)
     assert.equal(metadata.sha256, await hash(file))
@@ -43,7 +43,7 @@ try {
         ['-NoProfile', '-Command', '[IO.Compression.ZipFile]::ExtractToDirectory($env:LITE_ZIP,$env:LITE_DEST)'],
         { env: { ...env, LITE_ZIP: file, LITE_DEST: original } },
       )
-      assert.equal(JSON.parse(await readFile(join(original, 'lite-product.json'), 'utf8')).feed, undefined)
+      assert.equal(JSON.parse(await readFile(join(original, 'air-product.json'), 'utf8')).feed, undefined)
       for (const file of ['guest-light.js', 'words.js', 'guest.js', 'ui/ui.js'])
         assert.ok((await readFile(join(original, 'dist', file))).length, file)
     } else {
@@ -54,8 +54,8 @@ try {
   // An incomplete extraction exercises the launcher without removing shared runtimes.
   const incomplete = join(root, 'missing')
   await mkdir(incomplete)
-  await copyFile(join(original, 'Start-Lite.cmd'), join(incomplete, 'Start-Lite.cmd'))
-  const failure = exec('cmd.exe', ['/d', '/c', 'Start-Lite.cmd'], { cwd: incomplete, timeout: 10000 })
+  await copyFile(join(original, 'Start-Air.cmd'), join(incomplete, 'Start-Air.cmd'))
+  const failure = exec('cmd.exe', ['/d', '/c', 'Start-Air.cmd'], { cwd: incomplete, timeout: 10000 })
   failure.child.stdin.end('\r\n')
   await assert.rejects(failure, (error) => {
     assert.ok(error.code && !error.killed)
@@ -74,7 +74,7 @@ try {
   await page.waitForSelector('.app')
   await (await app.browserWindow(page)).evaluate((window) => window.hide())
   const before = await hash(settings)
-  const exe = join(original, 'Lite.exe')
+  const exe = join(original, 'Air.exe')
   const oldHash = await hash(exe)
   async function verify(...args) {
     const { stdout } = await exec(exe, ['--verify-accounts', '--verify-release', ...args], {
@@ -100,12 +100,12 @@ try {
   assert.equal(updated.version, '0.1.1')
   assert.equal(resolve(updated.path), next)
   assert.equal(await hash(exe), oldHash)
-  assert.notEqual(await hash(join(next, 'Lite.exe')), oldHash)
+  assert.notEqual(await hash(join(next, 'Air.exe')), oldHash)
   await clean(original)
   await clean(next)
   assert.equal(await hash(settings), before)
   assert.ok(await page.locator('.app').count())
-  console.log('Portable update, coexistence and Lite-only removal passed')
+  console.log('Portable update, coexistence and Air-only removal passed')
 } finally {
   try {
     await app?.close()

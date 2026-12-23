@@ -16,7 +16,7 @@ const server = createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   if (req.url === '/' + run) {
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    res.end(`<title>TimelineDeck Lite</title>Local browser test
+    res.end(`<title>TimelineDeck Air</title>Local browser test
       <script>fetch(location.pathname+'/'+location.hash.slice(1)).then(()=>window.close())</script>`)
     return
   }

@@ -7,14 +7,14 @@ namespace TimelineDeck.Lite;
 
 public class UpdateTests : IDisposable
 {
-    const string Releases = "https://github.com/htanaka1234/TimelineDeck-Lite/releases/";
-    const string Asset = Releases + "download/v1.10.0/TimelineDeck-Lite-1.10.0-win-x64.zip";
+    const string Releases = "https://github.com/htanaka1234/TimelineDeck-Air/releases/";
+    const string Asset = Releases + "download/v1.10.0/TimelineDeck-Air-1.10.0-win-x64.zip";
     readonly DirectoryInfo parent = Directory.CreateTempSubdirectory("lite-update-");
     public void Dispose() => parent.Delete(true);
 
     static JsonObject Manifest(byte[] zip) => new()
     {
-        ["product"] = "TimelineDeck.Lite", ["version"] = "1.10.0", ["arch"] = "x64",
+        ["product"] = "TimelineDeck.Air", ["version"] = "1.10.0", ["arch"] = "x64",
         ["url"] = Asset, ["size"] = zip.Length, ["sha256"] = Convert.ToHexString(SHA256.HashData(zip))
     };
 
@@ -30,10 +30,10 @@ public class UpdateTests : IDisposable
         Assert.Null(Update.Check(json, "1.11.0", "x64"));
         Assert.Throws<InvalidDataException>(() => Update.Check(json, "1.9.9", "arm64"));
         var feed = Update.Feed("x64");
-        Assert.Equal(Releases + "latest/download/lite-x64.json", feed);
-        Assert.True(Update.AllowedRedirect(new(Releases + "download/v1.10.0/lite-x64.json"), feed));
+        Assert.Equal(Releases + "latest/download/air-x64.json", feed);
+        Assert.True(Update.AllowedRedirect(new(Releases + "download/v1.10.0/air-x64.json"), feed));
         Assert.True(Update.AllowedRedirect(new("https://release-assets.githubusercontent.com/file"), Asset));
-        Assert.False(Update.AllowedRedirect(new("https://github.com/other/download/v1.10.0/lite-x64.json"), feed));
+        Assert.False(Update.AllowedRedirect(new("https://github.com/other/download/v1.10.0/air-x64.json"), feed));
         Assert.False(Update.AllowedRedirect(new("https://release-assets.githubusercontent.com.invalid/file"), Asset));
     }
 
@@ -41,7 +41,7 @@ public class UpdateTests : IDisposable
     [InlineData("product", "TimelineDeck")]
     [InlineData("version", "1.10.0-rc")]
     [InlineData("arch", "arm64")]
-    [InlineData("url", "https://github.com/other/TimelineDeck-Lite/releases/download/v1.10.0/TimelineDeck-Lite-1.10.0-win-x64.zip")]
+    [InlineData("url", "https://github.com/other/TimelineDeck-Air/releases/download/v1.10.0/TimelineDeck-Air-1.10.0-win-x64.zip")]
     [InlineData("sha256", "abcd")]
     public void RejectWrongRelease(string field, string value)
     {
@@ -50,13 +50,13 @@ public class UpdateTests : IDisposable
         Assert.Throws<InvalidDataException>(() => Update.Check(manifest.ToJsonString(), "1.9.9", "x64"));
     }
 
-    static byte[] Zip(string? extra = null, string product = "TimelineDeck.Lite", ushort machine = 0x8664,
+    static byte[] Zip(string? extra = null, string product = "TimelineDeck.Air", ushort machine = 0x8664,
         string? omit = null, string arch = "x64")
     {
         using var bytes = new MemoryStream();
         using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
         {
-            using (var writer = new StreamWriter(zip.CreateEntry("lite-product.json").Open()))
+            using (var writer = new StreamWriter(zip.CreateEntry("air-product.json").Open()))
                 writer.Write($$"""{"product":"{{product}}","version":"1.10.0","arch":"{{arch}}"}""");
             // Minimal PE32+ headers for a non-runnable CPU fixture.
             var header = new byte[512];
@@ -70,7 +70,7 @@ public class UpdateTests : IDisposable
             header[86] = 2;
             header[88] = 0x0b;
             header[89] = 2;
-            using (var file = zip.CreateEntry("Lite.exe").Open()) file.Write(header);
+            using (var file = zip.CreateEntry("Air.exe").Open()) file.Write(header);
             foreach (var name in new[] { "dist/guest.js", "dist/guest-light.js", "dist/words.js", "dist/ui/ui.js" })
                 if (name != omit) using (var script = zip.CreateEntry(name).Open()) script.WriteByte(1);
             if (extra != null) zip.CreateEntry(extra);
@@ -92,7 +92,7 @@ public class UpdateTests : IDisposable
         var candidate = Update.Check(manifest.ToJsonString(), "1.9.9", "arm64")!;
         Task<string> Apply() => Update.Install(candidate, new MemoryStream(zip), parent.FullName);
         if (correct)
-            Assert.Equal(Path.Combine(parent.FullName, "TimelineDeck-Lite-1.10.0-win-arm64", "Lite.exe"), await Apply());
+            Assert.Equal(Path.Combine(parent.FullName, "TimelineDeck-Air-1.10.0-win-arm64", "Air.exe"), await Apply());
         else
         {
             await Assert.ThrowsAsync<InvalidDataException>(Apply);
@@ -134,7 +134,7 @@ public class UpdateTests : IDisposable
     [InlineData("../escape")]
     [InlineData("/absolute")]
     [InlineData(@"..\escape")]
-    [InlineData("Lite.exe:stream")]
+    [InlineData("Air.exe:stream")]
     [InlineData("assets/CON.txt")]
     [InlineData("assets/.. /escape")]
     public async Task UnsafeArchivesLeaveNoFiles(string path)
@@ -183,7 +183,7 @@ public class UpdateTests : IDisposable
     {
         var zip = Zip("dist/ui.js");
         var path = await Install(zip);
-        Assert.Equal(Path.Combine(parent.FullName, "TimelineDeck-Lite-1.10.0-win-x64", "Lite.exe"), path);
+        Assert.Equal(Path.Combine(parent.FullName, "TimelineDeck-Air-1.10.0-win-x64", "Air.exe"), path);
         Assert.True(File.Exists(path));
         File.WriteAllText(path, "existing");
         await Assert.ThrowsAsync<IOException>(() => Install(zip));

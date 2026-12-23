@@ -10,12 +10,12 @@ namespace TimelineDeck.Lite;
 
 static class Update
 {
-    public const string Product = "TimelineDeck.Lite";
-    const string Releases = "https://github.com/htanaka1234/TimelineDeck-Lite/releases/";
+    public const string Product = "TimelineDeck.Air";
+    const string Releases = "https://github.com/htanaka1234/TimelineDeck-Air/releases/";
     const int FeedLimit = 64 * 1024, ZipLimit = 256 * 1024 * 1024, ExpandedLimit = 800 * 1024 * 1024;
 
     static string Architecture(string arch) => arch is "x64" or "arm64" ? arch : throw new InvalidDataException("Unsupported CPU");
-    public static string Feed(string arch) => $"{Releases}latest/download/lite-{Architecture(arch)}.json";
+    public static string Feed(string arch) => $"{Releases}latest/download/air-{Architecture(arch)}.json";
 
     public static System.Diagnostics.ProcessStartInfo WinGet(string local, string id)
     {
@@ -58,7 +58,7 @@ static class Update
         public string Url { get; }
         public string Sha256 { get; }
         public long Size { get; }
-        internal string Folder => $"TimelineDeck-Lite-{Version}-win-{Arch}";
+        internal string Folder => $"TimelineDeck-Air-{Version}-win-{Arch}";
 
         internal Candidate(string json, string arch)
         {
@@ -72,7 +72,7 @@ static class Update
                 Sha256.Length != 64 || !Sha256.All(Uri.IsHexDigit) ||
                 !data.TryGetProperty("size", out var size) || size.ValueKind != JsonValueKind.Number ||
                 !size.TryGetInt64(out long bytes) || bytes is <= 0 or > ZipLimit)
-                throw new InvalidDataException("Invalid Lite release asset");
+                throw new InvalidDataException("Invalid Air release asset");
             Size = bytes;
         }
     }
@@ -163,7 +163,7 @@ static class Update
         {
             Directory.Move(stage, destination);
             applied = true;
-            return Path.Combine(destination, "Lite.exe");
+            return Path.Combine(destination, "Air.exe");
         }
 
         public void Dispose()
@@ -229,18 +229,18 @@ static class Update
 
     static void Validate(string stage, Candidate candidate)
     {
-        var path = Path.Combine(stage, "lite-product.json");
+        var path = Path.Combine(stage, "air-product.json");
         if (!File.Exists(path) || new FileInfo(path).Length > FeedLimit) throw new InvalidDataException("Missing product metadata");
         var data = Metadata(File.ReadAllText(path));
         if (Text(data, "version") != candidate.Version || Text(data, "arch") != candidate.Arch)
             throw new InvalidDataException("Wrong ZIP metadata");
         foreach (var file in new[] { "dist/guest.js", "dist/guest-light.js", "dist/words.js", "dist/ui/ui.js" })
             if (!File.Exists(Path.Combine(stage, file)) || new FileInfo(Path.Combine(stage, file)).Length == 0)
-                throw new InvalidDataException("Missing Lite script: " + file);
-        using var exe = File.OpenRead(Path.Combine(stage, "Lite.exe"));
+                throw new InvalidDataException("Missing Air script: " + file);
+        using var exe = File.OpenRead(Path.Combine(stage, "Air.exe"));
         using var pe = new PEReader(exe);
         if (pe.PEHeaders.PEHeader == null || pe.PEHeaders.IsDll ||
             pe.PEHeaders.CoffHeader.Machine != (candidate.Arch == "arm64" ? Machine.Arm64 : Machine.Amd64))
-            throw new InvalidDataException("Wrong Lite executable");
+            throw new InvalidDataException("Wrong Air executable");
     }
 }

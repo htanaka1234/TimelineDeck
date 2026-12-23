@@ -22,7 +22,7 @@ sealed partial class Program
                 open.FileTypeFilter.Add(".json");
                 return (await open.PickSingleFileAsync())?.Path;
             case "save":
-                var save = new FileSavePicker(window.Id) { SuggestedFileName = "TimelineDeck-Lite" };
+                var save = new FileSavePicker(window.Id) { SuggestedFileName = "TimelineDeck-Air" };
                 SetSaveFormat(save, window.Id, "json");
                 return (await save.PickSaveFileAsync())?.Path;
             case "folder":

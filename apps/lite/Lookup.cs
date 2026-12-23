@@ -42,7 +42,7 @@ sealed partial class Program
                 var message = (bool)t.Config["en"]! ? $"@{account}: {action} @{handle}?" :
                     $"@{account} で @{handle} を{verb}しますか？";
                 // The page can forge a guest message. Require a native decision before changing an account.
-                if ((!LocalReading && MessageBox(Handle, message, "TimelineDeck Lite", 0x124) != 6) || !Current())
+                if ((!LocalReading && MessageBox(Handle, message, "TimelineDeck Air", 0x124) != 6) || !Current())
                 {
                     if (Current()) t.Notify("profile-preview", handle, card);
                     return;

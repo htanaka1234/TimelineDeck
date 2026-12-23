@@ -10,7 +10,7 @@ import { defaults, initialState, makeColumn, register } from '@timelinedeck/core
 import { paintHiddenWindow } from '../windows.mjs'
 
 const lite = process.argv[2]
-assert.ok(lite, 'Expected Lite.exe')
+assert.ok(lite, 'Expected Air.exe')
 const id = randomUUID()
 const dir = join(tmpdir(), 'TimelineDeck-Storage-' + id)
 const electron = join(dir, 'electron')

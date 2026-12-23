@@ -54,7 +54,7 @@ New-Item -ItemType Directory -Path $folder | Out-Null
 $process = [Diagnostics.Process]::Start($start)
 $output = $process.StandardOutput.ReadToEndAsync()
 try {
-    $settings = Wait-SaveDialog $process 0 'TimelineDeck-Lite' 'json'
+    $settings = Wait-SaveDialog $process 0 'TimelineDeck-Air' 'json'
     Invoke-DialogButton $settings '2'
     $first = Wait-SaveDialog $process 0
     $handle = $first.Window.Current.NativeWindowHandle

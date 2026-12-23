@@ -15,7 +15,7 @@ sealed partial class Program
 
         var frame = OverlappedPresenter.Create();
         var result = AppWindow.Create(frame);
-        result.Title = (bool)tile.Config["en"]! ? "Search · TimelineDeck Lite" : "検索 · TimelineDeck Lite";
+        result.Title = (bool)tile.Config["en"]! ? "Search · TimelineDeck Air" : "検索 · TimelineDeck Air";
         result.ResizeClient(new SizeInt32(680, 720));
         var parent = Microsoft.UI.Win32Interop.GetWindowFromWindowId(result.Id);
         tile.View.MoveTo(parent);

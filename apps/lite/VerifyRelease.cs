@@ -56,7 +56,7 @@ sealed partial class Program
             return;
         }
         await Click("feedback");
-        if (helpActions["feedback"] != $"TimelineDeck Lite {LiteVersion} • WebView2 {env.BrowserVersionString} • Windows {LiteArch}")
+        if (helpActions["feedback"] != $"TimelineDeck Air {LiteVersion} • WebView2 {env.BrowserVersionString} • Windows {LiteArch}")
             throw new Exception("Unexpected system info");
         if (args.Contains("--updated"))
         {
