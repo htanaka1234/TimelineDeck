@@ -208,6 +208,7 @@ sealed partial class Program
                 }
                 if (args.Contains("--windows"))
                 {
+                    await Change($"{{type:'primary',id:'{Owner("bob")}'}}");
                     await VerifyWindows(Owner("alice"), Change);
                     Log("windows");
                     break;

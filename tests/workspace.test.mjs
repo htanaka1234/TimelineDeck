@@ -25,19 +25,19 @@ import {
   transferTile,
 } from '@timelinedeck/core/workspace'
 
-test('detaching the only tile replaces the deck and inherits its primary, independent of the tile account', () => {
+test('detaching the only tile replaces the deck and makes the tile account primary', () => {
   const a = { name: 'A', handle: 'one', badge: 'A', color: '#3388cc', id: id() }
   const b = { ...a, id: id(), handle: 'two' }
-  const state = register(register(initialState(), a), b)
+  const state = register(register(initialState(), b), a)
   const tile = makeColumn(a, 'home', defaults)
-  state.decks[0].primary = b.id
   state.decks[0].columns = [tile]
   const target = id()
   const next = transferTile(state, state.active, tile.id, { type: 'new', id: target, title: 'Home' })
   assert.ok(validState(next))
   assert.equal(next.active, target)
   assert.equal(next.decks.length, 1)
-  assert.equal(next.decks[0].primary, b.id)
+  assert.equal(next.decks[0].primary, a.id)
+  assert.equal(next.primary, b.id)
   assert.equal(deckOptions(next.decks[0]).pinSidebar, true)
   assert.equal(next.decks[0].columns[0].profile, a.id)
   assert.equal(next.decks[0].columns[0].id, tile.id)
@@ -45,6 +45,29 @@ test('detaching the only tile replaces the deck and inherits its primary, indepe
   assert.equal(empty.decks.length, 1)
   assert.deepEqual(empty.decks[0].columns, [])
   assert.ok(validState(empty))
+})
+
+test('detaching an unassigned browser tile inherits the source deck primary', () => {
+  const a = { name: 'A', handle: 'one', badge: 'A', color: '#3388cc', id: id() }
+  const b = { ...a, id: id(), handle: 'two' }
+  const state = register(register(initialState(), a), b)
+  const tile = makeWebTile(400)
+  state.decks[0].primary = b.id
+  state.decks[0].columns = [tile]
+  const next = transferTile(state, state.active, tile.id, { type: 'new', id: id(), title: 'Browser' })
+  assert.ok(validState(next))
+  assert.equal(next.decks[0].primary, b.id)
+  assert.equal(next.decks[0].columns[0].profile, '')
+})
+
+test('detaching a demo tile keeps the new deck without a primary account', () => {
+  const state = initialState()
+  const tile = state.decks[0].columns[0]
+  const target = id()
+  const next = transferTile(state, state.active, tile.id, { type: 'new', id: target, title: 'Demo' })
+  assert.ok(validState(next))
+  assert.equal(next.active, target)
+  assert.equal(next.decks.at(-1).primary, '')
 })
 
 test('moving out of a stack repairs both decks and stale drops never lose or duplicate a tile', () => {

@@ -270,6 +270,8 @@ sealed partial class Program
         var detached = hosts.Single(p => p != this && !p.parked && p.tiles.ContainsKey(key));
         var detachedId = detached.deck;
         await Retained(detached);
+        var created = state["decks"]!.AsArray().Single(d => (string?)d!["id"] == detachedId)!;
+        if ((string?)created["primary"] != account) throw new Exception("Detached deck did not use the tile account");
         if (!ReadTestBounds(detached.Handle, out var actual) || actual != bounds)
             throw new Exception($"Preview {bounds} differs from detached window {actual}");
 
