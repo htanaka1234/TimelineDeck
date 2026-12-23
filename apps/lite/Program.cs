@@ -445,6 +445,8 @@ sealed partial class Program
                 if ((string?)m["name"] == "watchCaptionExit") await WatchCaptionExit(Value(m, "height"));
                 if (panel == null && (string?)m["name"] == "drag" && (string?)m["deck"] == deck) Drag(m["point"] as JsonObject);
                 if ((string?)m["name"] == "detachSearch") DetachSearch((string?)m["profile"], (string?)m["url"]);
+                if ((string?)m["name"] == "postMenu" && m["target"] is JsonObject target)
+                    PostMenu((string?)m["tile"] ?? "", null, target);
                 if ((string?)m["name"] == "closePanel" && panel != null) Caption("close-window");
                 if ((string?)m["name"] == "painted") shellPainted?.Invoke();
                 if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout) ShellLayout(layout);
@@ -574,7 +576,8 @@ sealed partial class Program
                     finally { changes.Release(); }
                     break;
                 case "link":
-                    result = !fixtures && !AccountTest && !StorageTest && Links.Open(state, (string)p["url"]!, (string?)p["profile"]);
+                    result = await OpenLink((string)p["url"]!, (string?)p["profile"],
+                        Preferred((string?)p["tile"], (bool?)p["shift"] == true));
                     break;
                 default: Send(new Failure(id, "Unsupported method")); return;
             }

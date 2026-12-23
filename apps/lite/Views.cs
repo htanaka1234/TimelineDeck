@@ -228,7 +228,7 @@ sealed partial class Program
             t.LastNumber = t.Number;
             t.Notify("tile-number", t.Number.HasValue ? new object[] { t.Number.Value } : Array.Empty<object>());
         }
-        if (!show && !t.Suspended && !t.Editing && !searches.ContainsKey(t)) Suspend(t);
+        if (!show && !warmComposer && !t.Suspended && !t.Editing && !searches.ContainsKey(t)) Suspend(t);
     }
 
     void ApplyZoom(Tile t)
@@ -456,13 +456,13 @@ sealed partial class Program
             else
             {
                 if (AccountTest || StorageTest) ServeAccountFixture(browser);
-                browser.NavigationStarting += (_, a) =>
+                browser.NavigationStarting += (sender, a) =>
                 {
                     a.Cancel = !IsGuestUrl(a.Uri);
                     if (a.Cancel)
                     {
                         if (Current() && t.Exposed && a.IsUserInitiated && !a.IsRedirected && !AccountTest && !StorageTest && t.Owner.Registered(t.Profile))
-                            Links.Open(t.Owner.state, a.Uri, t.Profile);
+                            _ = t.Owner.OpenLink(a.Uri, t.Profile, Preferred(id, GetKeyState(16) < 0), t);
                     }
                 };
                 bool composing = false;
@@ -483,11 +483,11 @@ sealed partial class Program
                     }
                 };
             }
-            browser.NewWindowRequested += (_, a) =>
+            browser.NewWindowRequested += (sender, a) =>
             {
                 a.Handled = true;
                 if (Current() && t.Exposed && a.IsUserInitiated && !fixtures && !AccountTest && !StorageTest && t.Owner.Registered(t.Profile))
-                    Links.Open(t.Owner.state, a.Uri, t.Profile);
+                    _ = t.Owner.OpenLink(a.Uri, t.Profile, Preferred(id, GetKeyState(16) < 0), t);
             };
             // Child windows cover React visually, but the shell still animates underneath.
             browser.NavigationCompleted += (_, a) =>
@@ -611,7 +611,6 @@ sealed partial class Program
                             if (!target.Web && target.Profile == t.Profile && new Uri(target.Url).AbsolutePath.StartsWith("/notifications", StringComparison.Ordinal))
                                 target.Unread = count;
                 }
-                // Only a native accelerator can quit the app from a tile.
                 if (type == "key" && (!t.Exposed || value is "submit" or "quit")) return;
                 if (type is "auto" or "focus" or "key" or "tile-numbers" or "wheel" ||
                     (id == "login" && t.Owner.panels.Pending == t.Profile && type is "auth-options" or "identity"))

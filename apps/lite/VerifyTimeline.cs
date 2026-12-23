@@ -22,6 +22,8 @@ sealed partial class Program
         await page.ExecuteScriptAsync("batch(2)");
         await Until("head 102", () => Task.FromResult(tile.Heads is { Count: >= 2 } heads &&
             heads[0]!["id"]?.ToString()=="102" && heads[1]!["id"]?.ToString()=="101"));
+        // Inserting 102 can anchor 101 one row below the top.
+        await page.ExecuteScriptAsync("scrollTo({top:0,behavior:'instant'})");
         tile.View.Controller!.MoveFocus(Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason.Programmatic);
         foreach (var type in new[] { "mousePressed", "mouseReleased" })
             await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
@@ -235,7 +237,7 @@ sealed partial class Program
             await Point("#selected", true, "right");
             if (choice == 3) break;
             var expected = choice switch {
-                1 => "A & B", 2 => "repost A & B", _ => "https://www.google.com/search?q=A%20%26%20B"
+                1 => "A & B", 2 => "repost A & B", _ => "https://www.google.com/search?q=A+%26+B"
             };
             await Until("menu " + choice, () => Task.FromResult(fixtureMenuResult != null));
             if (fixtureMenuResult != expected) throw new Exception($"Menu {choice}: {fixtureMenuResult}");
@@ -257,8 +259,16 @@ sealed partial class Program
             "document.visibilityState==='visible' && !!document.querySelector('article').offsetHeight") == "true");
         if (first.Config["prefs"]?["blockedWords"] is not JsonArray { Count: 1 })
             throw new Exception("Missing column rule after detach");
+        HideAll();
+        fixtureMenuChoice = 1;
+        fixtureMenuResult = null;
+        PostMenu("search", detached, new JsonObject { ["body"] = "Detached" });
+        await Until("copy from visible search with hidden deck", () => Task.FromResult(fixtureMenuResult == "Detached"));
+        RestoreGroup();
         searches[detached].Destroy();
         await Until("search released", () => Task.FromResult(searches.Count == 0));
+        await Until("restored timeline", async () => second.View.Controller!.IsVisible &&
+            await second.Browser.ExecuteScriptAsync("document.visibilityState==='visible'") == "true");
         Log("post-menu");
         await VerifyHeads(second);
         await change($"{{type:'profile',id:'{first.Profile}',patch:{{overrides:{{active:{{images:{{blur:true,shrink:false}},filter:{{regions:[],languages:['en'],showRegion:false}}}},paused:{{}}}}}}}}");

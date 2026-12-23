@@ -17,58 +17,84 @@ sealed partial class Program
 
     bool menuOpen;
 
-    void PostMenu(string key, Tile tile, JsonObject target)
+    void PostMenu(string key, Tile? tile, JsonObject target)
     {
-        static string? Read(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var text) &&
-            text.Length <= 65536 && !string.IsNullOrWhiteSpace(text) ? text : null;
-        var text = Read(target["text"]);
-        var body = Read(target["body"]);
-        if (menuOpen || (text == null && body == null) || (!LocalReading && !tile.View.HasPointer())) return;
-        var version = tile.Version;
-        bool Current() => !closed && tile.Version == version && (tiles.GetValueOrDefault(key) == tile || searches.ContainsKey(tile)) &&
-            tile.Exposed && tile.View.Controller!.IsVisible && !tile.Covered;
-        if (!Current()) return;
+        if (menuOpen || (tile is { Web: false } && !LocalReading && !tile.View.HasPointer())) return;
+        var source = deck;
+        var navigation = tile?.Navigation;
+        var profile = tile is { Web: false } ? tile.Profile : null;
+        bool Current() => !closed && !restarting && deck == source && Shell?.Source == Home &&
+            (!parked || tile != null && searches.ContainsKey(tile)) &&
+            (tile == null || (tile.Navigation == navigation && (tiles.GetValueOrDefault(key) == tile || searches.ContainsKey(tile)) &&
+                tile.Exposed && tile.View.Controller!.IsVisible && !tile.Covered));
+        if (!Current() || !GetCursorPos(out var point)) return;
         menuOpen = true;
         // A native menu runs a nested message loop. Leave the WebView2 callback first.
-        DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
+        DispatcherQueue.GetForCurrentThread().TryEnqueue(async () =>
         {
             var menu = CreatePopupMenu();
+            bool opened = false;
             try
             {
-                if (menu == 0 || !Current() || !GetCursorPos(out var point)) return;
-                bool en = (bool)tile.Config["en"]!;
-                if (text != null && text != body) AppendMenu(menu, 0, 1, en ? "Copy" : "コピー");
-                if (body != null) AppendMenu(menu, 0, 2, en ? "Copy post text" : "本文をコピー");
-                if (text != null)
+                if (menu == 0 || !Current()) return;
+                var json = await Shell.ExecuteScriptAsync(
+                    $"litePostMenu({state.ToJsonString()},{LiteJson.Encode(deck)},{LiteJson.Encode(key)},{target.ToJsonString()},{(English ? "true" : "false")})");
+                if (!Current() || JsonNode.Parse(json) is not JsonObject model) return;
+                var actions = new List<(JsonNode Item, JsonObject? Destination)>();
+                foreach (var item in model["items"]!.AsArray())
                 {
-                    AppendMenu(menu, 0, 3, en ? "Search X" : "X で検索");
-                    AppendMenu(menu, 0, 4, en ? "Search the web" : "ウェブで検索");
+                    actions.Add((item!, null));
+                    AppendMenu(menu, 0, (nuint)actions.Count, (string)item!["label"]!);
                 }
-                tile.Notify("command", "menu-open");
-                var owner = searches.TryGetValue(tile, out var result)
+                const uint separator = 0x800, popup = 0x10;
+                var opening = model["opening"]!.AsArray();
+                if (actions.Count > 0 && opening.Count > 0) AppendMenu(menu, separator, 0, "");
+                foreach (var item in opening)
+                {
+                    var child = CreatePopupMenu();
+                    if (child == 0) return;
+                    if (!AppendMenu(menu, popup, (nuint)child, (string)item!["label"]!))
+                    {
+                        DestroyMenu(child);
+                        return;
+                    }
+                    bool otherDecks = false;
+                    foreach (var option in model["destinations"]!.AsArray())
+                    {
+                        var destination = option!["destination"]!.AsObject();
+                        if (!otherDecks && (string?)destination["type"] == "deck")
+                        {
+                            AppendMenu(child, separator, 0, "");
+                            otherDecks = true;
+                        }
+                        actions.Add((item!, destination));
+                        AppendMenu(child, 0, (nuint)actions.Count, (string)option["label"]!);
+                    }
+                }
+                opened = true;
+                Emit("signal", new Signal("", "post-menu", "1"));
+                if (tile is { Web: false }) tile.Notify("command", "menu-open");
+                var owner = tile != null && searches.TryGetValue(tile, out var result)
                     ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(result.Id) : Handle;
                 bool nativeTest = LocalReading && args.Contains("--system-menu");
                 if (nativeTest) Log("menu", ("owner", owner.ToInt64()), ("select", fixtureMenuChoice));
                 var choice = LocalReading && !nativeTest ? fixtureMenuChoice : TrackPopupMenu(menu, 0x102, point.X, point.Y, 0, owner, 0);
                 if (nativeTest) Log("chosen", ("choice", choice));
-                if (!Current()) return;
-                if (choice is 1 or 2)
+                if (!Current() || choice <= 0 || choice > actions.Count) return;
+                var (selected, route) = actions[choice - 1];
+                if ((string?)selected["copy"] is string copy)
                 {
-                    if (LocalReading)
-                    {
-                        fixtureMenuResult = choice == 1 ? text : body;
-                        return;
-                    }
+                    if (LocalReading) { fixtureMenuResult = copy; return; }
                     var data = new DataPackage();
-                    data.SetText((choice == 1 ? text : body)!);
+                    data.SetText(copy);
                     Clipboard.SetContent(data);
                 }
-                if (choice == 3) Emit("signal", new Signal(key, "post-search", text, tile.Profile));
-                if (choice == 4 && text != null)
+                else if ((string?)selected["search"] is string query)
+                    Emit("signal", new Signal(key, "post-search", query, profile));
+                else if (route != null && (string?)selected["url"] is string url)
                 {
-                    var url = "https://www.google.com/search?q=" + Uri.EscapeDataString(text);
                     if (LocalReading) fixtureMenuResult = url;
-                    else if (!fixtures && !AccountTest && !StorageTest) Links.Open(state, url, tile.Profile);
+                    else _ = OpenLink(url, profile, route, tile);
                 }
             }
             catch (COMException ex) { Console.Error.WriteLine(ex.Message); }
@@ -76,7 +102,8 @@ sealed partial class Program
             {
                 menuOpen = false;
                 if (menu != 0) DestroyMenu(menu);
-                if (Current()) tile.Notify("command", "menu-close");
+                if (opened && !closed) Emit("signal", new Signal("", "post-menu", "0"));
+                if (opened && tile is { Web: false } && Current()) tile.Notify("command", "menu-close");
             }
         });
     }

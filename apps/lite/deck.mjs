@@ -8,8 +8,11 @@ import { port } from './port.mjs'
 import { readLiteSettings } from './settings.mjs'
 import { createRefresh } from './refresh.mjs'
 import { liteStart } from './start.mjs'
+import { postMenu } from './links.mjs'
 
 window.liteStart = liteStart
+window.litePostMenu = postMenu
+window.liteLink = planLink
 
 // The shell owns both the clock and the progress bars. Send only the action
 // back to C# and paint all clocks that changed together in one React batch.
@@ -47,8 +50,8 @@ window.liteWebAddress = (state, deck, { tile, url, shift }) => {
   const address = webAddress(url)
   if (!address) return null
   if (shift && state.prefs.preferredBrowser === 'web')
-    return planLink(state, deck, address, undefined, { type: 'adjacent', tile })?.change
-  return { type: 'edit-column', id: tile, patch: { url: address } }
+    return planLink(state, deck, address, undefined, { type: 'adjacent', tile })
+  return { deck, tile, url: address, change: { type: 'edit-column', id: tile, patch: { url: address } } }
 }
 
 window.reduceChange = (state, { deck, change, clear }) => {
@@ -153,6 +156,12 @@ const connected = connectDeck(port).then(({ client, close, request, on }) => {
       demoListeners.add(fn)
       fn(posts)
       return () => demoListeners.delete(fn)
+    },
+  }
+  client.capabilities.postMenu = {
+    postMenu(selection, body, author, tile) {
+      const target = { text: selection || body, body, author: selection ? '' : author }
+      port.send(JSON.stringify({ v: 1, kind: 'event', name: 'postMenu', tile, target }))
     },
   }
   client.capabilities.detachSearch = (profile, url) =>

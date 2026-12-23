@@ -112,6 +112,22 @@ sealed partial class Program
         await Until("back", () => Task.FromResult(browser.Source == (string)specs[0]!["url"]! && browser.CanGoForward && red.Loaded));
         await Shell.ExecuteScriptAsync($"deck.command('{id}','forward')");
         await Until("forward", () => Task.FromResult(browser.Source == target && red.Loaded));
+        var blueId = (string)specs[1]!["id"]!;
+        var redUrl = (string)specs[0]!["url"]!;
+        await change("{type:'preferences',patch:{preferredBrowser:'web'}}");
+        await change($"{{type:'link-priority',id:'{id}',level:'deck'}}");
+        await change($"{{type:'edit-column',id:'{blueId}',patch:{{blockNewWindows:false}}}}");
+        await Until("allow new windows", () => Task.FromResult((bool?)blue.Config["blockNewWindows"] == false));
+        await blue.Browser.ExecuteScriptAsync($$"""
+            document.body.innerHTML='<a style="position:fixed;inset:0" target="_blank" href="{{redUrl}}">open</a>'
+            """);
+        foreach (var input in new[] { "mousePressed", "mouseReleased" })
+            await blue.Browser.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                $$"""{"type":"{{input}}","x":24,"y":24,"button":"left","clickCount":1}""");
+        await Until("deck link tile", async () => red.Loaded && browser.Source == redUrl &&
+            await browser.ExecuteScriptAsync("document.body.textContent") == "\"RED\"");
+        if (blue.Browser.Source != target || tiles.Count != 2) throw new Exception("Wrong new-window destination");
+        await change($"{{type:'link-priority',id:'{id}',level:'all'}}");
         var origin = await browser.ExecuteScriptAsync("performance.timeOrigin");
         var second = Guid.NewGuid().ToString();
         await change($"{{type:'create-deck',id:'{second}',title:'Web'}}");
@@ -127,6 +143,22 @@ sealed partial class Program
             throw new Exception("Web history lost on transfer");
         await Until("transferred toolbar", async () => await other.Shell.ExecuteScriptAsync(
             "document.querySelector('.web-toolbar button')?.disabled === false") == "true");
-        Log("web-verified", ("isolated", true), ("history", true), ("transfer", true));
+        await Shell.ExecuteScriptAsync($"deck.link('{target}',undefined,false,'{blueId}')");
+        await Until("global link tile", async () => red.Loaded && browser.Source == target &&
+            await browser.ExecuteScriptAsync("document.body.textContent") == "\"BLUE\"");
+        browser.Navigate(redUrl);
+        await Until("browse away", async () => browser.Source == redUrl &&
+            await browser.ExecuteScriptAsync("document.body.textContent") == "\"RED\"");
+        other.Park();
+        await Shell.ExecuteScriptAsync($"deck.link('{target}',undefined,false,'{blueId}')");
+        await Until("reopen global link tile at requested URL", async () => other.window.IsVisible &&
+            browser.Source == target && await browser.ExecuteScriptAsync("document.body.textContent") == "\"BLUE\"");
+        await Shell.ExecuteScriptAsync($"deck.link('{redUrl}',undefined,true,'{blueId}')");
+        await Until("Shift opens adjacent tile", () => Task.FromResult(tiles.Count == 2 &&
+            tiles.Values.Any(t => t != blue && t.Loaded && t.Browser.Source == redUrl)));
+        var columns = state["decks"]![0]!["columns"]!.AsArray();
+        if ((string?)columns[1]!["url"] != redUrl || columns[1]!["linkPriority"] != null || browser.Source != target)
+            throw new Exception("Shift changed link priority or replaced the global tile");
+        Log("web-verified", ("isolated", true), ("history", true), ("transfer", true), ("links", true));
     }
 }

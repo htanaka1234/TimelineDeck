@@ -47,6 +47,12 @@ With **Activate on timeline scroll** enabled, scrolling vertically selects the t
 
 ## Web タイル / Web tiles
 
+「設定」→「全般」→「優先するブラウザ」で「Webブラウジングタイル」を選ぶと、X から外部リンクを開くときに、同じアカウントの全デッキ用（緑）、このデッキ用（青）の順にタイルを探します。指定がなければこのデッキ用のタイルを作ります。Shift を押しながら開くと、隣に新しいタイルを作ります。
+
+ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果の開き先を選べます。投稿者の ID が分かる場合は「@投稿者 を検索」も使えます。
+
+Choose **Web browsing tile** as the preferred browser to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to choose where to open it, a link, an image, or web search results.
+
 「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。現時点ではサイトからの権限要求を拒否し、拡張機能の追加や操作は提供しません。
 
 Choose **Web browsing** when adding a tile and enter an HTTP or HTTPS URL. Web tiles without an account share a dedicated browsing profile. Selecting an account uses its session. Neither mode injects the X scripts. Air currently denies site permission requests and keeps browser extensions unavailable.
@@ -65,19 +71,25 @@ Turn on **Enlarge photos and videos** and **Save buttons in the media viewer** i
 
 サイドバーや設定のデッキ一覧から「別ウィンドウで開く」を選びます。見出しを別の窓の挿入線までドラッグすると、タイルを移せます。窓の外で離すと、枠の位置に新しいデッキが開きます。Esc で取り消せます。
 
-タイトルバーの閉じるボタンでそのデッキをしまいます。通知領域のアイコンを右クリックして表示中の窓をまとめてしまい、ダブルクリックで戻せます。しまった窓の下書きは終了まで残ります。アプリを終了するにはアイコンのメニューで「TimelineDeck Air を終了」を選びます。次回は前回のグループを開きます。
+タイトルバーの閉じるボタンでそのデッキをしまいます。通知領域のアイコンを右クリックすると、デッキ名を選んで個別に開いたり、設定を開いたりできます。表示中の窓をまとめてしまうには「デッキウィンドウをしまう」を選びます。アイコンをダブルクリックすると元に戻ります。
+
+しまった窓の下書きはアプリの終了まで残ります。Ctrl + Q または「TimelineDeck Air を終了」で終了すると、次回は前回のデッキの組み合わせで開きます。
 
 複数のデッキから 1 つを閉じた場合、次の更新時刻より前に開き直すと、ページとスクロール位置を保って残り時間から再開します。更新時刻を過ぎた列、自動更新をオフにした列、通知列は開き直すと読み込みます。
 
 Choose **Open in a new window** from the deck list. Drag a tile header to the insertion line in another window or release it outside to create a deck at the preview outline. Press Esc to cancel.
 
-Use the title bar to hide a deck. Right-click the tray icon to hide the open group and double-click to restore it. Drafts in hidden windows last until you quit from the tray menu. The next launch restores the group.
+Use the title bar to hide a deck. Right-click the tray icon to open a specific deck, open Settings, or hide the group. Double-click the icon to restore the group. Drafts in hidden windows last until you quit. Press Ctrl + Q or choose **Quit TimelineDeck Air** to exit. The next launch restores the group.
 
 When you close one of several decks and reopen it before the next refresh, each timed column keeps its page, scroll position and remaining time. Overdue columns, columns with automatic refresh off and notification columns reload when reopened.
 
 `node tests/lite/accounts.mjs $lite --windows` は一時プロファイルで窓間移動、取消、収納と再起動を検証します。`--transfer-perf` は [L08 の計測手順](../../docs/lite-l08-performance.md)で 50 回移動します。
 
 ## 閲覧と投稿 / Reading and posting
+
+「設定」→「全般」で「投稿画面を事前に読み込む」をオンにすると、開いているデッキごとに投稿画面を準備します。オフに戻しても入力中の画面は閉じません。「設定」→「表示」で言語とテーマに「システム」を選ぶと、起動時の Windows 表示言語とアプリの配色を使います。表示言語が日本語以外の場合は英語になります。配色は起動後の変更にも追従します。
+
+In Settings → General, turn on **Preload composer** to prepare a composer for each open deck. Turning it off keeps open drafts. In Settings → Display, **System** uses Japanese if the Windows display language is Japanese at launch and English otherwise. The theme follows changes to the Windows app theme.
 
 検索結果の「別窓で開く」は現在の WebView2 を新しい窓に移します。タイルの禁止・許可ワードは検索結果には適用されません。デッキの終了時やアカウント削除時に、その検索窓も閉じます。
 

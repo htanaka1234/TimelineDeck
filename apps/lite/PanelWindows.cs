@@ -69,7 +69,8 @@ sealed partial class Program
     async Task OpenPanel(JsonObject next, bool preload = false)
     {
         var mode = next["mode"]?.ToString();
-        if (closed || restarting || (parked && mode != "settings")) return;
+        if (closed || restarting) return;
+        if (parked && mode != "settings" && !(mode == "search" && searches.Count > 0)) return;
         var column = next["column"]?.ToString();
         if (mode == "edit" && !state["decks"]!.AsArray().Any(d => (string?)d!["id"] == deck &&
             d["columns"]!.AsArray().Any(c => (string?)c!["id"] == column))) return;

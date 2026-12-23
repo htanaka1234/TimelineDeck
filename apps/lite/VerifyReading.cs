@@ -8,10 +8,14 @@ sealed partial class Program
     {
         var host = await WaitPanel("compose");
         var handle = (string)state["profiles"]!.AsArray().Single(p => (string?)p!["id"] == owner)!["handle"]!;
-        await Until("preloaded composer " + handle, async () => host.tiles.TryGetValue("compose", out var t) &&
-            t.Ready && t.Profile == owner && await t.Browser.ExecuteScriptAsync(
-                $"document.body?.dataset.account==='{handle}' && !!document.querySelector('[data-testid=tweetButton]')") == "true");
+        await Until("preloaded composer controller for " + handle, () => Task.FromResult(
+            host.tiles.TryGetValue("compose", out var t) && t.Ready));
         var tile = host.tiles["compose"];
+        if (tile.Profile != owner) throw new Exception("Wrong preloaded profile for " + handle);
+        await Until("preloaded post button for " + handle, async () => await tile.Browser.ExecuteScriptAsync(
+            "!!document.querySelector('[data-testid=tweetButton]')") == "true");
+        if (await tile.Browser.ExecuteScriptAsync("document.body.dataset.account") != LiteJson.Encode(handle))
+            throw new Exception("Wrong preloaded session for " + handle);
         if (host.window.IsVisible || tile.View.Controller!.IsVisible || host.fixturePosts.Count != 0)
             throw new Exception("Preloading showed a window or sent a post");
         return tile;
