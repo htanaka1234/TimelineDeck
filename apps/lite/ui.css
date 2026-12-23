@@ -21,3 +21,8 @@
 .spin svg {
   animation-timing-function: steps(8);
 }
+
+dialog:is(.auth-chooser, :has(#web-login)) {
+  max-width: 660px;
+  margin-inline: auto;
+}

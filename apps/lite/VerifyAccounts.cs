@@ -51,6 +51,7 @@ sealed partial class Program
             }
             await Check("!!document.querySelector('[data-auth=app]')");
             await Shell.ExecuteScriptAsync("document.querySelector('dialog footer button').click()");
+            await Check("document.querySelector('#web-login')?.clientWidth === Math.min(innerWidth, 660)");
             await Until("usable login viewport", async () => tiles.TryGetValue("login", out var view) &&
                 view.Exposed && view.View.Controller!.IsVisible &&
                 await view.Browser.ExecuteScriptAsync("innerWidth >= 400 && innerHeight >= 400") == "true");
