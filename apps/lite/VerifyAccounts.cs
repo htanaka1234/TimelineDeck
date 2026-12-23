@@ -107,6 +107,25 @@ sealed partial class Program
                 await tile.Browser.ExecuteScriptAsync($"document.body.dataset.account==='{handle}'") == "true");
         }
 
+        async Task CheckAvatars()
+        {
+            const string alice = "document.querySelector('img.badge[title=\"@alice\"]')";
+            const string bob = "document.querySelector('img.badge[title=\"@bob\"]')";
+            await Check($"{alice}?.naturalWidth===32 && {bob}?.naturalWidth===32 && {alice}.src!=={bob}.src");
+            var blue = await Shell.ExecuteScriptAsync($"{bob}.src");
+            await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:3})");
+            var settings = await WaitPanel("settings");
+            await Until("avatar on settings open", async () => await settings.Shell.ExecuteScriptAsync(
+                $"{alice}?.naturalWidth===32 && {alice}.src!=={blue}") == "true");
+            var tile = tiles.Values.Single(t => t.Profile == Owner("alice"));
+            await tile.Browser.ExecuteScriptAsync("document.querySelector('[data-testid=SideNav_AccountSwitcher_Button] img').src='https://pbs.twimg.com/profile_images/updated'");
+            await Check($"{alice}?.src==={blue} && {bob}.src==={blue}");
+            await Until("updated settings avatar", async () => await settings.Shell.ExecuteScriptAsync($"{alice}?.src==={blue}") == "true");
+            await settings.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+            await WaitPanelClosed("settings");
+            Log("avatars");
+        }
+
         async Task CheckDecks()
         {
             var alice = Owner("alice");
@@ -161,6 +180,7 @@ sealed partial class Program
                 }
                 await Register("alice");
                 await Register("bob");
+                if (args.Contains("--first-login")) await CheckAvatars();
                 if (args.Contains("--verify-snap"))
                 {
                     await VerifySnap(Change);
@@ -207,6 +227,7 @@ sealed partial class Program
                 await Session("alice");
                 await Session("bob");
                 Log("restored", ("accounts", "alice,bob"));
+                if (args.Contains("--first-login")) await CheckAvatars();
                 var id = Owner("alice");
                 await Change($"{{type:'remove-profile',id:'{id}'}}");
                 if (!retired.Contains(id) || cleanup.Contains(id) || Registered(id) || Columns().Count != 1 ||
