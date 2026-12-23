@@ -7,6 +7,38 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
+    async Task VerifyTileTitle()
+    {
+        var tile = tiles.Values.ElementAt(1);
+        var origin = window.Position;
+        if (!GetCursorPos(out var cursor)) throw new Exception("Cannot read pointer position");
+        const string shown = "getComputedStyle(document.querySelector('.col-head')).opacity === '1'";
+        bool CoveredByTitle() => tile.View.Clip.Top > (tile.View.Bounds.Y + 30) * Scale;
+        void PointAt(int y)
+        {
+            var bounds = tile.View.Bounds;
+            window.Move(new(window.Position.X + cursor.X - (int)Math.Round((bounds.X + 65) * Scale),
+                window.Position.Y + cursor.Y - (int)Math.Round((bounds.Y + y) * Scale)));
+        }
+        try
+        {
+            PointAt(31);
+            await Until("pointer over WebView", () => Task.FromResult(tile.View.HasPointer()));
+            SendMessageW(tile.View.InputWindow, 0x200, 1, ((int)Math.Round(22 * Scale) << 16) | (int)Math.Round(65 * Scale));
+            await Task.Delay(650);
+            if (await Shell.ExecuteScriptAsync(shown) == "true") throw new Exception("Title shown outside edge or during drag");
+            for (int i = 0; i < 2; i++)
+            {
+                PointAt(22);
+                await Until("tile title shown", async () => CoveredByTitle() && await Shell.ExecuteScriptAsync(shown) == "true");
+                PointAt(90);
+                await Until("tile title hidden", async () => !CoveredByTitle() && await Shell.ExecuteScriptAsync(shown) == "false");
+            }
+        }
+        finally { window.Move(origin); }
+        Log("verified", ("tileTitle", true));
+    }
+
     async Task VerifyToolbarHover()
     {
         await Shell.ExecuteScriptAsync("document.querySelector('.window-group > button[aria-pressed=true]').click()");
@@ -93,6 +125,11 @@ sealed partial class Program
         await Check("document.querySelectorAll('.column .web').length===4 && !document.querySelector('.column .web .spinner')");
         foreach (var tile in tiles.Values)
             if (await tile.Browser.ExecuteScriptAsync("typeof window.deck") != "\"undefined\"") throw new Exception("Exposed deck");
+        if (args.Contains("--tile-title"))
+        {
+            await VerifyTileTitle();
+            return;
+        }
         if (args.Contains("--toolbar-hover"))
         {
             await VerifyToolbarHover();
