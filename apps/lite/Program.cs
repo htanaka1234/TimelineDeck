@@ -391,7 +391,7 @@ sealed partial class Program
         Shell.NavigationCompleted -= Loaded;
         Mark("document");
         if (args.Contains("--storage-perf") || StoragePhase == "migrated") await MeasureStorage();
-        await Until("React boot", async () => await Shell.ExecuteScriptAsync("!!document.querySelector('.app')") == "true");
+        await Until("React boot", async () => await Shell.ExecuteScriptAsync("!!document.querySelector('.app, #web-login, .auth-methods')") == "true");
         Mark("react");
     }
 
@@ -474,7 +474,9 @@ sealed partial class Program
                     result = new BootData(state, revision, OpenIds(), new JsonObject(), false, [],
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
                             feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers,
-                            data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning, captionMaximized = Maximized);
+                            data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning,
+                        captionMaximized = Maximized, firstLogin);
+                    firstLogin = false;
                     break;
                 case "help" when !fixtures:
                     var action = (string?)p["action"];

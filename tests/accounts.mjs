@@ -37,12 +37,13 @@ await writeFile(path.join(extension, 'fixture.js'), 'document.title = "fixture"'
 async function run(test) {
   const app = await _electron.launch({
     executablePath,
-    args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
+    args: [...(executablePath ? [] : ['.']), '--test-deck', '--first-login', '--user-data-dir=' + dir],
     env,
   })
   try {
     const page = await app.firstWindow()
     await page.waitForSelector('.app', { state: 'attached' })
+    assert.equal(app.windows().length, 1, 'Existing accounts should open the deck without login')
     const change = (change) =>
       page.evaluate(([deck, edit]) => window.deck.change(deck, edit), [state.active, change])
     const addon = async (action, profile, value) => {

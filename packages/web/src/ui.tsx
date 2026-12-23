@@ -679,6 +679,9 @@ function App({ boot }: { boot: Boot }) {
       else command(key, 'focus')
     }
   }
+  useEffect(() => {
+    if (boot.firstLogin) login()
+  }, [boot])
   function login() {
     if (loginPanel) return setPanel(loginPanel)
     setPanel({

@@ -43,9 +43,18 @@ sealed partial class Program
 
         async Task Register(string handle)
         {
-            await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:2})");
-            await Check("!!document.querySelector('.settings-body button.secondary.wide')");
-            await Shell.ExecuteScriptAsync("document.querySelector('.settings-body button.secondary.wide').click()");
+            if (handle != "alice" || !args.Contains("--first-login"))
+            {
+                await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:2})");
+                await Check("!!document.querySelector('.settings-body button.secondary.wide')");
+                await Shell.ExecuteScriptAsync("document.querySelector('.settings-body button.secondary.wide').click()");
+            }
+            await Check("!!document.querySelector('[data-auth=app]')");
+            await Shell.ExecuteScriptAsync("document.querySelector('dialog footer button').click()");
+            await Until("usable login viewport", async () => tiles.TryGetValue("login", out var view) &&
+                view.Exposed && view.View.Controller!.IsVisible &&
+                await view.Browser.ExecuteScriptAsync("innerWidth >= 400 && innerHeight >= 400") == "true");
+            await Shell.ExecuteScriptAsync("document.querySelector('dialog footer button').click()");
             await Check("!!document.querySelector('[data-auth=app]')");
             if (handle == "bob")
             {

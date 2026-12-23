@@ -10,7 +10,7 @@ const dir = await mkdtemp(path.resolve('.test-login-'))
 console.log('Profile:', dir)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const app = await _electron.launch({
-  args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
+  args: [...(executablePath ? [] : ['.']), '--test-deck', '--first-login', '--user-data-dir=' + dir],
   executablePath,
   env,
   timeout: 20000,
@@ -33,8 +33,6 @@ try {
     process.on('uncaughtExceptionMonitor', (error) => console.error('shutdown:', String(error)))
   })
   page.on('pageerror', (err) => errors.push(err.message))
-  await page.keyboard.press('F10')
-  await page.getByRole('button', { name: 'X にログイン' }).click()
   const login = await panelWindow(app, 'login')
   await login.waitForSelector('#web-login')
   const nativeLogin = await app.browserWindow(login)
@@ -68,6 +66,7 @@ try {
   console.log(info, errors)
   assert.deepEqual(errors, [])
   assert.ok(info.visible, await login.locator('#web-login').innerText())
+  assert.ok(info.bounds.width >= 400 && info.bounds.height >= 400, 'Login viewport too small')
   assert.match(info.text, /Sign in|ログイン|メールアドレスまたはユーザー名|email or username/i)
   await login.getByRole('button', { name: '別の認証方法' }).click()
   const methods = login.locator('.auth-methods [data-auth]')

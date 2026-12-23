@@ -64,8 +64,13 @@ export function parseSettings(text: string, fallback: StoragePaths) {
     for (const profile of raw.profiles) profile.searches ??= [...raw.searches]
     raw.searches = []
   }
-  const { storage, ...state } = raw
+  const { storage, firstLogin, ...state } = raw
   if (storage !== undefined && (typeof storage?.profile !== 'string' || typeof storage?.session !== 'string'))
     throw Error('Invalid storage paths')
-  return { state: state as State, storage: (storage ?? fallback) as StoragePaths, hasStorage: !!storage }
+  return {
+    state: state as State,
+    storage: (storage ?? fallback) as StoragePaths,
+    hasStorage: !!storage,
+    ...(firstLogin === true && { firstLogin: true }),
+  }
 }

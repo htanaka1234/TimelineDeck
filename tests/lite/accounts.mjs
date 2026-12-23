@@ -31,8 +31,9 @@ try {
     : perf === '--windows'
       ? ['windows', 'windows-restored']
       : ['deck-isolation', 'deleted', 'verified']
+  const options = perf ? [perf, extra].filter(Boolean) : ['--first-login']
   for (const phase of phases) {
-    const { stdout } = await promisify(execFile)(lite, ['--verify-accounts', ...[perf, extra].filter(Boolean)], {
+    const { stdout } = await promisify(execFile)(lite, ['--verify-accounts', ...options], {
       env: { ...process.env, LITE_ACCOUNT_RUN: run },
       timeout: perf === '--media-perf' ? 360000 : 120000,
     })

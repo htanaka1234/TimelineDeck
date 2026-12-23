@@ -584,6 +584,7 @@ export type Info = {
 // Broadcasts and replies can arrive out of order. Keep the highest revision.
 export type Snapshot = { state: State; open: string[]; frontDeck?: string; revision: number }
 export type Boot = Snapshot & {
+  firstLogin?: boolean
   limits: RateReading[]
   info: Info
   idle: boolean

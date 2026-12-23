@@ -10,6 +10,7 @@ sealed partial class Program
     StoragePaths paths = null!;
     CoreWebView2Environment sessions = null!;
     JsonObject? startup;
+    bool firstLogin;
     string scope = "";
     string? warning;
     static bool restarting, picking;
@@ -56,7 +57,12 @@ sealed partial class Program
         paths = new(folder, folder);
         storage = new Storage(AccountFile);
         Mark("settings");
-        if (fixtures || !File.Exists(AccountFile)) return;
+        if (fixtures) return;
+        if (!File.Exists(AccountFile))
+        {
+            firstLogin = !StorageTest && (!AccountTest || args.Contains("--first-login"));
+            return;
+        }
         try
         {
             var data = JsonNode.Parse(Storage.Read(AccountFile)) as JsonObject ?? throw new InvalidDataException();

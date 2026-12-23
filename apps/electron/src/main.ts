@@ -61,6 +61,7 @@ const configDir = (() => {
 const file = path.join(configDir, 'deck.json')
 let storage: StoragePaths = { profile: configDir, session: configDir }
 let hasStorage = false
+let firstLogin = false
 const installer = process.argv.includes('--setup-storage')
 let storageError = false
 let closing = false
@@ -98,12 +99,13 @@ function readState() {
       const parsed = readSettings(file, storage)
       storage = parsed.storage
       hasStorage = parsed.hasStorage
+      firstLogin = !!parsed.firstLogin && !parsed.state.profiles.length
       return parsed.state
     } catch {}
     const backup = file + '.' + Date.now() + '.bak'
     fs.copyFileSync(file, backup)
     warning = path.basename(backup)
-  }
+  } else firstLogin = true
   return initialState()
 }
 const browsers = new Browsers(configDir, nativeResources)
@@ -236,7 +238,15 @@ async function launch() {
       return handler(sender, ...args)
     })
   nativeTheme.on('updated', () => desktop?.signal({ type: 'theme', key: '', value: dark() ? 'dark' : 'light' }))
+  function takeFirstLogin() {
+    if (!firstLogin || setup || (test && !process.argv.includes('--first-login'))) return false
+    writeSettings(file, state, storage)
+    firstLogin = false
+    hasStorage = true
+    return true
+  }
   handle('boot', (sender): Boot => ({
+    firstLogin: !sender.panel && takeFirstLogin(),
     ...(desktop?.snapshot(sender) ?? { state, open: [], revision: 0 }),
     panel: sender.panel,
     avatars: desktop?.avatars ?? {},
@@ -316,7 +326,8 @@ async function launch() {
     const next = prepareStorage(paths, installDir)
     const restored = restore ? pending!.state : state
     if (restore || !hasStorage || storage.profile !== next.profile || storage.session !== next.session) {
-      writeSettings(file, restored, next, true)
+      const settings = firstLogin && !restore ? { ...restored, firstLogin: true } : restored
+      writeSettings(file, settings, next, true)
     }
     closing = true
     if (!installer && !test) app.relaunch()
