@@ -11,11 +11,12 @@ permissions:
 jobs:
   macos:
     name: macOS arm64
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: 20c8360f547bf50d05a8648f6a4e67607c488941
           persist-credentials: false
           fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
