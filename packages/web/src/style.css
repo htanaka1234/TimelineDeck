@@ -1960,7 +1960,7 @@ footer .profile-trigger[aria-expanded='true'] .lucide-chevron-down {
   width: 100%;
   margin-top: 14px;
 }
-.panel-window dialog[open] {
+:where(#root) > dialog[open] {
   position: static;
   display: flex;
   flex-direction: column;
@@ -2024,7 +2024,7 @@ footer .profile-trigger[aria-expanded='true'] .lucide-chevron-down {
 .individual-toggle:has(:checked) {
   color: var(--accent);
 }
-.panel-window .modal-body {
+:where(#root) > dialog[open] > .modal-body {
   flex: 1;
 }
 .modal-head,
