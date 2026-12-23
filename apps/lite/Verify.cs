@@ -7,6 +7,32 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
+    async Task VerifyToolbarHover()
+    {
+        if (!GetCursorPos(out var cursor)) throw new Exception("Cannot read pointer position");
+        var gap = ScreenPoint(new JsonObject { ["clientX"] = 300d, ["clientY"] = 20d });
+        var origin = window.Position;
+        window.Move(new(origin.X + cursor.X - gap.X, origin.Y + cursor.Y - gap.Y));
+        await Task.Delay(400);
+        await Shell.ExecuteScriptAsync("""
+            document.querySelector('.reveal-tools')?.dispatchEvent(new PointerEvent('pointermove', {bubbles:true, pointerType:'mouse'}))
+            """);
+        const string visible = "getComputedStyle(document.querySelector('.topbar')).visibility === 'visible'";
+        await Until("toolbar shown", async () => await Shell.ExecuteScriptAsync(visible) == "true");
+        await Shell.ExecuteScriptAsync("""
+            for (const type of ['pointerover','pointermove','pointerout'])
+                document.querySelector('.topbar').dispatchEvent(new PointerEvent(type, {bubbles:true, pointerType:'mouse', clientX:300, clientY:20}))
+            """);
+        await Task.Delay(600);
+        if (!GetCursorPos(out var current) || current != cursor) throw new Exception("Pointer moved during test");
+        var held = await Shell.ExecuteScriptAsync(visible) == "true";
+        Log("toolbar", ("held", held));
+        if (!held) throw new Exception("Toolbar disappeared under stationary pointer");
+        window.Move(new(window.Position.X, cursor.Y + 60));
+        await Until("toolbar hidden after exit", async () => await Shell.ExecuteScriptAsync(visible) == "false");
+        Log("toolbar", ("hiddenAfterExit", true));
+    }
+
     async Task Verify()
     {
         Task Check(string test) => Until(test, async () => await Shell.ExecuteScriptAsync(test) == "true");
@@ -38,6 +64,11 @@ sealed partial class Program
         await Check("document.querySelectorAll('.column .web').length===4 && !document.querySelector('.column .web .spinner')");
         foreach (var tile in tiles.Values)
             if (await tile.Browser.ExecuteScriptAsync("typeof window.deck") != "\"undefined\"") throw new Exception("Exposed deck");
+        if (args.Contains("--toolbar-hover"))
+        {
+            await VerifyToolbarHover();
+            return;
+        }
         var first = tiles.Values.First().Browser;
         await first.ExecuteScriptAsync($$$"""
             const session=crypto.randomUUID()
