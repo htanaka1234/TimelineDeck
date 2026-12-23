@@ -61,13 +61,12 @@ sealed partial class Program
         updating = true;
         try
         {
-            bool english = (string?)state["prefs"]?["language"] == "en";
             if (action == "package-update" && packageCommand is { } command)
             {
                 await Task.Yield();
                 if (closed || restarting) return "failed";
                 if (ReleaseTest) AnswerUpdateDialog();
-                var question = english ? "Exit and update via WinGet?" : "アプリを終了し、WinGet で更新しますか？";
+                var question = English ? "Exit and update via WinGet?" : "アプリを終了し、WinGet で更新しますか？";
                 if (MessageBox(Handle, question + "\n\n" + command.ArgumentList[2], "TimelineDeck Air", 0x124) != 6) return "";
                 if (ReleaseTest) Log("package-start", ("arguments", string.Join(" ", command.ArgumentList)));
                 else
@@ -98,7 +97,7 @@ sealed partial class Program
             if (candidate is not { } next) return "failed";
             var parent = Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))!.FullName;
             var destination = Path.Combine(parent, next.Folder);
-            var text = (string?)state["prefs"]?["language"] == "en"
+            var text = English
                 ? $"Install TimelineDeck Air {next.Version} and restart? The current folder will be kept."
                 : $"TimelineDeck Air {next.Version} に更新して再起動しますか？ 現在のフォルダーは残ります。";
             // Leave the WebView2 message callback before entering a modal Windows dialog.

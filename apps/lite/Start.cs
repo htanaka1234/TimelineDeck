@@ -17,7 +17,9 @@ sealed partial class Program
         if (fixtures || args.Contains("--no-start-view") || AccountTest || (StorageTest && !StartTest)) return;
         var prefs = startup?["prefs"] as JsonObject;
         bool demo = startup?["profiles"] is not JsonArray { Count: > 0 };
-        bool english = prefs?["language"]?.ToString() == "en", light = prefs?["theme"]?.ToString() is "light" or "system";
+        bool english = UseEnglish((string?)prefs?["language"]);
+        var theme = (string?)prefs?["theme"];
+        bool light = theme == "light" || theme == "system" && !SystemDark;
         bool pinned = startup == null || prefs?["pinToolbar"]?.ToString() == "true";
         StartToolbar Toolbar() => new(window.ClientSize.Width, TileWindow.GetDpiForWindow(Handle),
             english, light, demo, pinned, Maximized);

@@ -94,6 +94,9 @@ sealed partial class Program
     readonly Dictionary<string, Tile> tiles = new();
     CoreWebView2Environment env = null!;
     JsonObject state = null!;
+    static bool SystemEnglish => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "ja";
+    static bool UseEnglish(string? language) => language == "en" || language == "system" && SystemEnglish;
+    bool English => UseEnglish((string?)state["prefs"]?["language"]);
     static JsonArray? demoPosts;
     JsonArray? browsers;
     Dictionary<string, string> pages = new();
@@ -478,6 +481,7 @@ sealed partial class Program
                     ReadUpdateMode();
                     result = new BootData(state, revision, OpenIds(), avatars, false, [],
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
+                            english: SystemEnglish, dark: SystemDark,
                             feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers,
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning,
                         captionMaximized = Maximized, firstLogin, panel, demoPosts, Fullscreen);

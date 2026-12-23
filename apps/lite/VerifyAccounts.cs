@@ -208,6 +208,20 @@ sealed partial class Program
                 }
                 if (args.Contains("--windows"))
                 {
+                    await Change("{type:'preferences',patch:{language:'system',theme:'system'}}");
+                    var lang = SystemEnglish ? "en" : "ja";
+                    var theme = SystemDark ? "dark" : "light";
+                    await Check($"document.documentElement.lang==='{lang}' && document.documentElement.dataset.theme==='{theme}'");
+                    var opposite = theme == "dark" ? "light" : "dark";
+                    Emit("signal", new Signal("", "theme", opposite));
+                    await Check($"document.documentElement.dataset.theme==='{opposite}'");
+                    SendMessageW(Handle, 0x001A, 0, 0);
+                    await Check($"document.documentElement.dataset.theme==='{theme}'");
+                    await Change("{type:'preferences',patch:{language:'en',theme:'light'}}");
+                    Emit("signal", new Signal("", "theme", "dark"));
+                    await Check("document.documentElement.lang==='en' && document.documentElement.dataset.theme==='light'");
+                    await Change("{type:'preferences',patch:{language:'ja',theme:'dark'}}");
+                    await Check("document.documentElement.lang==='ja' && document.documentElement.dataset.theme==='dark'");
                     await Change($"{{type:'primary',id:'{Owner("bob")}'}}");
                     await VerifyWindows(Owner("alice"), Change);
                     break;
