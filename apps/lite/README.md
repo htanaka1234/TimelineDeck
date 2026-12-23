@@ -1,6 +1,6 @@
 # TimelineDeck Air
 
-TimelineDeck Air（開発名 Lite）は WebView2 を使う Windows 版です。α9 では x64 用の ZIP を配布します。
+TimelineDeck Air（開発名 Lite）は WebView2 を使う Windows 版です。α9 では x64 用のインストーラーと ZIP を配布します。
 
 ## 開発中の性能比較
 
@@ -16,6 +16,12 @@ Windows x64 でローカルの試験ページを表示し、表示列ごとに�
 [起動試験](../../docs/lite-start-caption.md)では、保存済みの配置で再起動すると、操作バーが入力を受け付けるまでの中央値は Electron 535 ms、Air 141 ms でした。一方、4列すべての本文が見えるまでには Electron 657 ms、Air 767 ms かかりました（各21回）。
 
 [両版の比較](../../docs/lite-refresh-split.md)は Electron 45.7.0 と Air（WebView2 159.0.4402.78）で行いました。その後に [Electron の更新処理も改善](../../docs/electron-refresh.md)しています。公開版同士や実際の X で同じ差が出るとは限りません。
+
+## Windows へのインストール / Install on Windows
+
+`TimelineDeck-Air-Setup-1.0.0-alpha.9-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
+
+Run `TimelineDeck-Air-Setup-1.0.0-alpha.9-x64.exe` to add TimelineDeck Air to your Start menu. To uninstall it, open Installed apps in Windows Settings.
 
 ## Windows ZIP 版 / Windows ZIP
 
@@ -124,6 +130,20 @@ Air は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごと�
 [GPU 支援の比較結果](../../docs/lite-gpu.md)に基づき、WebView2 の GPU 支援は既定で無効にしている。`& $lite --software` で無効を明示し、`& $lite --hardware` で WebView2 標準の GPU 設定を試せる。切り替える前に Air をすべて終了する。OS の設定は変更しない。
 
 [2 タイル表示の CPU 計測](../../docs/lite-cpu.md)では、読み込み後の回転表示を止めた効果を検証した。`--columns=24 --two-only` は測定直前に React 側で動作中の列のスピナー数を出力する。
+
+## インストーラーの作成と検証
+
+リポジトリのルートで PowerShell 7.3 以降と Inno Setup 7.1.1 を使います。`ISCC.exe` は PATH に追加してください。標準版のビルドで取得済みなら `node_modules/.cache/inno-7.1.1/ISCC.exe` も使えます。テストは Air がインストールされていない環境で実行してください。
+
+```powershell
+$version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+pwsh -NoProfile -File scripts/lite/package.ps1 -Arch x64 -Version $version
+$bundle = [IO.Directory]::CreateTempSubdirectory("Air-bundle-").FullName
+Expand-Archive "out/lite/TimelineDeck-Air-$version-win-x64.zip" $bundle
+ISCC.exe "/DBundle=$bundle" scripts/lite/installer.iss
+$setup = "out/TimelineDeck-Air-Setup-$version-x64.exe"
+pwsh -NoProfile -File tests/lite/installer.ps1 -Setup $setup -Bundle $bundle
+```
 
 ## ビルドと起動
 
