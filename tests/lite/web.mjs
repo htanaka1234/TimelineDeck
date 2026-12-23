@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, readdir, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,6 +16,14 @@ const dir = join(tmpdir(), 'TimelineDeck-Accounts-' + run)
 let requests = 0
 const server = createServer((req, res) => {
   const color = req.url.slice(1)
+  if (['example.txt', 'race.txt', 'script.js', 'cancel.txt', 'rename.txt'].includes(color)) {
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': 'attachment; filename="' + color + '"',
+      'Cache-Control': 'no-store',
+    })
+    return res.end('Web tile')
+  }
   if (!['red', 'blue'].includes(color)) return res.writeHead(404).end()
   requests++
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
@@ -40,6 +48,14 @@ try {
     console.log({ p95: samples.sort((a, b) => a - b)[47], requests })
   } else {
     assert.ok(rows.some((row) => row.type === 'extensions'))
+    assert.ok(rows.some((row) => row.type === 'web-downloads' && row.verified))
+    assert.deepEqual((await readdir(join(dir, 'Downloads'))).sort(), ['example (1).txt', 'example.txt'])
+    assert.deepEqual((await readdir(join(dir, 'custom'))).sort(), [
+      'approved.txt',
+      'example.txt',
+      'race (1).txt',
+      'race.txt',
+    ])
     assert.ok(rows.some((row) => row.type === 'web-verified'))
   }
 } finally {

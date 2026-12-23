@@ -29,7 +29,7 @@ sealed partial class Program
                 $"liteLink({state.ToJsonString()},{LiteJson.Encode(deck)},{LiteJson.Encode(url)},{account},{destination.ToJsonString()})");
             if (!Active() || stamp != revision || JsonNode.Parse(json) is not JsonObject route) return false;
             if (route["change"] == null)
-                return !AccountTest && Links.Open(state, (string)route["url"]!, (string?)route["profile"]);
+                return !AccountTest && browsers!.Open(state, (string)route["url"]!, (string?)route["profile"]);
             return await CommitLink(route);
         }
         catch (COMException ex) { Console.Error.WriteLine(ex.Message); return false; }
@@ -88,9 +88,23 @@ sealed partial class Program
         t.View.Controller!.AllowExternalDrop = false;
         browser.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         bool Allowed(string url) => Bridge.WebUrl(url) && (!AccountTest || LocalWeb(url));
+        // WebView2 counts host-initiated navigations as user gestures. Require real tile input too.
+        string? clickedUrl = null;
+        browser.DownloadStarting += (_, e) =>
+        {
+            e.Handled = true;
+            var initiated = clickedUrl == e.DownloadOperation.Uri &&
+                t.DownloadInput is long input && Environment.TickCount64 - input <= 5000;
+            clickedUrl = null;
+            t.DownloadInput = null;
+            if (!current() || !Allowed(browser.Source) || !Allowed(e.DownloadOperation.Uri)) e.Cancel = true;
+            else t.Owner.StartDownload(t, e, initiated);
+        };
+        browser.ContentLoading += (_, _) => { clickedUrl = null; t.DownloadInput = null; };
         browser.NavigationStarting += (_, e) =>
         {
             e.Cancel = !current() || !Allowed(e.Uri);
+            clickedUrl = !e.Cancel && e.IsUserInitiated && t.DownloadInput.HasValue ? e.Uri : null;
             if (e.Cancel) return;
             t.Navigation = e.NavigationId;
             t.Failed = t.Loaded = false;
@@ -119,7 +133,9 @@ sealed partial class Program
         {
             if (!current() || e.NavigationId != t.Navigation) return;
             t.Loaded = true;
-            t.Failed = !e.IsSuccess;
+            // A response with Content-Disposition: attachment cancels the page navigation.
+            t.Failed = !e.IsSuccess && !(Allowed(browser.Source) && e.WebErrorStatus is
+                CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted);
             t.Owner.ReportWeb(key, t);
         };
         t.Ready = true;

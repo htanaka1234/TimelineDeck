@@ -9,6 +9,7 @@
     "./home-tabs": "./src/home-tabs.ts",
     "./guest": "./src/guest.ts",
     "./timeline-filter": "./src/timeline-filter.ts",
+    "./timeline-reader": "./src/timeline-reader.ts",
     "./about": "./src/about.ts",
     "./snooze": "./src/snooze.ts",
     "./observe": "./src/observe.ts"

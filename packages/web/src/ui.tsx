@@ -484,11 +484,8 @@ function App({ boot }: { boot: Boot }) {
   const { prefs } = state
   const [originals, setOriginals] = useState(new Set<string>())
   const sources = React.useMemo(
-    () =>
-      info.runtime.name === 'Electron' && !panel
-        ? timelineSources(state, columns, originals)
-        : new Map<string, TimelineSource>(),
-    [state, columns, originals, info, panel],
+    () => (!panel ? timelineSources(state, columns, originals) : new Map<string, TimelineSource>()),
+    [state, columns, originals, panel],
   )
   const [timelines, setTimelines] = useState(new Map<string, TimelinePost[]>())
   useEffect(() => {

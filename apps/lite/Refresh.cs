@@ -81,6 +81,7 @@ sealed partial class Program
         input["sender"] = t.Sender;
         input["url"] = t.Url;
         input["profile"] = t.Profile;
+        if (t.Timeline != null) input["sharedTimeline"] = (string)t.Config["key"]!;
         input["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         // One account budget and one clock per sender, even after moving a tile.
         if (this != Root) input["remote"] = true;
@@ -131,13 +132,14 @@ sealed partial class Program
 
     async void Tick(string key, Tile t, string status)
     {
-        if (parked || t.Deciding || t.Refreshing || t.Network != null || status is not ("ready" or "notice" or "pending" or "paused")) return;
+        if (parked || t.Deciding || t.Refreshing || t.Network != null || status is not ("ready" or "notice" or "pending" or "paused" or "manual")) return;
+        if (t.Timeline != null && (!t.Ready || !t.Rendered || t.Timeline.Monitor?.Busy == true)) return;
         t.Deciding = true;
         var version = t.Version;
         try
         {
             var display = t.Config["display"]!;
-            var result = await Evaluate(t, "tick", new JsonObject
+            var result = await Evaluate(t, status == "manual" ? "manual" : "tick", new JsonObject
             {
                 ["key"] = key, ["state"] = status,
                 ["display"] = new JsonObject
@@ -151,7 +153,8 @@ sealed partial class Program
             });
             if (closed || restarting || tiles.GetValueOrDefault(key) != t || result == null) return;
             if (result is not JsonValue value) return;
-            if (version != t.Version || !Available(t))
+            if (version != t.Version || t.Timeline?.Monitor?.Busy == true ||
+                (status == "manual" ? !t.Exposed || hidden : !Available(t)))
             {
                 await Evaluate(t, "finish");
                 return;
@@ -161,7 +164,8 @@ sealed partial class Program
             {
                 t.Unread = 0;
                 t.Refreshing = true;
-                Replace(key, t);
+                if (t.Timeline != null) t.Browser.Reload();
+                else Replace(key, t);
                 return;
             }
             t.Refreshing = true;
@@ -188,7 +192,7 @@ sealed partial class Program
         t.Deciding = false;
         t.Action = null;
         t.Version++;
-        if (t.Ready) t.Notify("command", "refresh-uncover");
+        if (t.Ready && t.Timeline == null) t.Notify("command", "refresh-uncover");
         // Return the page to the reader even if a connection stalls. Do not
         // issue another automatic request while the original is still open.
         if (t.Ready && t.Network is { } network && !network.Completion.IsCompleted)

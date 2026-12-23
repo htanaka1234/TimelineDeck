@@ -22,6 +22,11 @@ await build({
 })
 await build({
   ...options,
+  entryPoints: ['timeline.mjs'],
+  globalName: 'timelineReader',
+})
+await build({
+  ...options,
   entryPoints: { 'guest-light': 'guest.mjs' },
   alias: { re2js: './guest-words.mjs' },
 })

@@ -98,7 +98,7 @@ sealed partial class Program
     static bool UseEnglish(string? language) => language == "en" || language == "system" && SystemEnglish;
     bool English => UseEnglish((string?)state["prefs"]?["language"]);
     static JsonArray? demoPosts;
-    JsonArray? browsers;
+    Links? browsers;
     Dictionary<string, string> pages = new();
     string deck = "";
     int revision;
@@ -205,7 +205,7 @@ sealed partial class Program
             var environment = options == null ? null : CreateEnvironment(await options);
             var initial = !perf && fixtures ? (args.Contains("--columns=24") ? "24" : "4") : "demo";
             // Discover installed browsers and Edge profiles off the UI thread while WebView2 starts.
-            var data = Task.Run(() => (ReadDeck(initial), fixtures ? null : Links.Choices()));
+            var data = Task.Run(() => (ReadDeck(initial), fixtures ? null : new Links(folder)));
             // Keep the typed presenter. Native AOT can't rely on a downcast
             // from the automatically projected AppWindowPresenter.
             presenter = OverlappedPresenter.Create();
@@ -415,6 +415,7 @@ sealed partial class Program
         {
             tile.CancelMedia();
             tile.Network?.Stop();
+            tile.Timeline?.Monitor?.Stop();
             tile.Next?.View.Close();
             tile.View.Close();
         }
@@ -455,7 +456,11 @@ sealed partial class Program
                     (t.Exposed || key == "login"))
                 {
                     var action = command["action"]?.ToString();
-                    if (t.Web) WebCommand(t, action);
+                    if (t.Timeline != null)
+                    {
+                        if (action == "reload") Tick(key, t, "manual");
+                    }
+                    else if (t.Web) WebCommand(t, action);
                     else if (action == "reload" && !fixtures) t.Browser.Reload();
                     else t.Notify("command", action);
                 }
@@ -484,7 +489,7 @@ sealed partial class Program
                     result = new BootData(state, revision, OpenIds(), avatars, false, [],
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
                             english: SystemEnglish, dark: SystemDark,
-                            feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers,
+                            feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers?.Choices(),
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning,
                         captionMaximized = Maximized, firstLogin, panel, demoPosts, Fullscreen);
                     firstLogin = false;
@@ -493,6 +498,10 @@ sealed partial class Program
                     var action = (string?)p["action"];
                     result = action is "updates" or "portable" or "restart" or "package-update" ? await Portable(action!) : Help(action);
                     if (closed) return;
+                    break;
+                case "downloads" when !fixtures:
+                    try { result = await Downloads((string?)p["action"]); }
+                    catch (Exception) { if (!closed) Send(new Failure(id, "Download settings failed")); return; }
                     break;
                 case "picker" when !fixtures && p["kind"] is JsonValue kind:
                     if (picking) { Send(new Failure(id, "Picker already open")); return; }

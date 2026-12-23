@@ -126,6 +126,33 @@ sealed partial class Program
             Log("avatars");
         }
 
+        async Task CheckBrowserPicker()
+        {
+            const string name = "Test Browser.exe";
+            var file = Path.Combine(folder, name);
+            File.WriteAllText(file, "fixture");
+            await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:0})");
+            var settings = await WaitPanel("settings");
+            const string browse = "document.querySelector('.browser-choice button')";
+            await Until("browser picker", async () => await settings.Shell.ExecuteScriptAsync("!!" + browse) == "true");
+            selections.Enqueue("accounts.json");
+            await settings.Shell.ExecuteScriptAsync(browse + ".click()");
+            await Until("reject non-executable", async () => await settings.Shell.ExecuteScriptAsync(
+                "!!document.querySelector('.browser-choice [role=alert]')") == "true");
+            selections.Enqueue(name);
+            await settings.Shell.ExecuteScriptAsync(browse + ".click()");
+            await Until("selected browser", async () => (string?)state["prefs"]?["edge"] is { Length: > 0 } id &&
+                await settings.Shell.ExecuteScriptAsync($$"""
+                    (() => {
+                      const select = document.querySelector('.browser-choice select')
+                      return select?.value === {{LiteJson.Encode(id)}} && select.title === {{LiteJson.Encode(file)}}
+                    })()
+                    """) == "true");
+            settings.ClosePanel();
+            await WaitPanelClosed("settings");
+            Log("browser-picker");
+        }
+
         async Task CheckDecks()
         {
             var alice = Owner("alice");
@@ -180,6 +207,11 @@ sealed partial class Program
                 }
                 await Register("alice");
                 await Register("bob");
+                if (args.Contains("--shared"))
+                {
+                    await VerifySharedTimeline(Change, Check, Columns());
+                    break;
+                }
                 if (args.Contains("--first-login")) await CheckAvatars();
                 if (args.Contains("--verify-snap"))
                 {
@@ -194,7 +226,7 @@ sealed partial class Program
                     await Change($"{{type:'profile',id:'{Owner("alice")}',patch:{{edge:''}}}}");
                     var url = $"http://127.0.0.1:{port}/{Environment.GetEnvironmentVariable("LITE_ACCOUNT_RUN")}";
                     foreach (var handle in new[] { "alice", "bob" })
-                        if (!Links.Open(state, url + "#" + handle, Owner(handle)))
+                        if (!browsers!.Open(state, url + "#" + handle, Owner(handle)))
                             throw new Exception("Browser launch failed for " + handle);
                     Log("browser-links");
                     break;
@@ -208,6 +240,7 @@ sealed partial class Program
                 }
                 if (args.Contains("--windows"))
                 {
+                    await CheckBrowserPicker();
                     await Change("{type:'preferences',patch:{language:'system',theme:'system'}}");
                     var lang = SystemEnglish ? "en" : "ja";
                     var theme = SystemDark ? "dark" : "light";

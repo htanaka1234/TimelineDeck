@@ -85,10 +85,12 @@ function Downloads() {
     <>
       <h3>{t('ダウンロード', 'Downloads')}</h3>
       <p className="hint">
-        {t(
-          'ブラウザタイルと、GoFullPage・Image Downloader で共通の保存先です。',
-          'Browser tiles, GoFullPage and Image Downloader share this location.',
-        )}
+        {window.deck.capabilities.extensions
+          ? t(
+              'ブラウザタイルと、GoFullPage・Image Downloader で共通の保存先です。',
+              'Browser tiles, GoFullPage and Image Downloader share this location.',
+            )
+          : t('Web タイルからダウンロードしたファイルの保存先です。', 'Files downloaded from web tiles are saved here.')}
       </p>
       {settings && (
         <>
@@ -975,7 +977,7 @@ export function Settings({
               </label>
             )}
             <h3>{t('ポスト', 'Posts')}</h3>
-            {info.runtime.name === 'Electron' && (
+            {(info.runtime.name === 'Electron' || info.runtime.name === 'WebView2') && (
               <Switch
                 id="shared-timeline"
                 label={t('タイムラインの軽量表示（試験版）', 'Lightweight timelines (experimental)')}

@@ -84,6 +84,16 @@ window.moveLiteTile = (state, tile, destination) => {
 
 const connected = connectDeck(port).then(({ client, close, request, on }) => {
   if (client.capabilities.storage) {
+    client.capabilities.downloads = {
+      downloads: (action) => request('downloads', { action }, 300000),
+    }
+    client.capabilities.browser = {
+      async pickBrowser() {
+        const id = await request('picker', { kind: 'browser' }, 300000)
+        if (id !== null && typeof id !== 'string') throw Error('Invalid browser selection')
+        return id
+      },
+    }
     client.capabilities.help = async (action) => {
       const result = await request('help', { action }, 300000)
       if (result !== null && typeof result !== 'string') throw Error('Invalid help response')

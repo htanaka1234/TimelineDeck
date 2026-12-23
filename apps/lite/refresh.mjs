@@ -14,6 +14,8 @@ export function createRefresh() {
     const { sender, profile, url, now, type } = input
     if (type === 'limits') return limits.readings(now)
     const target = tiles.get(sender) ?? { clock: new RefreshClock(), profile, missedUpdates: 0 }
+    const bookmarks = input.sharedTimeline && new URL(url).pathname === '/i/bookmarks'
+    if (bookmarks) target.operation = 'Bookmarks'
     if (target.inFlight && (type === 'finish' || type === 'close' || type === 'reopen')) {
       limits.end(target.inFlight, sender)
       target.inFlight = undefined
@@ -72,7 +74,7 @@ export function createRefresh() {
       }
       const key = profile + '/' + operation
       if (type === 'response') {
-        if (adoptsOperation(url, operation)) target.operation = operation
+        if (!bookmarks && adoptsOperation(url, operation)) target.operation = operation
         if (reading) {
           nativeUntil.set(key, reading.reset)
           limits.record(key, sender, reading, now)
@@ -94,15 +96,19 @@ export function createRefresh() {
       }
       return limits.readings(now)
     }
-    if (type !== 'tick') return
+    if (type !== 'tick' && type !== 'manual') return
     const { display, reserve, available, state, unreadPending } = input
     limits.setReservePercent(reserve)
-    target.spec = { profile, url, display, mode: 'column' }
+    target.spec = { profile, url, display, mode: 'column', sharedTimeline: input.sharedTimeline }
     target.operation ??=
       defaultOperation(url, display.homeTab) ??
       { '/notifications': 'NotificationsAll', '/notifications/mentions': 'NotificationsMentions' }[
         new URL(url).pathname
       ]
+    if (type === 'manual')
+      return input.sharedTimeline && atBase(input.location, url) && !limits.blocked(profile + '/' + target.operation, now)
+        ? 'reload'
+        : undefined
     target.unreadPending = unreadPending
     return tickRefresh(target, {
       now,

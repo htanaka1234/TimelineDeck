@@ -47,6 +47,10 @@ With **Activate on timeline scroll** enabled, scrolling vertically selects the t
 
 ## Web タイル / Web tiles
 
+「設定」→「全般」→「優先するブラウザ」の「参照…」で、一覧にないブラウザーの `.exe` を登録できます。アカウントごとに別のブラウザーも選べます。「ダウンロード」では Web タイルの保存先と、毎回保存場所を確認するかを指定します。直接保存するとき、同名ファイルには連番を付けます。操作を確認できないダウンロードや実行ファイルは、保存前に確認します。ブラウザーの登録先とダウンロード設定はこの端末に保存し、設定のエクスポートには含めません。
+
+Under **Settings → General → Preferred browser**, choose **Browse…** to register a browser executable. You can override the selection per account. Under **Downloads**, choose a folder or ask where to save each file. Direct downloads use numbered names to avoid overwriting files. Air asks before saving executables or downloads without a confirmed user action. Registered paths and download settings stay on this device.
+
 「設定」→「全般」→「優先するブラウザ」で「Webブラウジングタイル」を選ぶと、X から外部リンクを開くときに、同じアカウントの全デッキ用（緑）、このデッキ用（青）の順にタイルを探します。指定がなければこのデッキ用のタイルを作ります。Shift を押しながら開くと、隣に新しいタイルを作ります。
 
 ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果の開き先を選べます。投稿者の ID が分かる場合は「@投稿者 を検索」も使えます。
@@ -86,6 +90,12 @@ When you close one of several decks and reopen it before the next refresh, each 
 `node tests/lite/accounts.mjs $lite --windows` は一時プロファイルで窓間移動、取消、収納と再起動を検証します。`--transfer-perf` は [L08 の計測手順](../../docs/lite-l08-performance.md)で 50 回移動します。
 
 ## 閲覧と投稿 / Reading and posting
+
+「設定」→「表示」→「ポスト」で[タイムラインの軽量表示](../../docs/usage.md#タイムラインの軽量表示を試すelectron-版air-版)をオンにすると、同じデッキ内でアカウント、URL、ホームのタブ、更新間隔が一致する列は X のページを共有します。ホーム、検索、ブックマークが対象です。列ごとに本文を絞り込めます。返信や画像の表示には「X 表示に戻す」を使います。
+
+Enable **Settings → Appearance → Posts → Lightweight timelines (experimental)** to share one X page across matching home, search or bookmark columns. Text filters remain independent. Switch back to X to reply or view media.
+
+`node tests/lite/accounts.mjs $lite --shared` で、2 列の共有、列別の絞り込み、通信中の更新の抑止、通常表示への切り替えを検証します。
 
 「設定」→「全般」で「投稿画面を事前に読み込む」をオンにすると、開いているデッキごとに投稿画面を準備します。オフに戻しても入力中の画面は閉じません。「設定」→「表示」で言語とテーマに「システム」を選ぶと、起動時の Windows 表示言語とアプリの配色を使います。表示言語が日本語以外の場合は英語になります。配色は起動後の変更にも追従します。
 

@@ -18,8 +18,9 @@ sealed partial class Program
         switch (kind)
         {
             case "open":
+            case "browser":
                 var open = new FileOpenPicker(window.Id);
-                open.FileTypeFilter.Add(".json");
+                open.FileTypeFilter.Add(kind == "browser" ? ".exe" : ".json");
                 return (await open.PickSingleFileAsync())?.Path;
             case "save":
                 var save = new FileSavePicker(window.Id) { SuggestedFileName = "TimelineDeck-Air" };

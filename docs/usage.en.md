@@ -201,7 +201,7 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 **Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header. Only the width applies to web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
-### Try lightweight timelines in Electron
+### Try lightweight timelines in Electron and Air
 
 Turn on **Settings → Appearance → Posts → Lightweight timelines (experimental)**. The switch is off by default. Changes are saved and apply to open decks.
 
