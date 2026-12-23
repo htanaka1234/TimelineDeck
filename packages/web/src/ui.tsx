@@ -504,6 +504,7 @@ function App({ boot }: { boot: Boot }) {
   const toolbarLocked = maximized || fullscreen
   const nativeCaption = window.deck.capabilities.caption
   const windowAction = nativeCaption ?? window.deck.capabilities.desktop?.tools
+  const dragCaption = nativeCaption ?? (info.clientCaption ? windowAction : undefined)
   const toolbarPinned = toolbarLocked || !!prefs.pinToolbar
   const toolbar = toolbarPinned || postMenuOpen || revealed || !columns.length
   const hideLater = useCallback((delay = 160) => {
@@ -2147,14 +2148,7 @@ function App({ boot }: { boot: Boot }) {
               void window.deck.capabilities.desktop?.tools('fullscreen')
           }}
           onPointerDown={(e) => {
-            if (
-              !window.deck.capabilities.desktop ||
-              !info.clientCaption ||
-              fullscreen ||
-              e.button !== 0 ||
-              !e.isPrimary
-            )
-              return
+            if (!dragCaption || fullscreen || e.button !== 0 || !e.isPrimary) return
             caption.current = null
             if (e.pointerType !== 'mouse') return
             const control = (e.target as Element).closest('button, input')
@@ -2177,7 +2171,7 @@ function App({ boot }: { boot: Boot }) {
             caption.current = 'dragged'
             const control = e.target as Element
             control.releasePointerCapture(e.pointerId)
-            void window.deck.capabilities.desktop?.tools('drag-window')
+            void dragCaption?.('drag-window')
           }}
           onLostPointerCapture={(e) => {
             const start = caption.current
@@ -2300,7 +2294,11 @@ function App({ boot }: { boot: Boot }) {
                   <IconButton
                     icon={X}
                     size={17}
-                    label={nativeCaption ? t('このデッキを閉じる', 'Close this deck') : t('すべてのデッキを閉じる', 'Close all decks')}
+                    label={
+                      nativeCaption
+                        ? t('このデッキを閉じる', 'Close this deck')
+                        : t('すべてのデッキを閉じる', 'Close all decks')
+                    }
                     onClick={() => windowAction('close-window')}
                   />
                 </div>
