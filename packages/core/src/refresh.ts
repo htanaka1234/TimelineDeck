@@ -206,7 +206,7 @@ export class RateLimits {
     })
     return true
   }
-  pace(key: string, demand: number, now: number) {
+  pace(key: string, readActiveDemand: () => number, now: number) {
     const b = this.buckets.get(key)
     const until = this.pauses.get(key)?.until ?? 0
     if (until > now) {
@@ -216,6 +216,7 @@ export class RateLimits {
     if (!b || b.reset <= now) return { factor: 1, wait: 0 }
     const slots = this.available(b)
     if (!slots) return { factor: 1, wait: Math.ceil((b.reset - now) / 1000) }
+    const demand = readActiveDemand()
     // Hold the multiplier between observations. Recalculating every tick would
     // shorten each interval as the reset approaches, even with no new capacity.
     if (b.demand !== demand) {

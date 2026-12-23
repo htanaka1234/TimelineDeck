@@ -4,20 +4,20 @@ export function releaseCoverStyles() {
   cached = undefined
 }
 
-function coverStyles(reuse: boolean) {
+function coverStyles() {
   // Read the live rules even on a cache hit: insertRule doesn't update textContent.
   const css = [...document.styleSheets]
     .filter((sheet) => !sheet.disabled && (!sheet.media.length || matchMedia(sheet.media.mediaText).matches))
     .flatMap((sheet) => [...sheet.cssRules].map((rule) => rule.cssText))
     .join('\n')
-  if (reuse && cached?.css === css) return cached.sheet
+  if (cached?.css === css) return cached.sheet
   const sheet = new CSSStyleSheet()
   sheet.replaceSync(css)
-  if (reuse) cached = { css, sheet }
+  cached = { css, sheet }
   return sheet
 }
 
-export function timelineCover(reuseStyles = false): HTMLElement | undefined {
+export function timelineCover(): HTMLElement | undefined {
   const host = document.createElement('div')
   try {
     const visible = (el: Element) => {
@@ -28,7 +28,7 @@ export function timelineCover(reuseStyles = false): HTMLElement | undefined {
     const index = posts.findIndex(visible)
     if (index < 0 || [...document.querySelectorAll('video,canvas,iframe,object,embed')].some(visible)) return
 
-    const styles = coverStyles(reuseStyles)
+    const styles = coverStyles()
 
     const body = document.implementation.createHTMLDocument().importNode(document.body, true)
     const strips = '[data-deck-shrink^="strip"]'

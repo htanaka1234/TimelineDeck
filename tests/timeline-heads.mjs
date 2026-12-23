@@ -232,32 +232,33 @@ export async function testTimelineHeads(app, page) {
         return [...new Set(frames.slice(frames.indexOf('ff0000')))]
       })
       assert.deepEqual(colors, ['ff0000', '00ff00'], 'Intermediate scroll was visible')
+      // Windows can throttle the hidden guest's animation frames if we unsubscribe before the return jumps.
+      await guest(`
+        list.style.height = '1200vh'
+        older.style.cssText = 'position:absolute;top:900vh;height:160px'
+        list.append(older)
+        let movedTo
+        document.addEventListener('scroll', () => {
+          if (scrollY >= innerHeight * 8) old.remove()
+          if (!old.isConnected && Math.abs(scrollY - movedTo) < innerHeight) {
+            old.style.top = movedTo + 'px'
+            list.append(old)
+          }
+        })
+      `)
+      for (const screens of [7, 3]) {
+        await clickHead('down')
+        await until(() => guest('older.getBoundingClientRect().top===0 && !old.isConnected'), 'Missed post 107')
+        await guest('movedTo = innerHeight * ' + screens)
+        await clickHead('up')
+        await until(
+          () => guest('old.isConnected && old.getBoundingClientRect().top===0'),
+          'Missed post 109 on return',
+          3000,
+        )
+      }
     } finally {
       await app.evaluate(() => globalThis.stopColors())
-    }
-    await guest(`
-      list.style.height = '1200vh'
-      older.style.cssText = 'position:absolute;top:900vh;height:160px'
-      list.append(older)
-      let movedTo
-      document.addEventListener('scroll', () => {
-        if (scrollY >= innerHeight * 8) old.remove()
-        if (!old.isConnected && Math.abs(scrollY - movedTo) < innerHeight) {
-          old.style.top = movedTo + 'px'
-          list.append(old)
-        }
-      })
-    `)
-    for (const screens of [7, 3]) {
-      await clickHead('down')
-      await until(() => guest('older.getBoundingClientRect().top===0 && !old.isConnected'), 'Missed post 107')
-      await guest('movedTo = innerHeight * ' + screens)
-      await clickHead('up')
-      await until(
-        () => guest('old.isConnected && old.getBoundingClientRect().top===0'),
-        'Missed post 109 on return',
-        3000,
-      )
     }
     console.log('Returned to post 109 after it moved in either direction offscreen')
     await jump('Home', 0)

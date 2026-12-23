@@ -33,7 +33,6 @@ import { showResizeGrip } from '@timelinedeck/dom/column-resize'
 import { acknowledgeNotifications, firstNotification, notificationBadge } from './notifications'
 
 let host: GuestHost
-let layoutCheckMs = 65
 let sharedRenderer = false
 let config: Config | undefined
 const send = (type: GuestSignalType, value = '') => host.send(type, value)
@@ -1000,14 +999,13 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
       const reveal = start + (waitForLayout ? 1450 : 450)
       const remaining = Math.max(reveal, stableSince + 400) - now
       if (now < deadline && remaining > 0) {
-        // Once two samples agree under Lite's cover, check again one stability
+        // Once two samples agree under the cover, check again one stability
         // window before reveal and at reveal. Any change restarts the checks.
-        const delay =
-          sharedRenderer && unchanged
-            ? now < reveal - 400
-              ? reveal - 400 - now
-              : remaining
-            : Math.min(moved ? 65 : layoutCheckMs, remaining)
+        const delay = unchanged
+          ? now < reveal - 400
+            ? reveal - 400 - now
+            : remaining
+          : Math.min(moved ? 65 : 200, remaining)
         window.setTimeout(check, Math.max(65, delay))
         return
       }
@@ -1203,12 +1201,12 @@ function action(key: string) {
   if (['refresh-check', 'wheel-check', 'dom-refresh-check', 'dom-wheel-check'].includes(key)) {
     if ((key.endsWith('wheel-check') ? wheelReady() : timelineReady()) && !readingOlder) {
       if (key.startsWith('dom-')) {
-        cover = timelineCover(sharedRenderer)
+        cover = timelineCover()
         if (!cover) {
           send('incremental', 'image')
           return true
         }
-        if (sharedRenderer) localCovers.add(cover)
+        localCovers.add(cover)
       }
       stopFollowing()
       heads?.refresh()
@@ -1297,7 +1295,6 @@ function start() {
     // Inserting or removing our own cover doesn't change the timeline. Always
     // process a mixed batch so a concurrent post or notice cannot be missed.
     if (
-      sharedRenderer &&
       mutations.every(
         (m) =>
           m.type === 'childList' &&
@@ -1395,9 +1392,8 @@ function start() {
     pointerChanged()
   })
 }
-export function startGuest(bridge: GuestHost, options?: { layoutCheckMs: number; sharedRenderer?: boolean }) {
+export function startGuest(bridge: GuestHost, options?: { sharedRenderer?: boolean }) {
   host = bridge
-  layoutCheckMs = options?.layoutCheckMs ?? 65
   sharedRenderer = options?.sharedRenderer ?? false
   let numberBadge: HTMLSpanElement | undefined
   host.on('tile-number', (number?: number) => {

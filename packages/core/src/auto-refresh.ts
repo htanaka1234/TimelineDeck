@@ -31,7 +31,7 @@ export function tickRefresh(
   const interval = spec.display.refreshSeconds
   clock.start(interval, active, now)
   if (!interval) return {}
-  const { factor, wait } = limits.pace(bucket, readActiveDemand(), now)
+  const { factor, wait } = limits.pace(bucket, readActiveDemand, now)
   const { timer, run } = clock.update(factor, wait, state === 'notice' || state === 'pending', permit)
   if (!run) return { timer }
   if (spec.sharedTimeline || !followsTimeline(spec.url, interval)) return { timer, command: 'reload' }

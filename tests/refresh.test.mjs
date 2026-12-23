@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { tickRefresh } from '@timelinedeck/core/auto-refresh'
 import {
   RateLimits,
   RefreshClock,
@@ -16,7 +17,45 @@ function headers(remaining, seconds = 120, limit = 50) {
   }
 }
 const search = 'account/SearchTimeline'
-const demand = 1 / 60 + 1 / 120
+const demand = () => 1 / 60 + 1 / 120
+
+test('refresh ticks read active demand only when a current budget has capacity', () => {
+  const limits = new RateLimits()
+  const target = {
+    spec: {
+      mode: 'column',
+      profile: 'account',
+      url: 'https://x.com/search?q=a',
+      display: { refreshSeconds: 60 },
+    },
+    clock: new RefreshClock(),
+    operation: 'SearchTimeline',
+    missedUpdates: 0,
+  }
+  let reads = 0
+  const tick = (now) =>
+    tickRefresh(target, {
+      state: 'ready',
+      available: true,
+      sender: 1,
+      now,
+      limits,
+      readActiveDemand() {
+        reads++
+        return target.clock.demand + 1 / 120
+      },
+    }).timer
+
+  assert.equal(tick(start).interval, 60)
+  limits.observe(search, 1, headers(27), 200, start)
+  assert.equal(tick(start).interval, 90)
+  limits.observePage(search, 1, { operation: 'SearchTimeline', status: 429 }, start)
+  assert.equal(tick(start).wait, 60)
+  assert.equal(tick(start + 120000).interval, 60)
+  limits.observe(search, 1, headers(25, 240), 200, start + 120000)
+  assert.equal(tick(start + 120000).wait, 120)
+  assert.equal(reads, 1)
+})
 
 test('quiet gestures release their reservation but a slow request retains the final automatic slot', () => {
   const limits = new RateLimits()
@@ -48,7 +87,7 @@ test('budgets follow the account and X operation, without assuming a fixed limit
   assert.ok(Math.abs(factor - 1.5) < 1e-10)
   assert.equal(limits.pace('other/SearchTimeline', demand, start).factor, 1)
   assert.equal(limits.pace('account/ListLatestTweetsTimeline', demand, start).factor, 1)
-  assert.equal(limits.pace(search, 1 / 120, start).factor, 1)
+  assert.equal(limits.pace(search, () => 1 / 120, start).factor, 1)
   limits.observe(search, 1, headers(90, 500, 100), 200, start)
   assert.equal(limits.pace(search, demand, start).factor, 1)
 })
@@ -245,16 +284,16 @@ test('page-only monitoring backs off on a headerless 429 and isolates each accou
     limits.observePage(search, 1, { operation: 'SearchTimeline', status, ...extra }, now)
   assert.equal(observe(429, start, { operation: 'HomeTimeline' }), false)
   assert.ok(observe(429, start))
-  assert.equal(limits.pace(search, 1, start).wait, 60)
+  assert.equal(limits.pace(search, demand, start).wait, 60)
   assert.equal(limits.take(search, 2, start + 10), false)
   assert.equal(limits.take('other/SearchTimeline', 2, start + 10), true)
   assert.equal(limits.take('account/HomeTimeline', 2, start + 10), true)
   assert.ok(limits.take(search, 1, start + 60000))
   observe(429, start + 60000)
-  assert.equal(limits.pace(search, 1, start + 60000).wait, 120)
+  assert.equal(limits.pace(search, demand, start + 60000).wait, 120)
   observe(200, start + 180000)
   observe(429, start + 181000)
-  assert.equal(limits.pace(search, 1, start + 181000).wait, 60)
+  assert.equal(limits.pace(search, demand, start + 181000).wait, 60)
   limits.forget('account')
   assert.ok(limits.take(search, 1, start + 182000))
 })
@@ -274,7 +313,7 @@ test('page observations cannot grant capacity during a known native pause', () =
 test('a visible reset without a quota pauses refresh until its timestamp', () => {
   const limits = new RateLimits()
   limits.observePage(search, 1, { operation: 'SearchTimeline', status: 429, reset: start + 97000 }, start)
-  assert.equal(limits.pace(search, 1, start).wait, 97)
+  assert.equal(limits.pace(search, demand, start).wait, 97)
   assert.equal(limits.take(search, 1, start + 96999), false)
   assert.equal(limits.take(search, 1, start + 97000), true)
 })
