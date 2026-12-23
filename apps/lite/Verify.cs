@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 
@@ -38,13 +39,24 @@ sealed partial class Program
         foreach (var tile in tiles.Values)
             if (await tile.Browser.ExecuteScriptAsync("typeof window.deck") != "\"undefined\"") throw new Exception("Exposed deck");
         var first = tiles.Values.First().Browser;
-        await first.ExecuteScriptAsync("""
-            chrome.webview.postMessage(JSON.stringify({v:1,kind:'request',method:'change',params:{change:{type:'preferences',patch:{pageZoom:175}}}}))
+        await first.ExecuteScriptAsync($$$"""
+            const session=crypto.randomUUID()
+            window.tryWrite=w=>{
+              const send=(seq,method,params)=>w.chrome.webview.postMessage(JSON.stringify({v:1,kind:'request',id:session+'/'+seq,method,params}))
+              send(1,'hello',{role:'deck'})
+              send(2,'change',{deck:'{{{deck}}}',change:{type:'preferences',patch:{pageZoom:175}},clear:[]})
+            }
+            tryWrite(window)
             const child=document.createElement('iframe')
             child.srcdoc='<p>child</p>'
             document.body.append(child)
             """);
         await Until("frame isolated", async () => await first.ExecuteScriptAsync("child.contentDocument.body.innerText==='child' && typeof child.contentWindow.deck==='undefined'") == "true");
+        if (await first.ExecuteScriptAsync("""
+            (()=>{const w=child.contentWindow
+            if(w.chrome?.webview) tryWrite(w)
+            return [window,w].every(x=>!x.deck&&!x.process&&!x.require&&!x.liteRefresh)})()
+            """) != "true") throw new Exception("Exposed host environment");
         await first.ExecuteScriptAsync("child.remove()");
         if ((int?)state["prefs"]!["pageZoom"] == 175) throw new Exception("Guest write");
         await Shell.ExecuteScriptAsync("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Control',ctrlKey:true}))");
@@ -107,13 +119,42 @@ sealed partial class Program
         await first.ExecuteScriptAsync("void fetch('/i/api/graphql/test/SearchTimeline')");
         await Check("window.liteRefresh({type:'limits',now:Date.now()}).some(x=>x.operation==='SearchTimeline' && x.limit===5 && x.remaining===3)");
         Log("verified", ("rateHeaders", true));
+        VerifyStaleLayout();
         await Shell.ExecuteScriptAsync("window.deck.panel({mode:'settings',page:0})");
         await Check("!!document.querySelector('.settings-body')");
         await Until("settings above tiles", () => Task.FromResult(tiles.Values.All(t => !t.View.Controller!.IsVisible)));
         Log("verified", ("settingsAboveTiles", true));
-        await VerifyNotifications();
-        await VerifyRecovery();
+        // Isolate automatic refresh tests from the desktop cursor. The
+        // notification and handoff trials inject their own enter/leave events.
+        fixturePrelude = "document.addEventListener('mouseenter',e=>{if(e.isTrusted)e.stopPropagation()},true);";
+        try
+        {
+            await VerifyNotifications();
+            await VerifyRecovery();
+        }
+        finally { fixturePrelude = null; }
         await VerifyTiming();
+    }
+
+    void VerifyStaleLayout()
+    {
+        var columns = state["decks"]![0]!["columns"]!.AsArray();
+        var mounts = new JsonArray();
+        foreach (var t in tiles.Values)
+        {
+            var mount = t.Config.DeepClone();
+            mount["box"] = new JsonObject { ["x"] = 0d, ["y"] = 50d, ["width"] = 250d, ["height"] = 200d };
+            mounts.Add(mount);
+        }
+        var removed = columns[0]!;
+        columns.RemoveAt(0);
+        var wrong = (string)columns[0]!["id"]!;
+        mounts.Single(m => (string?)m!["key"] == wrong)!["profile"] = "wrong-account";
+        Sync(new() { ["deck"] = deck, ["mounts"] = mounts, ["en"] = false, ["left"] = 0d });
+        columns.Insert(0, removed);
+        if (tiles.ContainsKey((string)removed["id"]!) || tiles[wrong].Exposed ||
+            tiles.Values.Count(t => t.Exposed) != 2) throw new Exception("Stale layout accepted");
+        Log("verified", ("staleLayout", true));
     }
 
     async Task VerifyNotifications()
@@ -144,8 +185,18 @@ sealed partial class Program
         await Task.Delay(2200);
         if (tile.Version != initial || await tile.Browser.ExecuteScriptAsync("window.acks") != "1")
             throw new Exception("Repeated notification acknowledgement or early reload");
+        await tile.Browser.ExecuteScriptAsync("document.documentElement.dispatchEvent(new MouseEvent('mouseenter'))");
+        await Until("notification pointer entered", () => Task.FromResult(tile.Pointed));
         await tile.Browser.ExecuteScriptAsync("document.querySelector('[data-testid=unread]').textContent='3'");
+        await Until("unread increase pending while pointed", () => Task.FromResult(tile.Unread == 3 && tile.Pointed));
+        if (tile.Next != null || tiles[key] != tile) throw new Exception("Notification refreshed while pointed");
+        await tile.Browser.ExecuteScriptAsync("document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))");
+        await Until("notification pointer left", () => Task.FromResult(!tile.Pointed));
         await Until("unread increase reloaded", () => Task.FromResult(tiles[key] != tile && tiles[key].Ready));
+        var replacement = tiles[key];
+        var navigation = replacement.Navigation;
+        await RestoreTimer(key, replacement, true);
+        await Until("reopen notifications", () => Task.FromResult(replacement.Navigation != navigation && replacement.Ready));
         Log("verified", ("noticeAck", 1), ("unreadReload", true));
     }
 
@@ -170,6 +221,16 @@ sealed partial class Program
 
         await Shell.ExecuteScriptAsync("document.querySelector('.surface').style.setProperty('--column-width','51%');document.querySelector('.surface').scrollLeft=0");
         await Until("two exposed", () => Task.FromResult(tiles.Values.Count(t => t.Exposed) == 2));
+        var reading = tiles.Values.Last(t => t.Exposed);
+        await Until("reading older posts", async () =>
+        {
+            if (reading.Refreshing) return false;
+            return await reading.Browser.ExecuteScriptAsync("""
+                window.dispatchEvent(new WheelEvent('wheel',{deltaY:320,bubbles:true}))
+                scrollTo(0,320)
+                scrollY>100
+                """) == "true";
+        });
         PowerSetting empty = default;
         SendMessageW(Handle, SessionChange, 7, in empty);
         if (!hidden) throw new Exception("Session lock left tiles active");
@@ -193,11 +254,17 @@ sealed partial class Program
         if (!hidden) throw new Exception("Window show overrode display off");
         var start = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Display(1);
+        await Until("resume at top only", () => Task.FromResult(tiles.Values.Any(t =>
+            t != reading && t.Exposed && t.Requests.Any(r => r >= start))));
+        await Task.Delay(1500);
+        if (reading.Requests.Any(r => r >= start) || await reading.Browser.ExecuteScriptAsync("scrollY>100") != "true")
+            throw new Exception("Resume overrode reading pause");
+        await reading.Browser.ExecuteScriptAsync("scrollTo(0,0)");
         await Until("visible requests after display on", () => Task.FromResult(tiles.Values.Count(t =>
             t.Exposed && t.Requests.Any(r => r >= start)) == 2));
         if (tiles.Values.Any(t => !t.Exposed && (!t.Suspended || t.Requests.Any(r => r >= start))))
             throw new Exception("Display on resumed a hidden tile");
-        Log("verified", ("displayOffRequests", 0), ("displayOnColumns", 2));
+        Log("verified", ("displayOffRequests", 0), ("readingPause", true), ("displayOnColumns", 2));
     }
 
     async Task VerifyOcclusion()

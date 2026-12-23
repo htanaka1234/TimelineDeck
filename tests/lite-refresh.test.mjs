@@ -36,6 +36,112 @@ test('Lite keeps the paced deadline while a deck is in the tray', () => {
   assert.equal(refresh({ ...tile, type: 'resume', now: until }), undefined)
 })
 
+test('Lite reopens only unexpired automatic columns without a fresh load', () => {
+  for (const [seconds, path, elapsed, expected] of [
+    [30, '/home', 10, 20],
+    [30, '/home', 30, null],
+    [0, '/home', 1, null],
+    [30, '/notifications', 1, null],
+    [30, '/notifications/mentions', 1, 29], // Mentions use a regular interval.
+  ]) {
+    const refresh = createRefresh()
+    const input = { ...tile, seconds, url: 'https://x.com' + path }
+    refresh({ ...input, type: 'park' })
+    const restored = refresh({ ...input, type: 'reopen', now: now + elapsed * 1000 })
+    assert.equal(restored && restored.remaining, expected, path)
+  }
+})
+
+test('Lite holds the last slot while a request is still in flight', () => {
+  for (const type of ['finish', 'close']) {
+    const refresh = createRefresh()
+    refresh(response)
+    assert.equal(refresh(tick).command, 'refresh-timeline')
+    refresh({ ...response, type: 'started' })
+    const other = { ...tick, sender: 2, now: now + 6000 }
+    assert.equal(refresh(other).command, undefined)
+    refresh({ ...tile, type, now: other.now })
+    assert.equal(refresh({ ...other, now: other.now + 1000 }).command, 'refresh-timeline')
+  }
+})
+
+test('Lite staggers restart after exhaustion and ignores late same-window replies', () => {
+  const refresh = createRefresh()
+  refresh({ ...response, status: 429, headers: { ...response.headers, 'x-rate-limit-remaining': ['0'] } })
+  assert.equal(refresh(response)[0].remaining, 0)
+  const at = (sender, ms) => refresh({ ...tick, sender, now: now + ms })
+  assert.equal(at(1, 29999).command, undefined)
+  assert.equal(at(1, 30000).command, 'refresh-timeline')
+  assert.equal(at(2, 30000).command, undefined)
+  refresh({
+    ...response,
+    now: now + 30001,
+    headers: {
+      ...response.headers,
+      'x-rate-limit-reset': [String(now / 1000 + 60)],
+    },
+  })
+  assert.equal(at(2, 30999).command, undefined)
+  assert.equal(at(2, 31000).command, 'refresh-timeline')
+})
+
+test('Lite keeps the reading pause when idle or power suspension ends', () => {
+  for (const left of [8, 3]) {
+    const refresh = createRefresh()
+    const step = (s, state, available) =>
+      refresh({
+        ...tick,
+        display: { refreshSeconds: 10 },
+        now: now + s * 1000,
+        state,
+        available,
+      })
+    for (let s = 0; s < 10 - left; s++) step(s, 'ready', true)
+    for (let s = 10 - left; s <= 20; s++) {
+      const result = step(s, 'paused', s >= 14)
+      assert.equal(result.command, undefined)
+      if (s >= 14) assert.equal(result.timer.remaining, Math.min(left, 5))
+    }
+    assert.equal(step(21, 'notice', true).command, 'refresh-timeline')
+  }
+})
+
+test('Lite sends scheduled commands at the displayed 90 and 180 second intervals', () => {
+  const refresh = createRefresh()
+  // Six automatic slots over 360 seconds for 1/60 + 1/120 requests per second.
+  refresh({
+    ...response,
+    headers: {
+      'x-rate-limit-limit': ['12'],
+      'x-rate-limit-remaining': ['12'],
+      'x-rate-limit-reset': [String(now / 1000 + 360)],
+    },
+  })
+  const sent = []
+  for (let s = 1; s <= 180; s++) {
+    for (const sender of [1, 2]) {
+      const input = {
+        ...tick,
+        sender,
+        state: 'ready',
+        display: { refreshSeconds: sender * 60 },
+        now: now + s * 1000,
+      }
+      const result = refresh(input)
+      if (s === 2) assert.equal(result.timer.interval, sender * 90)
+      if (result.command) {
+        sent.push([sender, s])
+        refresh({ ...input, type: 'finish' })
+      }
+    }
+  }
+  assert.deepEqual(sent, [
+    [1, 90],
+    [1, 180],
+    [2, 180],
+  ])
+})
+
 for (const [path, operation] of [
   ['/search?q=test&f=live', 'SearchTimeline'],
   ['/i/lists/123', 'ListLatestTweetsTimeline'],

@@ -53,7 +53,7 @@ test('JSON deck retains the newest revision and communicates explicit clears', a
   const snapshot = (revision) => ({ revision, state, open: [state.active] })
   const { port, send, sent } = loopback(({ method }, reply, emit) => {
     if (method === 'hello') {
-      emit({ kind: 'event', name: 'snapshot', payload: snapshot(3) })
+      for (const revision of [1, 3, 2, 3]) emit({ kind: 'event', name: 'snapshot', payload: snapshot(revision) })
       reply({ v: 1, capabilities: [] })
     }
     if (method === 'boot')
@@ -79,6 +79,7 @@ test('JSON deck retains the newest revision and communicates explicit clears', a
   assert.equal(boot.info.feed, true)
   const seen = []
   const off = client.onSnapshot((value) => seen.push(value.revision))
+  for (const revision of [3, 2]) send({ kind: 'event', name: 'snapshot', payload: snapshot(revision) })
   assert.equal(await client.change(state.active, { type: 'preferences', patch: { edge: undefined } }), true)
   assert.deepEqual(sent.at(-1).params.clear, ['edge'])
   for (const revision of [4, 2, 5]) send({ kind: 'event', name: 'snapshot', payload: snapshot(revision) })
@@ -101,6 +102,9 @@ test('only an authorized guest frame handles guest events', async () => {
   const { port, send, sent } = loopback((msg, reply) => reply({ v: 1, capabilities: [] }))
   for (const document of [
     { mainFrame: false, url: 'https://x.com/' },
+    { mainFrame: false, url: 'https://twitter.com/' },
+    { mainFrame: true, url: 'http://x.com/' },
+    { mainFrame: true, url: 'https://x.com:8443/' },
     { mainFrame: true, url: 'https://www.x.com/' },
     { mainFrame: true, url: 'https://example.org/' },
   ])

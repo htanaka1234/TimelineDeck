@@ -90,7 +90,7 @@ sealed partial class Program
 
     async void Tick(string key, Tile t, string status)
     {
-        if (t.Deciding || t.Refreshing || t.Network != null || status is not ("ready" or "notice" or "pending" or "paused")) return;
+        if (parked || t.Deciding || t.Refreshing || t.Network != null || status is not ("ready" or "notice" or "pending" or "paused")) return;
         t.Deciding = true;
         var version = t.Version;
         try

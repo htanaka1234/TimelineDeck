@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
 using Microsoft.UI.Windowing;
 using Windows.Graphics;
 
@@ -11,7 +12,7 @@ sealed partial class Program
     [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")]
     static extern nint TestForeground();
 
-    async Task VerifyWindows(string account)
+    async Task VerifyWindows(string account, Func<string, Task> change)
     {
         if (!AccountTest) throw new InvalidOperationException("Requires isolated account fixtures");
         if (tray?.Available != true) throw new Exception("Tray icon was not registered");
@@ -42,14 +43,64 @@ sealed partial class Program
         await draft.Browser.ExecuteScriptAsync("""
             document.body.append(Object.assign(document.createElement('textarea'),{id:'draft',value:'unsent'}))
             """);
-        var limit = new System.Text.Json.Nodes.JsonObject
+        var limit = new JsonObject
         {
-            ["operation"] = "HomeTimeline", ["status"] = 200, ["limit"] = 5, ["remaining"] = 2,
-            ["reset"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 60000
+            ["operation"] = "HomeTimeline", ["status"] = 200, ["limit"] = 5, ["remaining"] = 4
         };
-        await second.Evaluate(draft, "page", new() { ["reading"] = limit });
-        if (await Shell.ExecuteScriptAsync($"liteRefresh({{type:'limits',now:Date.now()}}).some(r=>r.profile==='{account}' && r.remaining===2)") != "true")
-            throw new Exception("Account rate budget not shared");
+        var copy = home["columns"]!.AsArray().Single(c => (string?)c!["id"] == key)!.DeepClone();
+        var copyId = Guid.NewGuid().ToString();
+        copy["id"] = copyId;
+        await third.Shell.ExecuteScriptAsync($"deck.change('{third.deck}',{{type:'add-column',column:{copy.ToJsonString()}}})");
+        await Until("second home", () => Task.FromResult(third.tiles.TryGetValue(copyId, out var other) && other.Ready));
+        var remote = third.tiles[copyId];
+        limit["reset"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 60000;
+        await third.Evaluate(remote, "page", new() { ["reading"] = limit.DeepClone() });
+        async Task<bool> CanTake(Program host, Tile source, int reserve, int seconds = 120)
+        {
+            var action = await host.Evaluate(source, "tick", new()
+            {
+                ["key"] = source.Config["key"]?.DeepClone(), ["state"] = "notice",
+                ["location"] = source.Url, ["available"] = true, ["reserve"] = reserve,
+                ["display"] = new JsonObject { ["refreshSeconds"] = seconds }
+            });
+            return action != null;
+        }
+        var local = tiles[key];
+        if (await CanTake(this, local, 100) || !await CanTake(this, local, 50) || await CanTake(third, remote, 50))
+            throw new Exception("Last automatic request was not shared between windows");
+        await Evaluate(local, "finish");
+        var display = DisplayArea.GetFromWindowId(window.Id, DisplayAreaFallback.Primary);
+        var area = display.WorkArea;
+        area.X += display.OuterBounds.X;
+        area.Y += display.OuterBounds.Y;
+        var boundsForTest = new RectInt32(area.X, area.Y, Math.Min((int)(760 * Scale), area.Width / 2),
+            Math.Min((int)(600 * Scale), area.Height));
+        window.MoveAndResize(boundsForTest);
+        boundsForTest.X += boundsForTest.Width;
+        third.window.MoveAndResize(boundsForTest);
+        window.Show();
+        third.window.Show();
+        await third.Shell.ExecuteScriptAsync($"deck.change('{third.deck}',{{type:'edit-column',id:'{copyId}',patch:{{refreshSeconds:120}}}})");
+        await Until("remote interval", () => Task.FromResult((int?)remote.Config["display"]?["refreshSeconds"] == 120));
+        await change($"{{type:'edit-column',id:'{key}',patch:{{refreshSeconds:60}}}}");
+        await Until("local interval", () => Task.FromResult((int?)local.Config["display"]?["refreshSeconds"] == 60));
+        limit["reset"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 60000;
+        await third.Evaluate(remote, "page", new() { ["reading"] = limit });
+        await CanTake(third, remote, 50);
+        await CanTake(this, local, 50, 60);
+        await CanTake(third, remote, 50);
+        const string Intervals = "[...document.querySelectorAll('progress.reload-progress')].map(p=>p.max)";
+        await Until("paced intervals in both windows", async () =>
+            await Shell.ExecuteScriptAsync(Intervals + ".includes(90)") == "true" &&
+            await third.Shell.ExecuteScriptAsync(Intervals + ".includes(180)") == "true");
+        Log("paced-intervals", ("first", 90), ("second", 180));
+        // The reopen trial below needs an unpaced 30-second clock.
+        await Evaluate(local, "page", new() { ["reading"] = new JsonObject
+        {
+            ["operation"] = "HomeTimeline", ["status"] = 200, ["limit"] = 100, ["remaining"] = 100,
+            ["reset"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 120000
+        } });
+        await change($"{{type:'edit-column',id:'{key}',patch:{{refreshSeconds:0}}}}");
         third.Park();
         HideAll();
         await Until("all parked", () => Task.FromResult(new[] { this, second, third }.All(p => p.parked && !p.window.IsVisible)));
@@ -62,12 +113,6 @@ sealed partial class Program
         second.Park();
         Log("restored-windows", ("draft", true));
 
-        var display = DisplayArea.GetFromWindowId(window.Id, DisplayAreaFallback.Primary);
-        var area = display.WorkArea;
-        area.X += display.OuterBounds.X;
-        area.Y += display.OuterBounds.Y;
-        window.MoveAndResize(new RectInt32(area.X, area.Y, Math.Min((int)(760 * Scale), area.Width / 2),
-            Math.Min((int)(600 * Scale), area.Height)));
         await Until("source tile visible", () => Task.FromResult(tiles.TryGetValue(key, out var source) &&
             source.Ready && source.Exposed && source.View.Controller!.IsVisible));
         var tile = tiles[key];
@@ -174,6 +219,36 @@ sealed partial class Program
         if (hosts.Any(h => h.fixturePosts.Count > 0)) throw new Exception("Unexpected request from local page");
         await Shell.ExecuteScriptAsync($"deck.capabilities.openDeck('{second.deck}')");
         await Until("reopen second", () => Task.FromResult(!second.parked));
+        async Task Reopen(int seconds, int delay, bool reload)
+        {
+            await change($"{{type:'edit-column',id:'{key}',patch:{{refreshSeconds:{seconds}}}}}");
+            await Until("refresh interval", () => Task.FromResult(tile.Ready &&
+                (int?)tile.Config["display"]?["refreshSeconds"] == seconds));
+            var before = tile.Navigation;
+            Park();
+            await Task.Delay(delay);
+            BringForward();
+            if (reload)
+                await Until("fresh document", () => Task.FromResult(tile.Navigation != before && tile.Ready));
+            else
+            {
+                await Until("twenty seconds remaining", async () => await Shell.ExecuteScriptAsync(
+                    "[...document.querySelectorAll('progress.reload-progress')].some(p=>p.max===30 && p.value>=18 && p.value<=21)") == "true");
+                await Retained(this);
+            }
+        }
+        await Reopen(30, 10000, false);
+        await Reopen(5, 5500, true);
+        await Reopen(0, 300, true);
+        Log("column-reopen", ("preservedSeconds", 10), ("freshLoads", 2));
+        await change("{type:'preferences',patch:{rateReservePercent:100}}");
+        await change($"{{type:'edit-column',id:'{key}',patch:{{refreshSeconds:5}}}}");
+        var navigation = tile.Navigation;
+        await Shell.ExecuteScriptAsync($"deck.command('{key}','reload')");
+        await Until("manual reload with full reserve", () => Task.FromResult(tile.Ready && tile.Navigation != navigation));
+        await change("{type:'preferences',patch:{rateReservePercent:50}}");
+        await change($"{{type:'edit-column',id:'{key}',patch:{{refreshSeconds:0}}}}");
+        Log("shared-limit", ("manualReload", true));
         await second.Shell.ExecuteScriptAsync($$"""
             deck.change('{{second.deck}}',{type:'window',patch:{alwaysOnTop:true,pinSidebar:true,narrowSidebar:true} })
             """);
@@ -181,9 +256,11 @@ sealed partial class Program
         var removed = third.deck;
         await second.Shell.ExecuteScriptAsync($"deck.change('{second.deck}',{{type:'remove-deck',id:'{removed}'}})");
         await Until("removed hidden deck", () => Task.FromResult(DeckIds().Length == 2));
+        await Shell.ExecuteScriptAsync($"deck.capabilities.openDeck('{removed}')");
         await Shell.ExecuteScriptAsync($"window.stale=null;deck.change('{first}',{{type:'rename-deck',id:'{removed}',title:'stale'}}).then(()=>window.stale=true)");
         await Until("late rename", async () => await Shell.ExecuteScriptAsync("window.stale") == "true");
-        if (DeckIds().Length != 2 || state["decks"]!.AsArray().Any(d => (string?)d!["title"] == "stale"))
+        if (DeckIds().Length != 2 || hosts.Any(h => h.deck == removed && !h.parked) ||
+            state["decks"]!.AsArray().Any(d => (string?)d!["title"] == "stale"))
             throw new Exception("Deleted deck edited");
         second.window.MoveAndResize(new RectInt32(65, 45, 700, 490));
         second.Remember();

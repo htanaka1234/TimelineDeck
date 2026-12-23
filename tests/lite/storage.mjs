@@ -33,6 +33,8 @@ try {
   await mkdir(electron)
   const original = JSON.stringify({ state: initialState(), retired: [], cleanup: [] })
   await writeFile(config, original)
+  await run('demo')
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'demo.json'), 'utf8')), JSON.parse(original).state)
   const imported = initialState()
   const deck = imported.decks[0]
   deck.title = '復元したデッキ'

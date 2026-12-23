@@ -34,9 +34,13 @@ Turn on **Enlarge photos and videos** and **Save buttons in the media viewer** i
 
 タイトルバーの閉じるボタンでそのデッキをしまいます。通知領域のアイコンを右クリックして表示中の窓をまとめてしまい、ダブルクリックで戻せます。しまった窓の下書きは終了まで残ります。アプリを終了するにはアイコンのメニューで「TimelineDeck Lite を終了」を選びます。次回は前回のグループを開きます。
 
+複数のデッキから 1 つを閉じた場合、次の更新時刻より前に開き直すと、ページとスクロール位置を保って残り時間から再開します。更新時刻を過ぎた列、自動更新をオフにした列、通知列は開き直すと読み込みます。
+
 Choose **Open in a new window** from the deck list. Drag a tile header to the insertion line in another window or release it outside to create a deck at the preview outline. Press Esc to cancel.
 
 Use the title bar to hide a deck. Right-click the tray icon to hide the open group and double-click to restore it. Drafts in hidden windows last until you quit from the tray menu. The next launch restores the group.
+
+When you close one of several decks and reopen it before the next refresh, each timed column keeps its page, scroll position and remaining time. Overdue columns, columns with automatic refresh off and notification columns reload when reopened.
 
 `node tests/lite/accounts.mjs $lite --windows` は一時プロファイルで窓間移動、取消、収納と再起動を検証します。`--transfer-perf` は [L08 の計測手順](../../docs/lite-l08-performance.md)で 50 回移動します。
 

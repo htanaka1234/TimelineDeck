@@ -169,8 +169,13 @@ sealed partial class Program
         SaveWindows();
     }
 
-    void HideDeck()
+    bool reopenColumns;
+    int parkVersion;
+
+    void HideDeck(bool closingDeck = false)
     {
+        parkVersion++;
+        reopenColumns = closingDeck;
         parked = true;
         window.Hide();
         SetVisible(false);
@@ -182,7 +187,7 @@ sealed partial class Program
     void Park()
     {
         Remember();
-        HideDeck();
+        HideDeck(closingDeck: true);
         Publish();
         SaveWindows();
     }
@@ -196,22 +201,38 @@ sealed partial class Program
         foreach (var h in hosts.Where(h => !h.parked)) h.HideDeck();
     }
 
-    async Task RestoreTimer(string key, Tile t)
+    async Task RestoreTimer(string key, Tile t, bool reopen)
     {
-        var timer = await Evaluate(t, "resume");
-        if (!closed && !parked && timer != null && tiles.GetValueOrDefault(key) == t)
-            Emit("signal", new Signal(key, "timer", timer.ToJsonString(), t.Profile));
+        var cycle = parkVersion;
+        try
+        {
+            var timer = await Evaluate(t, reopen ? "reopen" : "resume", new()
+            {
+                ["seconds"] = t.Config["display"]?["refreshSeconds"]?.DeepClone()
+            });
+            if (closed || restarting || parked || cycle != parkVersion || tiles.GetValueOrDefault(key) != t) return;
+            if (timer != null)
+                Emit("signal", new Signal(key, "timer", timer.ToJsonString(), t.Profile));
+            else if (reopen && t.Ready)
+            {
+                t.Unread = 0;
+                t.Browser.Navigate(t.Url);
+            }
+        }
+        catch (Exception ex) { if (!closed && !restarting) Fail(ex); }
     }
 
     void BringForward()
     {
-        if (parked)
-            foreach (var (key, t) in tiles)
-                if (AutoEnabled(t)) _ = RestoreTimer(key, t);
+        bool restoringDeck = parked;
         parked = false;
         if (presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
         window.Show();
         SetVisible(true);
+        if (restoringDeck)
+            foreach (var (key, t) in tiles)
+                if ((string?)t.Config["mode"] == "column" && (reopenColumns || AutoEnabled(t)))
+                    _ = RestoreTimer(key, t, reopenColumns);
     }
 
     void RestoreGroup()

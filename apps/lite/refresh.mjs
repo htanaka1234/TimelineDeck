@@ -1,4 +1,5 @@
 import { tickRefresh } from '@timelinedeck/core/auto-refresh'
+import { watchesUnread } from '@timelinedeck/core/layout'
 import { atBase } from '@timelinedeck/core/model'
 import { defaultOperation, pageReading, RateLimits, readLimit, RefreshClock } from '@timelinedeck/core/refresh'
 import { monitoredOperation } from '@timelinedeck/core/tile-refresh'
@@ -12,13 +13,25 @@ export function createRefresh() {
   return (input) => {
     const { sender, profile, url, now, type } = input
     if (type === 'limits') return limits.readings(now)
-    if (type === 'close') return tiles.delete(sender)
     const target = tiles.get(sender) ?? { clock: new RefreshClock(), profile, missedUpdates: 0 }
+    if (target.inFlight && (type === 'finish' || type === 'close' || type === 'reopen')) {
+      limits.end(target.inFlight, sender)
+      target.inFlight = undefined
+    }
+    if (type === 'close') return tiles.delete(sender)
     tiles.set(sender, target)
     if (type === 'started' || type === 'matches') {
       const operation = timelineRequest(input.path, input.method)?.operation
       const matches = !!operation && countsForColumn(url, target.operation, operation)
-      if (matches && type === 'started') target.missedUpdates = 0
+      if (matches && type === 'started') {
+        target.missedUpdates = 0
+        // Keep the automatic slot past the four-second gesture timeout until
+        // the matching network cycle ends, including cancellation or failure.
+        if (target.clock.refreshing && !target.inFlight) {
+          target.inFlight = profile + '/' + target.operation
+          limits.begin(target.inFlight, sender, sender)
+        }
+      }
       return matches
     }
     if (type === 'wheel') {
@@ -37,6 +50,14 @@ export function createRefresh() {
     if (type === 'finish') return target.clock.complete(now)
     if (type === 'park') return target.clock.park(input.seconds, now)
     if (type === 'resume') return target.clock.resume(now)
+    if (type === 'reopen') {
+      if (input.seconds > 0 && !watchesUnread({ mode: 'column', url }) && !target.clock.refreshing) {
+        const timer = target.clock.resume(now)
+        if (timer) return timer
+      }
+      tiles.delete(sender)
+      return null
+    }
     if (type === 'pause') return target.clock.pause()
     if (type === 'response' || type === 'page') {
       let reading, operation

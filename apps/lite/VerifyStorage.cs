@@ -58,7 +58,19 @@ sealed partial class Program
         }
         switch (StoragePhase)
         {
+            case "demo":
+                await Check("!!document.querySelector('.post')");
+                await Run("deck.capabilities.demo.demo({id:'temporary',body:'Local demo only',avatar:'face',handle:'lite',name:'Lite',stats:[0,0,0],minutes:1})");
+                await Check("!!document.querySelector('[data-post=temporary]')");
+                await Run("document.querySelector('[data-post=temporary] .bm').click()");
+                await Check("!!document.querySelector('[data-post=temporary] .bm.active')");
+                selections.Enqueue("demo.json");
+                await Run("deck.capabilities.storage.exportSettings().then(()=>window.exported=true)");
+                await Check("window.exported===true");
+                Log("demo-exported");
+                break;
             case "restore":
+                await Check("!!document.querySelector('.post') && !document.querySelector('[data-post=temporary]')");
                 var cookie = Shell.CookieManager.CreateCookie("liteStorage", "original", "x.com", "/");
                 cookie.Expires = DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds();
                 Shell.CookieManager.AddOrUpdateCookie(cookie);

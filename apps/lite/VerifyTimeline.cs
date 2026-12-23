@@ -50,6 +50,20 @@ sealed partial class Program
         await page.ExecuteScriptAsync("editor.remove()");
         await Older();
         await Until("older start", async () => await page.ExecuteScriptAsync("scrollY===160") == "true");
+        await page.ExecuteScriptAsync("scrollTo(0,0)");
+        await Until("back at top", async () => await page.ExecuteScriptAsync("scrollY===0") == "true");
+        string[] Saved() => tile.Heads!.Skip(1).Select(h => h!["id"]!.ToString()).ToArray();
+        var before = Saved();
+        foreach (int n in new[] { 3, 10, 17, 24, 31 })
+        {
+            await page.ExecuteScriptAsync($"batch({n})");
+            await Until($"head {100+n}", () => Task.FromResult(tile.Heads?[0]?["id"]?.ToString() == (100+n).ToString()));
+            if (n == 3 && !Saved().SequenceEqual(before))
+                throw new Exception($"Short batch displaced {string.Join(',', before)}: {tile.Heads}");
+        }
+        if (!Saved().SequenceEqual(["124", "117", "110"]))
+            throw new Exception("Wrong saved heads " + tile.Heads);
+        Log("saved-heads", ("before", string.Join(',', before)), ("after", string.Join(',', Saved())));
         Log("heads-ime");
     }
 
