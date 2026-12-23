@@ -20,6 +20,26 @@ sealed partial class Program
     [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(nint hwnd, uint flags);
     [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(nint hwnd);
 
+    [DllImport("user32.dll")] static extern bool GetClientRect(nint hwnd, out ScreenRect rect);
+    [DllImport("gdi32.dll")] static extern bool PatBlt(nint dc, int x, int y, int width, int height, uint operation);
+    [StructLayout(LayoutKind.Sequential)]
+    readonly record struct BlurBehind(uint Flags, int Enable, nint Region, int Transition);
+    [DllImport("dwmapi.dll")] static extern int DwmEnableBlurBehindWindow(nint hwnd, in BlurBehind blur);
+    [DllImport("gdi32.dll")] static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(nint obj);
+
+    void EnableShellTransparency()
+    {
+        // Keep the blur region outside the client so DWM only composites the shell's alpha.
+        var region = CreateRectRgn(-1, -1, 0, 0);
+        if (region == 0) return;
+        const uint enable = 1, blurRegion = 2;
+        var blur = new BlurBehind(enable | blurRegion, 1, region, 0);
+        int result = DwmEnableBlurBehindWindow(Handle, in blur);
+        DeleteObject(region);
+        if (result == 0) ui.DefaultBackgroundColor = default;
+    }
+
     void WatchDisplay()
     {
         var hwnd = Handle;
@@ -45,6 +65,13 @@ sealed partial class Program
 
     nint DisplayMessage(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data)
     {
+        const uint eraseBackground = 0x0014, blackness = 0x00000042;
+        if (message == eraseBackground && GetClientRect(hwnd, out var client))
+        {
+            // Clear all channels, including alpha, behind the transparent shell.
+            PatBlt((nint)wParam, 0, 0, client.Right, client.Bottom, blackness);
+            return 1;
+        }
         // WM_NCCALCSIZE: use the title area for the client. On maximize the
         // resize frame lies outside the work area, so keep its full inset.
         if (message == 0x0083 && lParam != 0)
