@@ -194,9 +194,12 @@ test('only negotiated web operations and valid deck signals reach the UI', async
     ['timer', '{}'],
     ['limits', '[]'],
     ['loading', '1'],
+    ['maximized', '1'],
+    ['maximized', 'yes'],
+    ['maximized', '0'],
   ])
     send({ kind: 'event', name: 'signal', payload: { key: 'tile', type, value } })
-  assert.deepEqual(received, ['limits', 'loading'])
+  assert.deepEqual(received, ['limits', 'loading', 'maximized', 'maximized'])
   close()
 })
 test('page monitoring only relays operation and quota fields', async () => {
