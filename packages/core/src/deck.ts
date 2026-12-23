@@ -73,7 +73,7 @@ export interface DeckCapabilities {
     extensionPopup(tile: string, key: string, anchor: Box): Promise<void>
     extensions(cmd: AddonCommand): Promise<Addon[]>
   }
-  caption?: (action: 'minimize' | 'maximize' | 'close-window' | 'drag-window' | 'quit') => void
+  caption?: (action: 'minimize' | 'maximize' | 'fullscreen' | 'close-window' | 'drag-window' | 'quit') => void
   watchCaptionExit?: (height: number) => void
   desktop?: {
     openDeck(id: string): Promise<void>

@@ -82,7 +82,7 @@ sealed partial class Program
         }
         // WM_NCCALCSIZE: use the title area for the client. On maximize the
         // resize frame lies outside the work area, so keep its full inset.
-        if (message == 0x0083 && lParam != 0)
+        if (message == 0x0083 && lParam != 0 && (GetWindowLongW(hwnd, -16) & 0x00040000) != 0) // WS_THICKFRAME
         {
             int left = Marshal.ReadInt32(lParam), top = Marshal.ReadInt32(lParam, 4);
             DefSubclassProc(hwnd, message, wParam, lParam);

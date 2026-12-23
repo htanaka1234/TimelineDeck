@@ -317,7 +317,7 @@ sealed partial class Program
         void UpdateVisibility()
         {
             if (!perf || args.Contains("--verify"))
-                SetVisible(window.IsVisible && presenter.State != OverlappedPresenterState.Minimized);
+                SetVisible(window.IsVisible && !IsIconic(Handle));
         }
         UpdateVisibility();
         window.Changed += (_, change) =>
@@ -343,6 +343,7 @@ sealed partial class Program
             foreach (var tile in tiles.Values) tile.View.Raise();
         }
         Shell = ui.CoreWebView2;
+        ui.AcceleratorKeyPressed += (_, e) => FullscreenKey(e);
         if (panel != null)
             Shell.DocumentTitleChanged += (_, _) =>
             {
@@ -479,7 +480,7 @@ sealed partial class Program
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
                             feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers,
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning,
-                        captionMaximized = Maximized, firstLogin, panel, demoPosts);
+                        captionMaximized = Maximized, firstLogin, panel, demoPosts, Fullscreen);
                     firstLogin = false;
                     break;
                 case "help" when !fixtures:

@@ -57,6 +57,44 @@ sealed partial class Program
         }
     }
 
+    [DllImport("user32.dll")] static extern nint GetFocus();
+
+    async Task VerifyFullscreen(Program other, Tile tile)
+    {
+        void PressF11(Microsoft.Web.WebView2.Core.CoreWebView2Controller controller)
+        {
+            controller.MoveFocus(Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason.Programmatic);
+            var target = GetFocus();
+            if (target == 0) throw new Exception("No focused WebView");
+            PostMessageW(target, 0x100, 0x7a, 0x00570001);
+            PostMessageW(target, 0x101, 0x7a, unchecked((int)0xc0570001));
+        }
+
+        SetForegroundWindow(Handle);
+        var original = Bounds;
+        var neighbor = other.Bounds;
+        var screen = DisplayArea.GetFromWindowId(window.Id, DisplayAreaFallback.Primary).OuterBounds;
+        foreach (bool maximize in new[] { false, true })
+        {
+            if (maximize) presenter.Maximize();
+            await Until("starting window state", () => Task.FromResult(Maximized == maximize));
+            if (maximize) PressF11(tile.View.Controller!);
+            else await Shell.ExecuteScriptAsync("""document.querySelector('.drawer-brand [aria-keyshortcuts="F11"]').click()""");
+            await Until("fullscreen deck", async () =>
+                window.Position.X == screen.X && window.Position.Y == screen.Y &&
+                window.ClientSize.Width == screen.Width && window.ClientSize.Height == screen.Height &&
+                await Shell.ExecuteScriptAsync("""!!document.querySelector('.app.fullscreen.tools-open .window-buttons [aria-keyshortcuts="F11"]')""") == "true");
+            if (other.Bounds != neighbor || await other.Shell.ExecuteScriptAsync("!!document.querySelector('.app.fullscreen')") != "false")
+                throw new Exception("Fullscreen changed another deck");
+            if (maximize) PressF11(ui);
+            else await Shell.ExecuteScriptAsync("""document.querySelector('.window-buttons [aria-keyshortcuts="F11"]').click()""");
+            await Until("exit fullscreen", async () => Maximized == maximize &&
+                await Shell.ExecuteScriptAsync("!!document.querySelector('.app:not(.fullscreen)')") == "true");
+            if (maximize) presenter.Restore();
+            await Until("restore original bounds", () => Task.FromResult(Bounds == original));
+        }
+    }
+
     async Task VerifyWindows(string account, Func<string, Task> change)
     {
         if (!AccountTest) throw new InvalidOperationException("Requires isolated account fixtures");
@@ -98,6 +136,7 @@ sealed partial class Program
         }
 
         var second = await Create("Second");
+        await VerifyFullscreen(second, tiles[key]);
         var third = await Create("Third");
         await second.Shell.ExecuteScriptAsync($$"""
             deck.panel({mode:'compose',deck:'{{second.deck}}',primary:'{{account}}',profile:'{{account}}'})

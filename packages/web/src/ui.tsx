@@ -2099,12 +2099,12 @@ function App({ boot }: { boot: Boot }) {
       </section>
     )
   }
-  const fullscreenButton = window.deck.capabilities.desktop && (
+  const fullscreenButton = windowAction && (
     <IconButton
       icon={fullscreen ? Minimize2 : Maximize2}
       aria-keyshortcuts="F11"
       label={fullscreen ? t('全画面表示を終了', 'Exit fullscreen') : t('全画面表示', 'Enter fullscreen')}
-      onClick={() => window.deck.capabilities.desktop?.tools('fullscreen')}
+      onClick={() => windowAction('fullscreen')}
     />
   )
   const addTitle = t('タイルを追加', 'Add tile')
@@ -2152,7 +2152,7 @@ function App({ boot }: { boot: Boot }) {
           onPointerEnter={hoverToolbar}
           onDoubleClick={(e) => {
             if (fullscreen && !(e.target as Element).closest('button, .searchbox'))
-              void window.deck.capabilities.desktop?.tools('fullscreen')
+              void windowAction?.('fullscreen')
           }}
           onPointerDown={(e) => {
             if (!dragCaption || fullscreen || e.button !== 0 || !e.isPrimary) return

@@ -62,6 +62,7 @@ function validLimits(value: unknown) {
 function validSignal(type: string, value: string | undefined, web: boolean) {
   switch (type) {
     case 'maximized':
+    case 'fullscreen':
       return value === '0' || value === '1'
     case 'caption':
       return value === 'leave'

@@ -379,6 +379,10 @@ sealed partial class Program
             MarkTile(index, "Controller");
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
+            t.View.Controller.AcceleratorKeyPressed += (_, e) =>
+            {
+                if (!t.Owner.searches.ContainsKey(t)) t.Owner.FullscreenKey(e);
+            };
             if (first != null)
             {
                 Mark("firstController");

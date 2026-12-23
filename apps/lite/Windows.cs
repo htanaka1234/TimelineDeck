@@ -1,4 +1,5 @@
 using Microsoft.UI.Windowing;
+using Microsoft.Web.WebView2.Core;
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
@@ -10,7 +11,9 @@ sealed partial class Program
 {
     bool captionMaximized;
     bool initialBoundsRestored;
-    bool Maximized => presenter.State == OverlappedPresenterState.Maximized;
+    Placement? beforeFullscreen;
+    bool Fullscreen => beforeFullscreen != null;
+    bool Maximized => !Fullscreen && presenter.State == OverlappedPresenterState.Maximized;
 
     double watchedCaptionHeight;
     async Task WatchCaptionExit(double height)
@@ -18,7 +21,7 @@ sealed partial class Program
         bool watching = watchedCaptionHeight > 0;
         watchedCaptionHeight = height;
         if (watching) return;
-        while (!closed && !restarting && !hidden && !Maximized && (bool?)state["prefs"]?["pinToolbar"] != true &&
+        while (!closed && !restarting && !hidden && !Maximized && !Fullscreen && (bool?)state["prefs"]?["pinToolbar"] != true &&
             GetCursorPos(out var point) && TileWindow.ContainsPoint(Handle, point) && ScreenToClient(Handle, ref point) &&
             point.X >= 0 && point.X < window.ClientSize.Width && point.Y >= 0 && point.Y < watchedCaptionHeight * Scale)
             await Task.Delay(50);
@@ -29,14 +32,47 @@ sealed partial class Program
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] static extern short GetKeyState(int key);
+    [DllImport("user32.dll")] static extern bool ShowWindow(nint hwnd, int command);
+
+    void FullscreenKey(CoreWebView2AcceleratorKeyPressedEventArgs e)
+    {
+        const int f11 = 0x7a, shift = 16, control = 17, alt = 18, leftWin = 91, rightWin = 92;
+        if (panel != null || e.VirtualKey != f11 || GetKeyState(shift) < 0 || GetKeyState(control) < 0 ||
+            GetKeyState(alt) < 0 || GetKeyState(leftWin) < 0 || GetKeyState(rightWin) < 0) return;
+        e.Handled = true;
+        if (e.KeyEventKind == CoreWebView2KeyEventKind.KeyDown && e.PhysicalKeyStatus.WasKeyDown == 0)
+            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() => Caption("fullscreen"));
+    }
+
+    void ToggleFullscreen()
+    {
+        if (beforeFullscreen is { } prior)
+        {
+            window.SetPresenter(presenter);
+            beforeFullscreen = null;
+            if (prior.Maximized && !Maximized) presenter.Maximize();
+            else if (!prior.Maximized && Bounds != prior.Bounds) window.MoveAndResize(Physical(prior.Bounds));
+            Present();
+        }
+        else
+        {
+            Remember();
+            beforeFullscreen = new(Bounds, Maximized);
+            window.SetPresenter(AppWindowPresenterKind.FullScreen);
+        }
+        Emit("signal", new Signal("", "fullscreen", Fullscreen ? "1" : "0"));
+    }
 
     void Caption(string? action)
     {
         if (closed || restarting) return;
         switch (action)
         {
+            case "fullscreen" when panel == null && !parked: ToggleFullscreen(); break;
+            case "minimize" when Fullscreen: ShowWindow(Handle, 6); break; // SW_MINIMIZE
             case "minimize": presenter.Minimize(); break;
-            case "maximize":
+            case "maximize" when !Fullscreen:
                 if (Maximized) presenter.Restore();
                 else presenter.Maximize();
                 break;
@@ -44,7 +80,7 @@ sealed partial class Program
             case "quit":
                 Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() => WindowAction(Root.Quit));
                 break;
-            case "drag-window" when GetCursorPos(out var point):
+            case "drag-window" when !Fullscreen && GetCursorPos(out var point):
                 // Let Windows handle snapping, moving from maximized and multi-monitor coordinates.
                 const int swapButton = 23, leftButton = 1, rightButton = 2;
                 if (GetAsyncKeyState(GetSystemMetrics(swapButton) == 0 ? leftButton : rightButton) >= 0) return;
@@ -93,7 +129,7 @@ sealed partial class Program
 
     void Remember()
     {
-        if (parked || closed || deck == "" || Root.positions == null) return;
+        if (parked || closed || Fullscreen || deck == "" || Root.positions == null) return;
         if (presenter.State == OverlappedPresenterState.Restored)
             Root.positions.Set(deck, Bounds, false);
         else if (presenter.State == OverlappedPresenterState.Maximized && Root.positions.Get(deck) is { } prior)
@@ -118,7 +154,7 @@ sealed partial class Program
 
     void FitWindow()
     {
-        if (Root.positions == null || Root.restoring != null || parked || presenter.State != OverlappedPresenterState.Restored) return;
+        if (Root.positions == null || Root.restoring != null || parked || Fullscreen || presenter.State != OverlappedPresenterState.Restored) return;
         // Snapped frames may extend beyond the work area by the invisible resize border.
         var outer = Bounds;
         var visible = DwmGetWindowAttribute(Handle, 9, out ScreenRect frame, 16) == 0
@@ -176,8 +212,8 @@ sealed partial class Program
         if (d == null || ((fixtures || StartTest) && panel == null)) return;
         var top = (bool?)d["alwaysOnTop"] == true;
         if (panel != null && PanelMode is not ("compose" or "search"))
-            top = DeckHosts.Any(h => !h.parked && h.presenter.IsAlwaysOnTop);
-        if (presenter.IsAlwaysOnTop != top) presenter.IsAlwaysOnTop = top;
+            top = DeckHosts.Any(h => !h.parked && (GetWindowLongW(h.Handle, -20) & 8) != 0); // WS_EX_TOPMOST
+        if (!Fullscreen && presenter.IsAlwaysOnTop != top) presenter.IsAlwaysOnTop = top;
         if (panel != null) return;
         var title = (string?)d["title"] + " – TimelineDeck Air";
         if (window.Title != title) window.Title = title;
@@ -265,7 +301,7 @@ sealed partial class Program
     {
         bool restoringDeck = parked;
         parked = false;
-        if (presenter.State == OverlappedPresenterState.Minimized) presenter.Restore();
+        if (IsIconic(Handle)) ShowWindow(Handle, 9); // SW_RESTORE
         window.Show();
         SetVisible(true);
         if (restoringDeck)
@@ -301,6 +337,7 @@ sealed partial class Program
             next["active"] = target;
             var width = await Shell.ExecuteScriptAsync($"liteMinimum({next.ToJsonString()})");
             if (parked || closed || !int.TryParse(width, out var minimum)) return;
+            if (Fullscreen) ToggleFullscreen();
             ReleaseChildren();
             state["active"] = deck = target;
             RestoreBounds(true, (int)Math.Ceiling(minimum * Scale) + window.Size.Width - window.ClientSize.Width);

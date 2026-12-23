@@ -15,7 +15,7 @@ sealed record Signal(string key, string type, string? value,
 sealed record DeckSnapshot(JsonObject state, int revision, string[] open);
 sealed record BootData(JsonObject state, int revision, string[] open, JsonObject avatars, bool idle, object[] limits, BootInfo info, string? warning = null, bool maximized = false, bool firstLogin = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonObject? panel = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonArray? demoPosts = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonArray? demoPosts = null, bool fullscreen = false);
 sealed record BootInfo(RuntimeInfo runtime, string version = "0.1", string arch = "x64", bool english = false,
     bool dark = false, bool hideLoadedPlaceholder = true, JsonArray? browsers = null,
     string? data = null, string? settingsFile = null, StoragePaths? storage = null, bool feed = false,
