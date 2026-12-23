@@ -251,11 +251,12 @@ export class WebTiles {
     host.setVisible(!!clip)
   }
 
-  activateAt(x: number, y: number) {
+  activateAt(x: number, y: number, shouldActivate: (box: Box) => boolean) {
     for (const [key, { host, view }] of this.tiles) {
       if (!host.getVisible()) continue
       const box = host.getBounds()
       if (x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height) continue
+      if (!shouldActivate(box)) return false
       setImmediate(() => {
         if (this.tiles.has(key) && host.getVisible() && !view.webContents.isDestroyed()) view.webContents.focus()
       })

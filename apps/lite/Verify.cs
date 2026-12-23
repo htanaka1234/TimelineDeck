@@ -93,6 +93,8 @@ sealed partial class Program
             }
             Log("verified", ("zoom", zoom), ("widths", widths));
         }
+        await VerifyActivation();
+        if (args.Contains("--activation")) return;
         await Until("notice covered", async () => await first.ExecuteScriptAsync(
             "!!document.querySelector('[data-deck-cover]')") == "true");
         await Until("notice applied and uncovered", async () => await first.ExecuteScriptAsync(

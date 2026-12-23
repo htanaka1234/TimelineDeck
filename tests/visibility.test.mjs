@@ -9,6 +9,7 @@ import { displayOff } from '@timelinedeck/platform/display'
 import { macExposed, workAreaFit } from '@timelinedeck/platform/mac-window'
 import {
   fitWindow,
+  halfCovered,
   moveBetweenDisplays,
   restoreWindow,
   subtractRect,
@@ -104,10 +105,11 @@ for (const platform of ['win32', 'darwin']) {
     electron.screen = { getAllDisplays: () => [{ bounds }], dipToScreenRect: (_, rect) => rect }
     win.getNativeWindowHandle = () => Buffer.alloc(8)
     win.getContentBounds = () => bounds
+    win.getBounds = () => bounds
     win.getContentSize = () => [100, 100]
     win.hookWindowMessage = (_, notify) => win.on('display', notify)
     const changes = []
-    watchVisibility(
+    const shouldActivate = watchVisibility(
       win,
       (paused, exposed) => {
         changes.push(paused ? 'paused' : exposed({ ...bounds, width: 50 }) ? 'both' : 'right')
@@ -143,8 +145,30 @@ for (const platform of ['win32', 'darwin']) {
     coveredWidth = 49
     t.mock.timers.tick(500)
     assert.equal(changes.at(-1), 'both')
+    assert.equal(shouldActivate(bounds), false)
+    coveredWidth = 50
+    assert.equal(shouldActivate(bounds), true)
+    assert.equal(shouldActivate({ ...bounds, x: 50, width: 50 }), false)
+    assert.equal(changes.at(-1), 'both')
   })
 }
+
+test('activation counts overlapping windows once and only within the target tile', () => {
+  const tile = { x: 10, y: 0, width: 100, height: 80 }
+  const origin = { x: -315, y: 0 }
+  const deck = { left: -300, top: 0, right: 0, bottom: 120 }
+  const covered = (edge) => {
+    const windows = [
+      { ...deck, left: -200 },
+      { ...deck, left: edge, right: -180 },
+    ]
+    const exposed = windows.reduce((parts, win) => parts.flatMap((r) => subtractRect(r, win)), [deck])
+    return halfCovered(tile, origin, 1.5, exposed)
+  }
+  assert.equal(covered(-224), false)
+  assert.equal(covered(-225), true)
+  assert.equal(covered(-226), true)
+})
 
 test('coverage stops at the tile boundary on a scaled display left of the primary monitor', () => {
   const origin = { x: -1200, y: 60 }

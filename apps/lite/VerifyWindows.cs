@@ -9,8 +9,6 @@ sealed partial class Program
 {
     [DllImport("user32.dll", EntryPoint = "GetWindowRect")]
     static extern bool ReadTestBounds(nint hwnd, out ScreenRect bounds);
-    [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")]
-    static extern nint TestForeground();
 
     // Opt-in desktop trial. Windows owns the drag and chooses the snap zones.
     async Task VerifySnap(Func<string, Task> change)
@@ -206,7 +204,7 @@ sealed partial class Program
         int x = (int)Math.Round((area.X + area.Width - 20) / Scale);
         int y = (int)Math.Round((area.Y + area.Height / 2) / Scale);
         await Retained(this);
-        var foreground = TestForeground();
+        var foreground = GetForegroundWindow();
         await Until("header ready", async () => await Shell.ExecuteScriptAsync($"document.getElementById('web-{key}').closest('.column').querySelector('.col-title').getBoundingClientRect().width>0") == "true");
         await Shell.ExecuteScriptAsync($"document.getElementById('web-{key}').closest('.column').querySelector('.col-title').focus()");
         var title = await Shell.ExecuteScriptAsync($$"""
@@ -220,7 +218,7 @@ sealed partial class Program
                 screenX:{{x}},screenY:{{y}},clientX:innerWidth+80,clientY:150}))
             """);
         await Until("outside preview", () => Task.FromResult(Outline()));
-        if (TestForeground() != foreground) throw new Exception("Preview stole focus");
+        if (GetForegroundWindow() != foreground) throw new Exception("Preview stole focus");
         foreach (string type in new[] { "keyDown", "keyUp" })
             await Shell.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
                 $"{{\"type\":\"{type}\",\"key\":\"Escape\",\"code\":\"Escape\",\"windowsVirtualKeyCode\":27}}");

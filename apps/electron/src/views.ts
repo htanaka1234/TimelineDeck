@@ -50,7 +50,7 @@ import { ProfilePreviews } from './account-pages'
 import { watchVisibility } from './visibility'
 import { TileLifecycle } from './tile-lifecycle'
 import { TimelineLoads } from './timeline-loads'
-import { activateOnFirstClick, fullscreenKey, guardsPageClicks, watchCaption } from './windows'
+import { activateOnFirstClick, fullscreenKey, isBackgroundDeck, watchCaption } from './windows'
 import { headButton, nearHeadButton, type Head } from '@timelinedeck/core/timeline-heads'
 import { trackShift, WebTiles } from './web-tiles'
 import { installToolbar } from './toolbar'
@@ -349,6 +349,7 @@ export class Views {
   private sequence = 0
   private paused = false
   private exposed: (box: Box) => boolean = () => true
+  private readonly shouldActivate: (box: Box) => boolean = () => false
   private idle = false
   private guarded: boolean | undefined = false
 
@@ -452,7 +453,7 @@ export class Views {
       () => !!this.layout?.numbers,
       clearNumbers,
     )
-    watchVisibility(
+    this.shouldActivate = watchVisibility(
       win,
       (paused, exposed) => {
         const previous = this.exposed
@@ -480,15 +481,18 @@ export class Views {
   }
   private updateActivation() {
     if (this.win.isDestroyed() || this.win.webContents.isDestroyed()) return
-    const guarded = guardsPageClicks(this.win)
+    const guarded = isBackgroundDeck(this.win)
     if (guarded === this.guarded) return
     this.guarded = guarded
     this.win.webContents.send('signal', { key: '', type: 'guarded', value: guarded ? '1' : '0' } satisfies Signal)
   }
-  private activateOnWheel(pane?: Pane) {
+  private activateOnWheel(box: Box, pane?: Pane) {
     const win = this.win
     if (win.isDestroyed() || !win.isVisible() || win.isMinimized()) return
-    if (guardsPageClicks(win)) win.focus()
+    if (isBackgroundDeck(win)) {
+      if (!this.shouldActivate(box)) return
+      win.focus()
+    }
     const wc = pane?.view.webContents
     if (wc && !wc.isDestroyed() && !wc.isFocused()) wc.focus()
     this.updateActivation()
@@ -501,7 +505,7 @@ export class Views {
       const clip = host.getBounds()
       if (x < clip.x || x >= clip.x + clip.width || y < clip.y || y >= clip.y + clip.height) continue
       const wc = view.webContents
-      if (wc.isDestroyed()) return false
+      if (wc.isDestroyed() || !this.shouldActivate(clip)) return false
       if (!wheel && pane.headButtons && !pane.viewer && !spec.expanded) {
         const box = spec.box
         const zoom = wc.getZoomFactor()
@@ -522,7 +526,7 @@ export class Views {
       })
       return true
     }
-    return this.web.activateAt(x, y)
+    return this.web.activateAt(x, y, this.shouldActivate)
   }
   guest(e: Electron.IpcMainEvent, type: unknown, value: unknown) {
     const pane = this.sessions.owners.get(e.sender.id)
@@ -565,7 +569,7 @@ export class Views {
           !pane.viewer &&
           !pane.spec.expanded
         ) {
-          this.activateOnWheel(pane)
+          this.activateOnWheel(pane.host.getBounds(), pane)
           this.report(pane, 'focus')
         }
         return
@@ -1718,7 +1722,14 @@ export class Views {
   command(key: string, action: string) {
     if (this.paused && action !== 'header-leave') return
     if (action === 'wheel-focus') {
-      if (this.layout?.prefs.activateOnScroll) this.activateOnWheel()
+      if (!this.layout?.prefs.activateOnScroll) return
+      for (const mount of this.layout.mounts) {
+        const box = mount.key === key ? mount.box : mount.sharedTiles?.find((tile) => tile.key === key)?.box
+        if (!box) continue
+        const clip = clipView(box, this.layout.left, this.win.getContentSize())
+        if (clip) this.activateOnWheel(clip)
+        break
+      }
       return
     }
     if (this.web.command(key, action)) return

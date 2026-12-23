@@ -12,6 +12,16 @@ Updates are disabled by default. In About, ZIP builds with updates enabled show 
 
 [ローカル配布試験と制限 / Release tests and limitations](../../docs/lite-l11-release.md)
 
+## タイルのクリックとスクロール / Tile clicks and scrolling
+
+デッキが非アクティブで、ほかのウィンドウが操作対象のタイルを半分以上覆っているときだけ、ページへの最初の左クリックでデッキを手前に出し、タイルを選択します。半分より多く見えている場合は、最初のクリックでリンクを開けます。
+
+「タイムラインのスクロールでアクティブにする」がオンの場合、縦ホイールでタイルを選択します。デッキを手前に出す条件は左クリックと同じです。どちらの場合もページはスクロールします。
+
+When the deck is inactive and other windows cover at least half of the target tile, the first left click on its page focuses the deck and selects the tile. If more than half is visible, the first click can open a link.
+
+With **Activate on timeline scroll** enabled, scrolling vertically selects the tile and brings the deck forward under the same conditions. The page scrolls in either case.
+
 ## Web タイル / Web tiles
 
 「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。現時点ではサイトからの権限要求を拒否し、拡張機能の追加や操作は提供しません。
@@ -126,6 +136,7 @@ node tests/lite/perf/storage.mjs --lite $lite --trace
 node tests/lite/accounts.mjs $lite --account-perf
 node tests/lite/perf/accounts.mjs
 node tests/lite/perf/run.mjs $lite --verify
+node tests/lite/perf/run.mjs $lite --verify --activation
 node tests/lite/perf/run.mjs $lite --layers > layers.jsonl
 node tests/lite/perf/report.mjs layers.jsonl
 ```

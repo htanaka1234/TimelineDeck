@@ -13,6 +13,7 @@ sealed partial class Program
         public readonly Bridge Document = new("guest");
         public MediaTransfer? Transfer;
         public bool Viewer;
+        public string? HeadButtons;
 
         public void CancelMedia()
         {
@@ -367,7 +368,10 @@ sealed partial class Program
                 if (!Current()) return;
             }
             MarkTile(index, "Request");
-            await t.View.InitializeAsync(sessions, fixtures ? null : profile);
+            await t.View.InitializeAsync(sessions, fixtures ? null : profile,
+                first != null || t.Web || (string?)t.Config["mode"] == "column"
+                    ? (h, msg, w, l, _, _) => t.Owner.TileInput(id, t, h, msg, w, l)
+                    : null);
             MarkTile(index, "Controller");
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
@@ -425,6 +429,7 @@ sealed partial class Program
                 MarkTile(index, "Starting");
                 t.LastTick = Environment.TickCount64;
                 t.Zoom = 1;
+                t.HeadButtons = null;
                 t.CancelMedia();
                 t.Document.Reset();
                 if (t.Viewer) t.Owner.Expand(id, t, false);
@@ -566,6 +571,7 @@ sealed partial class Program
                     if (type == "expand" && value is "0" or "1")
                         t.Owner.Expand(id, t, value == "1");
                     t.Owner.LookupSignal(t, type, value);
+                    if (type == "head-buttons" && value is "" or "u" or "d" or "ud") t.HeadButtons = value;
                     if (type == "heads" && value is { Length: <= 8192 })
                     {
                         try

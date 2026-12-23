@@ -49,15 +49,15 @@ export function watchDisplay(hwnd: bigint, resources: NativeLibraries) {
       : null
   const clientToScreen = user.func('int ClientToScreen(void *hwnd, void *point)')
   const dpi = user.func('uint32_t GetDpiForWindow(void *hwnd)')
-  function scan(displays: Rect[]) {
+  function scan(displays?: Rect[]) {
     buffer.fill(0)
     if (!clientToScreen(hwnd, buffer)) return
     const content = { x: buffer.readInt32LE(), y: buffer.readInt32LE(4) }
     const scale = (dpi(hwnd) || 96) / 96
     if (cloaked(hwnd)) return { content, scale, remaining: [] }
     const own = rect(hwnd)
-    if (!own) return { content, scale, remaining: displays }
-    let remaining = displays
+    if (!own) return displays && { content, scale, remaining: displays }
+    let remaining = (displays ?? [own])
       .map((d) => ({
         left: Math.max(own.left, d.left),
         top: Math.max(own.top, d.top),

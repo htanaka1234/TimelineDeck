@@ -8,9 +8,9 @@ sealed partial class Program
     const uint SettingChange = 0x8013;
     static readonly Guid SessionDisplayStatus = new("2b84c20e-ad23-4ddf-93db-05ffbd7efca5");
 
-    delegate nint WindowProc(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data);
-    [DllImport("comctl32.dll")] static extern bool SetWindowSubclass(nint hwnd, WindowProc proc, nuint id, nuint data);
-    [DllImport("comctl32.dll")] static extern bool RemoveWindowSubclass(nint hwnd, WindowProc proc, nuint id);
+    internal delegate nint WindowProc(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data);
+    [DllImport("comctl32.dll")] internal static extern bool SetWindowSubclass(nint hwnd, WindowProc proc, nuint id, nuint data);
+    [DllImport("comctl32.dll")] internal static extern bool RemoveWindowSubclass(nint hwnd, WindowProc proc, nuint id);
     [DllImport("comctl32.dll")] static extern nint DefSubclassProc(nint hwnd, uint message, nuint wParam, nint lParam);
     [DllImport("user32.dll")] static extern nint RegisterPowerSettingNotification(nint hwnd, in Guid setting, uint flags);
     [DllImport("user32.dll")] static extern bool UnregisterPowerSettingNotification(nint registration);

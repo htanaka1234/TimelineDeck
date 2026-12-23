@@ -753,8 +753,8 @@ export function Settings({
             <Switch
               label={t('タイムラインのスクロールでアクティブにする', 'Activate on timeline scroll')}
               detail={t(
-                'ホイールで縦にスクロールすると、デッキをアクティブにしてそのタイルを選択します。',
-                'Scrolling vertically with the mouse wheel activates the deck and selects the tile under the pointer.',
+                'ホイールで縦にスクロールしたタイルを選択します。Windows と macOS では、そのタイルの半分以上が隠れているときだけデッキを手前に出します。',
+                'Scroll vertically to select a tile. On Windows and macOS, scrolling brings the deck forward only when other windows cover at least half of that tile.',
               )}
               checked={p.activateOnScroll}
               change={(activateOnScroll) => pref({ activateOnScroll })}

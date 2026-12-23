@@ -1,6 +1,6 @@
 import { BrowserWindow, powerMonitor, screen } from 'electron'
 import type { Box } from '@timelinedeck/core/model'
-import { tileVisible, rectOf } from '@timelinedeck/core/geometry'
+import { halfCovered, tileVisible, rectOf } from '@timelinedeck/core/geometry'
 import { watchDisplay } from '@timelinedeck/platform/display'
 import { isLinux, isMac, isWindows } from '@timelinedeck/platform/native'
 import { nativeResources } from './environment'
@@ -68,24 +68,27 @@ export function watchVisibility(
     timer ??= setInterval(check, 300)
     check()
   }
-  function check() {
-    if (reasons.size || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
-    const displays = screen.getAllDisplays()
+  function scan(displays?: Electron.Display[]) {
+    if (display) return display.scan(displays?.map(({ bounds }) => rectOf(screen.dipToScreenRect(null, bounds))))
     const peers = mac
       ? BrowserWindow.getAllWindows()
           .filter((other) => other !== win && !other.isDestroyed() && other.isVisible() && !other.isMinimized())
           .map((other) => other.getNativeWindowHandle())
       : undefined
-    const { content, scale, remaining } = display?.scan(
-      displays.map(({ bounds }) => rectOf(screen.dipToScreenRect(null, bounds))),
-    ) ?? {
+    return {
       content: win.getContentBounds(),
       scale: 1, // Cocoa and Electron both report points, including on Retina.
       remaining: macExposed(
         mac?.scan(win.getNativeWindowHandle(), peers),
-        displays.map(({ bounds }) => rectOf(bounds)),
+        displays?.map(({ bounds }) => rectOf(bounds)) ?? [rectOf(win.getBounds())],
       ),
     }
+  }
+  function check() {
+    if (reasons.size || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return
+    const snapshot = scan(screen.getAllDisplays())
+    if (!snapshot) return
+    const { content, scale, remaining } = snapshot
     exposed = (box) => tileVisible(box, content, scale, remaining)
     const [width, height] = win.getContentSize()
     // Coverage alone must keep polling: another window can move without a focus event.
@@ -103,4 +106,9 @@ export function watchVisibility(
       .off('suspend', suspend)
       .off('resume', resume)
   })
+  return (box: Box) => {
+    if (isLinux) return true
+    const snapshot = scan()
+    return !!snapshot && halfCovered(box, snapshot.content, snapshot.scale, snapshot.remaining)
+  }
 }

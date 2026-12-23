@@ -7,9 +7,12 @@ sealed partial class Program
 {
     // Physical desktop pixels. The tile child window already clips partially scrolled columns.
     [StructLayout(LayoutKind.Sequential)]
-    internal readonly record struct ScreenRect(int Left, int Top, int Right, int Bottom);
+    internal readonly record struct ScreenRect(int Left, int Top, int Right, int Bottom)
+    {
+        public long Area => (long)(Right - Left) * (Bottom - Top);
+    }
 
-    [DllImport("user32.dll")] static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32.dll")] internal static extern nint GetWindow(nint hwnd, uint command);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] static extern int GetWindowLongW(nint hwnd, int index);
@@ -19,7 +22,7 @@ sealed partial class Program
 
     static bool Cloaked(nint hwnd) => DwmGetWindowAttribute(hwnd, 14, out int value, 4) == 0 && value != 0;
 
-    static bool AnyVisible(ScreenRect tile, List<ScreenRect> covers)
+    static List<ScreenRect> Uncovered(ScreenRect tile, List<ScreenRect> covers)
     {
         var remaining = new List<ScreenRect> { tile };
         foreach (var cover in covers)
@@ -38,28 +41,34 @@ sealed partial class Program
                 if (r.Left < left) remaining.Add(new(r.Left, top, left, bottom));
                 if (right < r.Right) remaining.Add(new(right, top, r.Right, bottom));
             }
-            if (remaining.Count == 0) return false;
+            if (remaining.Count == 0) break;
         }
-        return remaining.Any(r => MonitorFromRect(in r, 0) != 0);
+        return remaining;
     }
 
-    void ScanVisibility()
+    static List<ScreenRect> CoversAbove(nint hwnd)
     {
-        if (closed || hidden || restarting || !tiles.Values.Any(t => t.Exposed)) return;
-        var hwnd = Handle;
         var covers = new List<ScreenRect>();
         var seen = new HashSet<nint>();
-        bool cloaked = Cloaked(hwnd);
         // GW_HWNDPREV, ignoring layered and transparent windows just like the Electron host.
         for (var h = GetWindow(hwnd, 3); h != 0 && h != hwnd && seen.Add(h); h = GetWindow(h, 3))
         {
             if (!IsWindowVisible(h) || IsIconic(h) || (GetWindowLongW(h, -20) & 0x80020) != 0 || Cloaked(h)) continue;
             if (DwmGetWindowAttribute(h, 9, out ScreenRect rect, 16) == 0) covers.Add(rect);
         }
+        return covers;
+    }
+
+    void ScanVisibility()
+    {
+        if (closed || hidden || restarting || !tiles.Values.Any(t => t.Exposed)) return;
+        var hwnd = Handle;
+        bool cloaked = Cloaked(hwnd);
+        var covers = CoversAbove(hwnd);
         foreach (var t in tiles.Values)
         {
             if (!t.Exposed) continue;
-            bool covered = cloaked || !AnyVisible(t.View.Clip, covers);
+            bool covered = cloaked || !Uncovered(t.View.Clip, covers).Any(r => MonitorFromRect(in r, 0) != 0);
             if (covered == t.Covered) continue;
             t.Covered = covered;
             Configure(t);

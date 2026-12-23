@@ -25,8 +25,7 @@ function displayOf(bounds: Electron.Rectangle): DisplayArea {
   return { id, workArea }
 }
 
-// Only the foreground deck can pass the first click to an X page.
-export function guardsPageClicks(win: BrowserWindow) {
+export function isBackgroundDeck(win: BrowserWindow) {
   if (!isWindows) return win.isVisible() && !win.isFocused()
   const native = windowHelpers(nativeResources)
   return !!native.behind(win.getNativeWindowHandle().readBigUInt64LE())

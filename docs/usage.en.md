@@ -73,11 +73,11 @@ With **Snap windows** enabled in Windows, drag a blank part of the title bar to 
 
 When a deck loses focus, it keeps the selected tile but hides the outline and the sidebar highlight. This also applies when **Always on top** keeps the deck visible.
 
-Scroll vertically over a tile with the mouse wheel to focus the deck and select the tile, even when another app is active. Once the outline returns, you can open a post or link with one click. Automatic refreshes leave the deck in the background.
+Scroll vertically with the mouse wheel to select a tile. On Windows and macOS, scrolling brings the deck forward only when other windows cover at least half of that tile. Automatic refreshes leave the deck in the background.
 
 **Settings → General → Activate on timeline scroll** is on by default. Turn it off to scroll without changing keyboard focus or the selected tile. Changes apply immediately to every deck.
 
-The first left click on an X page in an unfocused deck selects the tile. Click again to open a post or link. The title bar, sidebar, tile controls and both timeline jump buttons work on the first click.
+On Windows, if the deck is unfocused and other windows cover at least half of a tile, the first left click on its page focuses the deck and selects the tile. If more than half is visible, the first click opens the post or link. The title bar, sidebar, tile controls and both timeline jump buttons work on the first click.
 
 When the deck has focus, clicks reach X even if another pinned app such as Task Manager stays above it. If Windows prevents the wheel from transferring focus, use the first left click to focus the deck.
 

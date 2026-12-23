@@ -5,7 +5,13 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
   const original = await app.evaluate(() => globalThis.testDeck.getBounds())
   await page.keyboard.press('Control+2')
   await page.waitForSelector('#col-' + sibling.id + '.active')
-  const box = await page.locator('#web-' + timeline.id).boundingBox()
+  const box = await app.evaluate(
+    (_, url) =>
+      globalThis.testDeck.contentView.children
+        .find((host) => host.getVisible() && host.children[0]?.webContents?.getURL() === url)
+        ?.getBounds(),
+    timeline.url,
+  )
   assert.ok(box && box.width > 100)
   const mid = box.x + box.width / 2
 
@@ -16,6 +22,7 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
   const pos = user.func('int SetWindowPos(void *hwnd, intptr_t after, int x, int y, int w, int h, uint32_t flags)')
   const cursor = user.func('int GetCursorPos(_Out_ int32_t *point)')
   const dpi = user.func('uint32_t GetDpiForWindow(void *hwnd)')
+  const client = user.func('int ClientToScreen(void *hwnd, _Inout_ int32_t *point)')
   // A second process can leave a topmost window above the deck without
   // taking focus. Reproduce that with an invisible popup owned by this test.
   const create = user.func(
@@ -68,7 +75,7 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     assert.equal(pos(h, pin ? -1 : 0, 0, 0, 0, 0, flags), 1)
   }
   // Move our transparent test window under the pointer. Never move the system cursor.
-  function aim(x, y) {
+  function aim(x, y, coverage = 'half') {
     const pt = Buffer.alloc(8)
     assert.ok(cursor(pt))
     const scale = dpi(target) / 96
@@ -83,10 +90,31 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
         0x15,
       ),
     )
+    const origin = Buffer.alloc(8)
+    assert.ok(client(target, origin))
+    const left = Math.round(box.x * scale)
+    const width = Math.round((box.x + box.width) * scale) - left
+    const start = Math.round(box.y * scale)
+    const end = Math.round((box.y + box.height) * scale)
+    const height = Math.ceil((end - start) / 2) - Number(coverage === 'below')
+    const coverTop = y < box.y + box.height / 2 ? end - height : start
+    assert.ok(
+      pos(
+        cover,
+        -1,
+        origin.readInt32LE() + left,
+        origin.readInt32LE(4) + coverTop,
+        width,
+        height,
+        coverage === 'none' ? 0x90 : 0x50,
+      ),
+    )
     return pt
   }
   const external = create(0x80088, 'STATIC', null, 0x80000000, 0, 0, 100, 80, null, null, null, null)
+  const cover = create(0x88, 'STATIC', null, 0x80000000, 0, 0, 1, 1, null, null, null, null)
   try {
+    assert.ok(cover)
     assert.ok(external && transparent(external, 0, 0, 2))
     top(target, true)
     const rect = Buffer.alloc(16)
@@ -143,6 +171,10 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     await outline(false)
     // The outline can take a polling interval to update. Aim again in case
     // the user moved the pointer while we waited, without moving their cursor.
+    aim(mid, box.y + 120, 'below')
+    assert.equal(check(), 1, 'Less than half the page was covered')
+    assert.equal(checkRenderer(), 1, 'Chromium blocked a mostly visible page')
+    await blurDeck()
     aim(mid, box.y + 120)
     assert.equal(check(), 2, 'Click through to a background window')
     await blurDeck()
@@ -189,7 +221,6 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     await blurDeck()
     top(target, true)
     assert.ok(style(target, -20) & 8)
-    const peerFocused = BigInt(foreground()) === other
     const wheel = async (tile) => {
       const before = await guest('scrollY', tile.url)
       await app.evaluate(({ webContents }, url) => {
@@ -207,6 +238,15 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       await until(async () => (await guest('scrollY', tile.url)) > before, 'Wheel no longer scrolled the page')
       await page.waitForSelector('#col-' + tile.id + '.active', { timeout: 4000 })
     }
+    aim(mid, box.y + 120, 'below')
+    await wheel(timeline)
+    assert.notEqual(BigInt(foreground()), target, 'Scrolling a mostly visible tile raised the deck')
+    await outline(false)
+    await page.keyboard.press('Control+2')
+    await page.waitForSelector('#col-' + sibling.id + '.active')
+    await blurDeck()
+    const peerFocused = BigInt(foreground()) === other
+    aim(mid, box.y + 120)
     await wheel(timeline)
     if (peerFocused) await until(() => BigInt(foreground()) === target, 'Pinned deck did not regain OS focus')
     const active = BigInt(foreground()) === target
@@ -226,6 +266,9 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       // Exercise the earlier WM_MOUSEWHEEL path as well as Chromium input.
       await app.evaluate(() => globalThis.peer.focus())
       await outline(false)
+      aim(mid, box.y + 120, 'below')
+      msg(target, 0x20a, 120 << 16, 0)
+      assert.notEqual(BigInt(foreground()), target, 'Native wheel raised a mostly visible deck')
       aim(mid, box.y + 120)
       msg(target, 0x20a, 120 << 16, 0)
       await until(() => BigInt(foreground()) === target, 'Native wheel did not activate the pinned deck')
@@ -265,12 +308,12 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
     })
     try {
       const checkEdge = async (x, expected) => {
-        let point = aim(x, box.y + 120)
+        let point = aim(x, box.y + 120, 'none')
         const current = Buffer.alloc(8)
         await until(
           async () => {
             assert.ok(cursor(current))
-            if (!current.equals(point)) point = aim(x, box.y + 120)
+            if (!current.equals(point)) point = aim(x, box.y + 120, 'none')
             return page.evaluate(
               (expected) =>
                 window.lastEdge === expected && !!document.querySelector('#navigation') === (expected === 'enter'),
@@ -316,6 +359,7 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       clearInterval(pump)
     }
   } finally {
+    if (cover) destroy(cover)
     if (external) destroy(external)
     await app.evaluate((_, bounds) => {
       globalThis.peer.destroy()

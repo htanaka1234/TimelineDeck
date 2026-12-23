@@ -583,7 +583,7 @@ function App({ boot }: { boot: Boot }) {
       if (action === 'reload') window.deck.command(source.id, action)
       else if (action === 'top' || action === 'bottom') feed(key)?.scrollTo({ top: action === 'top' ? 0 : 1e7 })
       else if (action === 'focus') feed(key)?.focus({ preventScroll: true })
-      else if (action === 'wheel-focus') window.deck.command(source.id, action)
+      else if (action === 'wheel-focus') window.deck.command(key, action)
       return
     }
     if (!column || supported(column)) window.deck.command(key, action)

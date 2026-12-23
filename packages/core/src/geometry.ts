@@ -6,14 +6,32 @@ export const rectOf = ({ x, y, width, height }: Box) => ({ left: x, top: y, righ
 
 // Round shared tile edges together. DWM reports physical pixels, even when
 // a deck spans monitors with different scales or a negative screen origin.
-export function tileVisible(box: Box, content: { x: number; y: number }, scale: number, exposed: Rect[]) {
+function screenTile(box: Box, content: { x: number; y: number }, scale: number) {
   const left = content.x + Math.round(box.x * scale)
   const top = content.y + Math.round(box.y * scale)
   const right = content.x + Math.round((box.x + box.width) * scale)
   const bottom = content.y + Math.round((box.y + box.height) * scale)
+  return { left, top, right, bottom }
+}
+
+export function tileVisible(box: Box, content: { x: number; y: number }, scale: number, exposed: Rect[]) {
+  const { left, top, right, bottom } = screenTile(box, content, scale)
   return exposed.some(
     (r) => Math.max(left, r.left) < Math.min(right, r.right) && Math.max(top, r.top) < Math.min(bottom, r.bottom),
   )
+}
+
+export function halfCovered(box: Box, content: { x: number; y: number }, scale: number, exposed: Rect[]) {
+  const { left, top, right, bottom } = screenTile(box, content, scale)
+  const area = (right - left) * (bottom - top)
+  let visible = 0
+  for (const r of exposed) {
+    const width = Math.min(right, r.right) - Math.max(left, r.left)
+    const height = Math.min(bottom, r.bottom) - Math.max(top, r.top)
+    if (width > 0 && height > 0) visible += width * height
+    if (visible * 2 > area) return false
+  }
+  return area > 0
 }
 
 export type DisplayArea = { id: number; workArea: Box }

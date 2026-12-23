@@ -47,14 +47,24 @@ sealed class TileWindow
     public static CoreWebView2ControllerWindowReference Parent(nint hwnd) =>
         CoreWebView2ControllerWindowReference.CreateFromWindowHandle((ulong)hwnd);
 
-    public async Task InitializeAsync(CoreWebView2Environment env, string? profile = null)
+    public nint InputWindow { get; private set; }
+    Program.WindowProc? input;
+
+    public async Task InitializeAsync(CoreWebView2Environment env, string? profile = null, Program.WindowProc? onInput = null)
     {
         var parent = Parent(handle);
-        var controller = profile == null
-            ? await env.CreateCoreWebView2ControllerAsync(parent)
-            : await env.CreateCoreWebView2ControllerAsync(parent, Profiles.Options(env, profile));
+        var options = profile == null ? env.CreateCoreWebView2ControllerOptions() : Profiles.Options(env, profile);
+        if (onInput != null) options.AllowHostInputProcessing = true;
+        var controller = await env.CreateCoreWebView2ControllerAsync(parent, options);
         if (closed) { controller.Close(); return; }
         Controller = controller;
+        if (onInput != null)
+        {
+            InputWindow = Program.GetWindow(handle, 5); // GW_CHILD
+            input = onInput;
+            if (!Program.SetWindowSubclass(InputWindow, input, 1, 0))
+                throw new InvalidOperationException("Cannot watch WebView input");
+        }
         controller.GotFocus += (_, _) => Focused = true;
         controller.LostFocus += (_, _) => Focused = false;
         controller.IsVisible = false;
@@ -116,6 +126,7 @@ sealed class TileWindow
     public void Close()
     {
         closed = true;
+        if (input != null) Program.RemoveWindowSubclass(InputWindow, input, 1);
         Controller?.Close();
         DestroyWindow(handle);
     }
