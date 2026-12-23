@@ -243,19 +243,44 @@ sealed partial class Program
         SaveWindows();
     }
 
-    bool reopenColumns;
+    CancellationTokenSource? columnExpiry;
     int parkVersion;
+
+    void CancelColumnExpiry()
+    {
+        columnExpiry?.Cancel();
+        columnExpiry?.Dispose();
+        columnExpiry = null;
+    }
+
+    async Task ParkColumn(string key, Tile t, int seconds, CancellationToken expiry)
+    {
+        try
+        {
+            var deadline = (double?)await Evaluate(t, "park", new() { ["seconds"] = seconds });
+            if (!expiry.CanBeCanceled || deadline == null) return;
+            double left;
+            while ((left = deadline.Value - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) > 0)
+                await Task.Delay((int)Math.Min(int.MaxValue, Math.Ceiling(left)), expiry);
+            if (!expiry.IsCancellationRequested && !closed && !restarting && parked &&
+                tiles.GetValueOrDefault(key) == t && !t.Editing)
+                CloseTile(key);
+        }
+        catch (OperationCanceledException) when (expiry.IsCancellationRequested) { }
+        catch (Exception ex) { if (!closed && !restarting && !expiry.IsCancellationRequested) Fail(ex); }
+    }
 
     void HideDeck(bool closingDeck = false)
     {
         parkVersion++;
-        reopenColumns = closingDeck;
+        if (closingDeck) columnExpiry = new();
         parked = true;
         window.Hide();
         SetVisible(false);
-        foreach (var t in tiles.Values)
-            if ((string?)t.Config["mode"] == "column" && (int?)t.Config["display"]?["refreshSeconds"] is > 0 and int seconds)
-                _ = Evaluate(t, "park", new() { ["seconds"] = seconds });
+        foreach (var (key, t) in tiles)
+            if ((string?)t.Config["mode"] == "column" && (int?)t.Config["display"]?["refreshSeconds"] is int seconds &&
+                (closingDeck || seconds > 0))
+                _ = ParkColumn(key, t, seconds, columnExpiry?.Token ?? default);
     }
 
     void Park()
@@ -288,7 +313,7 @@ sealed partial class Program
             if (closed || restarting || parked || cycle != parkVersion || tiles.GetValueOrDefault(key) != t) return;
             if (timer != null)
                 Emit("signal", new Signal(key, "timer", timer.ToJsonString(), t.Profile));
-            else if (reopen && t.Ready)
+            else if (reopen && t.Ready && !t.Editing)
             {
                 t.Unread = 0;
                 t.Browser.Navigate(t.Url);
@@ -300,6 +325,8 @@ sealed partial class Program
     void BringForward()
     {
         bool restoringDeck = parked;
+        bool reopenColumns = columnExpiry != null;
+        CancelColumnExpiry();
         parked = false;
         if (IsIconic(Handle)) ShowWindow(Handle, 9); // SW_RESTORE
         window.Show();

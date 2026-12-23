@@ -340,17 +340,38 @@ sealed partial class Program
             throw new Exception("Unexpected request from local page");
         await Shell.ExecuteScriptAsync($"deck.capabilities.openDeck('{second.deck}')");
         await Until("reopen second", () => Task.FromResult(!second.parked));
+        await browser.ExecuteScriptAsync("""
+            const draft = document.body.appendChild(document.createElement('div'))
+            draft.dataset.testid = 'tweetTextarea_0'
+            draft.contentEditable = 'true'
+            draft.innerText = 'unsent reply'
+            """);
+        await Until("unsent reply detected", () => Task.FromResult(tile.Editing));
+        Park();
+        await Task.Delay(300);
+        await OpenDeck(first);
+        await Retained(this);
+        if (await browser.ExecuteScriptAsync("draft.innerText === 'unsent reply'") != "true")
+            throw new Exception("Closed column lost its unsent reply");
+        await browser.ExecuteScriptAsync("draft.remove()");
+        await Until("reply cleared", () => Task.FromResult(!tile.Editing));
+
         async Task Reopen(int seconds, int delay, bool reload)
         {
             await change($"{{type:'edit-column',id:'{key}',patch:{{refreshSeconds:{seconds}}}}}");
             await Until("refresh interval", () => Task.FromResult(tile.Ready &&
                 (int?)tile.Config["display"]?["refreshSeconds"] == seconds));
-            var before = tile.Navigation;
             Park();
             await Task.Delay(delay);
-            BringForward();
+            if (reload) await Until("closed column released", () => Task.FromResult(!tiles.ContainsKey(key)));
+            await OpenDeck(first);
             if (reload)
-                await Until("fresh document", () => Task.FromResult(tile.Navigation != before && tile.Ready));
+            {
+                await Until("fresh document for Alice", async () => tiles.TryGetValue(key, out var fresh) &&
+                    fresh.Ready && fresh.Exposed && fresh.View.Controller!.IsVisible &&
+                    await fresh.Browser.ExecuteScriptAsync("document.body?.dataset.account==='alice' && !document.getElementById('scroll-proof')") == "true");
+                tile = tiles[key];
+            }
             else
             {
                 await Until("twenty seconds remaining", async () => await Shell.ExecuteScriptAsync(

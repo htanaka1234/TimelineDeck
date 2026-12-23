@@ -407,6 +407,7 @@ sealed partial class Program
 
     void ClearTiles()
     {
+        CancelColumnExpiry();
         foreach (var result in searches.Values.ToArray()) result.Destroy();
         foreach (var tile in tiles.Values)
         {
