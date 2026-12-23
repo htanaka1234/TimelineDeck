@@ -48,10 +48,12 @@ sealed partial class Program
                 throw new Exception($"Shifted {r} to {bounds[i]}");
         }
         await Shell.ExecuteScriptAsync("document.querySelector('.window-buttons button:nth-child(2)').click()");
-        await Until("React maximize", () => Task.FromResult(Maximized));
+        await Until("React maximize", async () => Maximized &&
+            await Shell.ExecuteScriptAsync("!!document.querySelector('.app.maximized.tools-open')") == "true");
         VerifyFrame();
         await Shell.ExecuteScriptAsync("document.querySelector('.window-buttons button:nth-child(2)').click()");
-        await Until("React restore", () => Task.FromResult(!Maximized));
+        await Until("React restore", async () => !Maximized &&
+            await Shell.ExecuteScriptAsync("!!document.querySelector('.app:not(.maximized)')") == "true");
         VerifyFrame();
         await Shell.ExecuteScriptAsync("document.querySelector('.window-buttons button').click()");
         await Until("React minimize", () => Task.FromResult(presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized));

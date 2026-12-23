@@ -334,6 +334,7 @@ sealed partial class Program
             UpdateVisibility();
         };
         Resize();
+        if (startView == null) EnableShellTransparency();
         ui.IsVisible = true;
         if (startView != null)
         {

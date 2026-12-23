@@ -135,7 +135,9 @@ sealed partial class Program
         if (captionTest != null) await captionTest;
         var clicks = startView.Clicks;
         var wheel = startView.Wheel;
+        // GDI leaves the startup view's alpha at zero, including the body.
         startView.Close();
+        EnableShellTransparency();
         startView = null;
         Mark("handover");
         if (clicks.Count > 0) ui.MoveFocus(Microsoft.Web.WebView2.Core.CoreWebView2MoveFocusReason.Programmatic);
