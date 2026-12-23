@@ -209,7 +209,6 @@ sealed partial class Program
                 if (args.Contains("--windows"))
                 {
                     await VerifyWindows(Owner("alice"), Change);
-                    Log("windows");
                     break;
                 }
                 await CheckDecks();

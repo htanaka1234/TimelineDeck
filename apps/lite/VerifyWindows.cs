@@ -346,7 +346,11 @@ sealed partial class Program
         second.Remember();
         second.presenter.Maximize();
         await Until("maximize second", () => Task.FromResult(second.presenter.State == OverlappedPresenterState.Maximized));
-        SaveWindows();
+        Log("windows");
+        await Shell.ExecuteScriptAsync("""
+            document.querySelector('.drawer-tools button[aria-label="TimelineDeck Air を終了"], .drawer-tools button[aria-label="Quit TimelineDeck Air"]').click()
+            """);
+        await Until("sidebar quit", () => Task.FromResult(closed));
     }
 
     async Task VerifyRestoredWindows(Func<string, Task> change)
