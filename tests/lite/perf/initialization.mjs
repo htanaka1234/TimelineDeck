@@ -2,32 +2,44 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { watch } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { initialState } from '@timelinedeck/core/model'
+import { initialState, makeColumn, register } from '@timelinedeck/core/model'
 
 const lite = process.argv[2]
 assert.ok(lite, 'Expected Lite.exe')
 const id = randomUUID()
 const dir = join(tmpdir(), 'TimelineDeck-Storage-' + id)
 const trace = join(dir, 'startup.json')
-const state = initialState()
+const ioTrace = process.argv.includes('--sql-io')
+const sqlTrace = ioTrace || process.argv.includes('--sql')
+const ioSamples = new Map()
+const tiles = sqlTrace || process.argv.includes('--tiles')
+const profile = { id: randomUUID(), handle: 'bob', name: 'Bob', badge: 'B', color: '#336699' }
+const state = tiles ? register(initialState(), profile) : initialState()
+if (tiles) state.decks[0].columns = ['home', 'notifications', 'mentions', 'bookmarks'].map((kind) =>
+  makeColumn(profile, kind, state.prefs.defaults))
+const mode = tiles ? '--start-perf' : '--storage-perf'
 const layout = process.argv.includes('--layout')
-const controller = process.argv.includes('--controller')
+const controller = tiles || process.argv.includes('--controller')
 assert.ok(!layout || !controller, 'Choose --layout or --controller')
 if (layout && process.argv.includes('--large-text')) {
   Object.assign(state.prefs, { language: 'en', theme: 'light', fontSize: 18 })
 }
 const categories = controller
-  ? 'startup,browser,ServiceWorker,prefs,extensions,base,edge_webview,gpu,content,navigation,resource_management,views'
+  ? (sqlTrace ? 'ime,sql,loading,disabled-by-default-file,' : tiles ? 'ime,' : '') +
+    'startup,browser,ServiceWorker,prefs,extensions,base,edge_webview,gpu,content,navigation,resource_management,views'
   : layout
     ? 'devtools.timeline,blink,loading,fonts'
     : 'startup,browser,ime,prefs,extensions,base'
-state.decks[0].columns[0].title = '復元したホーム'
-state.searches = ['https://x.com/search?q=lite']
+if (!tiles) {
+  state.decks[0].columns[0].title = '復元したホーム'
+  state.searches = ['https://x.com/search?q=lite']
+}
 
 function serviceDetails(events, services) {
   const end = services.ts + services.dur
@@ -90,6 +102,7 @@ function controllerPhases(events) {
     return { ms: e.dur / 1000, threadMs: Number.isFinite(e.tdur) ? e.tdur / 1000 : null }
   }
   return {
+    ...(tiles && tilePhases(thread, events, initialize, gpu, profile, renderer)),
     startupToMain: startup && startup.ts <= initialize.ts ? between(startup, initialize) : null,
     gpuToProfile: between(gpu, profile),
     profile: span(profile),
@@ -110,6 +123,75 @@ function controllerPhases(events) {
   }
 }
 
+// Database paths identify the default and named profiles, but must stay local.
+// Only keep the operations on a cookie worker while it loads that store.
+function cookieLoads(events, pid, origin) {
+  const rows = events.filter((e) => e.pid === pid).sort((a, b) => a.ts - b.ts)
+  const open = new Map()
+  const loads = []
+  for (const e of rows) {
+    if (e.name === 'Database::Open') {
+      const path = e.args?.path
+      open.delete(e.tid)
+      if (typeof path === 'string' && /[\\/]Cookies$/i.test(path)) {
+        const load = { defaultProfile: /[\\/]Default[\\/]/i.test(path), at: (e.ts - origin) / 1000, operations: [] }
+        open.set(e.tid, load)
+        loads.push(load)
+      }
+    }
+    const load = open.get(e.tid)
+    if (!load) continue
+    if (e.name === 'SQLitePersistentCookieStore::Backend::FinishedLoadingCookies') {
+      load.end = (e.ts - origin) / 1000
+      const samples = ioSamples.get(e.tid) ?? []
+      if (ioTrace) {
+        const during = samples.filter(({ at }) => at >= load.at && at <= load.end)
+        load.samples = during.length
+        load.pending = during.filter(({ pending }) => pending).length
+      }
+      open.delete(e.tid)
+    } else if (e.dur >= 1000 && ['Database::CommitTransaction', 'Database::ExecuteWithTimeout', 'File::Flush'].includes(e.name)) {
+      load.operations.push({
+        name: e.name.split('::')[1], at: (e.ts - origin) / 1000,
+        ms: e.dur / 1000, cpu: Number.isFinite(e.tdur) ? e.tdur / 1000 : null,
+      })
+    }
+  }
+  return loads
+}
+
+// The WebView2 creation event ends before the controller is returned to C#.
+// Its total_time_ms anchors the internal trace to the host request (approximately).
+function tilePhases(thread, events, main, gpu, profile, renderer) {
+  const matching = (name) => thread.filter((e) => e.name === name)
+  const creations = events.filter((e) => e.name === 'WebView2_CreationTime').sort((a, b) => a.ts - b.ts)
+  assert.equal(creations.length, 5)
+  const origin = creations[0].ts - creations[0].args.total_time_ms * 1000
+  const times = (rows) => rows.map((e) => (e.ts - origin) / 1000)
+  // Keep only timings, never SQL, paths or the contents of a user profile.
+  const network = events.find((e) => e.name === 'process_name' && e.args.name === 'Service: network.mojom.NetworkService')
+  const sql = network ? events.filter((e) => e.pid === network.pid && e.name === 'ScopedBlockingCall' &&
+    e.args?.file_name?.startsWith('sql/') && e.dur >= 1000).sort((a, b) => a.ts - b.ts) : null
+  const durations = (name) => matching(name).map((e) => e.dur / 1000)
+  return {
+    ...(network && sqlTrace && { cookieLoads: cookieLoads(events, network.pid, origin) }),
+    networkSql: sql?.map((e) => [(e.ts - origin) / 1000, e.dur / 1000]) ?? null,
+    mainAt: (main.ts - origin) / 1000,
+    mainToGpu: (gpu.ts - main.ts) / 1000,
+    imeMs: durations('ui::InitializeInputMethod')[0],
+    tsfMs: durations('TSFBridge::Initialize')[0],
+    profileAt: (profile.ts - origin) / 1000,
+    rendererAt: (renderer.ts - origin) / 1000,
+    createAt: times(creations),
+    windowsAt: times(matching('CreateWebView2MinimalWindow')),
+    launchAt: times(matching('RenderProcessHostImpl::OnProcessLaunched')),
+    priorityAt: times(matching('WebView2_StartupPriorityBoostReappliedOnReady')),
+    scriptAt: times(matching('WebView2_AddScriptToExecuteOnDocumentCreated')),
+    scriptMs: durations('WebView2_AddScriptToExecuteOnDocumentCreated'),
+    showAt: times(matching('WebView2MinimalView::Show')),
+  }
+}
+
 async function eventsAfterExit() {
   // The browser process can still be writing after Lite exits.
   for (let i = 0; ; i++) {
@@ -123,17 +205,25 @@ async function eventsAfterExit() {
 }
 
 await mkdir(dir)
+const writes = []
+let watcher
 try {
   await writeFile(join(dir, 'accounts.json'), JSON.stringify({ state, retired: [], cleanup: [] }))
-  if (controller) {
+  if (controller && !process.argv.includes('--fresh')) {
     // Use a populated data folder. Only the second launch writes a trace.
-    await promisify(execFile)(resolve(lite), ['--storage-perf'], {
+    await promisify(execFile)(resolve(lite), [mode], {
       timeout: 20000,
       env: { ...process.env, LITE_STORAGE_RUN: id },
     })
     if (!process.argv.includes('--consecutive')) await delay(1000)
   }
-  const { stdout } = await promisify(execFile)(resolve(lite), ['--storage-perf'], {
+  // Watch only the test folder. These are notification times, not flush durations.
+  if (sqlTrace) watcher = watch(dir, { recursive: true }, (event, path) => {
+    const file = path?.match(/[\\/]Network[\\/]Cookies(-journal|-wal|-shm)?$/i)
+    if (file && !/[\\/]Default[\\/]/i.test(path))
+      writes.push({ event, file: file[1] ?? 'db', at: Date.now() })
+  })
+  const { stdout } = await promisify(execFile)(resolve(lite), tiles ? [mode, '--trace', ...(ioTrace ? ['--sql-io'] : [])] : [mode], {
     timeout: 20000,
     env: {
       ...process.env,
@@ -143,9 +233,43 @@ try {
         '--trace-startup-format=json --trace-startup-file="' + trace + '"',
     },
   })
-  assert.match(stdout, /"type":"storage-paint"/)
+  assert.match(stdout, tiles ? /"type":"start"/ : /"type":"storage-paint"/)
   const events = await eventsAfterExit()
-  if (controller) {
+  if (tiles) {
+    const row = JSON.parse(stdout.split(/\r?\n/).find((line) => line.includes('"type":"start"')))
+    assert.equal(row.exposed, 4)
+    const { stages } = row
+    if (ioTrace) {
+      const line = stdout.split(/\r?\n/).find((s) => s.startsWith('sql-io:'))
+      assert.ok(line, 'No I/O sampling data')
+      for (const sample of line.slice(7).split(';').filter(Boolean)) {
+        const [tid, at, pending] = sample.split(',').map(Number)
+        if (!ioSamples.has(tid)) ioSamples.set(tid, [])
+        ioSamples.get(tid).push({ at, pending })
+      }
+    }
+    const processes = Object.fromEntries(Object.entries(stages)
+      .filter(([name]) => /^start[A-Z]/.test(name) && !['startInput', 'startPaint'].includes(name))
+      .map(([name, ms]) => [name.slice(5), ms - stages.request]))
+    assert.ok(Number.isFinite(processes.Browser), 'Missing browser process start')
+    console.log(JSON.stringify({
+      fresh: process.argv.includes('--fresh'),
+      ...(process.argv.includes('--disk-clock') && { requestEpoch: row.input - stages.startInput + stages.request }),
+      host: {
+        controller: stages.controller - stages.request,
+        first: stages.firstController - stages.request,
+        navigate: stages.firstNavigate - stages.request,
+        resource: stages.guest1Resource - stages.request,
+        hello: stages.guest1Hello - stages.request,
+        tile: row.tile - row.input + stages.startInput - stages.request,
+        last: row.last - row.input + stages.startInput - stages.request,
+      },
+      processes,
+      ...(sqlTrace && { writes: writes.map(({ event, file, at }) =>
+        ({ event, file, at: Math.round(at - row.input + stages.startInput - stages.request) })) }),
+      phases: controllerPhases(events),
+    }))
+  } else if (controller) {
     console.log(JSON.stringify(controllerPhases(events)))
   } else if (layout) {
     // The restored document has the largest layout tree. Keep even small passes
@@ -185,5 +309,6 @@ try {
     }))
   }
 } finally {
+  watcher?.close()
   await rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
 }

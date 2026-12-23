@@ -7,6 +7,28 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
+    bool captionMaximized;
+    bool initialBoundsRestored;
+    bool Maximized => presenter.State == OverlappedPresenterState.Maximized;
+
+    void Caption(string? action)
+    {
+        if (closed || restarting) return;
+        switch (action)
+        {
+            case "minimize": presenter.Minimize(); break;
+            case "maximize":
+                if (Maximized) presenter.Restore();
+                else presenter.Maximize();
+                break;
+            case "close-window": PostMessageW(Handle, 0x0010, 0, 0); break; // WM_CLOSE
+            case "drag-window" when GetCursorPos(out var point):
+                // Let Windows handle snapping, moving from maximized and multi-monitor coordinates.
+                PostMessageW(Handle, 0x00A1, 2, (point.Y << 16) | (point.X & 0xffff));
+                break;
+        }
+    }
+
     // All deck controllers live on one dispatcher and share a settings writer.
     static readonly List<Program> hosts = [];
     static Program Root => hosts[0];
@@ -139,7 +161,7 @@ sealed partial class Program
         var ids = restoring != null && restoring.All(DeckIds().Contains) ? restoring : positions.Restore(DeckIds(), deck);
         restoring = null;
         if (deck != ids[0]) state["active"] = deck = ids[0];
-        RestoreBounds();
+        if (!initialBoundsRestored && !Maximized && presenter.State == OverlappedPresenterState.Restored) RestoreBounds();
         if (!AccountTest || args.Contains("--windows"))
             tray = new(Handle, () => WindowAction(RestoreGroup), () => WindowAction(HideAll), () => WindowAction(Quit), (string?)state["prefs"]?["language"] == "en");
         Publish();

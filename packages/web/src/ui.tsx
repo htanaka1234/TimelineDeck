@@ -477,6 +477,8 @@ function App({ boot }: { boot: Boot }) {
   const profile = account(state, deck.primary)
   const postingAccount = prefs.reset ? profile.id : deck.lastPoster || profile.id
   const toolbarLocked = maximized || fullscreen
+  const nativeCaption = window.deck.capabilities.caption
+  const windowAction = nativeCaption ?? window.deck.capabilities.desktop?.tools
   const toolbarPinned = toolbarLocked || !!prefs.pinToolbar
   const toolbar = toolbarPinned || postMenuOpen || revealed || !columns.length
   const hideLater = useCallback((delay = 160) => {
@@ -2217,13 +2219,13 @@ function App({ boot }: { boot: Boot }) {
                 }
                 onClick={() => change({ type: 'preferences', patch: { pinToolbar: !prefs.pinToolbar } })}
               />
-              {window.deck.capabilities.desktop && (info.clientCaption || info.deckControls) && (
+              {windowAction && (nativeCaption || info.clientCaption || info.deckControls) && (
                 <div className="window-buttons">
                   <IconButton
                     icon={Minus}
                     size={15}
                     label={t('このデッキを最小化', 'Minimize this deck')}
-                    onClick={() => window.deck.capabilities.desktop?.tools('minimize')}
+                    onClick={() => windowAction('minimize')}
                   />
                   {fullscreen ? (
                     fullscreenButton
@@ -2232,14 +2234,14 @@ function App({ boot }: { boot: Boot }) {
                       icon={maximized ? Copy : Square}
                       size={13}
                       label={maximized ? t('元に戻す', 'Restore window') : t('最大化', 'Maximize')}
-                      onClick={() => window.deck.capabilities.desktop?.tools('maximize')}
+                      onClick={() => windowAction('maximize')}
                     />
                   )}
                   <IconButton
                     icon={X}
                     size={17}
-                    label={t('すべてのデッキを閉じる', 'Close all decks')}
-                    onClick={() => window.deck.capabilities.desktop?.tools('close-window')}
+                    label={nativeCaption ? t('このデッキを閉じる', 'Close this deck') : t('すべてのデッキを閉じる', 'Close all decks')}
+                    onClick={() => windowAction('close-window')}
                   />
                 </div>
               )}

@@ -1,5 +1,17 @@
 # TimelineDeck Lite 開発版
 
+## Windows ZIP 版 / Windows ZIP
+
+**ローカル検証用です。** ZIP を書き込み可能な専用フォルダーにすべて展開し、`Start-Lite.cmd` を実行します。Windows App Runtime 1.8 と WebView2 Evergreen Runtime が必要です。通常は Electron 版と別の保存先を使います。「設定」→「データ管理」から設定フォルダーを開けます。「バージョン情報」で環境情報のコピー、ライセンスの表示ができます。環境情報に保存先やアカウントは含みません。
+
+既定の ZIP では更新の確認は無効です。専用の更新先を設定した ZIP では「バージョン情報」から更新を確認し、版と展開先を確認して承認します。旧フォルダーは残ります。取り消す場合は確認画面で「いいえ」を選びます。削除するときは Lite を終了して展開したフォルダーだけを削除します。設定と閲覧データは残ります。Electron 版のフォルダーや共用ランタイムは削除しません。
+
+**Local testing only.** Extract the entire ZIP to its own writable folder and run `Start-Lite.cmd`. Windows App Runtime 1.8 and WebView2 Evergreen Runtime are required. Open Settings → Data to locate Lite settings. About lets you copy version and platform information or view licenses. The copied text excludes accounts and paths.
+
+Update checks are disabled by default. In a build with the dedicated Lite feed enabled, check for updates in About. Review the version and destination, then approve or select No to cancel. The previous installation remains available. To uninstall, quit Lite and remove only its extracted folders. This keeps settings and browsing data. Leave Electron and shared runtimes installed.
+
+[ローカル配布試験と制限 / Release tests and limitations](../../docs/lite-l11-release.md)
+
 ## Web タイル / Web tiles
 
 「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。現時点ではサイトからの権限要求を拒否し、拡張機能の追加や操作は提供しません。
@@ -40,7 +52,7 @@ Choose languages, regions and word rules in tile settings. Press Ctrl + K to sea
 
 `node tests/lite/accounts.mjs $lite --reading` は一時領域に A と B を登録し、同じ A の 2 列、固定高 180 px、列間移動、リスト名を検証します。試験用の投稿先は `post.invalid` で、すべての要求に WebView2 内で応答します。Ctrl + Enter の後、試験ページで成功時の URL 変更を再現します。`--filter-perf` の測定条件は [L07 の記録](../../docs/lite-l07-performance.md)を参照してください。
 
-[固定 UI の先行表示](../../docs/lite-start-view.md)では、前回の画面をネイティブで表示して入力を受け、WebView2 の準備後に React へ引き継ぐ。`node tests/lite/perf/start.mjs $lite` で固定 UI とタイルの表示時間を Electron と比較する。
+[固定 UI の先行表示](../../docs/lite-start-view.md)では、初回も再起動も検索などの操作バーと窓ボタンをネイティブで 1 段に表示する。窓操作はその場で実行し、検索などのクリックは React に引き継ぐ。画面画像は保存しない。[4 枚優先の起動試験](../../docs/lite-start-caption.md)は `node tests/lite/perf/start.mjs $lite --priority --only=lite,electron --fresh=21 --count=21`。初回は新しいブラウザー保存先に検証済みの配置情報を渡す。配置情報もない場合は `--priority` を `--cold` に変更する。T1 は固定 UI の入力受付、T2 は表示中の 4 枚の描画完了。
 
 [Native AOT 化後の CPU と起動の再比較](../../docs/lite-aot-cpu.md)では、新着確認の開始時刻を揃え、更新中の CSS 再解析とレイアウト確認を減らした。起動計測では Electron と Lite の React 検出間隔を 15 ms に統一した。
 
@@ -54,7 +66,7 @@ Choose languages, regions and word rules in tile settings. Press Ctrl + K to sea
 
 Windows App SDK の AppWindow に WebView2 を直接配置し、既存の React 画面を開く。各タイルは子ウィンドウで表示範囲を切り取る。未登録時はデモを表示する。通常起動で「設定」→「アカウント」→「X アカウントを追加」を選ぶと X のログイン画面が開く。設定完了後にホームのタイルを追加する。実際の X 認証は[手動確認待ち](../../docs/specs/manual.md#auth-02)。
 
-Lite は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の設定、Cookie、拡張機能を読み込まない。複数窓の同時運用は未対応。
+Lite は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の設定、Cookie、拡張機能を読み込まない。
 
 ### ローカル試験の範囲
 

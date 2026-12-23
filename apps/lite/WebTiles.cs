@@ -68,7 +68,6 @@ sealed partial class Program
             if (!current() || e.NavigationId != t.Navigation) return;
             t.Loaded = true;
             t.Failed = !e.IsSuccess;
-            t.Owner.firstReady.TrySetResult();
             t.Owner.ReportWeb(key, t);
         };
         t.Ready = true;

@@ -93,13 +93,16 @@ sealed partial class Program
         if (saved == null || saved["profiles"]!.AsArray().Any(p =>
             cleanup.Contains((string)p!["id"]!) || retired.Contains((string)p!["id"]!)))
         {
+            ReleaseFirstColumn();
             Recover();
             ClearTiles();
             return;
         }
+        if (CanCache) validatedKey = LayoutKey(startup);
         startup = null;
         state = saved;
         deck = (string)state["active"]!;
+        ValidateFirstColumn();
         foreach (var id in retired.Concat(cleanup)) panels.Retire(id);
         foreach (var id in cleanup.ToArray()) await Discard(id, saved);
     }

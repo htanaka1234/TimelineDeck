@@ -12,6 +12,17 @@ sealed partial class Program
     [STAThread]
     static void Main(string[] args)
     {
+        mainEntry = DateTime.UtcNow;
+        if (args is ["--entry-probe"])
+        {
+#if LITE_ENTRY_PROBE
+            ReportEntry();
+#else
+            Console.Error.WriteLine("Publish with -p:LiteEntryProbe=true");
+            Environment.ExitCode = 2;
+#endif
+            return;
+        }
         if (args.Contains("--hardware") && args.Contains("--software"))
         {
             Console.Error.WriteLine("Choose either --hardware or --software");
@@ -51,7 +62,8 @@ sealed partial class Program
         });
         loop.DispatcherQueue.RunEventLoop();
         loop.ShutdownQueue();
-        if (relaunch)
+        if (installedUpdate != null) StartUpdated(args);
+        else if (relaunch)
         {
             System.Diagnostics.Process.Start(RestartInfo(args))?.Dispose();
         }
@@ -114,21 +126,40 @@ sealed partial class Program
 
     void ShowWindow()
     {
+        WatchDisplay();
         window.Title = "TimelineDeck Lite";
         window.ResizeClient(new SizeInt32(StartWidth, StartHeight));
-        if (this == Root) ShowStart();
-        if (this == Root && sessions != null) OpenEarly();
+        // AppWindow's size calculation includes the system caption even
+        // though WM_NCCALCSIZE has assigned that space to the client.
+        var client = window.ClientSize;
+        if (client.Width != StartWidth || client.Height != StartHeight)
+            window.Resize(new SizeInt32(window.Size.Width + StartWidth - client.Width,
+                window.Size.Height + StartHeight - client.Height));
+        if (this == Root)
+        {
+            if (restoring is { Length: > 0 } && positions?.Get(restoring[0]) is { } saved)
+            {
+                window.MoveAndResize(Physical(Positions.Fit(saved.Bounds, WorkAreas())));
+                if (saved.Maximized) presenter.Maximize();
+                initialBoundsRestored = true;
+            }
+            ShowStart();
+        }
         if (perf || StartTest)
         {
             window.Move(new PointInt32(0, 0));
             presenter.IsAlwaysOnTop = true;
         }
-        WatchDisplay();
         WatchWindows();
         if ((!fixtures && !AccountTest && !StorageTest) || args.Contains("--verify")) WatchVisibility();
         window.Destroying += (_, _) =>
         {
             closed = true;
+            startView?.Close();
+            shellReady.TrySetResult();
+            firstNavigated.TrySetResult();
+            fourFrames.TrySetResult();
+            ReleaseFirstColumn();
             outline?.Dispose();
             tray?.Dispose();
             if (this == Root)
@@ -169,7 +200,6 @@ sealed partial class Program
             presenter = OverlappedPresenter.Create();
             window = AppWindow.Create(presenter);
             Mark("create");
-            ReadStart();
             if (environment == null)
             {
                 ShowWindow();
@@ -180,9 +210,26 @@ sealed partial class Program
             Mark("environment");
             var parent = TileWindow.Parent(Handle);
             var probe = perf && args.Contains("--controller");
-            var traceStorage = args.Contains("--storage-perf") && args.Contains("--trace");
+            var traceStorage = (StartTest || args.Contains("--storage-perf")) && args.Contains("--trace");
             var origin = probe || traceStorage ? DateTime.UtcNow : default;
             Mark("request");
+            bool cached = environment != null && startup != null && !AccountTest && File.Exists(LayoutFile) &&
+                (!StorageTest || StartTest && args.Contains("--priority"));
+            if (cached)
+            {
+                ShowWindow();
+                if (CanCache)
+                {
+                    sessions = env;
+                    WarmFirstColumn();
+                }
+                if (await ReadLayout() is { } layout)
+                {
+                    await PrioritizeTiles(layout);
+                }
+                if (closed) return;
+            }
+            Mark("shellRequest");
             var controller = env.CreateCoreWebView2ControllerAsync(parent);
             Mark("pending");
             // The shell needs only its own environment. Prepare a separate session
@@ -192,23 +239,27 @@ sealed partial class Program
 
             // With one data folder the tiles can open alongside the shell.
             if (sessionEnvironment == null) sessions = env;
-            if (environment != null) ShowWindow();
+            if (environment != null && !cached) ShowWindow();
+            if (sessions != null && earlyLayout == null && firstColumn == null) WarmFirstColumn();
             ui = await controller;
             Mark("controller");
             if (closed) { ui.Close(); return; }
+            if (StartTest && traceStorage && args.Contains("--sql-io")) pendingIo = SampleSqlIo();
             SignalControllerReady();
             if (sessionEnvironment != null)
             {
                 sessions = await sessionEnvironment;
                 if (closed) return;
-                OpenEarly();
+                WarmFirstColumn();
             }
             await SetupShell();
             (var model, browsers) = await data;
+            if (closed) return;
             await Load(model);
-            GoLive();
+            if (closed) return;
             await HandOver();
-            SaveStart();
+            if (closed) return;
+            ReleaseFirstColumn();
             await RestoreWindows();
             if (traceStorage)
             {
@@ -225,8 +276,9 @@ sealed partial class Program
             }
             else if (AccountTest)
             {
-                await VerifyAccounts();
-                window.Destroy();
+                if (ReleaseTest) await VerifyRelease();
+                else await VerifyAccounts();
+                if (!closed && !restarting) window.Destroy();
             }
             else if (perf)
             {
@@ -241,6 +293,9 @@ sealed partial class Program
                 window.Destroy();
             }
         }
+        // Closing the native toolbar while WebView2 is being created aborts
+        // its outstanding controller operation with E_ABORT.
+        catch (Exception ex) when (closed && (ex is OperationCanceledException || ex.HResult == unchecked((int)0x80004004))) { }
         catch (Exception ex) { Fail(ex); }
     }
 
@@ -261,6 +316,8 @@ sealed partial class Program
         {
             if (closed || restarting) return;
             if (change.DidPresenterChange || change.DidSizeChange || change.DidPositionChange) ScheduleSave();
+            if ((change.DidPresenterChange || change.DidSizeChange) && Shell != null && captionMaximized != Maximized)
+                Emit("signal", new Signal("", "maximized", (captionMaximized = Maximized) ? "1" : "0"));
             if (change.DidSizeChange) Resize();
             if (change.DidPositionChange)
             {
@@ -277,6 +334,8 @@ sealed partial class Program
             foreach (var tile in tiles.Values) tile.View.Raise();
         }
         Shell = ui.CoreWebView2;
+        // Honor the same app-region drag gaps as Electron in the trusted UI only.
+        Shell.Settings.IsNonClientRegionSupportEnabled = true;
         Mark("browser");
         if (perf && args.Contains("--layers")) await MeasureLayer("browser");
         Shell.NavigationStarting += (_, a) =>
@@ -309,7 +368,7 @@ sealed partial class Program
 
     async Task Load((JsonObject State, Dictionary<string, string> Pages) data)
     {
-        if (live == null && this == Root)
+        if (this == Root && earlyLayout == null)
         {
             ClearTiles();
             (state, pages) = data;
@@ -347,7 +406,7 @@ sealed partial class Program
     void Emit(string name, object payload)
     {
         var message = new Message(name, payload);
-        if (live is { Task.IsCompleted: false }) held.Add(message);
+        if (earlyLayout != null) deferred.Add(message);
         else Send(message);
     }
     static readonly SemaphoreSlim changes = new(1);
@@ -362,6 +421,7 @@ sealed partial class Program
             if (Bridge.Parse(text) is not JsonObject m) return;
             if ((string?)m["kind"] == "event")
             {
+                if (m["name"]?.ToString() == "caption") Caption(m["action"]?.ToString());
                 if ((string?)m["name"] == "drag" && (string?)m["deck"] == deck) Drag(m["point"] as JsonObject);
                 if ((string?)m["name"] == "detachSearch") DetachSearch((string?)m["profile"], (string?)m["url"]);
                 if ((string?)m["name"] == "closePanel")
@@ -371,12 +431,7 @@ sealed partial class Program
                     finally { changes.Release(); }
                 }
                 if ((string?)m["name"] == "painted") shellPainted?.Invoke();
-                if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout)
-                {
-                    Sync(layout);
-                    layoutText = layout.ToJsonString();
-                    SaveStart();
-                }
+                if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout) ShellLayout(layout);
                 if ((string?)m["name"] == "command" && m["payload"] is JsonObject command &&
                     command["key"]?.ToString() is string key && tiles.TryGetValue(key, out var t) && t.Ready &&
                     (t.Exposed || key == "login"))
@@ -408,8 +463,14 @@ sealed partial class Program
                 case "boot":
                     Mark("boot");
                     result = new BootData(state, revision, OpenIds(), new JsonObject(), false, [],
-                        new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), browsers: browsers,
-                            data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning);
+                        new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
+                            feed: CanUpdate, browsers: browsers,
+                            data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning, captionMaximized = Maximized);
+                    break;
+                case "help" when !fixtures:
+                    var action = (string?)p["action"];
+                    result = action is "updates" or "portable" ? await Portable(action) : Help(action);
+                    if (closed) return;
                     break;
                 case "picker" when !fixtures && p["kind"] is JsonValue kind:
                     if (picking) { Send(new Failure(id, "Picker already open")); return; }
@@ -487,6 +548,8 @@ sealed partial class Program
             }
             Send(new Response(id, result));
             if (method == "boot") Mark("sent");
+            if (method == "help" && installedUpdate != null)
+                DispatcherQueue.GetForCurrentThread().TryEnqueue(Root.Quit);
             if (method == "applyStorage" && result is true)
             {
                 DispatcherQueue.GetForCurrentThread().TryEnqueue(RestartAfterStorage);

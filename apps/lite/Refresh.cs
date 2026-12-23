@@ -38,12 +38,8 @@ sealed partial class Program
     // Keep decisions in the trusted shell. A guest cannot choose a sender or an account.
     async Task<JsonNode?> Evaluate(Tile t, string type, JsonObject? input = null)
     {
+        if (earlyLayout != null) await shellReady.Task;
         if (closed || restarting) return null;
-        if (live is { Task.IsCompleted: false })
-        {
-            await live.Task;
-            if (closed || restarting) return null;
-        }
         input ??= new();
         input["type"] = type;
         if (type == "finish") input["key"] = (string?)t.Config["key"];

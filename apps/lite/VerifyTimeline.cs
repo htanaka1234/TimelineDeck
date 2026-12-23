@@ -175,8 +175,17 @@ sealed partial class Program
         await change($"{{type:'save-word',list:'allowedWords',word:{{id:'{allow}',pattern:'^(original|repost)',ignoreCase:false}}}}");
         await page.ExecuteScriptAsync("document.querySelector('#repost').insertAdjacentHTML('beforeend','<span data-testid=adIndicator>Ad</span>')");
         await change("{type:'preferences',patch:{hideAds:true}}");
+        var pendingWords = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        wordsSource = pendingWords.Task;
+        await Edit($"wordIds:['{deny}']");
+        await Until("word engine requested", () => Task.FromResult(first.LoadingWords));
+        first.Version++; // A refresh can finish without replacing the current document.
         await Edit($"wordIds:['{deny}','{allow}'],filter:{{regions:['US'],languages:['en'],showRegion:false}}");
+        await Until("latest word rules", () => Task.FromResult(first.Config["prefs"]?["allowedWords"] is JsonArray { Count: 1 }));
+        if (first.Previous == first.Config.ToJsonString()) throw new Exception("Unsent word config marked delivered");
+        pendingWords.SetResult(await File.ReadAllTextAsync(Path.Combine(Assets, "words.js")));
         await Expect("visiblePosts()==='repost'");
+        if (!first.WordsReady || first.LoadingWords) throw new Exception("Word engine not ready");
         if (await second.Browser.ExecuteScriptAsync("visiblePosts()==='original,repost,quote,reply'") != "true")
             throw new Exception("Word settings leaked");
         Log("words");
@@ -237,5 +246,34 @@ sealed partial class Program
             (bool?)first.Config["display"]?["images"]?["blur"] == true));
         await Expect("visiblePosts()===''");
         Log("account-defaults");
+
+        // Hold the file read across a cancellation and a real document replacement.
+        var source = await wordsSource;
+        var held = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        wordsSource = held.Task;
+        async Task SetSecond(string ids) => await change($"{{type:'edit-column',id:'{second.Config["key"]}',patch:{{wordIds:[{ids}]}}}}");
+        await SetSecond($"'{deny}'");
+        await Until("second word request", () => Task.FromResult(second.LoadingWords));
+        await SetSecond("");
+        await Until("removed pending rule", () => Task.FromResult(!second.NeedsWords && second.Previous == second.Config.ToJsonString()));
+        await SetSecond($"'{allow}'");
+        await Until("changed pending rule", () => Task.FromResult(second.NeedsWords));
+        var navigation = second.Navigation;
+        second.Browser.Reload();
+        await Until("new document waiting for rules", () => Task.FromResult(
+            second.Navigation != navigation && second.Ready && second.LoadingWords));
+        held.SetResult(source);
+        await Until("new document received latest rules", () => Task.FromResult(
+            second.WordsReady && second.Previous == second.Config.ToJsonString()));
+        await second.Browser.ExecuteScriptAsync("""
+            document.querySelector('main>div').innerHTML = ['original', 'quote'].map(id =>
+              `<article id="${id}" data-testid="tweet"><div data-testid="tweetText" lang="ja">${id}</div></article>`).join('')
+            """);
+        await Until("new document applied allow list", async () => await second.Browser.ExecuteScriptAsync(
+            "!!document.querySelector('#original').offsetHeight && !document.querySelector('#quote').offsetHeight") == "true");
+        await SetSecond("");
+        await Until("removed allow list", async () => await second.Browser.ExecuteScriptAsync(
+            "document.querySelector('#original').offsetHeight===0") == "true");
+        Log("words-reload");
     }
 }

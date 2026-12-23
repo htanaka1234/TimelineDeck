@@ -80,7 +80,15 @@ window.moveLiteTile = (state, tile, destination) => {
 }
 
 const connected = connectDeck(port).then(({ client, close, request }) => {
+  if (client.capabilities.storage) {
+    client.capabilities.help = async (action) => {
+      const result = await request('help', { action }, 300000)
+      if (result !== null && typeof result !== 'string') throw Error('Invalid help response')
+      return result ?? undefined
+    }
+  }
   client.capabilities.openDeck = (id) => request('openDeck', { id })
+  client.capabilities.caption = (action) => port.send(JSON.stringify({ v: 1, kind: 'event', name: 'caption', action }))
   client.capabilities.tileDrag = {
     dragTile(deck, point) {
       port.send(JSON.stringify({ v: 1, kind: 'event', name: 'drag', deck, point }))

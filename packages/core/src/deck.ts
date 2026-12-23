@@ -35,6 +35,7 @@ export interface DeckHost {
 }
 
 export interface DeckCapabilities {
+  help?: (action: string) => Promise<string | void>
   openDeck?: (id: string) => Promise<void>
   closePanel?: () => void
   detachSearch?: (profile: string, url: string) => void
@@ -72,6 +73,7 @@ export interface DeckCapabilities {
     extensionPopup(tile: string, key: string, anchor: Box): Promise<void>
     extensions(cmd: AddonCommand): Promise<Addon[]>
   }
+  caption?: (action: 'minimize' | 'maximize' | 'close-window') => void
   desktop?: {
     openDeck(id: string): Promise<void>
     tools(action: string, shift?: boolean): Promise<string | void>

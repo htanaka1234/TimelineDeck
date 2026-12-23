@@ -1,0 +1,10 @@
+{"tag":"base","trial":1,"defaultMs":289.545,"accountMs":241.484,"overlap":225.259,"count":3,"commitMs":139.603,"wait":166.236,"gap":1.308}
+{"tag":"base","trial":2,"defaultMs":256.938,"accountMs":247.002,"overlap":182.414,"count":3,"commitMs":127.048,"wait":168.821,"gap":0.803}
+{"tag":"base","trial":3,"defaultMs":271.409,"accountMs":222.524,"overlap":181.79,"count":3,"commitMs":120.18,"wait":146.408,"gap":0.495}
+{"tag":"base","trial":4,"defaultMs":281.522,"accountMs":201.845,"overlap":144.02,"count":3,"commitMs":117.406,"wait":156.693,"gap":0.477}
+{"tag":"base","trial":5,"defaultMs":277.432,"accountMs":210.84,"overlap":183.17,"count":3,"commitMs":112.656,"wait":151.003,"gap":0.729}
+{"tag":"private","trial":1,"defaultMs":253.689,"accountMs":200.001,"overlap":103.351,"count":3,"commitMs":112.278,"wait":158.866,"gap":0.587}
+{"tag":"private","trial":2,"defaultMs":244.104,"accountMs":212.126,"overlap":158.906,"count":3,"commitMs":122.7,"wait":148.603,"gap":0.934}
+{"tag":"private","trial":3,"defaultMs":260.774,"accountMs":221.734,"overlap":173.153,"count":3,"commitMs":123.627,"wait":150.312,"gap":0.818}
+{"tag":"private","trial":4,"defaultMs":247.727,"accountMs":235.165,"overlap":177.889,"count":3,"commitMs":114.615,"wait":174.023,"gap":0.544}
+{"tag":"private","trial":5,"defaultMs":241.398,"accountMs":199.728,"overlap":101.075,"count":3,"commitMs":110.536,"wait":174.753,"gap":0.5}

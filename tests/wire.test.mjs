@@ -59,7 +59,14 @@ test('JSON deck retains the newest revision and communicates explicit clears', a
     if (method === 'boot')
       reply({
         ...snapshot(2),
-        info: { version: '1', arch: 'test', runtime: { name: 'Test', version: '1' }, dark: false, english: true },
+        info: {
+          version: '1',
+          arch: 'test',
+          runtime: { name: 'Test', version: '1' },
+          dark: false,
+          english: true,
+          feed: true,
+        },
         avatars: {},
         limits: [],
         idle: false,
@@ -67,7 +74,9 @@ test('JSON deck retains the newest revision and communicates explicit clears', a
     if (method === 'change') reply(snapshot(4))
   })
   const { client, close } = await connectDeck(port)
-  assert.equal((await client.boot()).revision, 2)
+  const boot = await client.boot()
+  assert.equal(boot.revision, 2)
+  assert.equal(boot.info.feed, true)
   const seen = []
   const off = client.onSnapshot((value) => seen.push(value.revision))
   assert.equal(await client.change(state.active, { type: 'preferences', patch: { edge: undefined } }), true)

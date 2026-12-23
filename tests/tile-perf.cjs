@@ -194,10 +194,12 @@ async function measure(deck, tiles, layout, until) {
   }
   const settled = (visible) => tiles.every((t, i) => (i < visible ? !t.frozen : t.frozen))
   const twoOnly = process.argv.includes('--two-only')
-  const order = twoOnly ? [2] : [columns, 2, 0]
-  if (twoOnly) {
-    await layout(2)
-    await until(() => exposed(2) && settled(2), 'Two visible guests required')
+  const allOnly = process.argv.includes('--all-only')
+  const order = twoOnly ? [2] : allOnly ? [columns] : [columns, 2, 0]
+  if (twoOnly || allOnly) {
+    const visible = order[0]
+    await layout(visible)
+    await until(() => exposed(visible) && settled(visible), 'Expected ' + visible + ' visible guests')
     await wait(10000)
     const spinners = await deck.webContents.executeJavaScript(
       "document.getAnimations().filter(a => a.effect?.target?.matches('.column .web .spinner')).length",
@@ -271,7 +273,7 @@ async function measure(deck, tiles, layout, until) {
     }
     order.push(order.shift())
   }
-  if (twoOnly) return
+  if (twoOnly || allOnly) return
   deck.show()
   await layout(2)
   await until(() => exposed(2) && settled(2), 'Could not prepare the two visible guests')

@@ -152,7 +152,7 @@ export async function connectDeck(port: TextPort) {
         ...boot,
         info: {
           ...boot.info,
-          feed: false,
+          feed: boot.info.feed === true,
           rateMonitoring:
             boot.info.rateMonitoring === 'page' || boot.info.rateMonitoring === 'native'
               ? boot.info.rateMonitoring

@@ -105,11 +105,12 @@ sealed partial class Program
                 await Until("visible " + visible, () => Task.FromResult(ordered.Select((t, i) => !t.Changing && (t.Exposed && !hidden) == (i < visible) && t.Suspended == (i >= visible)).All(x => x)));
             }
             bool twoOnly = args.Contains("--two-only");
-            int[] order = twoOnly ? [2] : [columns, 2, 0];
-            if (twoOnly)
+            bool allOnly = args.Contains("--all-only");
+            int[] order = twoOnly ? [2] : allOnly ? [columns] : [columns, 2, 0];
+            if (twoOnly || allOnly)
             {
                 await Show(columns);
-                await Show(2);
+                if (twoOnly) await Show(2);
                 await Task.Delay(10000);
                 var spinners = await Shell.ExecuteScriptAsync("""
                     document.getAnimations().filter(a => a.effect?.target?.matches('.column .web .spinner')).length
@@ -135,7 +136,7 @@ sealed partial class Program
                     if (hiddenRequests != 0 || fetchingColumns < visible - (smoke ? 1 : 0)) throw new Exception("Unexpected refresh counts: " + string.Join(",", counts));
                 }
             }
-            if (twoOnly) continue;
+            if (twoOnly || allOnly) continue;
             await Show(2);
             var first = ordered[0].Browser;
             await first.ExecuteScriptAsync("""

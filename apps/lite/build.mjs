@@ -1,4 +1,5 @@
 import { build } from 'esbuild'
+import { buildIcons } from '../../scripts/icons.mjs'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { initialState, register, id } from '@timelinedeck/core/model'
 import { timeline, performanceColumns } from '../../tests/timeline-fixture.cjs'
@@ -7,23 +8,30 @@ import { fileURLToPath } from 'node:url'
 const dir = fileURLToPath(new URL('.', import.meta.url))
 process.chdir(dir)
 await mkdir('dist/ui', { recursive: true })
-await build({
+const options = {
   absWorkingDir: dir,
-  entryPoints: { 'ui/ui': 'ui.mjs', guest: 'guest.mjs', lookup: 'lookup.mjs' },
   outdir: 'dist',
   bundle: true,
   minify: true,
   target: 'chrome140',
   define: { 'process.env.NODE_ENV': '"production"' },
+}
+await build({
+  ...options,
+  entryPoints: { 'ui/ui': 'ui.mjs', guest: 'guest.mjs', lookup: 'lookup.mjs', words: 'words.mjs' },
+})
+await build({
+  ...options,
+  entryPoints: { 'guest-light': 'guest.mjs' },
+  alias: { re2js: './guest-words.mjs' },
 })
 const html = await readFile(new URL(import.meta.resolve('@timelinedeck/web/index.html')), 'utf8')
 await writeFile('dist/ui/index.html', html)
 const common = await readFile(new URL(import.meta.resolve('@timelinedeck/web/style.css')), 'utf8')
 const lite = await readFile('ui.css', 'utf8')
 await writeFile('dist/ui/style.css', common + '\n' + lite)
-await cp('../../dist/app.ico', 'dist/app.ico').catch((error) => {
-  if (error.code !== 'ENOENT') throw error
-})
+await buildIcons('dist')
+await cp('dist/mark-64.png', 'dist/ui/mark-64.png')
 await cp('../../tests/lite/perf/account.html', 'dist/account.html')
 await cp('../../tests/lite/media.html', 'dist/media.html')
 await cp('../../tests/lite/lookup.html', 'dist/lookup.html')

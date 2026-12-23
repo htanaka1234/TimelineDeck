@@ -31,6 +31,9 @@ sealed partial class Program
         public readonly int Sender = original?.Sender ?? ++nextSender;
         public Tile? Original = original, Next;
         public bool Loaded, Rendered, Failed;
+        public bool Light, LoadingWords, WordsReady;
+        public bool NeedsWords => Config["prefs"] is JsonObject prefs &&
+            (prefs["blockedWords"] is JsonArray { Count: > 0 } || prefs["allowedWords"] is JsonArray { Count: > 0 });
         public ulong Navigation;
         public long LastTick, Deadline;
         public NetworkWait? Network;
@@ -65,6 +68,7 @@ sealed partial class Program
         if (activeDeck == null) return;
         var columns = activeDeck["columns"]!.AsArray().ToDictionary(c => (string)c!["id"]!);
         bool searchOpen = !panels.Active && mounts.OfType<JsonObject>().Any(m => (string?)m["mode"] == "search");
+        bool prioritizeFour = firstColumn != null && CanCache && FourColumns(layout);
         var watched = columns.Values.Where(c => (string?)c!["kind"] == "notifications")
             .Select(c => (string?)c!["profile"]).ToHashSet();
         var active = new HashSet<string>();
@@ -87,7 +91,10 @@ sealed partial class Program
             bool added = !tiles.TryGetValue(key, out var tile);
             if (tile == null)
             {
-                tile = new Tile(Handle, url, profile) { Web = web };
+                if (!web && firstColumn is { } first && first.Id == key && first.Tile.Url == url &&
+                    first.Tile.Profile == profile && first.Validated.Task.IsCompletedSuccessfully)
+                    tile = first.Tile;
+                else tile = new Tile(Handle, url, profile) { Web = web };
                 tiles.Add(key, tile);
             }
             tile.Config = mount.DeepClone().AsObject();
@@ -130,10 +137,11 @@ sealed partial class Program
                 if (tile.Exposed) tile.View.Place(new Rect(x, y, Value(b, "width"), Value(b, "height")),
                     new Rect(left, top, right - left, bottom - top), Scale);
             }
-            if (added) Attach(key, tile);
+            if (added && firstColumn?.Tile != tile) Attach(key, tile, prioritizeFour: prioritizeFour);
             tile.Number = (int?)mount["tileNumber"];
             Configure(tile);
         }
+        ReleaseFirstColumn();
         // A stale panel layout must not hide or replace the current views.
         if (mounts.Count > 0 && active.Count == 0 && (panels.Active ||
             mounts.OfType<JsonObject>().Any(m => m["mode"]?.ToString() is "login" or "search" or "compose"))) return;
@@ -190,6 +198,12 @@ sealed partial class Program
                 t.Browser.Navigate(t.Url);
             }
             if (!show && !t.Suspended) Suspend(t);
+            return;
+        }
+        // Never advance Previous until the document actually receives its config.
+        if (t.Light && !t.WordsReady && t.NeedsWords)
+        {
+            if (!t.LoadingWords) LoadWords(t);
             return;
         }
         var data = t.Config.ToJsonString();
@@ -285,34 +299,113 @@ sealed partial class Program
         };
     }
 
-    string? script;
+    Task<string>? guestSource;
+    Task<string>? lightSource, wordsSource;
 
-    async void Attach(string id, Tile t)
+    async void LoadWords(Tile t)
+    {
+        var navigation = t.Navigation;
+        bool Current() => t.Ready && t.Navigation == navigation && !t.Owner.closed && t.Owner.tiles.ContainsValue(t);
+        t.LoadingWords = true;
+        try
+        {
+            var code = await (wordsSource ??= File.ReadAllTextAsync(Path.Combine(Assets, "words.js")));
+            if (!Current()) return;
+            var result = await t.Browser.ExecuteScriptAsync(code + "\n;typeof globalThis.__liteWordEngine?.compile === 'function'");
+            if (!Current()) return;
+            t.WordsReady = result == "true";
+        }
+        catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            if (!Current()) return;
+            wordsSource = null;
+        }
+        finally
+        {
+            if (t.Navigation == navigation) t.LoadingWords = false;
+        }
+        if (!Current()) return;
+        if (t.WordsReady) t.Owner.Configure(t);
+        else t.Owner.Emit("signal", new Signal((string)t.Config["key"]!, "reloadFailed", "", t.Profile));
+    }
+
+    async Task InstallGuest(CoreWebView2 browser, Task<string> source)
+    {
+        var script = await source;
+        var probe = AccountTest && (args.Contains("--media-perf") || args.Contains("--media")) ? "window.liteMediaProbe=true;" : "";
+        await browser.AddScriptToExecuteOnDocumentCreatedAsync(fixturePrelude + probe + script + (StartTest || earlyLayout != null ? FrameProbe : ""));
+    }
+
+    async void Attach(string id, Tile t, FirstColumn? first = null, bool prioritizeFour = false)
     {
         t.Owner = this;
-        bool Current() => !t.Owner.closed && (t.Owner.searches.ContainsKey(t) ||
+        bool Current() => !t.Owner.closed && (t.Owner.searches.ContainsKey(t) || t.Owner.firstColumn?.Tile == t ||
             (t.Owner.tiles.TryGetValue(id, out var front) && (front == t || front.Next == t)));
         try
         {
-            if (live is { Task.IsCompleted: false })
+            int index = StartTest ? ++startupTiles : 0;
+            MarkTile(index, "Queued");
+            var profile = t.Web && t.Profile == "" ? "web:" + scope : scope + t.Profile;
+            // Read once while waiting for the first paint. A staged replacement
+            // or an already-filtered column needs the complete guest immediately.
+            t.Light = !t.Web && first == null && t.Original == null && (string?)t.Config["mode"] == "column" &&
+                !t.NeedsWords && !(StartTest && args.Contains("--full-guest"));
+            if (t.Light)
             {
-                await StartTurn(t);
+                lightSource ??= File.ReadAllTextAsync(Path.Combine(Assets, "guest-light.js"));
+                MarkTile(index, "Light");
+            }
+            // In a verified four-column layout start the remaining controllers
+            // together, including when the first layout comes from React.
+            Task? navigateAfter = null;
+            if (first == null && !prioritizeFour && firstColumn is { } lead)
+            {
+                navigateAfter = lead.Turn;
+                if (t.Light && t.Profile == lead.Tile.Profile && !(StartTest && args.Contains("--defer-controllers")))
+                    await lead.Prepare;
+                else await navigateAfter;
                 if (!Current()) return;
             }
-            var profile = t.Web && t.Profile == "" ? "web:" + scope : scope + t.Profile;
+            MarkTile(index, "Request");
             await t.View.InitializeAsync(sessions, fixtures ? null : profile);
+            MarkTile(index, "Controller");
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
+            if (first != null)
+            {
+                Mark("firstController");
+                if (earlyLayout?["mounts"]?[0] is JsonObject mount && mount["key"]?.ToString() == id &&
+                    mount["display"]?["wordIds"] is not JsonArray { Count: > 0 } && !(StartTest && args.Contains("--full-guest")))
+                {
+                    t.Light = true;
+                    lightSource ??= File.ReadAllTextAsync(Path.Combine(Assets, "guest-light.js"));
+                    MarkTile(index, "Light");
+                }
+                browser.ContentLoading += (_, e) =>
+                {
+                    if (e.NavigationId != t.Navigation || first.DocumentStarted) return;
+                    first.DocumentStarted = true;
+                    MarkTile(index, "Content");
+                };
+            }
             if (t.Web)
             {
                 AttachWeb(id, t, Current);
                 return;
             }
+            var source = t.Light ? lightSource! : guestSource ??= File.ReadAllTextAsync(Path.Combine(Assets, "guest.js"));
+            var installed = InstallGuest(browser, source);
+            MarkTile(index, "Install");
             if (t.Original != null) t.View.StageBehind(t.Original.View);
             browser.ProcessFailed += (_, _) => { if (t.Original != null) t.Failed = true; };
             if (!fixtures) browser.AddWebResourceRequestedFilter("https://*/graphql/*", CoreWebView2WebResourceContext.All);
             browser.WebResourceRequested += (sender, e) =>
             {
+                if (index > 0 && e.ResourceContext == CoreWebView2WebResourceContext.Document)
+                {
+                    MarkTile(index, "Resource");
+                    if (index == 1 && args.Contains("--hold-first")) HoldFirstDocument(e);
+                }
                 if (!Current() || t.Original != null || (string?)t.Config["mode"] != "column" ||
                     !Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) ||
                     !uri.AbsolutePath.Contains("/graphql/", StringComparison.Ordinal)) return;
@@ -329,12 +422,14 @@ sealed partial class Program
             browser.NavigationStarting += (_, a) =>
             {
                 if (!Current() || !IsGuestUrl(a.Uri)) return;
+                MarkTile(index, "Starting");
                 t.LastTick = Environment.TickCount64;
                 t.Zoom = 1;
                 t.CancelMedia();
                 t.Document.Reset();
                 if (t.Viewer) t.Owner.Expand(id, t, false);
                 t.Navigation = a.NavigationId;
+                t.LoadingWords = t.WordsReady = false;
                 t.Loaded = t.Rendered = false;
                 t.Owner.StopLookups(t);
                 t.Version++;
@@ -392,7 +487,7 @@ sealed partial class Program
                 if (a.IsSuccess && !t.Owner.searches.ContainsKey(t) && IsGuestUrl(browser.Source))
                     t.Owner.Emit("signal", new Signal(id, "loading", "0"));
             };
-            browser.WebMessageReceived += (sender, a) =>
+            browser.WebMessageReceived += async (sender, a) =>
             {
                 if (!Current() || a.Source != browser.Source || !IsGuestUrl(a.Source)) return;
                 string text;
@@ -402,13 +497,21 @@ sealed partial class Program
                 if (!t.Ready && msg["kind"]?.ToString() == "request" && msg["method"]?.ToString() == "hello" && msg["params"] is JsonObject hello &&
                     hello["role"]?.ToString() == "guest" && msg["id"] is JsonValue request && request.TryGetValue<string>(out var requestId))
                 {
+                    MarkTile(index, "Hello");
+                    if (first != null && !first.Placed.Task.IsCompleted)
+                    {
+                        var navigation = t.Navigation;
+                        await first.Placed.Task;
+                        if (!Current() || t.Navigation != navigation) return;
+                    }
                     if (!t.Document.Accept(requestId, "hello", hello, "")) return;
                     var mode = (string?)t.Config["mode"];
                     string[] capabilities = mode == "column" ? ["pageRates", "saveMedia"] :
                         mode == "search" ? ["saveMedia"] : [];
                     t.Send(new Response(requestId, new Hello(capabilities)));
                     t.Ready = true;
-                    t.Owner.firstReady.TrySetResult();
+                    MarkTile(index, "Ready");
+                    first?.Continue();
                     if (t.Original != null)
                     {
                         t.Owner.ApplyZoom(t);
@@ -494,11 +597,19 @@ sealed partial class Program
                     (id == "login" && t.Owner.panels.Pending == t.Profile && type is "auth-options" or "identity"))
                     t.Owner.Emit("signal", new Signal(id, type, value ?? "", t.Profile));
             };
-            script ??= File.ReadAllText(Path.Combine(Assets, "guest.js"));
-            if (StartTest) WatchFrame(browser);
-            var probe = AccountTest && (args.Contains("--media-perf") || args.Contains("--media")) ? "window.liteMediaProbe=true;" : "";
-            await browser.AddScriptToExecuteOnDocumentCreatedAsync(fixturePrelude + probe + script + (StartTest ? FrameProbe : ""));
-            if (Current()) browser.Navigate(t.Url);
+            if (StartTest || earlyLayout != null) WatchFrame(browser, index, t);
+            MarkTile(index, "Hooked");
+            await installed;
+            MarkTile(index, "Installed");
+            if (navigateAfter != null) await navigateAfter;
+            if (first != null && !await first.Validated.Task) return;
+            if (Current())
+            {
+                if (first != null) Mark("firstNavigate");
+                MarkTile(index, "Navigate");
+                browser.Navigate(t.Url);
+                if (first != null && earlyLayout != null) firstNavigated.TrySetResult();
+            }
         }
         catch (Exception ex)
         {

@@ -45,6 +45,17 @@ sealed partial class Program
 
     nint DisplayMessage(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data)
     {
+        // WM_NCCALCSIZE: use the title area for the client. On maximize the
+        // resize frame lies outside the work area, so keep its full inset.
+        if (message == 0x0083 && lParam != 0)
+        {
+            int left = Marshal.ReadInt32(lParam), top = Marshal.ReadInt32(lParam, 4);
+            DefSubclassProc(hwnd, message, wParam, lParam);
+            int border = Marshal.ReadInt32(lParam) - left;
+            bool zoomed = (GetWindowLongW(hwnd, -16) & 0x01000000) != 0;
+            Marshal.WriteInt32(lParam, 4, top + (zoomed ? Math.Max(0, border) : 1));
+            return 0;
+        }
         if (!closed && message is 0x232 or 0x7e) FitWindow(); // WM_EXITSIZEMOVE, WM_DISPLAYCHANGE
         if (!closed && message == SessionChange && wParam is 7 or 8) // WTS_SESSION_LOCK / UNLOCK
         {

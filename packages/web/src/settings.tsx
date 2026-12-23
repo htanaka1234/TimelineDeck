@@ -694,17 +694,21 @@ export function Settings({
       }),
     [],
   )
+  const { help, desktop } = window.deck.capabilities
   async function tool(k: string, shift = false) {
     try {
       if (k === 'portable') setUpdate('downloading')
       if (k === 'updates') setUpdate('checking')
-      const result = await window.deck.capabilities.desktop?.tools(k, shift)
+      const result = await (help ? help(k) : desktop?.tools(k, shift))
       if (k === 'chrome-store') return close()
       if (result === 'saved') notify(t('設定を保存しました', 'Settings exported'))
       else if (result === 'copied') notify(t('環境情報をコピーしました', 'System details copied'))
+      else if (result === 'unavailable') notify(t('ライセンスファイルが見つかりません', 'License file not found'))
       else if (result && (k === 'updates' || k === 'portable')) setUpdate(result)
+      else if (result === 'failed') notify(t('操作に失敗しました', 'Operation failed'))
       else if (result) notify(result)
     } catch {
+      if (k === 'updates' || k === 'portable') setUpdate('failed')
       notify(t('操作に失敗しました', 'Operation failed'))
     }
   }
@@ -1119,7 +1123,8 @@ export function Settings({
             <p className="hint path">{info.settingsFile}</p>
             <div className="row">
               <button
-                hidden={!window.deck.capabilities.desktop}
+                data-tool="folder"
+                hidden={!desktop && !help}
                 className="secondary"
                 onClick={() => tool('folder')}
               >
@@ -1152,7 +1157,9 @@ export function Settings({
             <div className="row about">
               <img src="mark-64.png" alt="" width={48} />
               <div>
-                <strong>TimelineDeck {info.version}</strong>
+                <strong>
+                  {info.runtime.name === 'WebView2' ? 'TimelineDeck Lite' : 'TimelineDeck'} {info.version}
+                </strong>
                 <small>
                   {info.runtime.name} {info.runtime.version} · {info.arch}
                 </small>
@@ -1176,8 +1183,9 @@ export function Settings({
                 'X Corp. does not provide or endorse this app.',
               )}
             </p>
-            {info.feed && window.deck.capabilities.desktop ? (
+            {info.feed && (desktop || help) ? (
               <button
+                data-tool="updates"
                 className="secondary"
                 disabled={['checking', 'downloading'].includes(update)}
                 onClick={() =>
@@ -1228,7 +1236,8 @@ export function Settings({
             )}
             <div className="line">
               <button
-                hidden={!window.deck.capabilities.desktop}
+                data-tool="feedback"
+                hidden={!desktop && !help}
                 className="link"
                 onClick={(event) => tool('feedback', event.shiftKey)}
               >
@@ -1237,7 +1246,12 @@ export function Settings({
                   : t('不具合報告用に環境情報をコピー', 'Copy system info for feedback')}
               </button>
             </div>
-            <button hidden={!window.deck.capabilities.desktop} className="link" onClick={() => tool('notices')}>
+            <button
+              data-tool="notices"
+              hidden={!desktop && !help}
+              className="link"
+              onClick={() => tool('notices')}
+            >
               {t('ライセンスと謝辞', 'Licenses and credits')}
             </button>
             <small>TimelineDeck · MIT License © 2026 htanaka1234</small>
