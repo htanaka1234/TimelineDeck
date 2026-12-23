@@ -50,13 +50,14 @@ public class UpdateTests : IDisposable
         Assert.Throws<InvalidDataException>(() => Update.Check(manifest.ToJsonString(), "1.9.9", "x64"));
     }
 
-    static byte[] Zip(string? extra = null, string product = "TimelineDeck.Lite", ushort machine = 0x8664)
+    static byte[] Zip(string? extra = null, string product = "TimelineDeck.Lite", ushort machine = 0x8664,
+        string? omit = null, string arch = "x64")
     {
         using var bytes = new MemoryStream();
         using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, true))
         {
             using (var writer = new StreamWriter(zip.CreateEntry("lite-product.json").Open()))
-                writer.Write($$"""{"product":"{{product}}","version":"1.10.0","arch":"x64"}""");
+                writer.Write($$"""{"product":"{{product}}","version":"1.10.0","arch":"{{arch}}"}""");
             // Minimal PE32+ headers for a non-runnable CPU fixture.
             var header = new byte[512];
             header[0] = 0x4d;
@@ -70,12 +71,64 @@ public class UpdateTests : IDisposable
             header[88] = 0x0b;
             header[89] = 2;
             using (var file = zip.CreateEntry("Lite.exe").Open()) file.Write(header);
+            foreach (var name in new[] { "dist/guest.js", "dist/guest-light.js", "dist/words.js", "dist/ui/ui.js" })
+                if (name != omit) using (var script = zip.CreateEntry(name).Open()) script.WriteByte(1);
             if (extra != null) zip.CreateEntry(extra);
         }
         return bytes.ToArray();
     }
 
     Task<string> Install(byte[] zip) => Update.Install(Candidate(zip), new MemoryStream(zip), parent.FullName);
+
+    [Theory]
+    [InlineData(0xaa64, true)]
+    [InlineData(0x8664, false)]
+    public async Task Arm64ReleaseRequiresMatchingExecutable(int machine, bool correct)
+    {
+        var zip = Zip(machine: (ushort)machine, arch: "arm64");
+        var manifest = Manifest(zip);
+        manifest["arch"] = "arm64";
+        manifest["url"] = Asset.Replace("x64", "arm64");
+        var candidate = Update.Check(manifest.ToJsonString(), "1.9.9", "arm64")!;
+        Task<string> Apply() => Update.Install(candidate, new MemoryStream(zip), parent.FullName);
+        if (correct)
+            Assert.Equal(Path.Combine(parent.FullName, "TimelineDeck-Lite-1.10.0-win-arm64", "Lite.exe"), await Apply());
+        else
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(Apply);
+            Assert.Empty(parent.GetFileSystemInfos());
+        }
+    }
+
+    [Fact]
+    public void WinGetUsesAnExactIdAndNoShell()
+    {
+        var start = Update.WinGet(parent.FullName, "LocalTest.TimelineDeckLite");
+        Assert.Equal(Path.Combine(parent.FullName, "Microsoft", "WindowsApps", "winget.exe"), start.FileName);
+        Assert.False(start.UseShellExecute);
+        Assert.Equal(new[] { "upgrade", "--id", "LocalTest.TimelineDeckLite", "--exact" }, start.ArgumentList);
+        foreach (var id in new[] { "", "--all", "Foo.Bar --all", "Foo.Bar\n", "A.B&whoami", "A..B" })
+            Assert.Throws<InvalidDataException>(() => Update.WinGet(parent.FullName, id));
+    }
+
+    [Fact]
+    public async Task PreparedUpdateIsNotInstalledUntilRestartAndDiscardRemovesIt()
+    {
+        var bytes = Zip();
+        var candidate = Candidate(bytes);
+        using (await Update.Prepare(candidate, new MemoryStream(bytes), parent.FullName))
+            Assert.False(Directory.Exists(Path.Combine(parent.FullName, candidate.Folder)));
+        Assert.Empty(parent.GetFileSystemInfos());
+    }
+
+    [Theory]
+    [InlineData("dist/guest-light.js")]
+    [InlineData("dist/words.js")]
+    public async Task IncompleteGuestScriptsAreRejected(string file)
+    {
+        await Assert.ThrowsAsync<InvalidDataException>(() => Install(Zip(omit: file)));
+        Assert.Empty(parent.GetFileSystemInfos());
+    }
 
     [Theory]
     [InlineData("../escape")]

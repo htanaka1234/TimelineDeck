@@ -17,6 +17,17 @@ static class Update
     static string Architecture(string arch) => arch is "x64" or "arm64" ? arch : throw new InvalidDataException("Unsupported CPU");
     public static string Feed(string arch) => $"{Releases}latest/download/lite-{Architecture(arch)}.json";
 
+    public static System.Diagnostics.ProcessStartInfo WinGet(string local, string id)
+    {
+        if (!Regex.IsMatch(id, @"\A[A-Za-z0-9_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)+\z") || !Path.IsPathFullyQualified(local))
+            throw new InvalidDataException("Invalid WinGet configuration");
+        return new(Path.Combine(local, "Microsoft", "WindowsApps", "winget.exe"))
+        {
+            UseShellExecute = false,
+            ArgumentList = { "upgrade", "--id", id, "--exact" }
+        };
+    }
+
     static Version Stable(string version)
     {
         if (!Version.TryParse(version, out var v) || v.Build < 0 || v.Revision >= 0 || v.ToString() != version)
@@ -119,12 +130,12 @@ static class Update
         return Check(Encoding.UTF8.GetString(bytes, 0, n), currentVersion, arch);
     }
 
-    public static async Task<string> Download(Candidate candidate, string parentFolder, CancellationToken token = default)
+    public static async Task<Prepared> Download(Candidate candidate, string parentFolder, CancellationToken token = default)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));
         using var response = await Request(candidate.Url, candidate.Size, timeout.Token);
-        return await Install(candidate, await response.Content.ReadAsStreamAsync(timeout.Token), parentFolder, timeout.Token);
+        return await Prepare(candidate, await response.Content.ReadAsStreamAsync(timeout.Token), parentFolder, timeout.Token);
     }
 
     static async Task Copy(Stream input, Stream output, long size, byte[] buffer, CancellationToken token)
@@ -140,6 +151,28 @@ static class Update
     }
 
     public static async Task<string> Install(Candidate candidate, Stream source, string parentFolder, CancellationToken token = default)
+    {
+        using var prepared = await Prepare(candidate, source, parentFolder, token);
+        return prepared.Apply();
+    }
+
+    public sealed class Prepared(string stage, string destination) : IDisposable
+    {
+        bool applied;
+        public string Apply()
+        {
+            Directory.Move(stage, destination);
+            applied = true;
+            return Path.Combine(destination, "Lite.exe");
+        }
+
+        public void Dispose()
+        {
+            if (!applied && Directory.Exists(stage)) Directory.Delete(stage, true);
+        }
+    }
+
+    public static async Task<Prepared> Prepare(Candidate candidate, Stream source, string parentFolder, CancellationToken token = default)
     {
         var parent = Path.GetFullPath(parentFolder);
         var destination = Path.Combine(parent, candidate.Folder);
@@ -181,8 +214,7 @@ static class Update
             }
             Validate(stage, candidate);
             token.ThrowIfCancellationRequested();
-            Directory.Move(stage, destination);
-            return Path.Combine(destination, "Lite.exe");
+            return new Prepared(stage, destination);
         }
         catch
         {
@@ -202,6 +234,9 @@ static class Update
         var data = Metadata(File.ReadAllText(path));
         if (Text(data, "version") != candidate.Version || Text(data, "arch") != candidate.Arch)
             throw new InvalidDataException("Wrong ZIP metadata");
+        foreach (var file in new[] { "dist/guest.js", "dist/guest-light.js", "dist/words.js", "dist/ui/ui.js" })
+            if (!File.Exists(Path.Combine(stage, file)) || new FileInfo(Path.Combine(stage, file)).Length == 0)
+                throw new InvalidDataException("Missing Lite script: " + file);
         using var exe = File.OpenRead(Path.Combine(stage, "Lite.exe"));
         using var pe = new PEReader(exe);
         if (pe.PEHeaders.PEHeader == null || pe.PEHeaders.IsDll ||

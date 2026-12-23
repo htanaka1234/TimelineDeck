@@ -704,11 +704,11 @@ export function Settings({
       if (result === 'saved') notify(t('設定を保存しました', 'Settings exported'))
       else if (result === 'copied') notify(t('環境情報をコピーしました', 'System details copied'))
       else if (result === 'unavailable') notify(t('ライセンスファイルが見つかりません', 'License file not found'))
-      else if (result && (k === 'updates' || k === 'portable')) setUpdate(result)
+      else if (result && (k === 'updates' || k === 'portable' || k === 'restart')) setUpdate(result)
       else if (result === 'failed') notify(t('操作に失敗しました', 'Operation failed'))
       else if (result) notify(result)
     } catch {
-      if (k === 'updates' || k === 'portable') setUpdate('failed')
+      if (k === 'updates' || k === 'portable' || k === 'restart') setUpdate('failed')
       notify(t('操作に失敗しました', 'Operation failed'))
     }
   }
@@ -1206,14 +1206,15 @@ export function Settings({
                             ? t('確認中…', 'Checking…')
                             : t('更新を確認', 'Check updates')}
               </button>
-            ) : (
+            ) : !info.packageManager && (
               <small>
                 {t('ローカルビルド • 自動更新の配布先は未設定です。', 'Local build • no update feed configured.')}
               </small>
             )}
             {info.packageManager && (
               <button
-                hidden={!window.deck.capabilities.desktop}
+                data-tool="package-update"
+                hidden={!desktop && !help}
                 className="secondary"
                 onClick={() => tool('package-update')}
               >

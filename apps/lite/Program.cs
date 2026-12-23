@@ -62,6 +62,7 @@ sealed partial class Program
         });
         loop.DispatcherQueue.RunEventLoop();
         loop.ShutdownQueue();
+        prepared?.Dispose();
         if (installedUpdate != null) StartUpdated(args);
         else if (relaunch)
         {
@@ -462,14 +463,15 @@ sealed partial class Program
                     break;
                 case "boot":
                     Mark("boot");
+                    ReadUpdateMode();
                     result = new BootData(state, revision, OpenIds(), new JsonObject(), false, [],
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
-                            feed: CanUpdate, browsers: browsers,
+                            feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers,
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning, captionMaximized = Maximized);
                     break;
                 case "help" when !fixtures:
                     var action = (string?)p["action"];
-                    result = action is "updates" or "portable" ? await Portable(action) : Help(action);
+                    result = action is "updates" or "portable" or "restart" or "package-update" ? await Portable(action!) : Help(action);
                     if (closed) return;
                     break;
                 case "picker" when !fixtures && p["kind"] is JsonValue kind:
@@ -548,7 +550,7 @@ sealed partial class Program
             }
             Send(new Response(id, result));
             if (method == "boot") Mark("sent");
-            if (method == "help" && installedUpdate != null)
+            if (method == "help" && restarting)
                 DispatcherQueue.GetForCurrentThread().TryEnqueue(Root.Quit);
             if (method == "applyStorage" && result is true)
             {

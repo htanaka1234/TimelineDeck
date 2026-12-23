@@ -16,7 +16,8 @@ sealed record DeckSnapshot(JsonObject state, int revision, string[] open);
 sealed record BootData(JsonObject state, int revision, string[] open, JsonObject avatars, bool idle, object[] limits, BootInfo info, string? warning = null, bool maximized = false);
 sealed record BootInfo(RuntimeInfo runtime, string version = "0.1", string arch = "x64", bool english = false,
     bool dark = false, bool hideLoadedPlaceholder = true, JsonArray? browsers = null,
-    string? data = null, string? settingsFile = null, StoragePaths? storage = null, bool feed = false);
+    string? data = null, string? settingsFile = null, StoragePaths? storage = null, bool feed = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? packageManager = null);
 sealed record StoragePaths(string profile, string session);
 sealed record RuntimeInfo(string name, string version);
 sealed record ProcessStart(string kind, double ms);

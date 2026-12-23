@@ -44,6 +44,8 @@ try {
         { env: { ...env, LITE_ZIP: file, LITE_DEST: original } },
       )
       assert.equal(JSON.parse(await readFile(join(original, 'lite-product.json'), 'utf8')).feed, undefined)
+      for (const file of ['guest-light.js', 'words.js', 'guest.js', 'ui/ui.js'])
+        assert.ok((await readFile(join(original, 'dist', file))).length, file)
     } else {
       await copyFile(file, join(folder, 'release.zip'))
       await copyFile(feed, join(folder, 'release.json'))
@@ -74,15 +76,24 @@ try {
   const before = await hash(settings)
   const exe = join(original, 'Lite.exe')
   const oldHash = await hash(exe)
-  const { stdout } = await exec(exe, ['--verify-accounts', '--verify-release'], {
-    env: { ...env, LITE_ACCOUNT_RUN: run },
-    timeout: 90000,
-  })
-  process.stdout.write(stdout)
-  const rows = stdout
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => JSON.parse(line))
+  async function verify(...args) {
+    const { stdout } = await exec(exe, ['--verify-accounts', '--verify-release', ...args], {
+      env: { ...env, LITE_ACCOUNT_RUN: run },
+      timeout: 90000,
+    })
+    process.stdout.write(stdout)
+    return stdout.trim().split(/\r?\n/).map((line) => JSON.parse(line))
+  }
+  const managed = await verify('--package-test')
+  assert.deepEqual(managed.filter((r) => r.type.startsWith('package-')), [
+    { type: 'package-cancelled' },
+    { type: 'package-start', arguments: 'upgrade --id LocalTest.TimelineDeckLite --exact' },
+  ])
+  const staged = await verify('--feed-test')
+  assert.deepEqual(staged.filter((r) => r.type.startsWith('feed-')).map((r) => r.type), ['feed-failed', 'feed-ready'])
+  assert.equal(staged.find((r) => r.type === 'updated')?.version, '0.1.1')
+  await clean(next)
+  const rows = await verify()
   assert.ok(rows.some((row) => row.type === 'help'))
   assert.ok(rows.some((row) => row.type === 'update-cancelled' && row.version === '0.1.0'))
   const updated = rows.find((row) => row.type === 'updated')

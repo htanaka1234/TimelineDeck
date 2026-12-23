@@ -41,10 +41,20 @@ sealed partial class Program
             await Until(action, async () => await Shell.ExecuteScriptAsync(
                 $"!!{selector}?.offsetWidth && !{selector}.disabled") == "true");
             await Shell.ExecuteScriptAsync($"{selector}.click()");
-            if (action != "updates") await Until(action, () => Task.FromResult(helpActions.ContainsKey(action)));
+            if (action is not ("updates" or "package-update")) await Until(action, () => Task.FromResult(helpActions.ContainsKey(action)));
         }
 
         await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:6})");
+        if (args.Contains("--package-test"))
+        {
+            await Click("package-update");
+            await Until("package cancel", () => Task.FromResult(prompts == 1 && !updating));
+            if (restarting) throw new Exception("Cancelled WinGet upgrade");
+            Log("package-cancelled");
+            await Click("package-update");
+            await Until("package confirmed", () => Task.FromResult(prompts == 2 && restarting));
+            return;
+        }
         await Click("feedback");
         if (helpActions["feedback"] != $"TimelineDeck Lite {LiteVersion} • WebView2 {env.BrowserVersionString} • Windows {LiteArch}")
             throw new Exception("Unexpected system info");
@@ -65,6 +75,22 @@ sealed partial class Program
         if (helpActions["folder"] != folder) throw new Exception("Incorrect settings directory");
         Log("help", ("info", helpActions["feedback"]));
         await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:6})");
+        if (prepareUpdate)
+        {
+            await Click("updates");
+            await Until("failed feed", async () => await Shell.ExecuteScriptAsync(
+                "/再試行|Retry/.test(document.querySelector('[data-tool=updates]').textContent)") == "true");
+            if (prepared != null || restarting) throw new Exception("Failed download was offered");
+            Log("feed-failed");
+            await Click("updates");
+            await Until("feed ready", async () => prepared != null && await Shell.ExecuteScriptAsync(
+                "/更新して再起動|Update and restart/.test(document.querySelector('[data-tool=updates]').textContent)") == "true");
+            if (restarting || installedUpdate != null) throw new Exception("Feed applied early");
+            Log("feed-ready");
+            await Click("updates");
+            await Until("feed applied", () => Task.FromResult(restarting));
+            return;
+        }
         await Click("updates");
         await Until("ZIP available", () => Task.FromResult(candidate != null));
         var next = candidate!;
