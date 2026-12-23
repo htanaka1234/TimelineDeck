@@ -68,8 +68,8 @@ sealed partial class Program
 
     async Task OpenPanel(JsonObject next, bool preload = false)
     {
-        if (closed || restarting || parked) return;
         var mode = next["mode"]?.ToString();
+        if (closed || restarting || (parked && mode != "settings")) return;
         var column = next["column"]?.ToString();
         if (mode == "edit" && !state["decks"]!.AsArray().Any(d => (string?)d!["id"] == deck &&
             d["columns"]!.AsArray().Any(c => (string?)c!["id"] == column))) return;
@@ -138,7 +138,7 @@ sealed partial class Program
         var h = (int)(height * Scale);
         var bounds = new Rectangle(Bounds.X + (Bounds.Width - w) / 2 + offset,
             Bounds.Y + (Bounds.Height - h) / 2 + offset, w, h);
-        var child = NewHost(deck, next);
+        var child = NewHost(deck == "" ? (string)state["active"]! : deck, next);
         try
         {
             child.panels = access;

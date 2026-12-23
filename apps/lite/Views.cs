@@ -381,6 +381,7 @@ sealed partial class Program
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
             t.View.Controller.AcceleratorKeyPressed += (_, e) =>
             {
+                t.Owner.TileQuitKey(e);
                 if (!t.Owner.searches.ContainsKey(t)) t.Owner.FullscreenKey(e);
             };
             if (first != null)
@@ -610,7 +611,8 @@ sealed partial class Program
                             if (!target.Web && target.Profile == t.Profile && new Uri(target.Url).AbsolutePath.StartsWith("/notifications", StringComparison.Ordinal))
                                 target.Unread = count;
                 }
-                if (type == "key" && (!t.Exposed || value == "submit")) return;
+                // Only a native accelerator can quit the app from a tile.
+                if (type == "key" && (!t.Exposed || value is "submit" or "quit")) return;
                 if (type is "auto" or "focus" or "key" or "tile-numbers" or "wheel" ||
                     (id == "login" && t.Owner.panels.Pending == t.Profile && type is "auth-options" or "identity"))
                     t.Owner.Emit("signal", new Signal(id, type, value ?? "", t.Profile));

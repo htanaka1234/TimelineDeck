@@ -228,6 +228,7 @@ sealed partial class Program
         HideAll();
         await Until("all parked", () => Task.FromResult(
             new[] { this, second, third, compose }.All(p => !p.window.IsVisible && p.parked)));
+        await VerifyTray(second);
         RestoreGroup();
         await Until("restore open group", () => Task.FromResult(window.IsVisible && second.window.IsVisible && compose.window.IsVisible &&
             !third.window.IsVisible && third.parked && OpenIds().ToHashSet().SetEquals([first, second.deck])));
@@ -381,8 +382,11 @@ sealed partial class Program
             """);
         await Until("per-deck presenter", () => Task.FromResult(second.presenter.IsAlwaysOnTop && !presenter.IsAlwaysOnTop));
         var removed = third.deck;
+        var stale = TrayItems().OfType<Tray.Item>().Single(item => item.Title == "Third");
         await second.Shell.ExecuteScriptAsync($"deck.change('{second.deck}',{{type:'remove-deck',id:'{removed}'}})");
         await Until("removed hidden deck", () => Task.FromResult(DeckIds().Length == 2));
+        stale.Click();
+        if (TrayItems().Any(item => item?.Title == "Third")) throw new Exception("Deleted deck in tray");
         await Shell.ExecuteScriptAsync($"deck.capabilities.openDeck('{removed}')");
         await Shell.ExecuteScriptAsync($"window.stale=null;deck.change('{first}',{{type:'rename-deck',id:'{removed}',title:'stale'}}).then(()=>window.stale=true)");
         await Until("late rename", async () => await Shell.ExecuteScriptAsync("window.stale") == "true");
@@ -437,5 +441,30 @@ sealed partial class Program
         await Until("protect final deck", async () => await Shell.ExecuteScriptAsync("window.deleted===false") == "true");
         if (DeckIds().Single() != first) throw new Exception("Last deck removed");
         Log("windows-restored", ("count", 2), ("maximized", true), ("areas", WorkAreas().Length));
+        await Shell.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+            """{"type":"keyDown","modifiers":2,"key":"q","code":"KeyQ","windowsVirtualKeyCode":81}""");
+        await Until("Ctrl+Q quits instead of hiding", () => Task.FromResult(closed));
+    }
+
+    async Task VerifyTray(Program second)
+    {
+        var menu = TrayItems().OfType<Tray.Item>().ToArray();
+        menu.Single(item => item.Title == "設定").Click();
+        var settings = await WaitPanel("settings");
+        if (!settings.window.IsVisible || OpenIds().Length != 0 ||
+            await settings.Shell.ExecuteScriptAsync("!!document.querySelector('.settings-body')") != "true")
+            throw new Exception("Tray settings should open without restoring decks");
+        await settings.Shell.ExecuteScriptAsync($$"""
+            deck.change('{{settings.deck}}',{type:'preferences',patch:{language:'en'} })
+            """);
+        await Until("English tray menu", () => Task.FromResult(TrayItems().Any(item => item?.Title == "Settings")));
+        TrayItems().OfType<Tray.Item>().Single(item => item.Title == "Settings").Click();
+        if (await WaitPanel("settings") != settings) throw new Exception("Tray duplicated settings");
+        await settings.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
+        await WaitPanelClosed("settings");
+        menu.Single(item => item.Title == "Second").Click();
+        await Until("restore one deck from tray", () => Task.FromResult(
+            second.window.IsVisible && OpenIds().SequenceEqual([second.deck])));
+        Log("tray", ("settings", true), ("individualDeck", true));
     }
 }
