@@ -5,6 +5,7 @@ namespace TimelineDeck.Lite;
 sealed partial class Program
 {
     Panels panels = new();
+    static readonly JsonObject avatars = new();
     // Pending logins are disposable until registration commits. Retry interrupted cleanup at launch.
     static readonly HashSet<string> cleanup = new(), retired = new();
     string AccountFile => Path.Combine(folder, "accounts.json");
@@ -35,9 +36,34 @@ sealed partial class Program
         return data.ToJsonString();
     }
 
+    static void ForgetAvatar(string profile)
+    {
+        var prefix = profile + "/";
+        if (avatars.FirstOrDefault(pair => pair.Key.StartsWith(prefix, StringComparison.Ordinal)).Key is { } key)
+            avatars.Remove(key);
+    }
+
+    static void UpdateAvatar(string profile, string value)
+    {
+        const string png = "data:image/png;base64,";
+        var space = value.IndexOf(' ');
+        if (space < 0 || !HandleName(value[..space])) return;
+        var src = value[(space + 1)..];
+        if (src.Length != 0 && (!src.StartsWith(png, StringComparison.Ordinal) || src.Length == png.Length ||
+            src.Any(char.IsWhiteSpace) || !System.Buffers.Text.Base64.IsValid(src.AsSpan(png.Length)))) return;
+
+        var key = profile + "/" + value[..space];
+        if ((string?)avatars[key] == src) return;
+        ForgetAvatar(profile);
+        avatars[key] = src;
+        foreach (var host in hosts)
+            if (host.Shell != null) host.Emit("signal", new Signal("", "avatar", value, profile));
+    }
+
     async Task Discard(string id, JsonObject updated)
     {
         foreach (var host in hosts) host.RemoveViews(id);
+        ForgetAvatar(id);
         retired.Add(id);
         try
         {

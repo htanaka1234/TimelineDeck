@@ -475,7 +475,7 @@ sealed partial class Program
                 case "boot":
                     Mark("boot");
                     ReadUpdateMode();
-                    result = new BootData(state, revision, OpenIds(), new JsonObject(), false, [],
+                    result = new BootData(state, revision, OpenIds(), avatars, false, [],
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
                             feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers,
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning,

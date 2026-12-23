@@ -563,6 +563,9 @@ sealed partial class Program
                     t.Owner.PostMenu(id, t, menuTarget);
                 if (p["value"] != null && (p["value"] is not JsonValue v || !v.TryGetValue<string>(out _))) return;
                 var value = (string?)p["value"];
+                if (type == "avatar" && value is { Length: <= 8192 } &&
+                    (t.Owner.Registered(t.Profile) || (id == "login" && t.Owner.panels.Pending == t.Profile)))
+                    UpdateAvatar(t.Profile, value);
                 if (type == "editing")
                 {
                     t.Editing = !string.IsNullOrEmpty(value);
