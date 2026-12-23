@@ -30,3 +30,7 @@ dialog:is(.auth-chooser, :has(#web-login)) {
 .app:not(.drawer-compact) aside {
   inset: 0;
 }
+
+.surface:not(:has(.expanded)) {
+  scrollbar-width: thin;
+}

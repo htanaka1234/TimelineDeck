@@ -121,6 +121,18 @@ sealed partial class Program
         Log("verified", ("demo", true), ("settings", true), ("reset", true));
         await Load("4");
         await Shell.ExecuteScriptAsync("document.querySelector('.surface').style.setProperty('--column-width','1px')");
+        await Check("""
+            (() => {
+                const deck = document.querySelector('.surface')
+                if (deck.scrollWidth > deck.clientWidth || deck.offsetHeight !== deck.clientHeight) return false
+                deck.style.setProperty('--column-width', '51%')
+                const visible = deck.scrollWidth > deck.clientWidth && deck.offsetHeight > deck.clientHeight
+                deck.scrollLeft = deck.scrollWidth
+                const moved = deck.scrollLeft > 0
+                deck.style.setProperty('--column-width', '1px')
+                return visible && moved && deck.scrollLeft === 0 && deck.offsetHeight === deck.clientHeight
+            })()
+            """);
         await Until("four visible guests", () => Task.FromResult(tiles.Count == 4 && tiles.Values.All(t => t.Ready && t.Exposed)));
         await Check("document.querySelectorAll('.column .web').length===4 && !document.querySelector('.column .web .spinner')");
         foreach (var tile in tiles.Values)

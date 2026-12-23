@@ -457,8 +457,8 @@ function App({ boot }: { boot: Boot }) {
   const scrollX = useRef<ReturnType<typeof overlayScrollbar> | null>(null)
   const [scrolling, setScrolling] = useState(false)
   useLayoutEffect(() => {
-    if (!surface.current) return
-    const bar = overlayScrollbar(surface.current!, true, setScrolling)
+    if (!surface.current || getComputedStyle(surface.current).scrollbarWidth !== 'none') return
+    const bar = overlayScrollbar(surface.current, true, setScrolling)
     scrollX.current = bar
     return () => bar.dispose()
   }, [])
