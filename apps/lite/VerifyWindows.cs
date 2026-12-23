@@ -128,6 +128,14 @@ sealed partial class Program
         third.window.MoveAndResize(boundsForTest);
         window.Show();
         third.window.Show();
+        var edge = WorkAreas().Min(a => a.Left);
+        window.Move(new PointInt32(edge - window.Size.Width / 3, area.Y));
+        await Task.Delay(300);
+        var dropped = Bounds;
+        SendMessageW(Handle, 0x232, 0, 0); // WM_EXITSIZEMOVE
+        if (dropped.X >= edge || Bounds != dropped)
+            throw new Exception($"Window moved after drop: {dropped} -> {Bounds}");
+        window.Move(new PointInt32(area.X, area.Y));
         await third.Shell.ExecuteScriptAsync($"deck.change('{third.deck}',{{type:'edit-column',id:'{copyId}',patch:{{refreshSeconds:120}}}})");
         await Until("remote interval", () => Task.FromResult((int?)remote.Config["display"]?["refreshSeconds"] == 120));
         await change($"{{type:'edit-column',id:'{key}',patch:{{refreshSeconds:60}}}}");

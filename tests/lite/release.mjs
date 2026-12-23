@@ -43,7 +43,9 @@ try {
         ['-NoProfile', '-Command', '[IO.Compression.ZipFile]::ExtractToDirectory($env:LITE_ZIP,$env:LITE_DEST)'],
         { env: { ...env, LITE_ZIP: file, LITE_DEST: original } },
       )
-      assert.equal(JSON.parse(await readFile(join(original, 'air-product.json'), 'utf8')).feed, undefined)
+      const product = JSON.parse(await readFile(join(original, 'air-product.json'), 'utf8'))
+      assert.equal(product.feed, undefined)
+      assert.equal(product.launcher, 'Air.exe')
       for (const file of ['guest-light.js', 'words.js', 'guest.js', 'ui/ui.js'])
         assert.ok((await readFile(join(original, 'dist', file))).length, file)
     } else {
@@ -51,11 +53,11 @@ try {
       await copyFile(feed, join(folder, 'release.json'))
     }
   }
-  // An incomplete extraction exercises the launcher without removing shared runtimes.
+  // An incomplete extraction exercises diagnostics without removing shared runtimes.
   const incomplete = join(root, 'missing')
   await mkdir(incomplete)
-  await copyFile(join(original, 'Start-Air.cmd'), join(incomplete, 'Start-Air.cmd'))
-  const failure = exec('cmd.exe', ['/d', '/c', 'Start-Air.cmd'], { cwd: incomplete, timeout: 10000 })
+  await copyFile(join(original, 'Diagnose-Air.cmd'), join(incomplete, 'Diagnose-Air.cmd'))
+  const failure = exec('cmd.exe', ['/d', '/c', 'Diagnose-Air.cmd'], { cwd: incomplete, timeout: 10000 })
   failure.child.stdin.end('\r\n')
   await assert.rejects(failure, (error) => {
     assert.ok(error.code && !error.killed)
@@ -63,7 +65,7 @@ try {
     assert.match(error.stdout, /Microsoft Edge WebView2 Evergreen Runtime/)
     return true
   })
-  console.log('Launcher recovery instructions verified')
+  console.log('Air recovery instructions verified')
   await mkdir(electron)
   const state = initialState()
   state.decks[0].columns = []

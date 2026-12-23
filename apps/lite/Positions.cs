@@ -113,7 +113,9 @@ sealed class Positions(string folder)
                     if (Covered(moved, areas)) candidates.Add(moved);
                 }
         }
-        return candidates.OrderByDescending(b => (long)b.Width * b.Height)
+        static long Area(Rectangle r) => (long)r.Width * r.Height;
+        return candidates.OrderByDescending(b => Area(Rectangle.Intersect(bounds, b)))
+            .ThenByDescending(Area)
             .ThenBy(b => Distance(b.Location, bounds.Location)).First();
     }
 

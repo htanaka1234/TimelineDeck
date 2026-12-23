@@ -57,11 +57,14 @@ function New-LiteArchive($publish, $stage) {
     $reader = [IO.BinaryReader]::new($exe.OpenRead())
     try {
         $reader.BaseStream.Position = 0x3c
-        $reader.BaseStream.Position = $reader.ReadInt32()
+        $pe = $reader.ReadInt32()
+        $reader.BaseStream.Position = $pe
         $machine = if ($Arch -eq 'x64') { 0x8664 } else { 0xaa64 }
         if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne $machine) {
             throw "Air.exe does not target $Arch"
         }
+        $reader.BaseStream.Position = $pe + 24 + 68 # Optional header, Subsystem
+        if ($reader.ReadUInt16() -ne 2) { throw 'Air.exe must target the Windows GUI subsystem' }
     } finally { $reader.Dispose() }
     New-Item -ItemType Directory -Path "$stage/dist/ui" -Force | Out-Null
     Copy-Item -LiteralPath $exe.FullName -Destination $stage
@@ -74,10 +77,10 @@ function New-LiteArchive($publish, $stage) {
     Copy-Item -LiteralPath "$publish/dist/ui/mark-64.png" -Destination "$stage/dist/ui"
     Copy-Item -LiteralPath "$publish/dist/app.ico" -Destination "$stage/dist"
     Copy-Item -LiteralPath "$root/assets" -Destination "$stage/dist/ui" -Recurse
-    Copy-Item -LiteralPath "$PSScriptRoot/Start-Air.cmd" -Destination $stage
+    Copy-Item -LiteralPath "$PSScriptRoot/Diagnose-Air.cmd" -Destination $stage
     Write-LiteNotices "$stage/NOTICE.txt"
     Get-Content -Raw "$root/LICENSE", "$stage/NOTICE.txt" | Set-Content "$stage/LICENSE.txt" -Encoding utf8NoBOM
-    $manifest = [ordered]@{ product = $product; version = $Version; arch = $Arch; launcher = 'Start-Air.cmd' }
+    $manifest = [ordered]@{ product = $product; version = $Version; arch = $Arch; launcher = 'Air.exe' }
     if ($EnableFeed) { $manifest.feed = "$releases/latest/download/air-$Arch.json" }
     if ($PrepareUpdate) { $manifest.prepare = $true }
     if ($WinGetId) { $manifest.wingetId = $WinGetId }
@@ -87,7 +90,7 @@ function New-LiteArchive($publish, $stage) {
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip)
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
-        foreach ($entry in 'Air.exe','Start-Air.cmd','air-product.json','LICENSE.txt','NOTICE.txt','dist/ui/mark-64.png',
+        foreach ($entry in 'Air.exe','Diagnose-Air.cmd','air-product.json','LICENSE.txt','NOTICE.txt','dist/ui/mark-64.png',
             'dist/guest.js','dist/guest-light.js','dist/words.js','dist/ui/ui.js',
             'WebView2Loader.dll','Microsoft.WindowsAppRuntime.Bootstrap.dll','Microsoft.Web.WebView2.Core.dll') {
             if (!$archive.GetEntry($entry).Length) { throw "Empty or missing entry $entry" }

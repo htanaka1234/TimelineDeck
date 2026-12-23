@@ -46,6 +46,14 @@ public class PositionTests
     }
 
     [Fact]
+    public void RestoreOnSmallerDisplayWhereWindowWasDropped()
+    {
+        Rectangle main = new(0, 0, 1920, 1152), left = new(-1280, 0, 1280, 720);
+        Rectangle dropped = new(-1200, 40, 1100, 900);
+        Assert.Equal(new Rectangle(-1200, 0, 1100, 720), Positions.Fit(dropped, [main, left]));
+    }
+
+    [Fact]
     public void AGapBetweenStackedDisplaysIsNotUsableSpace()
     {
         Rectangle top = new(0, -900, 1400, 900), bottom = new(0, 0, 1400, 900);
