@@ -440,8 +440,22 @@ sealed partial class Program
         await Shell.ExecuteScriptAsync($"window.deleted=null;deck.change('{first}',{{type:'remove-deck',id:'{first}'}}).then(ok=>window.deleted=ok)");
         await Until("protect final deck", async () => await Shell.ExecuteScriptAsync("window.deleted===false") == "true");
         if (DeckIds().Single() != first) throw new Exception("Last deck removed");
+        var remaining = Guid.NewGuid().ToString();
+        await change($"{{type:'create-deck',id:'{remaining}',title:'Remaining'}}");
+        HideAll();
+        OpenFromTray();
+        settings = await WaitPanel("settings");
+        await settings.Shell.ExecuteScriptAsync($"deck.change('{first}',{{type:'remove-deck',id:'{first}'}})");
+        await Until("removed last hidden deck", () => Task.FromResult(DeckIds().SequenceEqual([remaining])));
+        settings.ClosePanel();
+        await WaitPanelClosed("settings");
+        RestoreGroup();
+        await Until("restore surviving deck", () => Task.FromResult(OpenIds().SequenceEqual([remaining])));
+        var restored = DeckHosts.Single(h => h.deck == remaining);
+        await Until("restored deck ready", async () => restored.Shell != null && restored.window.IsVisible &&
+            await restored.Shell.ExecuteScriptAsync("!!document.querySelector('.app')") == "true");
         Log("windows-restored", ("count", 2), ("maximized", true), ("areas", WorkAreas().Length));
-        await Shell.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+        await restored.Shell.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
             """{"type":"keyDown","modifiers":2,"key":"q","code":"KeyQ","windowsVirtualKeyCode":81}""");
         await Until("Ctrl+Q quits instead of hiding", () => Task.FromResult(closed));
     }

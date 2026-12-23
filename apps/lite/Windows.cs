@@ -367,6 +367,11 @@ sealed partial class Program
         Root.group = [];
         foreach (var h in hosts)
             if (!h.warmComposer && (!h.parked || ids.Contains(h.deck) || h.panel != null)) h.BringForward();
+        if (OpenIds().Length == 0)
+        {
+            OpenFromTray(DeckIds()[0]);
+            return;
+        }
         Publish();
     }
 
