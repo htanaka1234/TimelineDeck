@@ -220,3 +220,31 @@ node tests/lite/perf/report.mjs electron.jsonl lite.jsonl electron-start.jsonl l
 - 起動は新しいデータ領域でプロセスを起動してから React の `.app` を確認するまで。OS のキャッシュは消去しない。復帰は表示要求から先頭ページの resume 後 2 回目の requestAnimationFrame までを両版ともに計測する。これは画面への最終出力時刻の近似。別途、色が変わったフレームを Electron はフレーム購読、Lite は PNG 取得で確認する。取得方法の異なる `captureP95` は直接比較しない。
 - `--startup` は 50 回起動する。復帰も各列数で 50 回測る。集計はメモリと CPU が中央値、起動と復帰が p95。全ログは UTF-8 で保存する。
 - [Electron の設定別比較](../../docs/electron-options.md)では `--startup --electron-comparison` で Electron 4 条件と GPU 無効の Lite を交互に起動する。
+
+### Windows 実機での追加試験
+
+発行した Native AOT 版のパスを PowerShell の `$lite` に設定し、ほかの GUI 試験が動いていないときに 1 件ずつ実行する。通常の自動試験では実ブラウザーや外部配信元を使わない。
+
+| コマンド | 条件と対象 |
+| --- | --- |
+| `node tests/lite/browsers.mjs $lite` | HTTP の既定が Chrome で、Edge を導入済みの環境。実ブラウザーでループバックの試験ページを開く。 |
+| `pwsh -NoProfile -File tests/lite/system-picker.ps1 -Lite $lite` | JSON と PNG の保存ダイアログをキャンセル後、試験用フォルダーに PNG を保存し、Explorer で選択を確認して閉じる。実行中はダイアログに触れない。 |
+| `node tests/lite/accounts.mjs $lite --media --check-cdn` | 公開 JPEG と MP4 の 2 件だけを実際の CDN から取得し、保存内容を既知の SHA-256 と照合する。配信元の変更時は参照ファイルを再確認する。 |
+
+性能試験は `--request-times` で各区間開始からの列別の取得時刻をミリ秒で出力する。外部計測の影響を調べるときは `node tests/lite/perf/run.mjs electron --columns=24 --resume-only --resume-probe` で復帰時のプロセス情報取得を「なし・あり・あり・なし」の順に 25 周行う。
+
+表示列数を切り替えて定常負荷を比べる場合は、両版に `--split-transition` を付ける。全列で 150 秒動かしてから、表示状態が揃った後の 2.5 秒と次の 60 秒を分ける。前者の負荷は `start.transition`、後者は `sample` に出る。列別の取得時刻も自動で記録し、負の値は前者に含める。通常試験の計測開始点は変わらない。実行中は別の GUI 試験やビルドを避ける。
+
+```powershell
+node tests/lite/perf/run.mjs electron --columns=24 --split-transition > electron24.jsonl
+node tests/lite/perf/run.mjs $lite --columns=24 --split-transition > lite24.jsonl
+node tests/lite/perf/report.mjs electron24.jsonl lite24.jsonl
+node tests/lite/perf/report.mjs --l06 electron24.jsonl lite24.jsonl
+```
+
+4 列は `--columns=4` に変更して別名で保存する。`report.mjs` の `windows` には表示確定から 60 秒の取得数、最初の 2.5 秒の取得数、定常 60 秒の取得数が並ぶ。区間は重なるため合算しない。`--l06` は 24 列中 2 列表示専用で、分離した場合は各列 12 回を 5 周とも満たすかも調べる。
+
+手動操作を含む試験は毎回 `$env:LITE_ACCOUNT_RUN = [guid]::NewGuid().ToString()` を設定して実行する。データは一時フォルダーの `TimelineDeck-Accounts-<GUID>` に残る。
+
+- `& $lite --verify-accounts --verify-snap` は単画面用。各 `drag` の座標から指定の端や隅までドラッグし、`restore` は中央に戻す。コンソールに `done` を入力し、`drop` の外枠を [DECK-09](../../docs/specs/manual.md#deck-09) と照合する。
+- `& $lite --verify-accounts --reading --system-menu` は表示されたメニューでコピー、本文コピー、ウェブ検索、X 検索を順に選択する。クリップボードと外部検索先は試験用に置き換える。

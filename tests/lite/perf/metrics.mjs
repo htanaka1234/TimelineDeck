@@ -4,6 +4,16 @@ export function family(root, parents) {
   return ids
 }
 
+// Negative timestamps belong to the transition. Keep both 60 s windows so
+// the first request after a suspended page wakes up remains visible.
+export function requestWindows({ ms, leadMs = 0 }) {
+  return {
+    immediate: ms.filter((at) => at >= -leadMs && at < 60000 - leadMs).length,
+    transition: ms.filter((at) => at < 0).length,
+    steady: ms.filter((at) => at >= 0).length,
+  }
+}
+
 export function summarize(start, end) {
   let cpuMs = 0,
     cycles = 0,

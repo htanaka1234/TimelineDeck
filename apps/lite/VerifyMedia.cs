@@ -6,6 +6,11 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
+    const string PublicImage = "https://pbs.twimg.com/profile_images/1683899100922511378/5lY42eHs_400x400.jpg";
+    const string PublicVideo = "https://video.twimg.com/ext_tw_video/656335677525651456/pu/vid/320x180/1g-YkqReXgaudXnx.mp4";
+
+    bool CheckCdn => AccountTest && args.Contains("--media") && args.Contains("--check-cdn");
+
     HttpResponseMessage MediaFixture(Uri uri)
     {
         if (uri.AbsolutePath == "/redirect") return new(System.Net.HttpStatusCode.Redirect);
@@ -25,6 +30,8 @@ sealed partial class Program
     async Task VerifyMedia(Func<string, Task> change, string account)
     {
         if (!AccountTest || !args.Contains("--media")) throw new InvalidOperationException("Requires local media fixture");
+        if (args.Contains("--system-picker") && await PickFile("save") != null)
+            throw new Exception("Expected the settings save dialog to be cancelled");
         var home = state["decks"]![0]!["columns"]!.AsArray().Single(c => (string?)c!["profile"] == account)!;
         var key = (string)home["id"]!;
         var target = tiles[key];
@@ -91,7 +98,7 @@ sealed partial class Program
 
         const string save = "#deck-media button[title=\"フレームを保存\"]";
         await Click(save);
-        await Until("cancel frame picker", () => Task.FromResult(mediaAttempts == 1 && mediaTarget != null));
+        await Until("cancel frame picker", () => Task.FromResult(mediaAttempts == 1 && mediaTarget != null && !picking));
         await Expect($"!document.querySelector('{save}').disabled");
         if (File.Exists(mediaTarget) || mediaRevealed != null || Directory.EnumerateFiles(folder, "deck-media-*").Any())
             throw new Exception("Cancelled frame was written, revealed or left in a temporary file");
@@ -129,11 +136,28 @@ sealed partial class Program
 
         await Url("image", "https://pbs.twimg.com/redirect", "error");
         await Url("image", "https://pbs.twimg.com/oversize", "error");
-        await Url("image", "https://pbs.twimg.com/image", "ok");
-        await CheckFrame(mediaRevealed!);
-        await Url("mp4", "https://video.twimg.com/movie", "ok");
-        if (Path.GetExtension(mediaRevealed) != ".mp4" || !File.ReadAllBytes(mediaRevealed!).SequenceEqual(new byte[] { 0, 1, 2, 3 }))
-            throw new Exception("Invalid URL download");
+        if (CheckCdn)
+        {
+            async Task Compare(string format, string url, string extension, string hash)
+            {
+                await Url(format, url, "ok");
+                using var file = File.OpenRead(mediaRevealed!);
+                var actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+                Log("cdn", ("format", format), ("bytes", file.Length), ("sha256", actual));
+                if (Path.GetExtension(mediaRevealed) != extension || actual != hash)
+                    throw new Exception("Saved media differs from the reference download: " + url);
+            }
+            await Compare("image", PublicImage, ".jpg", "BAE6C44A7B586FB9901533B04A77191C8203B215CB9A0F5173C8DDD342FAF045");
+            await Compare("mp4", PublicVideo, ".mp4", "F979C0E9DF65374F1C139A73D176D8B46CE24CB471722D38021E72AE958C981B");
+        }
+        else
+        {
+            await Url("image", "https://pbs.twimg.com/image", "ok");
+            await CheckFrame(mediaRevealed!);
+            await Url("mp4", "https://video.twimg.com/movie", "ok");
+            if (Path.GetExtension(mediaRevealed) != ".mp4" || !File.ReadAllBytes(mediaRevealed!).SequenceEqual(new byte[] { 0, 1, 2, 3 }))
+                throw new Exception("Invalid URL download");
+        }
         await change("{type:'preferences',patch:{download:false}}");
         await Url("image", "https://pbs.twimg.com/image", "error");
         if (mediaAttempts != 4) throw new Exception("Unexpected media save");

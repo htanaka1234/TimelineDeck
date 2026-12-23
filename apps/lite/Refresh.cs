@@ -1,4 +1,5 @@
 using Microsoft.Web.WebView2.Core;
+using Microsoft.UI.Dispatching;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 
@@ -35,6 +36,40 @@ sealed partial class Program
         !t.Viewer && !t.Editing && !Idle() && (bool?)t.Config["expanded"] != true &&
         (bool?)t.Config["busy"] != true && tiles.ContainsValue(t);
 
+    // The shared guest renderer sends its one-second ticks together. Keep their
+    // order in the root shell, including when a pause or response arrives next.
+    readonly List<(JsonObject Input, TaskCompletionSource<JsonNode?> Result)> clockQueue = [];
+    int clockTicks, clockCalls;
+
+    Task<JsonNode?> QueueTick(JsonObject input)
+    {
+        var result = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        clockQueue.Add((input, result));
+        if (clockQueue.Count == 1 && !DispatcherQueue.GetForCurrentThread().TryEnqueue(
+                DispatcherQueuePriority.Low, FlushTicks))
+            FlushTicks();
+        return result.Task;
+    }
+
+    async void FlushTicks()
+    {
+        if (clockQueue.Count == 0) return;
+        var batch = clockQueue.ToArray();
+        clockQueue.Clear();
+        try
+        {
+            if (perf) { clockCalls++; clockTicks += batch.Length; }
+            var inputs = new JsonArray(batch.Select(item => (JsonNode)item.Input).ToArray());
+            var results = closed || restarting ? null :
+                JsonNode.Parse(await Shell.ExecuteScriptAsync(inputs.ToJsonString() + ".map(window.liteRefresh)"));
+            for (int i = 0; i < batch.Length; i++) batch[i].Result.SetResult(results?[i]);
+        }
+        catch (Exception ex)
+        {
+            foreach (var item in batch) item.Result.TrySetException(ex);
+        }
+    }
+
     // Keep decisions in the trusted shell. A guest cannot choose a sender or an account.
     async Task<JsonNode?> Evaluate(Tile t, string type, JsonObject? input = null)
     {
@@ -49,7 +84,13 @@ sealed partial class Program
         input["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         // One account budget and one clock per sender, even after moving a tile.
         if (this != Root) input["remote"] = true;
-        var result = JsonNode.Parse(await Root.Shell.ExecuteScriptAsync("window.liteRefresh(" + input.ToJsonString() + ")"));
+        JsonNode? result;
+        if (type == "tick") result = await Root.QueueTick(input);
+        else
+        {
+            Root.FlushTicks();
+            result = JsonNode.Parse(await Root.Shell.ExecuteScriptAsync("window.liteRefresh(" + input.ToJsonString() + ")"));
+        }
         if (this != Root && type is "tick" or "finish")
         {
             if (!closed && tiles.ContainsValue(t) && result?["timer"] is { } timer)
@@ -95,9 +136,15 @@ sealed partial class Program
         var version = t.Version;
         try
         {
+            var display = t.Config["display"]!;
             var result = await Evaluate(t, "tick", new JsonObject
             {
-                ["key"] = key, ["state"] = status, ["display"] = t.Config["display"]!.DeepClone(),
+                ["key"] = key, ["state"] = status,
+                ["display"] = new JsonObject
+                {
+                    ["refreshSeconds"] = (int)display["refreshSeconds"]!,
+                    ["homeTab"] = (string?)display["homeTab"]
+                },
                 ["location"] = t.Browser.Source, ["available"] = Available(t),
                 ["reserve"] = state["prefs"]!["rateReservePercent"]!.DeepClone(),
                 ["unreadPending"] = t.Unread

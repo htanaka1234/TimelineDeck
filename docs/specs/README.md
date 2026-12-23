@@ -27,7 +27,7 @@ X のページに渡す権限はローカル画面の [window.deck](../../packag
 | --- | --- | --- | --- | --- | --- | --- |
 | ACCOUNT-01 | 1 | アカウント A を二つのデッキで使い、一方に B のタイルも置く。 | A のログイン状態を両デッキで共有し、B から分離する。A を削除すると、全デッキの A のタイル、保存済み検索、アプリ内のログイン情報を消去し、B は維持する。 | 1 | 1 | [分離](../../tests/views.mjs)、[共有](../../tests/multiwindow.mjs)、[削除](../../tests/model.test.mjs)、[再起動後の Cookie](../../tests/accounts.mjs)、[Lite](../../tests/lite/accounts.mjs) |
 | ACCOUNT-02 | 1 | デッキのメインアカウントを変更し、別のアカウントで検索を保存する。 | ほかのデッキのメインアカウントは変わらない。検索は選んだアカウントにだけ保存し、同時に保存した別の検索も残す。 | 1 | 1 | [同時編集](../../tests/workspace.test.mjs)、[検索](../../tests/views.mjs)、[Lite](../../tests/lite/accounts.mjs) |
-| ACCOUNT-03 | 1 | アプリ全体にブラウザーを指定し、A だけに「システムの既定」を明示してリンクを開く。 | A は OS の既定ブラウザーを使い、個別設定のないアカウントはアプリ全体の指定を使う。 | 1 | 確認待ち | [優先順位](../../tests/workspace.test.mjs)、[ブラウザー選択](../../tests/views.mjs)、[Lite](../../tests/lite/accounts.mjs)、[手動](manual.md#account-03) |
+| ACCOUNT-03 | 1 | アプリ全体にブラウザーを指定し、A だけに「システムの既定」を明示してリンクを開く。 | A は OS の既定ブラウザーを使い、個別設定のないアカウントはアプリ全体の指定を使う。 | 1 | 1 | [優先順位](../../tests/workspace.test.mjs)、[ブラウザー選択](../../tests/views.mjs)、[Lite](../../tests/lite/accounts.mjs)、[Lite 実ブラウザー](../../tests/lite/browsers.mjs)、[手動](manual.md#account-03) |
 | AUTH-01 | 1 | ログインで別の認証方法を選択し、登録完了後にデッキ作成を選ぶ。 | X が有効にした選択肢だけを使える。新しいアカウントをデッキ作成画面で選択し、既存デッキや全体の既定値は維持する。 | 1 | 1 | [模擬認証と登録](../../tests/views.mjs)、[Lite](../../tests/lite/accounts.mjs) |
 | AUTH-02 | 1 | 実際の X にログインし、同じセッション保存先で再起動する。 | 有効なセッションでは同じアカウントで再開し、新たに追加する別のアカウントとは認証状態を分ける。 | 確認待ち | 確認待ち | [ログイン画面](../../tests/login.mjs)、[手動](manual.md#auth-02)、[Lite](../../tests/lite/accounts.mjs) |
 | POST-01 | 1 | メインアカウント A のデッキで B を選び、投稿画面で Ctrl + Enter を押す。 | 送信成功の確認まで投稿画面を保つ。成功後、メインに戻す設定がオンなら次回は A、オフならこのデッキでは B で開く。 | 1 | 1 | [送信](../../tests/views.mjs)、[投稿先の変更](../../tests/workspace.test.mjs)、[Lite 実窓](../../apps/lite/VerifyReading.cs) |
@@ -42,7 +42,7 @@ X のページに渡す権限はローカル画面の [window.deck](../../packag
 | DECK-06 | 1 | 同じウィンドウでデッキを切り替え、狭い画面で設定を開く。 | 切り替え前の左上位置を保ち、切り替え先の幅を最小幅以上にする。設定画面は作業領域内に収める。 | 1 | 1 | [サイズ](../../tests/positions.test.mjs)、[切り替え](../../tests/multiwindow.mjs)、[Lite 実窓](../../apps/lite/VerifyWindows.cs) |
 | DECK-07 | 2 | デッキを二つ開き、片方のサイドバー上部で幅・固定・最前面表示を変更して再起動する。 | 操作したデッキだけに反映し、再起動後も各デッキの設定を復元する。旧版の共通設定は各デッキの未設定項目に引き継ぐ。 | 2 | 2 | [デッキ別設定](../../tests/workspace.test.mjs)、[移行](../../tests/storage.test.mjs)、[複数ウィンドウ](../../tests/multiwindow.mjs)、[Lite 実窓](../../apps/lite/VerifyWindows.cs) |
 | DECK-08 | 1 | デッキや設定画面を移動またはリサイズし、画面上端やタスクバーに重ねて操作を終える。 | 作業領域に収まるように移動し、収まらない場合だけ縮小する。複数画面にまたがって全体が見える配置は維持する。 | 1 | 確認待ち | [設定画面](../../tests/desktop.mjs)、[125% 表示](../../tests/scaling.mjs)、[複数画面](../../tests/visibility.test.mjs)、[Lite 実窓](../../apps/lite/VerifyWindows.cs)、[Lite 配置](../../tests/lite/PositionTests.cs)、[手動](manual.md#deck-08) |
-| DECK-09 | 1 | Windows のスナップを有効にし、デッキのタイトルバーの余白を画面の端や隅までドラッグする。 | 上端では最大化し、左右の端や四隅では Windows が指定する領域に収まる。操作後の位置補正で配置が崩れない。 | 確認待ち | 確認待ち | [手動](manual.md#deck-09)、[分割時のサイズ](../../tests/positions.test.mjs)、[Lite の補正](../../apps/lite/Windows.cs) |
+| DECK-09 | 1 | Windows のスナップを有効にし、デッキのタイトルバーの余白を画面の端や隅までドラッグする。 | 上端では最大化し、左右の端や四隅では Windows が指定する領域に収まる。操作後の位置補正で配置が崩れない。 | 確認待ち | 1 | [Lite 実機](../lite-device-checks.md)、[手動](manual.md#deck-09)、[分割時のサイズ](../../tests/positions.test.mjs)、[Lite の補正](../../apps/lite/Windows.cs) |
 
 ## タイルの配置と表示
 

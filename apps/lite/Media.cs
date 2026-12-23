@@ -68,7 +68,8 @@ sealed partial class Program
         if (fixtures || StorageTest || !CanSave(t)) return "error";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
-        using var response = AccountTest ? MediaFixture(uri) :
+        bool liveTest = CheckCdn && uri.AbsoluteUri is PublicImage or PublicVideo;
+        using var response = AccountTest && !liveTest ? MediaFixture(uri) :
             await mediaClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength is 0 or > MediaTransfer.MaxBytes)
             return "error";
@@ -101,7 +102,8 @@ sealed partial class Program
         try
         {
             string? destination;
-            if (AccountTest)
+            bool nativePicker = AccountTest && args.Contains("--media") && args.Contains("--system-picker") && mediaAttempts < 2;
+            if (AccountTest && !nativePicker)
             {
                 if (!args.Contains("--media") && !args.Contains("--media-perf")) return "error";
                 destination = mediaTarget = Path.Combine(folder, "saved." + format);
@@ -110,18 +112,25 @@ sealed partial class Program
             else
             {
                 var library = format == "mp4" ? Environment.SpecialFolder.MyVideos : Environment.SpecialFolder.MyPictures;
-                var location = Path.Combine(Environment.GetFolderPath(library), "TimelineDeck");
+                var location = nativePicker ? folder : Path.Combine(Environment.GetFolderPath(library), "TimelineDeck");
                 Directory.CreateDirectory(location);
+                if (nativePicker)
+                {
+                    mediaTarget = Path.Combine(folder, "saved.png");
+                    mediaAttempts++;
+                }
                 var owner = searches.GetValueOrDefault(t) ?? window;
                 var picker = new FileSavePicker(owner.Id)
                 {
                     SuggestedFolder = location,
-                    SuggestedFileName = "X-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    SuggestedFileName = nativePicker ? "saved" : "X-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                 };
-                picker.FileTypeChoices.Add(format.ToUpperInvariant(), new List<string> { "." + format });
-                picker.DefaultFileExtension = "." + format;
+                SetSaveFormat(picker, owner.Id, format);
                 destination = (await picker.PickSaveFileAsync())?.Path;
                 if (destination == null) return "cancel";
+                // Windows may create an empty placeholder when the user confirms the picker.
+                if (nativePicker && (destination != mediaTarget ||
+                    (File.Exists(destination) && new FileInfo(destination).Length != 0))) return "error";
             }
             if (token.IsCancellationRequested || !CanSave(t) ||
                 !Path.GetExtension(destination).Equals("." + format, StringComparison.OrdinalIgnoreCase)) return "error";
@@ -138,7 +147,8 @@ sealed partial class Program
                 finally { File.Delete(pending); }
             }, token);
             if (AccountTest) mediaRevealed = destination;
-            else Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{destination}\"") { UseShellExecute = true });
+            if (!AccountTest || nativePicker)
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{destination}\"") { UseShellExecute = true });
             return "ok";
         }
         finally { picking = false; }

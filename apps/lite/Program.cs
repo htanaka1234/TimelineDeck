@@ -23,6 +23,12 @@ sealed partial class Program
 #endif
             return;
         }
+        if (args.Contains("--verify") && !args.Contains("--perf"))
+        {
+            Console.Error.WriteLine("Use node tests/lite/perf/run.mjs Lite.exe --verify to run with isolated data.");
+            Environment.ExitCode = 2;
+            return;
+        }
         if (args.Contains("--hardware") && args.Contains("--software"))
         {
             Console.Error.WriteLine("Choose either --hardware or --software");

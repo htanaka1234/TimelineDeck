@@ -52,6 +52,8 @@ function snapshot(root, single = false) {
 }
 
 const [target, ...args] = process.argv.slice(2)
+if (args.includes('--resume-probe') && (target !== 'electron' || !args.includes('--resume-only')))
+  throw Error('Use electron --resume-only --resume-probe')
 if (!target || !['x64', 'arm64'].includes(process.arch))
   throw Error('Use a 64-bit Node and pass electron or the Lite executable')
 const count = Number(args.find((arg) => arg.startsWith('--launches='))?.slice(11) ?? 50)
@@ -120,10 +122,21 @@ async function measure(key, trial) {
     { stdio: ['ignore', 'pipe', 'inherit'], env },
   )
   const exited = once(app, 'close')
-  let before, ready
+  let before, ready, probe, transition, warmup
   for await (const line of createInterface({ input: app.stdout })) {
     if (!line.startsWith('{')) continue
     const row = JSON.parse(line)
+    if (row.type === 'start' || row.type === 'sample') row.at ??= new Date().toISOString()
+    if (row.type === 'probe') {
+      const started = performance.now()
+      if (row.measured) snapshot(app.pid)
+      probe = { measured: row.measured, snapshotMs: performance.now() - started }
+      continue
+    }
+    if (row.type === 'resume' && probe) {
+      Object.assign(row, probe)
+      probe = undefined
+    }
     if (row.type === 'timing') {
       // Sample after both frames so the diagnostic cannot delay the measured endpoints.
       Object.assign(row, { trial, variant, navigationMs: performance.now() - start - row.age })
@@ -150,7 +163,28 @@ async function measure(key, trial) {
       ready = null
       continue
     }
-    if (row.type === 'start') before = snapshot(app.pid)
+    if (row.type === 'warmup') warmup = snapshot(app.pid)
+    if (row.type === 'transition') {
+      transition = { start: performance.now(), before: snapshot(app.pid) }
+      if (warmup) {
+        console.log(JSON.stringify({
+          type: 'warmed',
+          ...summarize(warmup, transition.before),
+          before: Object.fromEntries(warmup),
+          after: Object.fromEntries(transition.before),
+        }))
+        warmup = undefined
+      }
+      continue
+    }
+    if (row.type === 'start') {
+      const start = performance.now()
+      before = snapshot(app.pid)
+      if (transition) {
+        row.transition = { durationMs: start - transition.start, ...summarize(transition.before, before) }
+        transition = undefined
+      }
+    }
     if (row.type === 'sample') {
       const after = snapshot(app.pid)
       Object.assign(row, summarize(before, after), {

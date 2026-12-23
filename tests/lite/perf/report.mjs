@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { requestWindows } from './metrics.mjs'
 
 function quantile(values, fraction) {
   if (!values.length) return null
@@ -289,9 +290,27 @@ function report(path) {
       }
       const median = (key) => quantile(samples.map((r) => r[key]).filter(Number.isFinite), 0.5)
       const cpu = samples.filter((r) => Number.isFinite(r.cpuMs))
+      const times = rows.filter((r) => r.type === 'request-times' && r.columns === columns && r.visible === visible)
+      const windows = times.length && samples.every((r) => r.durationMs >= 59900)
+        ? samples.map((sample) => {
+            const tiles = times.filter((r) => r.round === sample.round)
+            assert.deepEqual(tiles.map((r) => r.tile), Array.from({ length: visible }, (_, i) => i))
+            const counts = tiles.map(requestWindows)
+            const total = (key) => counts.reduce((sum, count) => sum + count[key], 0)
+            assert.equal(total('steady'), sample.requests)
+            return {
+              round: sample.round,
+              immediate: total('immediate'),
+              transition: total('transition'),
+              steady: total('steady'),
+              everyTileTwelve: counts.every((c) => c.steady === 12),
+            }
+          })
+        : undefined
       report.groups.push({
         columns,
         visible,
+        windows,
         n: samples.length,
         validCpu: cpu.length,
         privateMiB: median('privateBytes') / 1048576,
@@ -326,7 +345,9 @@ function report(path) {
 // changing process trees instead of treating a missing CPU reading as zero.
 function l06(path, resumePath = path) {
   const rows = (file) => readFileSync(file, 'utf8').trim().split(/\r?\n/).map(JSON.parse)
-  const samples = rows(path).filter((r) => r.type === 'sample' && r.columns === 24 && r.visible === 2)
+  const deck = rows(path).filter((r) => r.columns === 24 && r.visible === 2)
+  const samples = deck.filter((r) => r.type === 'sample')
+  const split = deck.some((r) => r.type === 'start' && r.transition)
   const resumes = rows(resumePath).filter((r) => r.type === 'resume' && r.columns === 24 && r.visible === 2)
   assert.deepEqual(
     samples.map((r) => r.round),
@@ -343,8 +364,14 @@ function l06(path, resumePath = path) {
     assert.deepEqual(r.changed, [])
     assert.ok(Number.isFinite(r.cpuMs) && r.durationMs >= 59900 && r.durationMs <= 61000)
     assert.equal(r.requests, 24, 'Repeat the five intervals with 24 requests per minute: ' + path)
+    if (split) {
+      const times = deck.filter((t) => t.type === 'request-times' && t.round === r.round)
+      assert.deepEqual(times.map((t) => t.tile), [0, 1])
+      assert.ok(times.every((t) => t.leadMs > 0 && requestWindows(t).steady === 12))
+    }
   }
   return {
+    split,
     cpuMs: quantile(
       samples.map((r) => (r.cpuMs * 60000) / r.durationMs),
       0.5,
@@ -361,6 +388,7 @@ if (paths[0] === '--l06') {
   assert.ok([3, 4].includes(paths.length), 'Use --l06 electron.jsonl lite.jsonl [lite-resume.jsonl]')
   const electron = l06(paths[1])
   const lite = l06(paths[2], paths[3])
+  assert.equal(electron.split, lite.split, 'Both runs must use the same transition protocol')
   const cpuPass = lite.cpuMs <= electron.cpuMs * 0.9
   const resumePass = lite.frameP95 <= electron.frameP95 * 1.1
   console.log(JSON.stringify({ electron, lite, cpuPass, resumePass }, null, 2))

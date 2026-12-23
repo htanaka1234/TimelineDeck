@@ -47,7 +47,10 @@ sealed partial class Program
                 tile.Notify("command", "menu-open");
                 var owner = searches.TryGetValue(tile, out var result)
                     ? Microsoft.UI.Win32Interop.GetWindowFromWindowId(result.Id) : Handle;
-                var choice = LocalReading ? fixtureMenuChoice : TrackPopupMenu(menu, 0x102, point.X, point.Y, 0, owner, 0);
+                bool nativeTest = LocalReading && args.Contains("--system-menu");
+                if (nativeTest) Log("menu", ("owner", owner.ToInt64()), ("select", fixtureMenuChoice));
+                var choice = LocalReading && !nativeTest ? fixtureMenuChoice : TrackPopupMenu(menu, 0x102, point.X, point.Y, 0, owner, 0);
+                if (nativeTest) Log("chosen", ("choice", choice));
                 if (!Current()) return;
                 if (choice is 1 or 2)
                 {

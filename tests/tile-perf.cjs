@@ -24,7 +24,8 @@ if (variant === 'limit') app.commandLine.appendSwitch('renderer-process-limit', 
 if (probe && !process.argv.includes('--two-only')) throw Error('Use --probe-spinners with --two-only')
 const rounds = process.argv.includes('--resume-only') ? 0 : smoke ? 1 : probe ? 4 : 5
 const duration = smoke ? 6000 : probe ? 30000 : 60000
-const trials = smoke ? 2 : 50
+const resumeProbe = process.argv.includes('--resume-probe')
+const trials = (smoke ? 2 : 50) * (resumeProbe ? 2 : 1)
 const log = (type, data) => console.log(JSON.stringify({ type, at: new Date().toISOString(), ...data }))
 const profile = { id: id(), handle: 'perf', name: 'Test', badge: 'T', color: '#3388cc' }
 const state = register(initialState(), profile)
@@ -196,6 +197,13 @@ async function measure(deck, tiles, layout, until) {
   const twoOnly = process.argv.includes('--two-only')
   const allOnly = process.argv.includes('--all-only')
   const order = twoOnly ? [2] : allOnly ? [columns] : [columns, 2, 0]
+  if (process.argv.includes('--split-transition') && !smoke && rounds > 0) {
+    deck.show()
+    await layout(columns)
+    await until(() => exposed(columns) && settled(columns), 'Expected all guests before warmup')
+    log('warmup', { columns })
+    await wait(150000)
+  }
   if (twoOnly || allOnly) {
     const visible = order[0]
     await layout(visible)
@@ -227,6 +235,12 @@ async function measure(deck, tiles, layout, until) {
       const confirmed = Date.now()
       await until(() => settled(visible), 'Unexpected freeze state for ' + visible + ' exposed guests')
       const key = { columns, visible, round }
+      const split = process.argv.includes('--split-transition')
+      const settledAt = Date.now()
+      if (split) {
+        log('transition', key)
+        await wait(2500)
+      }
       if (probe) {
         // ABBA within one process tree. Only the two middle intervals suppress the animation.
         const paused = round === 2 || round === 3
@@ -260,6 +274,12 @@ async function measure(deck, tiles, layout, until) {
           .filter((at) => at >= confirmed).length,
       }
       log('sample', sample)
+      if (split || process.argv.includes('--request-times')) {
+        for (let tile = 0; tile < visible; tile++) {
+          const ms = tiles[tile].starts.filter((at) => at >= (split ? settledAt : start)).map((at) => at - start)
+          log('request-times', { ...key, tile, leadMs: split ? start - settledAt : 0, ms })
+        }
+      }
       assert.equal(sample.hiddenRequests, 0, 'A hidden guest fetched after exposure changed')
       // Hover can legitimately pause one guest. Only the short smoke check
       // tolerates this, so all full runs have the same number of active tiles.
@@ -319,6 +339,8 @@ async function measureResume(deck, wc, columns, exposed, settled, until) {
         }
       })
     })
+    // Same IPC for both groups. Alternate ABBA so both span the full run.
+    if (resumeProbe) log('probe', { measured: trial % 4 === 2 || trial % 4 === 3 })
     const shownAt = Date.now()
     const start = performance.now()
     deck.show()

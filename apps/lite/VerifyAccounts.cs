@@ -139,6 +139,24 @@ sealed partial class Program
                 }
                 await Register("alice");
                 await Register("bob");
+                if (args.Contains("--verify-snap"))
+                {
+                    await VerifySnap(Change);
+                    break;
+                }
+                if (args.Contains("--verify-browsers"))
+                {
+                    if (!ushort.TryParse(Environment.GetEnvironmentVariable("LITE_BROWSER_PORT"), out var port) || port == 0)
+                        throw new ArgumentException("Missing loopback port");
+                    await Change("{type:'preferences',patch:{edge:'edge'}}");
+                    await Change($"{{type:'profile',id:'{Owner("alice")}',patch:{{edge:''}}}}");
+                    var url = $"http://127.0.0.1:{port}/{Environment.GetEnvironmentVariable("LITE_ACCOUNT_RUN")}";
+                    foreach (var handle in new[] { "alice", "bob" })
+                        if (!Links.Open(state, url + "#" + handle, Owner(handle)))
+                            throw new Exception("Browser launch failed for " + handle);
+                    Log("browser-links");
+                    break;
+                }
                 if (args.Contains("--media") || args.Contains("--media-perf"))
                 {
                     if (args.Contains("--media")) await VerifyMedia(Change, Owner("alice"));

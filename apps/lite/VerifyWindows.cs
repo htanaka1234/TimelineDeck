@@ -12,6 +12,53 @@ sealed partial class Program
     [DllImport("user32.dll", EntryPoint = "GetForegroundWindow")]
     static extern nint TestForeground();
 
+    // Opt-in desktop trial. Windows owns the drag and chooses the snap zones.
+    async Task VerifySnap(Func<string, Task> change)
+    {
+        var area = WorkAreas().Single();
+        Log("work-area", ("x", area.X), ("y", area.Y), ("width", area.Width), ("height", area.Height));
+        foreach (bool pinned in new[] { false, true })
+        {
+            await change($"{{type:'preferences',patch:{{pinToolbar:{(pinned ? "true" : "false")}}}}}");
+            foreach (var zone in new[] { "top", "restore", "left", "right", "top-left", "top-right", "bottom-left", "bottom-right" })
+            {
+                if (zone != "restore")
+                {
+                    if (Maximized) presenter.Restore();
+                    window.MoveAndResize(Physical(new System.Drawing.Rectangle(area.X + area.Width / 4,
+                        area.Y + area.Height / 4, area.Width / 2, area.Height / 2)));
+                    window.Show();
+                }
+                if (!pinned && !Maximized)
+                    await Shell.ExecuteScriptAsync("document.querySelector('.drawer-zone').dispatchEvent(new PointerEvent('pointermove', {bubbles:true,pointerType:'mouse'}))");
+                var selector = pinned || Maximized ? ".tools-open .topbar" : ".quiet .reveal-tools";
+                await Until("toolbar state", async () => await Shell.ExecuteScriptAsync(
+                    $"!!document.querySelector('{selector}')?.offsetHeight") == "true");
+                await Task.Delay(300);
+                var gap = JsonNode.Parse(await Shell.ExecuteScriptAsync($$"""
+                    (()=>{
+                      const bar=document.querySelector('{{selector}}').getBoundingClientRect()
+                      const x=bar.width*.34-12, y=bar.y+bar.height/2
+                      if(document.elementFromPoint(x,y)?.closest('button,.searchbox')) return null
+                      return {clientX:x,clientY:y}
+                    })()
+                    """)) ?? throw new Exception("No free toolbar gap");
+                var point = ScreenPoint(gap.AsObject());
+                Log("drag", ("pinned", pinned), ("zone", zone), ("hwnd", Handle.ToInt64()), ("x", point.X), ("y", point.Y));
+                if (await Task.Run(Console.ReadLine).WaitAsync(TimeSpan.FromSeconds(45)) != "done")
+                    throw new Exception("Snap trial cancelled");
+                await Task.Delay(450);
+                if (DwmGetWindowAttribute(Handle, 9, out ScreenRect frame, 16) != 0)
+                    throw new Exception("Cannot read snapped bounds");
+                await Task.Delay(700);
+                if (DwmGetWindowAttribute(Handle, 9, out ScreenRect later, 16) != 0 || later != frame)
+                    throw new Exception("Window moved after drop");
+                Log("drop", ("zone", zone), ("maximized", Maximized), ("left", frame.Left),
+                    ("top", frame.Top), ("right", frame.Right), ("bottom", frame.Bottom));
+            }
+        }
+    }
+
     async Task VerifyWindows(string account, Func<string, Task> change)
     {
         if (!AccountTest) throw new InvalidOperationException("Requires isolated account fixtures");
@@ -66,7 +113,10 @@ sealed partial class Program
             return action != null;
         }
         var local = tiles[key];
-        if (await CanTake(this, local, 100) || !await CanTake(this, local, 50) || await CanTake(third, remote, 50))
+        if (await CanTake(this, local, 100))
+            throw new Exception("Automatic request ignored full reserve");
+        var decisions = await Task.WhenAll(CanTake(this, local, 50), CanTake(third, remote, 50));
+        if (!decisions[0] || decisions[1])
             throw new Exception("Last automatic request was not shared between windows");
         await Evaluate(local, "finish");
         var display = DisplayArea.GetFromWindowId(window.Id, DisplayAreaFallback.Primary);

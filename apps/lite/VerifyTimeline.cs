@@ -32,6 +32,11 @@ sealed partial class Program
                 await page.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
                     $$"""{"type":"{{type}}","modifiers":10,"key":"ArrowDown","code":"ArrowDown","windowsVirtualKeyCode":40}""");
         }
+        // A detached search can leave the deck inactive. CDP dispatches keys even
+        // then, while :focus no longer identifies the editing element.
+        var emulateFocus = await page.ExecuteScriptAsync("document.hasFocus()") != "true";
+        if (emulateFocus)
+            await page.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled", """{"enabled":true}""");
         await page.ExecuteScriptAsync("""
             window.editor=document.createElement('textarea')
             editor.style='position:fixed;top:0'
@@ -40,7 +45,11 @@ sealed partial class Program
             window.composing=false
             window.addEventListener('keydown',event=>{if(event.isComposing) composing=true},true)
             """);
+        await Until("editor focused at top after search closed", async () =>
+            await page.ExecuteScriptAsync("editor.matches(':focus') && scrollY===0") == "true");
         await Older();
+        if (await page.ExecuteScriptAsync("editor.matches(':focus') && scrollY===0") != "true")
+            throw new Exception("Editor lost focus or scrolled before composition");
         await page.CallDevToolsProtocolMethodAsync("Input.imeSetComposition",
             """{"text":"へんかん","selectionStart":0,"selectionEnd":4}""");
         await Older();
@@ -48,6 +57,9 @@ sealed partial class Program
         if (await page.ExecuteScriptAsync("composing && scrollY===0 && editor.value==='変換'") != "true")
             throw new Exception("IME " + await page.ExecuteScriptAsync("[composing,scrollY,editor.value]"));
         await page.ExecuteScriptAsync("editor.remove()");
+        if (emulateFocus)
+            await page.CallDevToolsProtocolMethodAsync("Emulation.setFocusEmulationEnabled", """{"enabled":false}""");
+        Log("ime-focus", ("emulated", emulateFocus));
         await Older();
         await Until("older start", async () => await page.ExecuteScriptAsync("scrollY===160") == "true");
         await page.ExecuteScriptAsync("scrollTo(0,0)");

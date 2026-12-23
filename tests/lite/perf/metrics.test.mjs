@@ -1,6 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { family, summarize } from './metrics.mjs'
+import { family, requestWindows, summarize } from './metrics.mjs'
+test('a resumed column can fit 13 requests into the first minute and 12 into the next window', () => {
+  const ms = [40, 4947, 9947, 14946, 19946, 24946, 29947, 34946, 39948, 44915, 49947, 54948, 59946]
+  const times = { leadMs: 2500, ms: ms.map((at) => at - 2500) }
+  assert.deepEqual(requestWindows(times), { immediate: 13, transition: 1, steady: 12 })
+  assert.deepEqual(requestWindows({ leadMs: 2500, ms: [-2500, 0, 57500] }), {
+    immediate: 2, transition: 1, steady: 2,
+  })
+})
 test('shared descendants count once and exited processes invalidate CPU', () => {
   assert.deepEqual(
     [

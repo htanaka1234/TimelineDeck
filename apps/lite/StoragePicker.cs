@@ -4,6 +4,15 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
+    static void SetSaveFormat(FileSavePicker picker, Microsoft.UI.WindowId owner, string format)
+    {
+        // Use a native IVector. A managed List<string> cannot be marshalled here in Native AOT.
+        var extensions = new FileOpenPicker(owner).FileTypeFilter;
+        extensions.Add("." + format);
+        picker.FileTypeChoices.Add(format.ToUpperInvariant(), extensions);
+        picker.DefaultFileExtension = "." + format;
+    }
+
     async Task<string?> PickFile(string kind)
     {
         switch (kind)
@@ -14,8 +23,7 @@ sealed partial class Program
                 return (await open.PickSingleFileAsync())?.Path;
             case "save":
                 var save = new FileSavePicker(window.Id) { SuggestedFileName = "TimelineDeck-Lite" };
-                save.FileTypeChoices.Add("JSON", new List<string> { ".json" });
-                save.DefaultFileExtension = ".json";
+                SetSaveFormat(save, window.Id, "json");
                 return (await save.PickSaveFileAsync())?.Path;
             case "folder":
                 return (await new FolderPicker(window.Id).PickSingleFolderAsync())?.Path;

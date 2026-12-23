@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-const [, , lite, perf] = process.argv
+const [, , lite, perf, extra] = process.argv
+assert.ok(!extra || (perf === '--media' && extra === '--check-cdn'), 'Use --media --check-cdn')
 assert.ok(
   lite &&
     (!perf ||
@@ -31,7 +32,7 @@ try {
       ? ['windows', 'windows-restored']
       : ['deck-isolation', 'deleted', 'verified']
   for (const phase of phases) {
-    const { stdout } = await promisify(execFile)(lite, ['--verify-accounts', ...(perf ? [perf] : [])], {
+    const { stdout } = await promisify(execFile)(lite, ['--verify-accounts', ...[perf, extra].filter(Boolean)], {
       env: { ...process.env, LITE_ACCOUNT_RUN: run },
       timeout: perf === '--media-perf' ? 360000 : 120000,
     })
@@ -40,6 +41,11 @@ try {
       .trim()
       .split(/\r?\n/)
       .map((line) => JSON.parse(line))
+    if (extra === '--check-cdn')
+      assert.deepEqual(
+        rows.filter((r) => r.type === 'cdn').map((r) => r.format),
+        ['image', 'mp4'],
+      )
     assert.ok(
       rows.some((row) => row.type === phase),
       'Missing ' + phase,
