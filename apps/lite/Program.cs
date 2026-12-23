@@ -429,6 +429,7 @@ sealed partial class Program
             if ((string?)m["kind"] == "event")
             {
                 if (m["name"]?.ToString() == "caption") Caption(m["action"]?.ToString());
+                if ((string?)m["name"] == "watchCaptionExit") await WatchCaptionExit(Value(m, "height"));
                 if ((string?)m["name"] == "drag" && (string?)m["deck"] == deck) Drag(m["point"] as JsonObject);
                 if ((string?)m["name"] == "detachSearch") DetachSearch((string?)m["profile"], (string?)m["url"]);
                 if ((string?)m["name"] == "closePanel")

@@ -540,6 +540,7 @@ function App({ boot }: { boot: Boot }) {
   }
   function pointAtToolbar(e: React.PointerEvent) {
     if (e.buttons || e.pointerType === 'touch' || drag || scrollX.current?.dragging) return
+    if (!overToolbar.current) window.deck.capabilities.watchCaptionExit?.(e.currentTarget.clientHeight)
     hoverToolbar()
   }
   const reveal = useCallback(() => {
@@ -2185,6 +2186,9 @@ function App({ boot }: { boot: Boot }) {
             e.stopPropagation()
           }}
           onPointerLeave={(e) => {
+            // WebView2 can report a leave when Windows takes over a draggable gap.
+            if (!toolbarPinned && window.deck.capabilities.watchCaptionExit)
+              return window.deck.capabilities.watchCaptionExit(e.currentTarget.clientHeight)
             if (!pointerOver(e, '.topbar:hover')) hideLater()
           }}
           onKeyDown={reveal}

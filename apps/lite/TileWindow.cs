@@ -35,7 +35,7 @@ sealed class TileWindow
     {
         if (!GetWindowRect(handle, out var clip)) throw new Win32Exception();
         var point = new System.Drawing.Point((clip.Left + clip.Right) / 2, (clip.Top + clip.Bottom) / 2);
-        return Contains(WindowFromPoint(point));
+        return ContainsPoint(handle, point);
     }
 
     public TileWindow(nint parent)
@@ -104,8 +104,12 @@ sealed class TileWindow
         Controller.IsVisible = true;
     }
 
-    public bool HasPointer() => GetCursorPos(out var point) && Contains(WindowFromPoint(point));
-    bool Contains(nint hit) => hit == handle || IsChild(handle, hit);
+    public bool HasPointer() => GetCursorPos(out var point) && ContainsPoint(handle, point);
+    public static bool ContainsPoint(nint parent, System.Drawing.Point point)
+    {
+        var hit = WindowFromPoint(point);
+        return hit == parent || IsChild(parent, hit);
+    }
 
     [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point point);
 
