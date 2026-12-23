@@ -538,8 +538,9 @@ export function Switch({
   )
 }
 export type LocalSettings = { values: Overrides; save: (values: Overrides) => void }
-function updateLocal(local: LocalSettings, patch: Values) {
-  local.save({ ...local.values, active: { ...local.values.active, ...patch } })
+export function updateLocal(local: LocalSettings, patch: Values) {
+  const { active, paused } = local.values
+  local.save({ active: { ...active, ...patch }, paused })
 }
 
 export function OverrideSwitch({
@@ -625,7 +626,7 @@ function OverrideSection<K extends Setting>({
           </label>
         )}
       </div>
-      <fieldset disabled={!!local && !enabled}>{children}</fieldset>
+      <fieldset disabled={local?.values.paused[field] !== undefined}>{children}</fieldset>
     </section>
   )
 }
@@ -636,7 +637,6 @@ export function DisplayFields({
   local,
   kind,
   defaults = false,
-  notifications = false,
 }: {
   value: Display
   set: (v: Display) => void
@@ -644,7 +644,6 @@ export function DisplayFields({
   // Without a kind, show every option (new column defaults).
   kind?: Kind
   defaults?: boolean
-  notifications?: boolean
 }) {
   const t = useText()
   return (
@@ -656,7 +655,7 @@ export function DisplayFields({
             <button
               type="button"
               className={!v.width ? 'chip on' : 'chip'}
-              onClick={() => set({ ...v, width: 0 })}
+              onClick={() => v.width && set({ ...v, width: 0 })}
             >
               {t('自動', 'Auto')}
             </button>
@@ -703,15 +702,6 @@ export function DisplayFields({
           detail={t('オフでも引用ポストは表示します', 'Quote posts are still shown when off')}
           checked={v.showReposts !== false}
           change={(showReposts) => set({ ...v, showReposts })}
-        />
-      )}
-      {!defaults && (
-        <RefreshInterval
-          local={local}
-          value={v.refreshSeconds}
-          notifications={notifications}
-          web={kind === 'web'}
-          change={(refreshSeconds) => set({ ...v, refreshSeconds })}
         />
       )}
     </>

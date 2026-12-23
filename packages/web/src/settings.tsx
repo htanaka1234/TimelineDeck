@@ -39,6 +39,7 @@ import {
   RefreshInterval,
   SnoozeTopics,
   Switch,
+  updateLocal,
   useText,
 } from './controls'
 import {
@@ -560,7 +561,7 @@ function TileDefaults({
       }
     : undefined
   function save(patch: Values) {
-    if (local) local.save({ ...local.values, active: { ...local.values.active, ...patch } })
+    if (local) updateLocal(local, patch)
     else {
       const { display, ...rest } = patch
       void change({ type: 'preferences', patch: { defaults: { ...defaults, ...display, ...rest } } })

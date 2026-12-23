@@ -230,11 +230,11 @@ Turn off **Show reposts** to hide ordinary reposts in that tile. Quote posts rem
 
 Set global defaults in **Settings → Tile defaults**. New accounts inherit global defaults and new tiles inherit their account’s defaults. Changes reach all tiles that follow those defaults, including tiles in closed decks.
 
-In **Settings → Accounts → Edit** or **Tile settings**, turn on **Override** for the section you want to customize. For example, overriding Display lets you change width and visibility together while continuing to inherit Auto refresh. Snoozes apply to the whole account. Account changes save immediately. Choose **Apply** to save tile changes.
+In **Settings → Accounts → Edit** or **Tile settings**, your first change in a section turns on **Override** for that section. For example, changing the width turns on **Display** while **Auto refresh** still follows the inherited setting. Snoozes apply to the whole account. Account changes save immediately. Choose **Apply** to save tile changes.
 
 In **Settings → Accounts → Edit**, choose **Apply images and filters to all tiles for this account** to disable those two overrides across decks. Turn each override back on in Tile settings to restore its previous value. Other accounts, word selections, widths and refresh intervals stay unchanged.
 
-Turn off a section to inherit its settings while keeping your custom values for later. Turn off **Overrides** in the main heading to inherit every section. Turning it back on restores the previously enabled sections and their values.
+Turn off a section to inherit its settings while keeping your custom values for later. Turn **Override** back on to edit that section again. Turn off **Overrides** in the main heading to inherit every section. Turning it back on restores the previously enabled sections and their values.
 
 Older tiles keep saved settings such as width and refresh interval as overrides. Turn off the overrides to follow defaults.
 

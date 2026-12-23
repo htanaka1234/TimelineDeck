@@ -33,6 +33,8 @@ import {
   ProfileActions,
   type ProfileDestination,
   ProfileFields,
+  RefreshInterval,
+  updateLocal,
   useText,
 } from './controls'
 import {
@@ -526,15 +528,17 @@ export function EditColumn({
         local={local}
         value={settings}
         kind={web || !url ? v.kind : kindOf(url)}
-        notifications={notifications}
         set={(d) => {
           if (d.showReposts !== v.showReposts) return set({ ...v, showReposts: d.showReposts })
-          const patch =
-            d.refreshSeconds !== settings.refreshSeconds
-              ? { refreshSeconds: d.refreshSeconds }
-              : { display: displayOptions(d) }
-          setDraft({ ...local.values, active: { ...local.values.active, ...patch } })
+          updateLocal(local, { display: displayOptions(d) })
         }}
+      />
+      <RefreshInterval
+        local={local}
+        value={settings.refreshSeconds}
+        notifications={notifications}
+        web={web}
+        change={(refreshSeconds) => updateLocal(local, { refreshSeconds })}
       />
       {web && window.deck.capabilities.web && (
         <>
