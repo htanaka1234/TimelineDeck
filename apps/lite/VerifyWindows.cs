@@ -218,7 +218,13 @@ sealed partial class Program
             ["reset"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 120000
         } });
         await change($"{{type:'edit-column',id:'{key}',patch:{{refreshSeconds:0}}}}");
+        await change("{type:'preferences',patch:{warm:true}}");
+        await PreloadedComposer((string)home["primary"]!);
+        await third.PreloadedComposer(account);
         third.Park();
+        await third.WaitPanelClosed("compose");
+        await change("{type:'preferences',patch:{warm:false}}");
+        await WaitPanelClosed("compose");
         HideAll();
         await Until("all parked", () => Task.FromResult(
             new[] { this, second, third, compose }.All(p => !p.window.IsVisible && p.parked)));

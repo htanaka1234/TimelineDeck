@@ -476,7 +476,8 @@ sealed partial class Program
                         else if (composing && !path.StartsWith("/i/flow/", StringComparison.Ordinal))
                         {
                             composing = false;
-                            t.Owner.Emit("signal", new Signal(id, "close", "", t.Profile));
+                            if (!t.Owner.warmComposer)
+                                t.Owner.Emit("signal", new Signal(id, "close", "", t.Profile));
                         }
                     }
                 };

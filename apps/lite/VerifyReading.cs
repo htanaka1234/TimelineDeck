@@ -4,6 +4,19 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
+    async Task<Tile> PreloadedComposer(string owner)
+    {
+        var host = await WaitPanel("compose");
+        var handle = (string)state["profiles"]!.AsArray().Single(p => (string?)p!["id"] == owner)!["handle"]!;
+        await Until("preloaded composer " + handle, async () => host.tiles.TryGetValue("compose", out var t) &&
+            t.Ready && t.Profile == owner && await t.Browser.ExecuteScriptAsync(
+                $"document.body?.dataset.account==='{handle}' && !!document.querySelector('[data-testid=tweetButton]')") == "true");
+        var tile = host.tiles["compose"];
+        if (host.window.IsVisible || tile.View.Controller!.IsVisible || host.fixturePosts.Count != 0)
+            throw new Exception("Preloading showed a window or sent a post");
+        return tile;
+    }
+
     async Task VerifyReading(Func<string, Task> change, Func<string, Task> check, JsonArray columns, string alice, string bob)
     {
         string Key(string owner) => (string)columns.Single(c => (string?)c!["profile"] == owner)!["id"]!;
@@ -64,7 +77,8 @@ sealed partial class Program
         await check(title + "==='手動名'");
         Log("list-title");
 
-        await change("{type:'preferences',patch:{reset:false,pinToolbar:true}}");
+        await change("{type:'preferences',patch:{warm:true,reset:false,pinToolbar:true}}");
+        var preloaded = await PreloadedComposer(alice);
         await Shell.ExecuteScriptAsync($"deck.panel({{mode:'compose',deck:'{deck}',primary:'{alice}',profile:'{alice}'}})");
         async Task Shortcut(Tile tile, string key, int code)
         {
@@ -73,7 +87,7 @@ sealed partial class Program
                     $$"""{"type":"{{phase}}","modifiers":2,"key":"{{key}}","windowsVirtualKeyCode":{{code}}}""");
         }
         var compose = await WaitPanel("compose");
-        await Visible(compose, "compose", alice);
+        if (await Visible(compose, "compose", alice) != preloaded) throw new Exception("Recreated preloaded composer");
         Log("composer-alice");
         await compose.Shell.ExecuteScriptAsync("document.querySelector('.profile-select button').click()");
         await Until("posting accounts", async () => await compose.Shell.ExecuteScriptAsync(
@@ -86,19 +100,38 @@ sealed partial class Program
         await Until("post request", () => Task.FromResult(compose.fixturePosts.Count > 0));
         if (!compose.window.IsVisible || !composer.Exposed) throw new Exception("Premature close");
         await composer.Browser.ExecuteScriptAsync("history.pushState({},'', '/home')");
-        await WaitPanelClosed("compose");
+        await Until("posted window closed", () => Task.FromResult(compose.closed));
         await Until("posted", () => Task.FromResult((string?)state["decks"]![0]!["lastPoster"] == bob));
         foreach (var owner in new[] { bob, alice })
         {
-            if (owner == alice) await change("{type:'preferences',patch:{reset:true}}");
+            if (owner == alice)
+            {
+                await PreloadedComposer(bob);
+                await change("{type:'preferences',patch:{reset:true}}");
+            }
+            preloaded = await PreloadedComposer(owner);
             await check("!!document.querySelector('button.write')");
             await Shell.ExecuteScriptAsync("document.querySelector('button.write').click()");
             var draft = await WaitPanel("compose");
-            await Visible(draft, "compose", owner);
+            var opened = await Visible(draft, "compose", owner);
+            if (opened != preloaded) throw new Exception("Lost preloaded posting account");
+            if (owner == bob)
+            {
+                await opened.Browser.ExecuteScriptAsync("document.body.append(Object.assign(document.createElement('textarea'),{value:'unsent'}))");
+                await change("{type:'preferences',patch:{warm:false}}");
+                await Shell.ExecuteScriptAsync("document.querySelector('button.write').click()");
+                await change("{type:'preferences',patch:{warm:true}}");
+                if (draft.closed || !draft.window.IsVisible ||
+                    await opened.Browser.ExecuteScriptAsync("document.querySelector('textarea')?.value==='unsent'") != "true")
+                    throw new Exception("Preload setting discarded a draft");
+            }
             await draft.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");
-            await WaitPanelClosed("compose");
+            await Until("draft closed", () => Task.FromResult(draft.closed));
             if (draft.fixturePosts.Count != 0) throw new Exception("Cancelled draft posted");
         }
+        await PreloadedComposer(alice);
+        await change("{type:'preferences',patch:{warm:false}}");
+        await WaitPanelClosed("compose");
         if (compose.fixturePosts is not ["https://post.invalid/bob"]) throw new Exception("Unexpected posts " + string.Join(",", compose.fixturePosts));
         Log("reading", ("post", compose.fixturePosts.Single()));
     }

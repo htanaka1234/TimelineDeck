@@ -273,6 +273,7 @@ sealed partial class Program
         if (ids.Length == 0) return;
         SaveWindows();
         Root.group = ids;
+        foreach (var h in hosts.Where(h => h.warmComposer).ToArray()) h.window.Destroy();
         foreach (var h in hosts.Where(h => !h.parked)) h.HideDeck();
     }
 
@@ -315,7 +316,7 @@ sealed partial class Program
         var ids = Root.group;
         Root.group = [];
         foreach (var h in hosts)
-            if (!h.parked || ids.Contains(h.deck) || h.panel != null) h.BringForward();
+            if (!h.warmComposer && (!h.parked || ids.Contains(h.deck) || h.panel != null)) h.BringForward();
         Publish();
     }
 
@@ -426,5 +427,6 @@ sealed partial class Program
             if (destination == null) h.Present();
             h.Emit("snapshot", h.Snapshot());
         }
+        foreach (var h in DeckHosts.ToArray()) h.PreloadComposer();
     }
 }
