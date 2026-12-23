@@ -26,3 +26,7 @@ dialog:is(.auth-chooser, :has(#web-login)) {
   max-width: 660px;
   margin-inline: auto;
 }
+
+.app:not(.drawer-compact) aside {
+  inset: 0;
+}
