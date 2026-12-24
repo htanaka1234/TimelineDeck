@@ -5,8 +5,11 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    const string GoFullPageId = "fdpohaocaechififmbbbbbknoalclacl", ImageDownloaderId = "cnpniohnfphhjihaiiggeabnkjhpaldj";
+    const string ImageDownloaderId = "cnpniohnfphhjihaiiggeabnkjhpaldj";
     static readonly SemaphoreSlim tabSearch = new(1);
+
+    static Task<string>? pageHelper;
+    static Task<string> PageHelper() => pageHelper ??= File.ReadAllTextAsync(Path.Combine(Assets, "extension-page.js"));
 
     static async Task<JsonNode?> RunScript(CoreWebView2 browser, string code, int? context = null)
     {
@@ -14,7 +17,10 @@ sealed partial class Program
         if (context != null) request["contextId"] = context;
         var reply = JsonNode.Parse(await browser.CallDevToolsProtocolMethodAsync("Runtime.evaluate", request.ToJsonString()))!;
         if (reply["exceptionDetails"] is JsonObject error)
-            throw new InvalidOperationException((string?)error["exception"]?["description"] ?? (string?)error["text"]);
+        {
+            var message = ((string?)error["exception"]?["description"] ?? (string?)error["text"] ?? "").Split('\n')[0];
+            throw new InvalidOperationException(message.StartsWith("Error: ", StringComparison.Ordinal) ? message[7..] : message);
+        }
         return reply["result"]?["value"];
     }
 
@@ -69,14 +75,13 @@ sealed partial class Program
             """))!.AsObject();
     }
 
-    async Task ConnectExtension(CoreWebView2 browser, ExtensionSource extension, string url, JsonObject tab, Tile tile, Func<bool> active)
+    async Task<Action> ConnectExtension(CoreWebView2 browser, ExtensionSource extension, string url, JsonObject tab, Tile tile, Func<bool> active)
     {
         bool Has(string field, string value) => extension.Manifest[field] is JsonArray list && list.Any(p => (string?)p == value);
         var activeTab = Has("permissions", "activeTab") && Bridge.WebUrl(tile.Browser.Source);
         var capture = activeTab || Has("host_permissions", "<all_urls>");
         var script = activeTab && Has("permissions", "scripting");
         var page = new Uri(url).AbsolutePath;
-        var fullPage = script && extension.StoreId == GoFullPageId && page == "/popup.html";
         var downloader = script && extension.StoreId == ImageDownloaderId && Has("permissions", "downloads") &&
             page == "/src/Popup/index.html";
         var popup = new JsonObject
@@ -90,6 +95,31 @@ sealed partial class Program
             "if (location.protocol === 'chrome-extension:' && window === top) {\n" +
             $"globalThis.timelineDeckPopup = {popup.ToJsonString()}\n{await TabHelper()}\n}}");
         browser.Settings.IsWebMessageEnabled = true;
+
+        // Scripts and messages use one isolated world per extension, as Chrome's content scripts do.
+        var binding = "timelineDeck_" + extension.Id;
+        async Task<int> World()
+        {
+            var context = await IsolatedWorld(tile, binding);
+            // Without Runtime.enable, a binding reaches only worlds that already exist.
+            await tile.Browser.CallDevToolsProtocolMethodAsync("Runtime.addBinding",
+                new JsonObject { ["name"] = binding, ["executionContextName"] = binding }.ToJsonString());
+            var host = new JsonObject { ["id"] = extension.Id, ["send"] = binding };
+            await RunScript(tile.Browser, $"globalThis.timelineDeckHost = {host.ToJsonString()}\n{await PageHelper()}", context);
+            return context;
+        }
+        Action disconnect = () => { };
+        if (script)
+        {
+            var calls = tile.Browser.GetDevToolsProtocolEventReceiver("Runtime.bindingCalled");
+            void Called(CoreWebView2 sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs e)
+            {
+                var data = JsonNode.Parse(e.ParameterObjectAsJson)!;
+                if ((string?)data["name"] == binding && active()) browser.PostWebMessageAsJson((string)data["payload"]!);
+            }
+            calls.DevToolsProtocolEventReceived += Called;
+            disconnect = () => calls.DevToolsProtocolEventReceived -= Called;
+        }
 
         async Task<JsonNode?> Run(JsonObject request)
         {
@@ -108,12 +138,15 @@ sealed partial class Program
                     });
                     return null;
                 case "capture" when capture:
-                    return await CaptureTile(tile, fullPage, (string?)request["format"], (int?)request["quality"]);
+                    return await CaptureTile(tile, (string?)request["format"], (int?)request["quality"]);
                 case "script" when script:
-                    var context = (bool?)request["main"] == true ? null : await IsolatedWorld(tile);
+                    var context = (bool?)request["main"] == true ? null : (int?)await World();
                     JsonNode? result = null;
                     foreach (var code in request["code"]!.AsArray()) result = await RunScript(tile.Browser, (string)code!, context);
                     return result?.DeepClone();
+                case "send" when script:
+                    return (await RunScript(tile.Browser,
+                        $"timelineDeckPage.receive({request["message"]?.ToJsonString() ?? "null"})", await World()))?.DeepClone();
                 case "save" when downloader:
                     await SaveImages(tile, request["urls"]!.AsArray().Select(u => (string)u!).Distinct().ToArray(), active);
                     return null;
@@ -128,40 +161,36 @@ sealed partial class Program
             try
             {
                 var request = JsonNode.Parse(e.WebMessageAsJson)!.AsObject();
+                if (script && (string?)request["method"] == "reply")
+                {
+                    await RunScript(tile.Browser, $"timelineDeckPage.settle({request.ToJsonString()})", await World());
+                    return;
+                }
                 reply["id"] = (int)request["id"]!;
                 reply["result"] = await Run(request);
             }
             catch (Exception ex) { reply["error"] = ex.Message; }
             if (active()) browser.PostWebMessageAsJson(reply.ToJsonString());
         };
+        return disconnect;
     }
 
-    static async Task<int?> IsolatedWorld(Tile tile)
+    static async Task<int> IsolatedWorld(Tile tile, string name)
     {
         var tree = JsonNode.Parse(await tile.Browser.CallDevToolsProtocolMethodAsync("Page.getFrameTree", "{}"))!;
         var request = new JsonObject
         {
-            ["frameId"] = (string)tree["frameTree"]!["frame"]!["id"]!, ["worldName"] = "TimelineDeck extension"
+            ["frameId"] = (string)tree["frameTree"]!["frame"]!["id"]!, ["worldName"] = name
         };
         var world = await tile.Browser.CallDevToolsProtocolMethodAsync("Page.createIsolatedWorld", request.ToJsonString());
         return (int)JsonNode.Parse(world)!["executionContextId"]!;
     }
 
-    static async Task<string> CaptureTile(Tile tile, bool full, string? format, int? quality)
+    static async Task<string> CaptureTile(Tile tile, string? format, int? quality)
     {
-        var type = format == "png" || full ? "png" : "jpeg";
+        var type = format == "png" ? "png" : "jpeg";
         var request = new JsonObject { ["format"] = type };
         if (type == "jpeg") request["quality"] = Math.Clamp(quality ?? 92, 0, 100);
-        if (full)
-        {
-            var metrics = JsonNode.Parse(await tile.Browser.CallDevToolsProtocolMethodAsync("Page.getLayoutMetrics", "{}"))!;
-            var size = metrics["cssContentSize"]!;
-            double width = (double)size["width"]!, height = (double)size["height"]!;
-            if (!(width > 0 && height > 0 && width <= 16384 && height <= 32768 && width * height <= 32_000_000))
-                throw new InvalidOperationException("Page too large");
-            request["captureBeyondViewport"] = true;
-            request["clip"] = new JsonObject { ["x"] = 0, ["y"] = 0, ["width"] = width, ["height"] = height, ["scale"] = 1 };
-        }
         var image = JsonNode.Parse(await tile.Browser.CallDevToolsProtocolMethodAsync("Page.captureScreenshot", request.ToJsonString()))!;
         return $"data:image/{type};base64," + (string)image["data"]!;
     }
@@ -184,7 +213,7 @@ sealed partial class Program
                   canvas.getContext('2d').drawImage(img, 0, 0)
                   return canvas.toDataURL('image/png')
                 })()
-                """, await IsolatedWorld(tile));
+                """, await IsolatedWorld(tile, "TimelineDeck images"));
             const string prefix = "data:image/png;base64,";
             if (!active() || data?.StartsWith(prefix, StringComparison.Ordinal) != true) throw new InvalidOperationException("Invalid image");
             if (!await SaveImage(Convert.FromBase64String(data[prefix.Length..]), origin, active)) return;

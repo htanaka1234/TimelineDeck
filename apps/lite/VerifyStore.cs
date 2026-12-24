@@ -4,6 +4,8 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
+    const string GoFullPageId = "fdpohaocaechififmbbbbbknoalclacl";
+
     // Download the store packages and exercise their real popups in an isolated profile.
     async Task VerifyStoreExtensions(Tile tile)
     {
@@ -55,11 +57,18 @@ sealed partial class Program
                     await Task.Delay(500);
                     if (Count() != before) throw new Exception("Saved without a real click");
                 }
-                var point = JsonNode.Parse(await browser.ExecuteScriptAsync(
-                    $"(() => {{ const b = {button}; b.scrollIntoView({{block:'center'}}); const r = b.getBoundingClientRect(); return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio] }})()"))!;
-                var at = ((nint)(int)(double)point[1]! << 16) | (nint)(int)(double)point[0]!;
-                SendMessageW(view.InputWindow, 0x200, 0, at);
-                await Task.Delay(300); // The download button fades in on hover.
+                async Task<nint> Move(string element)
+                {
+                    var point = JsonNode.Parse(await browser.ExecuteScriptAsync(
+                        $"(() => {{ const e = {element}; e.scrollIntoView({{block:'center'}}); const r = e.getBoundingClientRect(); return [(r.x + r.width / 2) * devicePixelRatio, (r.y + r.height / 2) * devicePixelRatio] }})()"))!;
+                    var at = ((nint)(int)(double)point[1]! << 16) | (nint)(int)(double)point[0]!;
+                    SendMessageW(view.InputWindow, 0x200, 0, at);
+                    await Task.Delay(300);
+                    return at;
+                }
+                // The download button appears only while the pointer is over its image.
+                if (image) await Move("[...document.images].find(i => i.src.endsWith('/photo.svg'))");
+                var at = await Move(button);
                 SendMessageW(view.InputWindow, 0x201, 1, at);
                 SendMessageW(view.InputWindow, 0x202, 0, at);
                 await Until("saved file " + id, () => Task.FromResult(Count() == before + 1));

@@ -9,7 +9,10 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    sealed record ExtensionPopup(AppWindow Window, TileWindow View, Tile? Target);
+    sealed record ExtensionPopup(AppWindow Window, TileWindow View, Tile? Target)
+    {
+        public Action? Disconnect;
+    }
     ExtensionPopup? extensionPopup;
     Tile? extensionPopupTarget => extensionPopup?.Target;
 
@@ -59,6 +62,7 @@ sealed partial class Program
         child.Destroying += (_, _) =>
         {
             if (extensionPopup == popup) extensionPopup = null;
+            popup.Disconnect?.Invoke();
             view.Close();
         };
         try
@@ -127,10 +131,12 @@ sealed partial class Program
                 if (anchor != null)
                 {
                     var selected = (string)tab["popup"]!;
-                    if (selected == "") { CloseExtensionPopup(); return; }
-                    url = PageUrl(selected);
+                    // WebView2 exposes the side panel API without a panel. Extensions that move their
+                    // toolbar action there clear the popup, so keep opening the default one.
+                    if (selected == "" && extension.Manifest["side_panel"] == null) { CloseExtensionPopup(); return; }
+                    if (selected != "") url = PageUrl(selected);
                 }
-                await ConnectExtension(browser, extension, url, tab, target, Active);
+                popup.Disconnect = await ConnectExtension(browser, extension, url, tab, target, Active);
                 if (!Active()) { if (extensionPopup == popup) CloseExtensionPopup(); return; }
             }
             child.Show(anchor == null);

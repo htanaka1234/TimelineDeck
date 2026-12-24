@@ -24,6 +24,7 @@ await build({
     lookup: 'lookup.mjs',
     words: 'words.mjs',
     'extension-tab': 'extension-tab.mjs',
+    'extension-page': 'extension-page.mjs',
   },
 })
 await build({

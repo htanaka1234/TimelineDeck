@@ -33,6 +33,9 @@ function load(popup, saved, failure = 'Cannot access contents of the page.') {
           return { id }
         },
         create: async () => 'native tab',
+        async sendMessage() {
+          throw Error('Could not establish connection. Receiving end does not exist.')
+        },
         captureVisibleTab: async () => 'native capture',
       },
       windows: { WINDOW_ID_CURRENT: -2, get: async (id) => ({ id, type: 'normal' }) },
@@ -41,7 +44,12 @@ function load(popup, saved, failure = 'Cannot access contents of the page.') {
           throw Error(failure)
         },
       },
-      runtime: { getURL: (file) => origin + '/' + file, sendMessage: async () => 'sent' },
+      runtime: {
+        id: 'a'.repeat(32),
+        onMessage: { addListener() {}, removeListener() {} },
+        getURL: (file) => origin + '/' + file,
+        sendMessage: async () => 'sent',
+      },
       webview: {
         addEventListener: (_, fn) => (receive = fn),
         async postMessage(request) {
@@ -53,7 +61,14 @@ function load(popup, saved, failure = 'Cannot access contents of the page.') {
     },
   }
   script.runInContext(vm.createContext(world))
-  return { ...world.chrome, world, open, requests, click: (isTrusted) => click({ isTrusted }) }
+  return {
+    ...world.chrome,
+    world,
+    receive: (data) => receive({ data }),
+    open,
+    requests,
+    click: (isTrusted) => click({ isTrusted }),
+  }
 }
 
 const target = { id: 2, windowId: 20, page: { url: 'https://example.com/' }, capture: true, script: true }
@@ -117,4 +132,20 @@ test('extension pages open in the host and image downloads need a real click', a
   await runtime.sendMessage(message)
   assert.deepEqual([requests[1].method, requests[1].urls], ['save', message.imagesToDownload])
   assert.equal(await runtime.sendMessage({ type: 'other' }), 'sent')
+})
+
+test('messages reach the page through the host and its messages reach the popup', async () => {
+  const { tabs, runtime, requests, receive } = load(target)
+  assert.equal(await tabs.sendMessage(2, 'hello', { frameId: 0 }), 'host send')
+  await assert.rejects(tabs.sendMessage(1, 'hello'), /Receiving end/)
+  receive({ call: 7, message: 'to worker' })
+  await turn()
+  assert.deepEqual([requests[1].method, requests[1].call, requests[1].result], ['reply', 7, 'sent'])
+  runtime.onMessage.addListener((message, sender, reply) => {
+    setTimeout(() => reply([message, sender.tab.id]))
+    return true
+  })
+  receive({ call: 8, message: 'to popup' })
+  while (requests.length < 3) await turn()
+  assert.deepEqual([requests[2].call, ...requests[2].result], [8, 'to popup', 2])
 })

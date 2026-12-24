@@ -1,4 +1,5 @@
 import { installActiveTab } from '@timelinedeck/core/active-tab'
+import { dispatch, finish } from './extension-messages.mjs'
 
 // Runs in extension popups and, from the installed copy, before extension workers.
 // WebView2 reports every tile as an active tab, so use the tile whose popup was opened.
@@ -23,10 +24,11 @@ if (chrome?.tabs) {
   if (popup) install(popup, chrome.webview)
 }
 
-function install({ id, windowId, capture, script, downloader }, host) {
+function install({ id, windowId, page, capture, script, downloader }, host) {
   const calls = new Map()
   let last = 0
   host.addEventListener('message', ({ data }) => {
+    if (data.call) return void receive(data)
     const call = calls.get(data.id)
     calls.delete(data.id)
     if (data.error) call?.reject(Error(data.error))
@@ -37,14 +39,6 @@ function install({ id, windowId, capture, script, downloader }, host) {
       calls.set(++last, { resolve, reject })
       host.postMessage({ id: last, method, ...details })
     })
-  const finish = (result, callback) => {
-    if (typeof callback !== 'function') return result
-    result.then(callback, (error) => {
-      console.error(error)
-      callback()
-    })
-  }
-
   const { tabs, windows, scripting, runtime } = chrome
   for (const name of ['getCurrent', 'getLastFocused'])
     windows[name] = (info, callback) =>
@@ -72,7 +66,43 @@ function install({ id, windowId, capture, script, downloader }, host) {
       )
     }
 
+  const listeners = new Set()
+  const { onMessage } = runtime
+  const add = onMessage.addListener.bind(onMessage)
+  const remove = onMessage.removeListener.bind(onMessage)
+  onMessage.addListener = (listener) => {
+    listeners.add(listener)
+    add(listener)
+  }
+  onMessage.removeListener = (listener) => {
+    listeners.delete(listener)
+    remove(listener)
+  }
+  const sendToWorker = runtime.sendMessage.bind(runtime)
+
+  // A script that the host ran in the tile called chrome.runtime.sendMessage.
+  async function receive({ call, message }) {
+    const reply = { method: 'reply', call }
+    const sender = { id: runtime.id, frameId: 0, tab: { id, windowId, active: true, ...page }, url: page?.url }
+    try {
+      reply.result = await (listeners.size ? dispatch(listeners, message, sender) : sendToWorker(message))
+    } catch (error) {
+      reply.error = String(error?.message ?? error)
+    }
+    host.postMessage(reply)
+  }
+
   if (script && scripting) {
+    const sendToTab = tabs.sendMessage.bind(tabs)
+    tabs.sendMessage = (tabId, message, options, callback) => {
+      if (typeof options === 'function') [options, callback] = [undefined, options]
+      const result = sendToTab(tabId, message, options ?? {}).catch((error) => {
+        if (tabId !== id || options?.frameId || !String(error).includes('Receiving end does not exist'))
+          throw error
+        return ask('send', { message })
+      })
+      return finish(result, callback)
+    }
     const execute = scripting.executeScript.bind(scripting)
     scripting.executeScript = (details, callback) => {
       const run = async () => {
@@ -104,9 +134,8 @@ function install({ id, windowId, capture, script, downloader }, host) {
       },
       true,
     )
-    const send = runtime.sendMessage.bind(runtime)
     runtime.sendMessage = (message, ...args) => {
-      if (message?.type !== 'downloadImages' || !message.imagesToDownload) return send(message, ...args)
+      if (message?.type !== 'downloadImages' || !message.imagesToDownload) return sendToWorker(message, ...args)
       const saved = clicked ? ask('save', { urls: message.imagesToDownload }) : Promise.resolve()
       clicked = false
       return finish(saved, args.at(-1))

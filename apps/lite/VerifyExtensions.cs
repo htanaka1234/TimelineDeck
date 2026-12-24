@@ -108,7 +108,7 @@ sealed partial class Program
                     throw new Exception("Cancelled uninstall changed the extension");
                 samples["enabled"] = true;
                 samples["cancelled"] = true;
-                if (active) await VerifyPopup(red, source);
+                if (active) await VerifyPopup(blue, source);
                 samples["red"] = await ProbeAction(red, source);
                 if (!active) continue;
                 samples["blue"] = await ProbeAction(blue, source);
