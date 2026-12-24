@@ -312,7 +312,11 @@ sealed partial class Program
                 else if (args.Contains("--graphics")) await CheckGraphics();
                 else if (args.Contains("--layers")) await MeasureLayer("ui");
                 else if (args.Contains("--verify") && args.Contains("--timers")) await VerifyTiming();
-                else if (args.Contains("--verify") && args.Contains("--recovery")) await VerifyRecovery();
+                else if (args.Contains("--verify") && args.Contains("--recovery"))
+                {
+                    fixturePrelude = IgnoreCursor;
+                    await VerifyRecovery();
+                }
                 else if (args.Contains("--verify") && args.Contains("--offscreen")) await VerifyOffscreen();
                 else if (args.Contains("--verify")) await Verify();
                 else if (!args.Contains("--startup")) await Benchmark();

@@ -238,9 +238,7 @@ sealed partial class Program
         PostMessageW(settings.Handle, 0x10, 0, 0);
         await WaitPanelClosed("settings");
         Log("verified", ("independentSettings", true));
-        // Isolate automatic refresh tests from the desktop cursor. The
-        // notification and handoff trials inject their own enter/leave events.
-        fixturePrelude = "document.addEventListener('mouseenter',e=>{if(e.isTrusted)e.stopPropagation()},true);";
+        fixturePrelude = IgnoreCursor;
         try
         {
             await VerifyNotifications();
@@ -250,6 +248,10 @@ sealed partial class Program
         finally { fixturePrelude = null; }
         await VerifyTiming();
     }
+
+    // Isolate automatic refresh tests from the desktop cursor. The
+    // notification and handoff trials inject their own enter/leave events.
+    const string IgnoreCursor = "document.addEventListener('mouseenter',e=>{if(e.isTrusted)e.stopPropagation()},true);";
 
     void VerifyStaleLayout()
     {
