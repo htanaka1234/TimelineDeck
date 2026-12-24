@@ -301,17 +301,17 @@ function summarize() {
     })
     lines.push(`| ${title} | ${cells.join(' | ')} |`)
   }
-  const visible = (app) => {
-    const sizes = results.find((r) => r.app === app)?.layout.filter((tile) => tile.visible) ?? []
-    return sizes
-      .map((tile) => `${tile.width}×${tile.height}`)
-      .sort()
-      .join(', ')
-  }
-  const layouts = shown.map((app) => `${app}: ${visible(app)}`)
+  const visible = (app) => results.find((r) => r.app === app).layout.filter((tile) => tile.visible)
+  const layouts = shown.map((app) => {
+    const sizes = visible(app).map((tile) => `${tile.width}×${tile.height}`)
+    return `${app}: ${sizes.sort().join(', ')}`
+  })
   lines.push('', '表示中のタイル (物理ピクセル): ' + layouts.join(' / '))
-  if (new Set(shown.map(visible)).size > 1)
-    lines.push('', '注意: タイルの大きさか表示数がアプリ間で違います。--scale と --screen を確認してください。')
+  // The window frames of the apps differ by a few pixels.
+  const areas = shown.map((app) => visible(app).reduce((sum, tile) => sum + tile.width * tile.height, 0))
+  const counts = new Set(shown.map((app) => visible(app).length))
+  if (counts.size > 1 || Math.max(...areas) > Math.min(...areas) * 1.05)
+    lines.push('', '注意: タイルの表示数か面積がアプリ間で違います。--scale と --screen を確認してください。')
   if (server.unknown.size)
     lines.push('', '応答を用意していない要求: ' + [...server.unknown].map(([k, n]) => `${k} ×${n}`).join(', '))
   return lines.join('\n') + '\n'

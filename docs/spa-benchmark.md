@@ -13,7 +13,7 @@ X の公式 Web クライアント（SPA）を変更せずに読み込み、サ�
 
 ## 準備
 
-Windows x64、Node.js 24、`npm ci` が必要。Air の発行に必要なものは [Air の README](../apps/lite/README.md) を参照。
+Windows x64、Node.js 24、`npm ci` が必要。Air の発行に必要なものは [Air の README](../apps/lite/README.md) を参照。発行時に `vswhere.exe` が見つからずリンクに失敗する場合は、`C:\Program Files (x86)\Microsoft Visual Studio\Installer` をそのシェルの `PATH` に加える。
 
 1. X にログインした Chrome で `https://x.com/home` を開き、開発者ツールのコンソールに [`tests/spa/capture-shell.js`](../tests/spa/capture-shell.js) の内容を貼り付けて実行する。`x-shell.json` が保存される。画面の骨組みと機能フラグだけを含み、ユーザー ID、名前、投稿、Cookie、アカウント設定は値を除いてある。
 2. 公式 SPA のファイルを取得する。保存先の `.test-spa` は Git の対象外。X のファイルなので、リポジトリに追加したり配布したりしない。
@@ -52,7 +52,7 @@ node tests/spa/run.mjs --air=<Air.exe> --electron=<TimelineDeck.exe> --scenario=
 | `--keep`    |                 | 測定せずに 1 つのアプリを起動したままにする                  |
 | `--verbose` |                 | 応答を用意していない要求を表示する                           |
 
-デッキは画面を横長に分割して並べる。隠れたウィンドウはタイルを休止するため、測定中はほかのウィンドウを重ねず、画面をロックしない。
+デッキは画面を横長に分割して並べる。リモートデスクトップでは画面の更新頻度が下がり、fps を比べられない。隠れたウィンドウはタイルを休止するため、測定中はほかのウィンドウを重ねず、画面をロックしない。
 
 最初の 1 回はブラウザーのキャッシュを作る準備運転で、集計には含めない。結果は `.test-spa/results` に、測定値と要求履歴の JSON Lines と、中央値の表の Markdown で保存する。
 

@@ -33,7 +33,8 @@ function linux(root) {
 export function snapshot(root) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return native(root)
+      // The app has no child processes yet right after its launch.
+      return native(root, true)
     } catch (error) {
       // A browser helper can end between listing and opening it.
       if (attempt === 5) throw error
