@@ -102,6 +102,7 @@ import type { RefreshTimer } from '@timelinedeck/core/refresh'
 import { stacks, fixed, dragPair, type Drop } from '@timelinedeck/core/tiles'
 import { resizeFrom } from '@timelinedeck/dom/column-resize'
 import { timelineSources, type TimelineSource, type TimelinePost } from '@timelinedeck/core/shared-timeline'
+import { Countdown, sameCountdown, setCountdown } from './countdown'
 import { SharedTimeline } from './shared-timeline'
 import { WebTile } from './web-tile'
 import { useAddons } from './web-addons'
@@ -1221,7 +1222,12 @@ function App({ boot }: { boot: Boot }) {
     } else if (type === 'still') {
       setPage(key, { still: value })
     } else if (type === 'timer') {
-      setPage(key, { timer: JSON.parse(value) })
+      const timer: RefreshTimer = JSON.parse(value)
+      setCountdown(key, timer)
+      // Seconds alone do not change the deck. A tile's own countdown shows them.
+      setPages((prev) =>
+        sameCountdown(prev[key]?.timer, timer) ? prev : { ...prev, [key]: { ...prev[key], timer } },
+      )
     } else if (['auto', 'location', 'loading', 'error'].includes(type)) {
       if (type === 'location' && prefs.mediaViewer && columns.some((c) => c.id === key)) {
         if (/\/status\/\d+\/photo\/\d+/.test(value)) setExpanded(key)
@@ -1633,14 +1639,16 @@ function App({ boot }: { boot: Boot }) {
   }
   // Both surfaces render the same controls and the same timer snapshot.
   function columnControls(c: Column) {
-    const p = page(sources.get(c.id)?.id ?? c.id)
+    const tile = sources.get(c.id)?.id ?? c.id
+    const p = page(tile)
     const web = c.kind === 'web'
     const enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
     const away = !web && !atBase(currentUrl, columnUrl(c, account(state, c.profile)))
     const notifications = c.kind === 'notifications'
     const base = notifications ? 0 : c.refreshSeconds
-    const timer = !notifications && p.timer?.base === base ? p.timer : undefined
+    const currentTimer = (value?: RefreshTimer) => (!notifications && value?.base === base ? value : undefined)
+    const timer = currentTimer(p.timer)
     // A live guest may outlast a shell reload and not repeat its last status.
     const reported = timer?.refreshing
       ? 'running'
@@ -1670,16 +1678,16 @@ function App({ boot }: { boot: Boot }) {
       ).refreshSeconds || defaults.refreshSeconds
     const interval = timer?.interval ?? base
     const timed = !web && !offline && !enlarged && interval > 0 && !p.error
-    const remaining = timer?.remaining ?? interval
     const paused = status !== 'running' || !!timer?.paused
-    const seconds = timer?.wait || remaining
-    const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
     const idleLabel = t(
       '無操作のため一時停止中。マウスやキーボードの操作で再開します。',
       'Paused due to inactivity. Move the mouse or press a key to resume.',
     )
-    const reloadLabel =
-      status === 'reserved'
+    function reloadLabel(live?: RefreshTimer) {
+      const remaining = live?.remaining ?? interval
+      const seconds = live?.wait || remaining
+      const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+      return status === 'reserved'
         ? t('レート制限で残す割合が 100% のため停止中', 'Paused because 100% of the rate limit is reserved')
         : timer?.refreshing
           ? t('更新中・残り 0:00', 'Refreshing · 0:00')
@@ -1699,10 +1707,9 @@ function App({ boot }: { boot: Boot }) {
                       : !sources.has(c.id) && incrementalTimeline(c.url)
                         ? t('差分更新まで残り ', 'Refresh in ')
                         : t('再読み込みまで残り ', 'Reload in ')) + time
+    }
     const statusLabel: Record<string, string> = {
       idle: idleLabel,
-      limit: reloadLabel,
-      running: reloadLabel,
       media: t('メディアを閉じると再開', 'Resumes after closing media'),
       hover: t('ポインターを外すと新着を表示', 'Move the pointer away to show new posts'),
       edit: t('編集中のため停止', 'Paused while editing'),
@@ -1711,15 +1718,23 @@ function App({ boot }: { boot: Boot }) {
       away: t('元のページに戻ると再開', 'Return to the original page to resume'),
     }
     const progress = timed && (
-      <progress
-        className="reload-progress"
-        max={interval}
-        value={remaining}
-        aria-label={t('次の更新までの時間', 'Time to next refresh')}
-        aria-valuetext={reloadLabel}
-        data-paused={!!paused}
-        title={reloadLabel}
-      />
+      <Countdown tile={tile}>
+        {(value) => {
+          const live = currentTimer(value)
+          const label = reloadLabel(live)
+          return (
+            <progress
+              className="reload-progress"
+              max={interval}
+              value={live?.remaining ?? interval}
+              aria-label={t('次の更新までの時間', 'Time to next refresh')}
+              aria-valuetext={label}
+              data-paused={!!paused}
+              title={label}
+            />
+          )
+        }}
+      </Countdown>
     )
     const Icon = kinds[c.kind][0]
     const kindIcon = (
@@ -1728,17 +1743,26 @@ function App({ boot }: { boot: Boot }) {
         {c.profile && state.profiles.length > 1 && <Badge profile={account(state, c.profile)} />}
       </span>
     )
-    const reason = t('自動更新を一時停止中', 'Auto refresh paused') + ' · ' + (statusLabel[status] ?? reloadLabel)
     const autoStatus = !web && !offline && (notifications || base > 0) && paused && (
-      <span
-        className="auto-status"
-        data-state={status === 'running' ? 'waiting' : status}
-        role="img"
-        aria-label={reason}
-        title={reason}
-      >
-        <Pause size={14} fill="currentColor" aria-hidden="true" />
-      </span>
+      <Countdown tile={tile}>
+        {(value) => {
+          const reason =
+            t('自動更新を一時停止中', 'Auto refresh paused') +
+            ' · ' +
+            (statusLabel[status] ?? reloadLabel(currentTimer(value)))
+          return (
+            <span
+              className="auto-status"
+              data-state={status === 'running' ? 'waiting' : status}
+              role="img"
+              aria-label={reason}
+              title={reason}
+            >
+              <Pause size={14} fill="currentColor" aria-hidden="true" />
+            </span>
+          )
+        }}
+      </Countdown>
     )
     const buttons = (
       <div className="head-actions">
