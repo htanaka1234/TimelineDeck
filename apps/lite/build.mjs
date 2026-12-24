@@ -18,7 +18,13 @@ const options = {
 }
 await build({
   ...options,
-  entryPoints: { 'ui/ui': 'ui.mjs', guest: 'guest.mjs', lookup: 'lookup.mjs', words: 'words.mjs' },
+  entryPoints: {
+    'ui/ui': 'ui.mjs',
+    guest: 'guest.mjs',
+    lookup: 'lookup.mjs',
+    words: 'words.mjs',
+    'extension-tab': 'extension-tab.mjs',
+  },
 })
 await build({
   ...options,

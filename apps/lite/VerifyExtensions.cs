@@ -1,12 +1,11 @@
 using Microsoft.Web.WebView2.Core;
 using System.Text.Json.Nodes;
-using Windows.Foundation;
 
 namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    // No host_permissions, content scripts, native capture or tab-id injection.
+    // No host_permissions or content scripts in the test extensions.
     // Both the popup and the worker must identify the selected tile independently.
     const string ProbeWorker = """
         chrome.runtime.onMessage.addListener((request, sender, reply) => {
@@ -35,11 +34,15 @@ sealed partial class Program
           } catch (error) { result.queryError = String(error) }
           if (Number.isInteger(tab?.id)) {
             try {
-              if (location.hash === '#set') await chrome.action.setPopup({tabId:tab.id, popup:'red.html'})
+              if (tab.url?.endsWith('/red')) await chrome.action.setPopup({tabId:tab.id, popup:'red.html'})
               const popup = await chrome.action.getPopup({tabId:tab.id})
               result.popup = new URL(popup, location.href).pathname
             } catch (error) { result.popupError = String(error) }
           }
+          try {
+            const [{result:text}] = await chrome.scripting.executeScript({target:{tabId:tab?.id}, func:(id)=>document.querySelector(id).textContent, args:['body']})
+            result.text = text
+          } catch (error) { result.scriptError = String(error) }
           try {
             const png = await chrome.tabs.captureVisibleTab(tab?.windowId, {format:'png'})
             result.captured = !!png
@@ -71,7 +74,7 @@ sealed partial class Program
             var dir = Directory.CreateDirectory(Path.Combine(folder, "extension-" + Guid.NewGuid())).FullName;
             File.WriteAllText(Path.Combine(dir, "manifest.json"), $$$"""
                 {"manifest_version":3,"name":"Local {{{name}}} probe","version":"1.0",
-                 "permissions":{{{(active ? "[\"activeTab\"]" : "[]")}}},
+                 "permissions":{{{(active ? "[\"activeTab\",\"scripting\"]" : "[]")}}},
                  "action":{"default_popup":"popup.html"},"background":{"service_worker":"worker.js"}}
                 """);
             File.WriteAllText(Path.Combine(dir, "worker.js"), ProbeWorker);
@@ -84,7 +87,10 @@ sealed partial class Program
             CoreWebView2BrowserExtension? extension = null;
             try
             {
+                ExtensionPackage.AddTabHelper(dir, await TabHelper());
                 extension = await profile.AddBrowserExtensionAsync(dir);
+                var source = new ExtensionSource(extension.Id,
+                    JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "manifest.json")))!.AsObject());
                 var settings = new Extensions(folder);
                 var key = extension.Id;
                 async Task SetWeb(bool enabled)
@@ -102,11 +108,11 @@ sealed partial class Program
                     throw new Exception("Cancelled uninstall changed the extension");
                 samples["enabled"] = true;
                 samples["cancelled"] = true;
-                if (active) await VerifyPopup(red, extension.Id);
-                samples["red"] = await ProbeAction(red, extension.Id, active ? "popup.html#set" : "popup.html");
+                if (active) await VerifyPopup(red, source);
+                samples["red"] = await ProbeAction(red, source);
                 if (!active) continue;
-                samples["blue"] = await ProbeAction(blue, extension.Id, "popup.html");
-                samples["again"] = await ProbeAction(red, extension.Id, "red.html");
+                samples["blue"] = await ProbeAction(blue, source);
+                samples["again"] = await ProbeAction(red, source);
             }
             catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or NotSupportedException)
             {
@@ -119,58 +125,37 @@ sealed partial class Program
         }
 
         var enabled = evidence["activeTab"]!;
-        static bool Matches(JsonNode? sample, string expected, string color, string popup) =>
-            sample?["id"] != null && JsonNode.DeepEquals(sample["id"], sample["worker"]?["id"]) &&
+        static bool Matches(JsonNode? sample, string expected, string text, string color, string popup, string page) =>
+            (string?)sample?["text"] == text && (string?)sample["page"] == page &&
+            sample["id"] != null && JsonNode.DeepEquals(sample["id"], sample["worker"]?["id"]) &&
             (string?)sample["url"] == expected && (string?)sample["rgb"] == color && (string?)sample["popup"] == popup;
         var denied = evidence["unprivileged"]?["red"];
-        bool compatible = Matches(enabled["red"], red.Browser.Source, "255,0,0", "/red.html") &&
-            Matches(enabled["blue"], blue.Browser.Source, "0,0,255", "/popup.html") &&
-            Matches(enabled["again"], red.Browser.Source, "255,0,0", "/red.html") &&
+        bool compatible = Matches(enabled["red"], red.Browser.Source, "RED", "255,0,0", "/red.html", "/popup.html") &&
+            Matches(enabled["blue"], blue.Browser.Source, "BLUE", "0,0,255", "/popup.html", "/popup.html") &&
+            Matches(enabled["again"], red.Browser.Source, "RED", "255,0,0", "/red.html", "/red.html") &&
             !JsonNode.DeepEquals(enabled["red"]?["id"], enabled["blue"]?["id"]) &&
-            denied?["captureError"] != null && denied["captured"] == null;
+            denied?["scriptError"] != null && denied["captureError"] != null && denied["captured"] == null;
         if (denied?["captured"]?.GetValue<bool>() == true)
             throw new Exception("Unprivileged extension captured a tab");
         Log("extensions", ("compatible", compatible), ("evidence", evidence.ToJsonString()));
     }
 
-    async Task<JsonObject> ProbeAction(Tile target, string id, string path)
+    async Task<JsonObject> ProbeAction(Tile target, ExtensionSource extension)
     {
         // Do not mistake Chromium's capture quota for a permission denial.
         await Task.Delay(1100);
-        // The SDK has no browser toolbar action. Run the declared popup document in
-        // a separate WebView on the same profile and leave focus with the target.
-        var environment = target.Browser.Environment;
-        var options = environment.CreateCoreWebView2ControllerOptions();
-        options.ProfileName = target.Browser.Profile.ProfileName;
-        var controller = await environment.CreateCoreWebView2ControllerAsync(TileWindow.Parent(Handle), options);
+        var anchor = new JsonObject { ["x"] = 400.0, ["y"] = 40.0, ["width"] = 24.0, ["height"] = 24.0 };
         try
         {
-            controller.Bounds = new Rect(0, 0, 260, 100);
-            controller.IsVisible = true;
-            var popup = controller.CoreWebView2;
-            var result = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var origin = "chrome-extension://" + id + "/";
-            popup.NewWindowRequested += (_, e) => e.Handled = true;
-            popup.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith(origin, StringComparison.Ordinal);
-            popup.NavigationCompleted += (_, e) =>
-            {
-                if (!e.IsSuccess) result.TrySetResult(new JsonObject { ["navigation"] = e.WebErrorStatus.ToString() });
-            };
-            popup.DocumentTitleChanged += (_, _) =>
-            {
-                var title = popup.DocumentTitle;
-                if (!title.StartsWith("probe:", StringComparison.Ordinal)) return;
-                try { result.TrySetResult(JsonNode.Parse(title[6..])!.AsObject()); }
-                catch (System.Text.Json.JsonException)
-                {
-                    result.TrySetResult(new JsonObject { ["error"] = "Incomplete popup result" });
-                }
-            };
-            target.View.Controller!.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
-            popup.Navigate(origin + path);
-            try { return await result.Task.WaitAsync(TimeSpan.FromSeconds(6)); }
-            catch (TimeoutException) { return new JsonObject { ["error"] = "No popup result" }; }
+            await ShowExtension(target.Profile == "" ? Extensions.WebProfile : target.Profile, extension, "popup.html", target, anchor);
+            var popup = extensionPopup?.View.Controller!.CoreWebView2 ?? throw new Exception("Extension window did not open");
+            await Until("popup result", () => Task.FromResult(popup.DocumentTitle.StartsWith("probe:", StringComparison.Ordinal)));
+            return JsonNode.Parse(popup.DocumentTitle[6..])!.AsObject();
         }
-        finally { controller.Close(); }
+        catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            return new JsonObject { ["error"] = ex.Message };
+        }
+        finally { CloseExtensionPopup(); }
     }
 }

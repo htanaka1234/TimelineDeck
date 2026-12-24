@@ -13,6 +13,10 @@ sealed partial class Program
     ExtensionPopup? extensionPopup;
     Tile? extensionPopupTarget => extensionPopup?.Target;
 
+    sealed record ExtensionSource(string Id, JsonObject Manifest, string? StoreId = null);
+    static Task<string>? tabHelper;
+    static Task<string> TabHelper() => tabHelper ??= File.ReadAllTextAsync(Path.Combine(Assets, "extension-tab.js"));
+
     void CloseExtensionPopup() => extensionPopup?.Window.Destroy();
 
     Rectangle ExtensionBounds(JsonObject? anchor)
@@ -30,16 +34,21 @@ sealed partial class Program
         return Positions.Fit(new Rectangle(point.X - Px(400), point.Y, Px(400), Px(540)), WorkAreas());
     }
 
-    async Task ShowExtension(string profile, string extensionId, string page, Tile? target, JsonObject? anchor)
+    async Task ShowExtension(string profile, ExtensionSource extension, string page, Tile? target, JsonObject? anchor)
     {
         if (closed || restarting || parked) return;
         bool TargetReady() => target == null || target.Web && target.Exposed && target.Ready &&
             tiles.ContainsValue(target) && target.View.Controller?.IsVisible == true &&
             (target.Profile == "" ? Extensions.WebProfile : target.Profile) == profile;
         if (!TargetReady()) return;
-        var origin = "chrome-extension://" + extensionId + "/";
-        var url = new Uri(new Uri(origin), page).AbsoluteUri;
-        if (!url.StartsWith(origin, StringComparison.Ordinal)) throw new InvalidDataException("Invalid extension page");
+        var origin = "chrome-extension://" + extension.Id + "/";
+        string PageUrl(string value)
+        {
+            var result = new Uri(new Uri(origin), value).AbsoluteUri;
+            return result.StartsWith(origin, StringComparison.Ordinal) ? result :
+                throw new InvalidDataException("Invalid extension page");
+        }
+        var url = PageUrl(page);
 
         CloseExtensionPopup();
         var frame = OverlappedPresenter.Create();
@@ -56,7 +65,14 @@ sealed partial class Program
         {
             child.Title = English ? "Extension · TimelineDeck Air" : "拡張機能 · TimelineDeck Air";
             child.MoveAndResize(Physical(ExtensionBounds(anchor)));
-            await view.InitializeAsync(sessions, profile == Extensions.WebProfile ? "web:" + scope : scope + profile);
+            long? input = null;
+            await view.InitializeAsync(sessions, profile == Extensions.WebProfile ? "web:" + scope : scope + profile,
+                (h, message, w, l, _, _) =>
+                {
+                    if (message == 0x202 || message == 0x100 && w is 13 or 32 && (l & (1 << 30)) == 0)
+                        input = Environment.TickCount64;
+                    return DefSubclassProc(h, message, w, l);
+                });
             if (extensionPopup != popup) return;
             if (closed || restarting || parked || !TargetReady()) { CloseExtensionPopup(); return; }
 
@@ -73,7 +89,11 @@ sealed partial class Program
             {
                 e.Handled = true;
                 if (extensionPopup == popup && target != null && browser.Source.StartsWith(origin, StringComparison.Ordinal))
-                    StartDownload(target, e, false);
+                {
+                    var initiated = input is long time && Environment.TickCount64 - time <= 5000;
+                    input = null;
+                    StartDownload(target, e, initiated);
+                }
                 else e.Cancel = true;
             };
             browser.WindowCloseRequested += (_, _) => DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
@@ -97,7 +117,23 @@ sealed partial class Program
             view.Show(true);
             // Focusing the tile leaves tab selection and activeTab grants to WebView2.
             target?.View.Controller!.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
-            child.Show(target == null);
+            if (target != null)
+            {
+                var navigation = target.Navigation;
+                var tab = await SelectTab(browser, origin, target);
+                bool Active() => extensionPopup == popup && !closed && !restarting && !parked && TargetReady() &&
+                    target.Navigation == navigation;
+                if (!Active()) { if (extensionPopup == popup) CloseExtensionPopup(); return; }
+                if (anchor != null)
+                {
+                    var selected = (string)tab["popup"]!;
+                    if (selected == "") { CloseExtensionPopup(); return; }
+                    url = PageUrl(selected);
+                }
+                await ConnectExtension(browser, extension, url, tab, target, Active);
+                if (!Active()) { if (extensionPopup == popup) CloseExtensionPopup(); return; }
+            }
+            child.Show(anchor == null);
             browser.Navigate(url);
         }
         catch

@@ -64,6 +64,7 @@ sealed class Extensions
         {
             if (entry.Value?["profiles"] is JsonObject overrides) changed |= overrides.Remove(profile);
             if (entry.Value?["ids"] is JsonObject ids) changed |= ids.Remove(profile);
+            if (entry.Value?["tabs"] is JsonObject tabs) changed |= tabs.Remove(profile);
         }
         if (changed) Save(next);
     }

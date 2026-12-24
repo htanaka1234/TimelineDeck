@@ -31,6 +31,7 @@ sealed partial class Program
         public string? Counter;
         public int Blocked;
         public CoreWebView2DevToolsProtocolEventReceiver? BlockEvents;
+        public int? TabId;
         public readonly TileWindow View = new(parent);
         public readonly List<long> Requests = new();
         public JsonObject Config = new();

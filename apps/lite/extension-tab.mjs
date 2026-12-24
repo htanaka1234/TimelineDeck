@@ -1,0 +1,115 @@
+import { installActiveTab } from '@timelinedeck/core/active-tab'
+
+// Runs in extension popups and, from the installed copy, before extension workers.
+// WebView2 reports every tile as an active tab, so use the tile whose popup was opened.
+const { chrome, caches } = globalThis
+const popup = globalThis.timelineDeckPopup
+delete globalThis.timelineDeckPopup
+
+if (chrome?.tabs) {
+  globalThis.popupTarget = async () => {
+    const saved = await (await caches.open('timelinedeck')).match('https://timelinedeck.invalid/tab')
+    const target = await saved?.json()
+    // The tile may have closed since its popup was last opened.
+    return (
+      target &&
+      chrome.tabs.get(target.id).then(
+        () => target,
+        () => undefined,
+      )
+    )
+  }
+  installActiveTab(popup ? { id: popup.id, windowId: popup.windowId, ...popup.page } : null)
+  if (popup) install(popup, chrome.webview)
+}
+
+function install({ id, windowId, capture, script, downloader }, host) {
+  const calls = new Map()
+  let last = 0
+  host.addEventListener('message', ({ data }) => {
+    const call = calls.get(data.id)
+    calls.delete(data.id)
+    if (data.error) call?.reject(Error(data.error))
+    else call?.resolve(data.result)
+  })
+  const ask = (method, details) =>
+    new Promise((resolve, reject) => {
+      calls.set(++last, { resolve, reject })
+      host.postMessage({ id: last, method, ...details })
+    })
+  const finish = (result, callback) => {
+    if (typeof callback !== 'function') return result
+    result.then(callback, (error) => {
+      console.error(error)
+      callback()
+    })
+  }
+
+  const { tabs, windows, scripting, runtime } = chrome
+  for (const name of ['getCurrent', 'getLastFocused'])
+    windows[name] = (info, callback) =>
+      finish(
+        windows.get(windowId, typeof info === 'function' ? {} : (info ?? {})),
+        typeof info === 'function' ? info : callback,
+      )
+
+  const create = tabs.create.bind(tabs)
+  tabs.create = (details, callback) => {
+    const url = details.url && new URL(details.url, location.href)
+    if (url?.origin !== location.origin) return create(details, callback)
+    return finish(ask('open', { url: url.href }), callback)
+  }
+
+  if (capture)
+    tabs.captureVisibleTab = (...args) => {
+      const callback = typeof args.at(-1) === 'function' ? args.pop() : undefined
+      const target = typeof args[0] === 'number' ? args.shift() : windowId
+      const { format, quality } = args.find((value) => value) ?? {}
+      const allowed = target === windowId || target === windows.WINDOW_ID_CURRENT
+      return finish(
+        allowed ? ask('capture', { format, quality }) : Promise.reject(Error('No active tile')),
+        callback,
+      )
+    }
+
+  if (script && scripting) {
+    const execute = scripting.executeScript.bind(scripting)
+    scripting.executeScript = (details, callback) => {
+      const run = async () => {
+        try {
+          return await execute(details)
+        } catch (error) {
+          const { tabId, frameIds, documentIds } = details.target
+          // WebView2 cannot grant activeTab. The host runs the script in the tile's top frame instead.
+          if (!String(error).includes('Cannot access contents of') || tabId !== id) throw error
+          if (documentIds || (frameIds && !frameIds.includes(0))) throw error
+          const code = details.func
+            ? [`(${details.func})(...${JSON.stringify(details.args ?? [])})`]
+            : await Promise.all(details.files.map((file) => fetch(runtime.getURL(file)).then((r) => r.text())))
+          const result = await ask('script', { code, main: details.world === 'MAIN' })
+          return [{ frameId: 0, result }]
+        }
+      }
+      return finish(run(), callback)
+    }
+  }
+
+  if (downloader) {
+    let clicked = false
+    addEventListener(
+      'click',
+      (event) => {
+        clicked = event.isTrusted
+        setTimeout(() => (clicked = false))
+      },
+      true,
+    )
+    const send = runtime.sendMessage.bind(runtime)
+    runtime.sendMessage = (message, ...args) => {
+      if (message?.type !== 'downloadImages' || !message.imagesToDownload) return send(message, ...args)
+      const saved = clicked ? ask('save', { urls: message.imagesToDownload }) : Promise.resolve()
+      clicked = false
+      return finish(saved, args.at(-1))
+    }
+  }
+}
