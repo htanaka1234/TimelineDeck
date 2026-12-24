@@ -16,10 +16,27 @@ function load(popup, saved, failure = 'Cannot access contents of the page.') {
   const open = [1, 2]
   const requests = []
   let receive, click
+  const links = []
   const world = {
+    document: {
+      createElement: () => ({
+        click() {
+          links.push(this)
+        },
+      }),
+    },
+    XMLHttpRequest: class {
+      open(_, url) {
+        this.url = url
+      }
+      send() {
+        this.response = new Blob([this.url])
+        this.onload()
+      }
+    },
     URL,
     console,
-    setTimeout,
+    setTimeout: (fn, delay) => setTimeout(fn, delay).unref(),
     location: new URL(origin + '/popup.html'),
     fetch: async (url) => ({ text: async () => 'code from ' + url }),
     addEventListener: (_, fn) => (click = fn),
@@ -47,9 +64,11 @@ function load(popup, saved, failure = 'Cannot access contents of the page.') {
       runtime: {
         id: 'a'.repeat(32),
         onMessage: { addListener() {}, removeListener() {} },
+        getManifest: () => ({ optional_permissions: ['downloads'] }),
         getURL: (file) => origin + '/' + file,
         sendMessage: async () => 'sent',
       },
+      permissions: { contains: async () => false, request: () => new Promise(() => {}) },
       webview: {
         addEventListener: (_, fn) => (receive = fn),
         async postMessage(request) {
@@ -148,4 +167,18 @@ test('messages reach the page through the host and its messages reach the popup'
   receive({ call: 8, message: 'to popup' })
   while (requests.length < 3) await turn()
   assert.deepEqual([requests[2].call, ...requests[2].result], [8, 'to popup', 2])
+})
+
+test('optional downloads save only files created by the extension', async () => {
+  const { permissions, downloads, links, world } = load(target)
+  // Node reports an opaque origin for extension URLs.
+  const file = `filesystem:${world.location.origin}/temporary/a%20b.png`
+  assert.equal(await permissions.request({ permissions: ['downloads'] }), true)
+  assert.equal(await permissions.request({ permissions: ['downloads', 'tabs'] }), false)
+  assert.equal(await permissions.request({ origins: ['https://example.com/*'] }), false)
+  await downloads.download({ url: file, filename: 'shots/a b.png' })
+  assert.equal(links[0].download, 'a b.png')
+  assert.match(links[0].href, /^blob:/)
+  await assert.rejects(downloads.download({ url: 'https://example.com/a.exe' }), /Only files/)
+  assert.equal(links.length, 1)
 })

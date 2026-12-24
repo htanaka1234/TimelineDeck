@@ -33,7 +33,7 @@ sealed partial class Program
                 var image = id == ImageDownloaderId;
                 var button = image ? "document.querySelector('button[title=\"Download\"]')" : "document.getElementById('btn-download')";
                 var ready = image ? "[...document.images].some(i => i.src.endsWith('/photo.svg') && i.naturalHeight === 128)" :
-                    "location.pathname === '/capture.html' && [...document.images].some(i => i.src.startsWith('blob:') && i.naturalHeight >= 4000)";
+                    "location.pathname === '/capture.html' && [...document.images].some(i => /^(blob|filesystem):/.test(i.src) && i.naturalHeight >= 4000)";
                 try
                 {
                     await Until("extension page " + id, async () => extensionPopup?.View.Controller is { } page &&

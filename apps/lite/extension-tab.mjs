@@ -54,6 +54,28 @@ function install({ id, windowId, page, capture, script, downloader }, host) {
     return finish(ask('open', { url: url.href }), callback)
   }
 
+  // WebView2 never answers a permission prompt. Treat it as declined, except for downloads:
+  // Air saves those itself with the user's download settings.
+  const { permissions } = chrome
+  const saves = !chrome.downloads && !!runtime.getManifest().optional_permissions?.includes('downloads')
+  if (permissions) {
+    const contains = permissions.contains.bind(permissions)
+    const allowed = async (query) => {
+      const others = query.permissions?.filter((name) => !saves || name !== 'downloads') ?? []
+      return (!others.length && !query.origins?.length) || contains({ ...query, permissions: others })
+    }
+    permissions.contains = permissions.request = (query, callback) => finish(allowed(query), callback)
+  }
+  if (saves) {
+    const event = { addListener() {}, removeListener() {}, hasListener: () => false }
+    chrome.downloads = {
+      onChanged: event,
+      onCreated: event,
+      search: (_, callback) => finish(Promise.resolve([]), callback),
+      download: (details, callback) => finish(save(details), callback),
+    }
+  }
+
   if (capture)
     tabs.captureVisibleTab = (...args) => {
       const callback = typeof args.at(-1) === 'function' ? args.pop() : undefined
@@ -141,4 +163,26 @@ function install({ id, windowId, page, capture, script, downloader }, host) {
       return finish(saved, args.at(-1))
     }
   }
+}
+
+let saved = 0
+
+// WebView2 cannot download filesystem: URLs, and fetch cannot read them.
+async function save({ url, filename }) {
+  if (!['blob:', 'filesystem:'].some((scheme) => url.startsWith(scheme + location.origin + '/')))
+    throw Error('Only files created by this extension can be saved')
+  const file = await new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest()
+    request.open('GET', url)
+    request.responseType = 'blob'
+    request.onload = () => resolve(request.response)
+    request.onerror = () => reject(Error('Cannot read the file'))
+    request.send()
+  })
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(file)
+  link.download = (filename ?? new URL(url).pathname).split('/').at(-1)
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+  return ++saved
 }
