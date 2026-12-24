@@ -1,16 +1,22 @@
 import { initialPrefs, initialState, makeColumn, queryUrl, register, x } from '../../packages/core/src/model.ts'
 
-// One account per deck. Each deck always has Home and Notifications.
+// One account per deck. Home and Notifications are there unless a preset turns them off.
 export const presets = {
+  // The app alone, to separate its own cost from the cost of the tiles.
+  empty: { decks: 1, home: 0, notifications: 0, messages: 0, bookmarks: 0, lists: 0, searches: 0 },
   light: { decks: 1, messages: 0, bookmarks: 0, lists: 2, searches: 0 },
   standard: { decks: 2, messages: 0, bookmarks: 1, lists: 3, searches: 1 },
   heavy: { decks: 3, messages: 1, bookmarks: 1, lists: 4, searches: 2 },
 }
 const queries = ['#写真部', 'TimelineDeck']
 
-export function buildState({ decks, messages, bookmarks, lists, searches }) {
+export function buildState(
+  { decks, home = 1, notifications = 1, messages, bookmarks, lists, searches },
+  refreshSeconds,
+) {
   let state = initialState()
-  const { defaults } = initialPrefs
+  const defaults = { ...initialPrefs.defaults, ...(refreshSeconds !== undefined && { refreshSeconds }) }
+  state.prefs = { ...state.prefs, defaults }
   const colors = ['#248bf8', '#f8248b', '#24b36b']
   for (let i = 0; i < decks; i++) {
     const profile = { id: uuid(1, i), name: 'Bench ' + (i + 1), handle: 'bench', badge: 'B', color: colors[i % 3] }
@@ -18,7 +24,9 @@ export function buildState({ decks, messages, bookmarks, lists, searches }) {
   }
   state.decks = state.profiles.map((profile, i) => {
     const tile = (kind, url) => makeColumn(profile, kind, defaults, url)
-    const columns = [tile('home'), tile('notifications')]
+    const columns = []
+    if (home) columns.push(tile('home'))
+    if (notifications) columns.push(tile('notifications'))
     if (messages) columns.push(tile('messages'))
     if (bookmarks) columns.push(tile('bookmarks'))
     // Accounts follow different lists, but the same number of them.

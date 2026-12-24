@@ -7,6 +7,11 @@ export async function targets(port) {
   return response.json()
 }
 
+export async function browser(port) {
+  const response = await fetch(`http://127.0.0.1:${port}/json/version`)
+  return connect((await response.json()).webSocketDebuggerUrl)
+}
+
 export async function connect(url) {
   const socket = new WebSocket(url)
   await new Promise((resolve, reject) => {
@@ -15,8 +20,14 @@ export async function connect(url) {
   })
   let last = 0
   const pending = new Map()
+  const waiting = new Map()
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data)
+    if (message.method) {
+      waiting.get(message.method)?.(message.params)
+      waiting.delete(message.method)
+      return
+    }
     const call = pending.get(message.id)
     if (!call) return
     pending.delete(message.id)
@@ -43,6 +54,7 @@ export async function connect(url) {
       if (exceptionDetails) throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
       return result.value
     },
+    once: (method) => new Promise((resolve) => waiting.set(method, resolve)),
     close: () => socket.close(),
   }
 }

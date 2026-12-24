@@ -50,12 +50,17 @@ export class Usage {
     this.first = snapshot(root)
     this.last = new Map(this.first)
     this.memory = []
+    this.each = new Map()
     this.started = performance.now()
     this.sample()
   }
   sample() {
     const now = snapshot(this.root)
-    for (const [id, value] of now) this.last.set(id, value)
+    for (const [id, value] of now) {
+      this.last.set(id, value)
+      if (!this.each.has(id)) this.each.set(id, [])
+      this.each.get(id).push(value.privateBytes)
+    }
     const sum = (key) => [...now.values()].reduce((total, value) => total + value[key], 0)
     this.memory.push({ privateBytes: sum('privateBytes'), workingSet: sum('workingSet'), processes: now.size })
   }
@@ -73,6 +78,11 @@ export class Usage {
       peakPrivateBytes: Math.max(...this.memory.map((row) => row.privateBytes)),
       workingSet: median(this.memory.map((row) => row.workingSet)),
       processes: median(this.memory.map((row) => row.processes)),
+      each: [...this.last].map(([id, value]) => ({
+        pid: Number(id.split('@')[0]),
+        cpuMs: value.cpuMs - (this.first.get(id)?.cpuMs ?? 0),
+        privateBytes: median(this.each.get(id) ?? []) ?? 0,
+      })),
     }
   }
 }

@@ -8,7 +8,8 @@ import { join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { browserSwitches, launch, writeProfile } from './apps.mjs'
-import { connect, targets, until } from './devtools.mjs'
+import { browser, connect, targets, until } from './devtools.mjs'
+import { diagnose } from './diagnose.mjs'
 import { median, Usage } from './processes.mjs'
 import { buildState, presets, rows } from './scenarios.mjs'
 import { startServer } from './server.mjs'
@@ -31,6 +32,9 @@ const { values: options } = parseArgs({
     delay: { type: 'string', default: '50' },
     screen: { type: 'string', default: '0,0,1920,1040' },
     scale: { type: 'string', default: '1' },
+    refresh: { type: 'string' },
+    diagnose: { type: 'string', default: '0' },
+    'electron-switches': { type: 'string', default: '' },
     keep: { type: 'boolean', default: false },
     verbose: { type: 'boolean', default: false },
   },
@@ -61,7 +65,8 @@ const names = Object.keys(apps)
 if (!names.length) throw Error('Pass --air=<TimelineDeckLite.exe> and/or --electron=<TimelineDeck.exe or .>')
 if (options.keep && names.length > 1) throw Error('Use --keep with one app')
 
-const state = buildState(scenario)
+const state = buildState(scenario, options.refresh === undefined ? undefined : number('refresh'))
+const hasTiles = state.decks.some((deck) => deck.columns.length)
 const bounds = rows({ x, y, width, height }, scenario.decks)
 const server = await startServer(await readSnapshot(), {
   delay: number('delay'),
@@ -117,7 +122,8 @@ async function start(app) {
   const debugPort = await freePort()
   server.restart()
   const launched = Date.now()
-  running = launch(app, apps[app], join(work, app), browserSwitches(server, debugPort))
+  const extra = app === 'electron' ? options['electron-switches'].split(' ').filter(Boolean) : []
+  running = launch(app, apps[app], join(work, app), [...browserSwitches(server, debugPort), ...extra])
   return { process: running, debugPort, launched }
 }
 
@@ -149,6 +155,7 @@ async function measure(app, round) {
   await until(
     () => {
       alive()
+      if (!hasTiles) return Date.now() - launched > 10000
       const last = contents().at(-1)
       return last && Date.now() - last.at > 5000
     },
@@ -166,8 +173,16 @@ async function measure(app, round) {
   if (round) {
     await wait(number('settle') * 1000)
     row.steady = await sampled(child, number('steady') * 1000, alive)
+    row.roles = await roles(child.pid, debugPort, row.steady.each)
     row.layout = await layout(debugPort)
     row.scroll = await scroll(child, debugPort)
+    // Tracing costs CPU time itself, so it follows every other measurement.
+    if (number('diagnose'))
+      row.diagnosis = await diagnose(
+        debugPort,
+        number('diagnose') * 1000,
+        output.replace(/\.jsonl$/, `-${app}-${round}`),
+      )
   }
   await record(row)
   await record({ type: 'requests', app, round, launched, requests: server.requests() })
@@ -190,6 +205,22 @@ async function sampled(child, ms, alive) {
     .requests()
     .filter((row) => row.type === 'graphql' && row.at >= from && /Timeline$|^Bookmarks$/.test(row.operation))
   return { ...usage.finish(), reads: reads.length }
+}
+
+// Chromium names its own processes. In Air the host is a separate process as well.
+async function roles(root, port, each) {
+  const session = await browser(port)
+  const { processInfo } = await session.send('SystemInfo.getProcessInfo').finally(session.close)
+  const names = new Map(processInfo.map(({ id, type }) => [id, type.replace(/^.*\.mojom\./, '')]))
+  const rows = {}
+  for (const { pid, cpuMs, privateBytes } of each) {
+    const role = names.get(pid) ?? (pid === root ? 'host' : 'other')
+    const row = (rows[role] ??= { processes: 0, cpuMs: 0, privateBytes: 0 })
+    row.processes++
+    row.cpuMs += cpuMs
+    row.privateBytes += privateBytes
+  }
+  return rows
 }
 
 async function layout(port) {
@@ -300,6 +331,22 @@ function summarize() {
       return value === null ? '-' : value.toFixed(digits)
     })
     lines.push(`| ${title} | ${cells.join(' | ')} |`)
+  }
+  lines.push('', '定常時の内訳。CPU は 1 分あたりの ms、メモリは専有メモリの MiB。', '')
+  lines.push(`| プロセス | ${shown.map((app) => `${app} 数 | ${app} CPU | ${app} メモリ`).join(' | ')} |`)
+  lines.push(`| --- |${' ---: |'.repeat(shown.length * 3)}`)
+  const roleNames = [...new Set(results.flatMap((r) => Object.keys(r.roles)))].sort()
+  for (const role of roleNames) {
+    const cells = shown.flatMap((app) => {
+      const own = results.filter((r) => r.app === app)
+      const value = (read) => median(own.map((r) => (r.roles[role] ? read(r.roles[role], r) : 0)))
+      return [
+        value((v) => v.processes).toFixed(0),
+        value((v, r) => (v.cpuMs / r.steady.seconds) * 60).toFixed(0),
+        value((v) => mib(v.privateBytes)).toFixed(0),
+      ]
+    })
+    lines.push(`| ${role} | ${cells.join(' | ')} |`)
   }
   const visible = (app) => results.find((r) => r.app === app).layout.filter((tile) => tile.visible)
   const layouts = shown.map((app) => {
