@@ -192,14 +192,29 @@ sealed partial class Program
         {
             if (restarting || Root.positions == null || Root.restoring != null || state == null) return;
             e.Cancel = true;
-            WindowAction(() =>
-            {
-                if (closed || parked) return;
-                if (OpenIds().Length > 1) Park();
-                else if (Root.tray?.Available == true) HideAll();
-                else Root.Quit();
-            });
+            WindowAction(CloseDeck);
         };
+    }
+
+    void ParkMinimizedDeck()
+    {
+        if (closed || !IsIconic(Handle)) return;
+        WindowAction(() =>
+        {
+            if (!closed && Root.tray?.Available == true && IsIconic(Handle)) CloseDeck();
+        });
+    }
+
+    void CloseDeck()
+    {
+        if (closed || parked) return;
+        if (OpenIds().Length > 1)
+        {
+            Root.group = [deck];
+            Park();
+        }
+        else if (Root.tray?.Available == true) HideAll();
+        else Root.Quit();
     }
 
     static async void WindowAction(Action action)
@@ -291,6 +306,7 @@ sealed partial class Program
         Publish();
         foreach (var id in ids.Skip(1)) await OpenDeck(id);
         SaveWindows();
+        ParkMinimizedDeck();
     }
 
     CancellationTokenSource? columnExpiry;

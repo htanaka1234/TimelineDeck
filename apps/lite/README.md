@@ -35,6 +35,16 @@ Updates are disabled by default. In About, ZIP builds with updates enabled show 
 
 [ローカル配布試験と制限 / Release tests and limitations](../../docs/lite-l11-release.md)
 
+## Electron 版からの移行 / Import from Electron
+
+Air の設定ファイルがない場合、初回起動時に `%APPDATA%\TimelineDeck\deck.json` からデッキ、タイル、アカウント設定、保存済み検索、表示設定をコピーします。以後はそれぞれの設定を使います。ログイン情報、拡張機能、保存先は移りません。Air で各アカウントにログインしてください。
+
+すでに Air を使っている場合は「設定」→「データ管理」→「保存先と設定の復元」→「Electron 版から引き継ぐ」を選びます。別の場所にある設定は「JSON を選択」で指定します。内容と保存先を確認し、「復元して再起動」を押すと、Air は現在の設定をバックアップしてから置き換えます。
+
+When Air has no settings file, it copies your decks, tiles, account settings, saved searches and preferences from `%APPDATA%\TimelineDeck\deck.json` once. Sign in again in Air. Extensions and storage paths stay separate.
+
+To replace existing Air settings, open **Settings → Data → Storage and restore → Import from Electron**. For a custom location, use **Choose JSON**. Review the preview and paths, then choose **Restore and restart**. Air backs up its previous settings before replacing them.
+
 ## タイルのクリックとスクロール / Tile clicks and scrolling
 
 デッキが非アクティブで、ほかのウィンドウが操作対象のタイルを半分以上覆っているときだけ、ページへの最初の左クリックでデッキを手前に出し、タイルを選択します。半分より多く見えている場合は、最初のクリックでリンクを開けます。
@@ -79,7 +89,7 @@ Turn on **Enlarge photos and videos** and **Save buttons in the media viewer** i
 
 サイドバーや設定のデッキ一覧から「別ウィンドウで開く」を選びます。見出しを別の窓の挿入線までドラッグすると、タイルを移せます。窓の外で離すと、枠の位置に新しいデッキが開きます。Esc で取り消せます。
 
-タイトルバーの閉じるボタンでそのデッキをしまいます。通知領域のアイコンを右クリックすると、デッキ名を選んで個別に開いたり、設定を開いたりできます。表示中の窓をまとめてしまうには「デッキウィンドウをしまう」を選びます。アイコンをダブルクリックすると元に戻ります。
+タイトルバーの最小化ボタン、Windows の最小化ショートカット、閉じるボタンでそのデッキをしまいます。通知領域のアイコンをダブルクリックすると、最後にしまったデッキが戻ります。右クリックすると、デッキ名を選んで個別に開いたり、設定を開いたりできます。「デッキウィンドウをしまう」でまとめてしまった窓は、ダブルクリックでまとめて戻ります。
 
 しまった窓の下書きはアプリの終了まで残ります。Ctrl + Q または「TimelineDeck Air を終了」で終了すると、次回は前回のデッキの組み合わせで開きます。
 
@@ -87,7 +97,7 @@ Turn on **Enlarge photos and videos** and **Save buttons in the media viewer** i
 
 Choose **Open in a new window** from the deck list. Drag a tile header to the insertion line in another window or release it outside to create a deck at the preview outline. Press Esc to cancel.
 
-Use the title bar to hide a deck. Right-click the tray icon to open a specific deck, open Settings, or hide the group. Double-click the icon to restore the group. Drafts in hidden windows last until you quit. Press Ctrl + Q or choose **Quit TimelineDeck Air** to exit. The next launch restores the group.
+Minimize a deck with the title bar or a Windows shortcut to hide it in the tray. Closing the deck also hides it. Right-click the tray icon to open a specific deck, open Settings, or hide the group. Double-click the icon to restore the last deck or group you hid. Drafts in hidden windows last until you quit. Press Ctrl + Q or choose **Quit TimelineDeck Air** to exit. The next launch restores the group.
 
 When you close one of several decks and reopen it before the next refresh, each timed column keeps its page, scroll position and remaining time. Overdue columns, columns with automatic refresh off and notification columns reload when reopened.
 
@@ -320,5 +330,6 @@ node tests/lite/perf/report.mjs --l06 electron24.jsonl lite24.jsonl
 
 手動操作を含む試験は毎回 `$env:LITE_ACCOUNT_RUN = [guid]::NewGuid().ToString()` を設定して実行する。データは一時フォルダーの `TimelineDeck-Accounts-<GUID>` に残る。
 
+- `& $lite --verify-accounts --windows --verify-shortcut=1` では `press-win-down` が出たら対象の試験窓で Win + ↓ を押す。新しい GUID で `--verify-shortcut=2` も試す。指定した窓数でボタンとキー操作の両方に `minimize-restored` が出ることを確認する。
 - `& $lite --verify-accounts --verify-snap` は単画面用。各 `drag` の座標から指定の端や隅までドラッグし、`restore` は中央に戻す。コンソールに `done` を入力し、`drop` の外枠を [DECK-09](../../docs/specs/manual.md#deck-09) と照合する。
 - `& $lite --verify-accounts --reading --system-menu` は表示されたメニューでコピー、本文コピー、ウェブ検索、X 検索を順に選択する。クリップボードと外部検索先は試験用に置き換える。

@@ -251,8 +251,8 @@ export async function connectDeck(port: TextPort) {
     if (hello.capabilities.includes('storage')) {
       const choose = (kind: string) => wire.request('picker', { kind }, 300000)
       client.capabilities.storage = {
-        async pickSettings() {
-          const result = await choose('open')
+        async pickSettings(source) {
+          const result = await choose(source === 'electron' ? 'electron' : 'open')
           if (result === null || result === 'invalid') return result
           if (
             !record(result) ||

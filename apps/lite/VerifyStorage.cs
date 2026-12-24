@@ -61,6 +61,13 @@ sealed partial class Program
         }
         switch (StoragePhase)
         {
+            case "electron-first":
+                await Check("document.querySelector('.col-title')?.textContent==='復元したホーム'");
+                await Check("document.querySelectorAll('.col-title')[1]?.textContent==='復元した検索'");
+                if (paths.profile != folder || paths.session != folder || PanelWindow("login") != null)
+                    throw new Exception("Unexpected login or imported browser paths");
+                Log("electron-imported");
+                break;
             case "demo":
                 await Check("!!document.querySelector('.post')");
                 await Run("deck.capabilities.demo.demo({id:'temporary',body:'Local demo only',avatar:'face',handle:'lite',name:'Lite',stats:[0,0,0],minutes:1})");
@@ -93,7 +100,8 @@ sealed partial class Program
                     await Check("window.rejected===true");
                 }
                 await Select("first.json");
-                await Select(Path.Combine("electron", "deck.json"));
+                await Run("[...document.querySelectorAll('.storage-import button')].find(b=>b.textContent==='Electron 版から引き継ぐ').click()");
+                await Check("document.querySelector('.storage-import .path')?.textContent==='deck.json'");
                 if (await current.Shell.ExecuteScriptAsync("profile.value===session.value && profile.value===paths.profile") != "true")
                     throw new Exception("Imported paths leaked");
                 selections.Enqueue("画面");

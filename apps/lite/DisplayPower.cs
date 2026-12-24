@@ -82,6 +82,9 @@ sealed partial class Program
 
     nint DisplayMessage(nint hwnd, uint message, nuint wParam, nint lParam, nuint id, nuint data)
     {
+        // WM_SIZE / SIZE_MINIMIZED also covers Windows shortcuts and the taskbar.
+        if (message == 0x0005 && wParam == 1 && panel == null && !closed)
+            Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(ParkMinimizedDeck);
         const uint eraseBackground = 0x0014, blackness = 0x00000042;
         if (message == eraseBackground && GetClientRect(hwnd, out var client))
         {

@@ -53,7 +53,7 @@ export interface DeckCapabilities {
   }
   storage?: {
     exportSettings?(): Promise<boolean>
-    pickSettings(): Promise<RestorePreview | 'invalid' | null>
+    pickSettings(source?: 'electron'): Promise<RestorePreview | 'invalid' | null>
     pickDirectory(): Promise<string | null>
     applyStorage(paths: StoragePaths, restore?: string): Promise<boolean>
   }
@@ -152,7 +152,7 @@ export function createDeckClient(host: DeckHost): DeckClient {
         },
       storage: storage && {
         exportSettings: storage.exportSettings,
-        pickSettings: () => storage.pickSettings(),
+        pickSettings: (source) => storage.pickSettings(source),
         pickDirectory: () => storage.pickDirectory(),
         applyStorage: (paths, restore) => storage.applyStorage(paths, restore),
       },

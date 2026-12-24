@@ -32,9 +32,6 @@ let app
 try {
   await mkdir(electron)
   const original = JSON.stringify({ state: initialState(), retired: [], cleanup: [] })
-  await writeFile(config, original)
-  await run('demo')
-  assert.deepEqual(JSON.parse(await readFile(join(dir, 'demo.json'), 'utf8')), JSON.parse(original).state)
   const imported = initialState()
   const deck = imported.decks[0]
   deck.title = '復元したデッキ'
@@ -47,6 +44,14 @@ try {
     storage: { profile: join(electron, 'プロファイル'), session: join(electron, 'セッション') },
   }))
   const before = await hash()
+  assert.ok((await run('electron-first')).some((row) => row.type === 'electron-imported'))
+  const inherited = JSON.parse(await readFile(config, 'utf8'))
+  assert.deepEqual(inherited.state, imported)
+  assert.deepEqual(inherited.storage, { profile: dir, session: dir })
+  await writeFile(config, original)
+  await run('demo')
+  assert.deepEqual(JSON.parse(await readFile(join(dir, 'demo.json'), 'utf8')), JSON.parse(original).state)
+  assert.equal(await readFile(config, 'utf8'), original)
   await writeFile(join(dir, 'first.json'), JSON.stringify(initialState()))
   await writeFile(join(dir, 'invalid.json'), '{')
   await writeFile(join(dir, 'bad-state.json'), '{}')

@@ -18,12 +18,21 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
     setPaths(info.storage!)
     setError('')
   }
-  async function selectFile() {
+  async function selectFile(source?: 'electron') {
     const storage = window.deck.capabilities.storage!
-    const result = await storage.pickSettings().catch(() => 'invalid' as const)
+    const result = await storage.pickSettings(source).catch(() => 'invalid' as const)
     if (!result) return
     resetImport()
     if (result === 'invalid') {
+      if (source === 'electron') {
+        setError(
+          t(
+            'Electron 版の設定を読み込めません。JSON を選択してください。',
+            'Could not read Electron settings. Choose a JSON file.',
+          ),
+        )
+        return
+      }
       setError(
         t(
           'このファイルは復元できません。TimelineDeck の設定 JSON を選んでください。',
@@ -79,9 +88,14 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
             <FileJson size={19} />
             <strong>{t('設定の復元（任意）', 'Restore settings (optional)')}</strong>
             <div className="grow" />
-            <button className="secondary" onClick={selectFile}>
+            <button className="secondary" onClick={() => selectFile()}>
               {t('JSON を選択', 'Choose JSON')}
             </button>
+            {info.runtime.name === 'WebView2' && (
+              <button className="secondary" onClick={() => selectFile('electron')}>
+                {t('Electron 版から引き継ぐ', 'Import from Electron')}
+              </button>
+            )}
           </div>
           {preview ? (
             <div className="row">

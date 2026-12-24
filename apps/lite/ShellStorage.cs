@@ -15,6 +15,9 @@ sealed partial class Program
     string? warning;
     static bool restarting, picking;
     bool StorageTest => args.Contains("--verify-storage") || args.Contains("--storage-perf") || StartTest;
+    string ElectronFile => StorageTest || AccountTest
+        ? Path.Combine(folder, "electron", "deck.json")
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TimelineDeck", "deck.json");
 
     static JsonObject PathValues(StoragePaths value) =>
         new() { ["profile"] = value.profile, ["session"] = value.session };
@@ -60,7 +63,7 @@ sealed partial class Program
         if (fixtures) return;
         if (!File.Exists(AccountFile))
         {
-            firstLogin = !StorageTest && (!AccountTest || args.Contains("--first-login"));
+            firstLogin = StorageTest ? StoragePhase == "electron-first" : !AccountTest || args.Contains("--first-login");
             return;
         }
         try
@@ -94,6 +97,25 @@ sealed partial class Program
 
     async Task RestoreStartup()
     {
+        if (firstLogin)
+        {
+            try
+            {
+                if (File.Exists(ElectronFile) && await ParseSettings(Storage.Read(ElectronFile)) is { } imported)
+                {
+                    scope = Guid.NewGuid().ToString();
+                    SaveAccounts(imported);
+                    state = imported;
+                    deck = (string)state["active"]!;
+                    firstLogin = false;
+                }
+            }
+            catch (Exception ex) when (BadInput(ex) || ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine("Could not import Electron settings: " + ex.Message);
+            }
+            return;
+        }
         if (startup == null) return;
         var saved = await ParseSettings(startup.ToJsonString());
         if (saved == null || saved["profiles"]!.AsArray().Any(p =>
@@ -117,7 +139,8 @@ sealed partial class Program
     {
         try
         {
-            var file = StorageTest || AccountTest && kind == "browser" ? TestPick(kind) : await PickFile(kind);
+            var file = kind == "electron" ? ElectronFile :
+                StorageTest || AccountTest && kind == "browser" ? TestPick(kind) : await PickFile(kind);
             if (file == null || kind == "folder") return file;
             if (kind == "browser")
             {
@@ -127,7 +150,7 @@ sealed partial class Program
                 foreach (var h in hosts.Where(h => h.Shell != null && !h.closed)) h.Emit("signal", signal);
                 return id;
             }
-            if (kind == "open") storage.Reset();
+            if (kind is "open" or "electron") storage.Reset();
             if (kind == "save")
             {
                 var target = Path.GetFullPath(file);
@@ -151,7 +174,7 @@ sealed partial class Program
         }
         catch (Exception ex) when (BadInput(ex) || ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            if (kind == "open")
+            if (kind is "open" or "electron")
             {
                 storage.Reset();
                 return "invalid";

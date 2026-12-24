@@ -95,6 +95,28 @@ sealed partial class Program
         }
     }
 
+    async Task VerifyMinimize(Program? neighbor)
+    {
+        foreach (var native in new[] { false, true })
+        {
+            if (native && args.Contains($"--verify-shortcut={OpenIds().Length}"))
+            {
+                SetForegroundWindow(Handle);
+                await Until("shortcut target", () => Task.FromResult(GetForegroundWindow() == Handle));
+                Log("press-win-down", ("hwnd", Handle.ToInt64()));
+            }
+            else if (native) PostMessageW(Handle, 0x0112, 0xF020, 0); // WM_SYSCOMMAND / SC_MINIMIZE
+            else await Shell.ExecuteScriptAsync("document.querySelector('.window-buttons button').click()");
+            await Until("minimize to tray", () => Task.FromResult(parked && !window.IsVisible));
+            if (OpenIds().Contains(deck) || (neighbor != null && (!neighbor.window.IsVisible || neighbor.parked)))
+                throw new Exception("Minimizing affected another deck or left the deck open");
+            RestoreGroup();
+            await Until("tray restore", () => Task.FromResult(!parked && window.IsVisible && !IsIconic(Handle) &&
+                OpenIds().Contains(deck) && OpenIds().Length == (neighbor == null ? 1 : 2)));
+            Log("minimize-restored", ("native", native), ("decks", OpenIds().Length));
+        }
+    }
+
     async Task VerifyWindows(string account, Func<string, Task> change)
     {
         if (!AccountTest) throw new InvalidOperationException("Requires isolated account fixtures");
@@ -135,7 +157,9 @@ sealed partial class Program
             return await OpenDeck(id);
         }
 
+        await VerifyMinimize(null);
         var second = await Create("Second");
+        await second.VerifyMinimize(this);
         await VerifyFullscreen(second, tiles[key]);
         var third = await Create("Third");
         await second.Shell.ExecuteScriptAsync($$"""
