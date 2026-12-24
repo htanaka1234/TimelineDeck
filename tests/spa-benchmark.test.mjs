@@ -61,7 +61,8 @@ test('trace analysis counts nested work once and credits built-ins to their call
       node(3, 2, 'querySelector', ''),
       node(4, 1, '(idle)', ''),
     ],
-    samples: [2, 3, 4],
+    // The first sample includes starting the profiler and is left out.
+    samples: [2, 2, 3, 4],
   }
   const traceEvents = [
     { ...at, name: 'thread_name', args: { name: 'Main' } },
@@ -74,7 +75,7 @@ test('trace analysis counts nested work once and credits built-ins to their call
       name: 'ProfileChunk',
       id: '0x1',
       ts: 1,
-      args: { data: { cpuProfile, timeDeltas: [1000, 2000, 9000] } },
+      args: { data: { cpuProfile, timeDeltas: [800000, 1000, 2000, 9000] } },
     },
   ]
   const result = cpu({ traceEvents }, new Map([[7, 'renderer']]))

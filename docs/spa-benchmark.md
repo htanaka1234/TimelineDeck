@@ -4,6 +4,8 @@ X の公式 Web クライアント（SPA）を変更せずに読み込み、サ�
 
 測定中の通信はすべて PC 内のサーバーに届く。X には接続せず、実際のアカウントも使わない。
 
+2026-12-24 の測定値と軽量化の候補は[測定結果](spa-benchmark-results.md)にある。
+
 ## 仕組み
 
 - 両アプリは配布版と同じ実行ファイルを使う。Chromium の `--host-resolver-rules` で全ホストをローカルの HTTPS サーバーへ向け、その証明書だけを許可する。Electron は起動引数、Air は環境変数 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` で指定する。

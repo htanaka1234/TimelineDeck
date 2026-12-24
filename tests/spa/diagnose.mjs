@@ -161,12 +161,18 @@ export function cpu({ traceEvents }, types) {
   for (const { pid, chunks } of profiles.values()) {
     chunks.sort((a, b) => a.ts - b.ts)
     const nodes = new Map()
+    // The first sample also covers the start of the profiler itself, up to a second.
+    let started = false
     for (const { args } of chunks) {
       const data = args.data
       for (const node of data.cpuProfile?.nodes ?? []) nodes.set(node.id, node)
       const samples = data.cpuProfile?.samples ?? []
       const deltas = data.timeDeltas ?? data.cpuProfile?.timeDeltas ?? []
       for (const [index, id] of samples.entries()) {
+        if (!started) {
+          started = true
+          continue
+        }
         const ms = Math.max(0, deltas[index] ?? 0) / 1000
         const { source, label } = origin(nodes, id)
         if (label === '(idle)') continue
