@@ -832,6 +832,7 @@ async function testClosedColumns(app, page, restore) {
   const inbox = makeColumn(profile, 'notifications', { ...defaults, refreshSeconds: 120 })
   deck.columns = [long, short, manual, inbox]
   // Stack the tiles in pairs to fit the window. An off-screen tile waits to be shown.
+  await setBounds(app, page, boundsA)
   long.stack = short.stack = long.id
   manual.stack = inbox.stack = manual.id
   await app.evaluate(({ session }, id) => {
