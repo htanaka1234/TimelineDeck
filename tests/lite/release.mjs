@@ -9,9 +9,9 @@ import { _electron } from 'playwright-core'
 import { initialState } from '@timelinedeck/core/model'
 
 const exec = promisify(execFile)
-const run = randomUUID()
+const run = randomUUID().replaceAll('-', '')
 const root = await mkdtemp(join(tmpdir(), 'Lite-release-'))
-const folder = join(tmpdir(), 'TimelineDeck-Accounts-' + run)
+const folder = join(tmpdir(), 'TD-' + run)
 const original = join(root, 'Lite 旧版')
 const electron = join(root, 'Electron')
 const arch = process.arch

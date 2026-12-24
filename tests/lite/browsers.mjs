@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-const run = randomUUID()
-const dir = join(tmpdir(), 'TimelineDeck-Accounts-' + run)
+const run = randomUUID().replaceAll('-', '')
+const dir = join(tmpdir(), 'TD-' + run)
 const seen = new Map()
 const server = createServer((req, res) => {
   res.setHeader('Cache-Control', 'no-store')

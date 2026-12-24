@@ -66,8 +66,12 @@ sealed partial class Program
                     await Task.Delay(300);
                     return at;
                 }
-                // The download button appears only while the pointer is over its image.
-                if (image) await Move("[...document.images].find(i => i.src.endsWith('/photo.svg'))");
+                // Hover ends at once because the real pointer is elsewhere. Show the button without it.
+                if (image) await browser.ExecuteScriptAsync("""
+                    document.head.append(Object.assign(document.createElement('style'), {
+                      textContent: '.group .hidden:has(button[title=Download]) { display: flex !important }'
+                    }))
+                    """);
                 var at = await Move(button);
                 SendMessageW(view.InputWindow, 0x201, 1, at);
                 SendMessageW(view.InputWindow, 0x202, 0, at);

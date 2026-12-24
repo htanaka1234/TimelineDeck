@@ -12,8 +12,8 @@ import { makeWebTile } from '@timelinedeck/core/model'
 
 const [, , lite, mode = '--web'] = process.argv
 assert.ok(lite && ['--web', '--web-perf', '--web-add', '--web-store'].includes(mode))
-const run = randomUUID()
-const dir = join(tmpdir(), 'TimelineDeck-Accounts-' + run)
+const run = randomUUID().replaceAll('-', '')
+const dir = join(tmpdir(), 'TD-' + run)
 let requests = 0
 const server = createServer((req, res) => {
   const color = req.url.slice(1)
