@@ -1,6 +1,6 @@
 # TimelineDeck Air
 
-TimelineDeck Air（開発名 Lite）は WebView2 を使う Windows 版です。α9 では x64 用のインストーラーと ZIP を配布します。
+TimelineDeck Air（開発名 Lite）は WebView2 を使う Windows 版です。α9.0.1 では x64 用のインストーラーと ZIP を配布します。
 
 ## 開発中の性能比較
 
@@ -19,9 +19,9 @@ Windows x64 でローカルの試験ページを表示し、表示列ごとに�
 
 ## Windows へのインストール / Install on Windows
 
-`TimelineDeck-Air-Setup-1.0.0-alpha.9-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
+`TimelineDeck-Air-Setup-1.0.0-alpha.9.0.1-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
 
-Run `TimelineDeck-Air-Setup-1.0.0-alpha.9-x64.exe` to add TimelineDeck Air to your Start menu. To uninstall it, open Installed apps in Windows Settings.
+Run `TimelineDeck-Air-Setup-1.0.0-alpha.9.0.1-x64.exe` to add TimelineDeck Air to your Start menu. To uninstall it, open Installed apps in Windows Settings.
 
 ## Windows ZIP 版 / Windows ZIP
 
