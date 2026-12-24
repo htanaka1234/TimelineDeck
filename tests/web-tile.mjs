@@ -434,7 +434,17 @@ try {
     const blocking = edit.getByRole('switch', { name: '新規ウィンドウをブロック' })
     assert.ok(await blocking.isChecked())
     await blocking.uncheck()
+    // The panel closes before the deck sends the changed setting to the tile.
+    await app.evaluate(({ webContents }) => {
+      globalThis.unblocked = false
+      for (const wc of webContents.getAllWebContents())
+        wc.on('ipc-message', (_event, _channel, ...args) => {
+          if (args.some((arg) => arg?.mounts?.some((mount) => mount.display.blockNewWindows === false)))
+            globalThis.unblocked = true
+        })
+    })
     await closePanel(app, '適用', 'edit')
+    await until(() => app.evaluate(() => globalThis.unblocked), 'Disabled blocking did not reach the tile')
     await app.evaluate(
       ({ webContents }, base) =>
         webContents

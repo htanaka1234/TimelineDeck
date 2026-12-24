@@ -1369,11 +1369,6 @@ kbd {
 .reload-progress::-webkit-progress-value {
   background: color-mix(in srgb, var(--accent) var(--fill), var(--panel));
 }
-@media (prefers-reduced-motion: no-preference) {
-  .reload-progress::-webkit-progress-value {
-    transition: width 0.45s linear;
-  }
-}
 .column.active .col-head :is(.kind-icon, .col-title, .icon, .auto-status) {
   color: var(--accent);
 }

@@ -17,6 +17,8 @@ Windows x64 でローカルの試験ページを表示し、表示列ごとに�
 
 [両版の比較](../../docs/lite-refresh-split.md)は Electron 45.7.0 と Air（WebView2 159.0.4402.78）で行いました。その後に [Electron の更新処理も改善](../../docs/electron-refresh.md)しています。公開版同士や実際の X で同じ差が出るとは限りません。
 
+X の公式 Web クライアントを読み込んで比べる手順は[公式 SPA を使った比較](../../docs/spa-benchmark.md)にあります。
+
 ## Windows へのインストール / Install on Windows
 
 `TimelineDeck-Air-Setup-1.0.0-alpha.9.0.1-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
@@ -37,11 +39,11 @@ Updates are disabled by default. In About, ZIP builds with updates enabled show 
 
 ## Electron 版からの移行 / Import from Electron
 
-Air の設定ファイルがない場合、初回起動時に `%APPDATA%\TimelineDeck\deck.json` からデッキ、タイル、アカウント設定、保存済み検索、表示設定をコピーします。以後はそれぞれの設定を使います。ログイン情報、拡張機能、保存先は移りません。Air で各アカウントにログインしてください。
+通常起動で Air の設定ファイルがない場合、`%APPDATA%\TimelineDeck\deck.json` からデッキ、タイル、アカウント設定、保存済み検索、表示設定をコピーします。`--data-dir=<絶対パス>` で起動した場合は自動で取り込みません。以後はそれぞれの設定を使います。ログイン情報、拡張機能、保存先は移りません。Air で各アカウントにログインしてください。
 
 すでに Air を使っている場合は「設定」→「データ管理」→「保存先と設定の復元」→「Electron 版から引き継ぐ」を選びます。別の場所にある設定は「JSON を選択」で指定します。内容と保存先を確認し、「復元して再起動」を押すと、Air は現在の設定をバックアップしてから置き換えます。
 
-When Air has no settings file, it copies your decks, tiles, account settings, saved searches and preferences from `%APPDATA%\TimelineDeck\deck.json` once. Sign in again in Air. Extensions and storage paths stay separate.
+When Air has no settings file, it copies your decks, tiles, account settings, saved searches and preferences from `%APPDATA%\TimelineDeck\deck.json` once. Launching with `--data-dir=<absolute path>` skips this automatic import. Sign in again in Air. Extensions and storage paths stay separate.
 
 To replace existing Air settings, open **Settings → Data → Storage and restore → Import from Electron**. For a custom location, use **Choose JSON**. Review the preview and paths, then choose **Restore and restart**. Air backs up its previous settings before replacing them.
 
@@ -139,7 +141,7 @@ Choose languages, regions and word rules in tile settings. Press Ctrl + K to sea
 
 Windows App SDK の AppWindow に WebView2 を直接配置し、既存の React 画面を開く。各タイルは子ウィンドウで表示範囲を切り取る。未登録時はデモを表示する。通常起動で「設定」→「アカウント」→「X アカウントを追加」を選ぶと X のログイン画面が開く。設定完了後にホームのタイルを追加する。実際の X 認証は[手動確認待ち](../../docs/specs/manual.md#auth-02)。
 
-Air は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の設定、Cookie、拡張機能を読み込まない。
+Air は既定で `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の Cookie、拡張機能は読み込まない。
 
 ### ローカル試験の範囲
 
@@ -154,7 +156,7 @@ Air は `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごと�
 
 ## 設定を復元する
 
-1. Electron 版の設定を JSON にエクスポートする。Air は旧版のファイルを自動検索しない。
+1. バックアップから復元する場合は、移行元の設定を JSON にエクスポートする。
 2. Air で「設定」→「データ管理」→「保存先と設定の復元」→「JSON を選択」を開く。上限は 16 MiB。ファイル名とアカウント数、デッキ数を確認する。
 3. Air の保存先を確認して「復元して再起動」を押す。JSON 内の保存先は使わない。既存の `accounts.json` があれば、同じ場所に `accounts.json.<識別子>.bak` を残す。
 4. 起動後に列順と保存済み検索を確認する。復元したアカウントには新しいログイン領域を使う。必要に応じて各アカウントでログインする。

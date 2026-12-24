@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { paintHiddenWindow, panelClick, panelWindow, steadySwitch } from './windows.mjs'
+import { closePanel, paintHiddenWindow, panelClick, panelWindow, steadySwitch } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp, mkdir, writeFile, readFile, readdir, lstat } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
@@ -258,7 +258,7 @@ await run(false, async ({ app, page, click, snapshot }) => {
   await panelClick(app, 'キャンセル')
   await panelClick(app, '表示')
   await settings.locator('dialog select').first().selectOption('light')
-  await panelClick(app, '閉じる')
+  await closePanel(app, '閉じる')
 })
 assert.deepEqual((await load(exported)).storage, { profile, session: sessionDir })
 assert.equal((await load(file)).prefs.theme, 'light')

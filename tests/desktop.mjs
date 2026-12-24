@@ -785,6 +785,7 @@ try {
   const original = await titles()
   await edit(columns.nth(2))
   await closePanel(app, 'タイルを複製')
+  await until(async () => (await titles()).length > original.length, 'The tile was not duplicated')
   assert.deepEqual(await titles(), [...original, original[2]])
   assert.notEqual(await columns.nth(2).getAttribute('id'), await columns.last().getAttribute('id'))
   await edit(columns.last())

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, queryUrl, register } from '@timelinedeck/core/model'
-import { paintHiddenWindow, panelWindow, until, setIdleSeconds } from './windows.mjs'
+import { closingWindow, paintHiddenWindow, panelWindow, until, setIdleSeconds } from './windows.mjs'
 
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const dir = await mkdtemp(path.resolve('.test-windows-'))
@@ -798,11 +798,14 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
       'Tray residency, native menu order, settings without decks, individual and exact group restore passed',
     )
     for (const tile of b.columns) {
-      await single.evaluate(
-        ({ deck, id }) => {
-          void window.deck.change(deck, { type: 'remove-column', id })
-        },
-        { deck: b.id, id: tile.id },
+      await closingWindow(
+        single,
+        single.evaluate(
+          ({ deck, id }) => {
+            void window.deck.change(deck, { type: 'remove-column', id })
+          },
+          { deck: b.id, id: tile.id },
+        ),
       )
     }
     await until(() => single.isClosed(), 'Removing the last tile reused the only open window')
@@ -828,6 +831,10 @@ async function testClosedColumns(app, page, restore) {
     manual = column('manual', 0)
   const inbox = makeColumn(profile, 'notifications', { ...defaults, refreshSeconds: 120 })
   deck.columns = [long, short, manual, inbox]
+  // Stack the tiles in pairs to fit the window. An off-screen tile waits to be shown.
+  await setBounds(app, page, boundsA)
+  long.stack = short.stack = long.id
+  manual.stack = inbox.stack = manual.id
   await app.evaluate(({ session }, id) => {
     const ses = session.fromPartition('persist:deck-' + id)
     ses.protocol.handle('https', (req) => {

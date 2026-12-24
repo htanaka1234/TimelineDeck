@@ -77,6 +77,17 @@ export async function closePanel(app, name, kind) {
         throw error
     }),
   ])
+  // Windows share a renderer. The panel can disappear before the others have
+  // drawn the change that it made, so give their queued updates a turn.
+  await Promise.all(
+    app.windows().map((page) =>
+      page
+        .evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)))
+        .catch((error) => {
+          if (!page.isClosed()) throw error
+        }),
+    ),
+  )
 }
 
 export const override = (panel, key) => panel.locator('[data-setting="' + key + '"] .individual-toggle input')
@@ -110,4 +121,13 @@ export async function steadySwitch(panel, name, on) {
     [!on, on],
     name + ' should not flip back after a click',
   )
+}
+
+// A window that closes by a script can go before Playwright gets the reply to that script.
+export async function closingWindow(page, action) {
+  try {
+    await action
+  } catch (error) {
+    if (!page.isClosed() || !error.message.includes('Target page, context or browser has been closed')) throw error
+  }
 }

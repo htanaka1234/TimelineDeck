@@ -1,6 +1,6 @@
 # Electron の設定を一つずつ変えた場合と Lite の比較
 
-Windows 10.0.26300、Ryzen 7 8845HS、Electron 45.7.0、WebView2 159.0.4402.72。Electron は GPU 支援を無効にし、読み込みが完了したタイルのスピナーを停止する。レンダラー数の上限は指定しない。変更前の設定は [計測用エントリーポイント](../tests/tile-perf.cjs)から `--variant=baseline` で再現できる。
+Windows 10.0.26300、Ryzen 7 8845HS、Electron 45.7.0、WebView2 159.0.4402.72。Electron は GPU 支援を無効にし、読み込みが完了したタイルのスピナーを停止する。この比較の時点ではレンダラーを共有していない。現在は `process-per-site` で、同じアカウントのタイルを 1 つのレンダラーにまとめる（[結果](spa-benchmark-results.md)）。変更前の設定は [計測用エントリーポイント](../tests/tile-perf.cjs)から `--variant=baseline` で再現できる。
 
 ## 採用後の実測
 
@@ -56,6 +56,7 @@ node tests/lite/perf/report.mjs default-two.jsonl default-start.jsonl
 - スピナー停止時だけ Electron の実行中の回転が 24 個から 0 個になった。5 区間平均で React 画面のレンダラーは 5,375 → 2,516 百万サイクル/分、GPU プロセスは 6,435 → 1,401 百万サイクル/分。両プロセスの CPU 時間はそれぞれ 141 → 269、44 → 128 ms/分に増えた。[前回の同一プロセスでの切り替え試験](lite-accounting.md)でも、両プロセスでサイクル数の減少と CPU 時間の増加が同時に起きた。
 - GPU 無効時だけ GPU 合成が `disabled_software` に変わった。Private Bytes は 107 MiB 減ったが、WS 合計には同様の減少はない。
 - `--renderer-process-limit=2` の設定値を確認した。24 タイルの WebContents の OS プロセス ID は全条件の Electron で 24 種類あり、指定しても集約されなかった。分離設定は変えていない。CPU 時間の差をレンダラー削減の影響とは判断できない。
+  - 追記: 公式 SPA を読み込む 14 タイルの構成では、同じ指定でレンダラーが 16 個から 4 個に減った。この試験ページの結果は実際の利用に当てはまらない。[公式 SPA での測定結果](spa-benchmark-results.md)を参照。
 
 この端末の CPU 時間は 15.625 ms 刻みで、[同じ計算量でも処理を分割すると計上時間が変化した](lite-accounting.md)。今回も各指標を別々に示す。サイクル数から CPU 時間や消費電力は推定していない。
 

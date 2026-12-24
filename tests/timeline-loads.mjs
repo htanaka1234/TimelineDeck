@@ -4,7 +4,7 @@ import path from 'node:path'
 import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, queryUrl, register } from '@timelinedeck/core/model'
 import { executablePath } from './executable.mjs'
-import { paintHiddenWindow, until } from './windows.mjs'
+import { closingWindow, paintHiddenWindow, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-windows-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
@@ -21,10 +21,12 @@ try {
   const state = register(initialState(), profile)
   const columns = (prefix, count) =>
     Array.from({ length: count }, (_, i) =>
-      makeColumn(profile, 'url', { ...defaults, refreshSeconds: 0 }, queryUrl(prefix + (i + 1), true)),
+      makeColumn(profile, 'url', { ...defaults, width: 300, refreshSeconds: 0 }, queryUrl(prefix + (i + 1), true)),
     )
   const left = state.decks[0]
   left.columns = columns('a', 6)
+  // Stack the tiles in pairs to fit the window. An off-screen tile waits to be shown.
+  for (const [i, column] of left.columns.entries()) column.stack = left.columns[i - (i % 2)].id
   const right = { ...left, id: id(), title: 'B', columns: columns('b', 3) }
   state.decks.push(right)
   await app.evaluate(({ session, app }, id) => {
@@ -100,9 +102,12 @@ try {
   await until(async () => (await starts()).length >= expected.length, 'Restored deck did not load')
   assert.deepEqual(await starts(), expected)
   await advance('a4', 'b3')
-  await page.evaluate(() => {
-    void window.deck.capabilities.desktop.tools('close-window')
-  })
+  await closingWindow(
+    page,
+    page.evaluate(() => {
+      void window.deck.capabilities.desktop.tools('close-window')
+    }),
+  )
   await until(() => app.windows().length === 0, 'Deck group did not close')
   await app.evaluate(({ app }) => {
     globalThis.started = []

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -18,8 +18,8 @@ const source = join(electron, 'deck.json')
 const config = join(dir, 'accounts.json')
 const hash = async () => createHash('sha256').update(await readFile(source)).digest('hex')
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-async function run(phase) {
-  const { stdout } = await promisify(execFile)(lite, ['--verify-storage'], {
+async function run(phase, ...options) {
+  const { stdout } = await promisify(execFile)(lite, ['--verify-storage', ...options], {
     env: { ...env, LITE_STORAGE_RUN: id, LITE_STORAGE_PHASE: phase },
     timeout: 60000,
   })
@@ -44,6 +44,13 @@ try {
     storage: { profile: join(electron, 'プロファイル'), session: join(electron, 'セッション') },
   }))
   const before = await hash()
+  const isolated = await run('isolated', '--data-dir=' + dir)
+  assert.ok(isolated.some((row) => row.type === 'isolated-first-login'))
+  // Opening the login dialog persists the pending account for cleanup.
+  const fresh = JSON.parse(await readFile(config, 'utf8'))
+  assert.deepEqual(fresh.state.searches, [])
+  assert.notEqual(fresh.state.decks[0].title, deck.title)
+  await rename(config, join(dir, 'isolated.json'))
   assert.ok((await run('electron-first')).some((row) => row.type === 'electron-imported'))
   const inherited = JSON.parse(await readFile(config, 'utf8'))
   assert.deepEqual(inherited.state, imported)

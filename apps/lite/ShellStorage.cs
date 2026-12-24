@@ -63,7 +63,7 @@ sealed partial class Program
         if (fixtures) return;
         if (!File.Exists(AccountFile))
         {
-            firstLogin = StorageTest ? StoragePhase == "electron-first" : !AccountTest || args.Contains("--first-login");
+            firstLogin = StorageTest ? StoragePhase is "electron-first" or "isolated" : !AccountTest || args.Contains("--first-login");
             return;
         }
         try
@@ -97,7 +97,7 @@ sealed partial class Program
 
     async Task RestoreStartup()
     {
-        if (firstLogin)
+        if (firstLogin && CustomDataFolder(args) == null)
         {
             try
             {

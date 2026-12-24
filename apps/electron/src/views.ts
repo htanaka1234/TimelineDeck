@@ -344,6 +344,8 @@ export class Views {
   private panes = new Map<string, Pane>()
   private replayTimelines = false
   private arriving = new Set<string>()
+  // Tiles whose page waits for the tile to scroll into view.
+  private deferred = new Set<string>()
   private pending = new Map<string, Pane>()
   private layout?: ViewLayout
   private sequence = 0
@@ -392,6 +394,7 @@ export class Views {
     activateOnFirstClick(win, (x, y, wheel) => this.pageClick(x, y, wheel))
     win.webContents.on('dom-ready', () => {
       this.replayTimelines = true
+      this.deferred.clear()
       this.guarded = undefined
       activateOnFirstClick(win)
     })
@@ -1582,7 +1585,18 @@ export class Views {
     }
     for (const spec of mounts) {
       const existing = this.panes.get(spec.key)
-      const pane = existing ?? this.restore(data.deck, spec) ?? this.create(spec)
+      const known = existing ?? this.restore(data.deck, spec)
+      if (!known && this.neverShown(spec)) {
+        // The shell must not animate a spinner for a page nobody asked for yet.
+        if (!this.deferred.has(spec.key)) {
+          const signal: Signal = { key: spec.key, type: 'loading', value: '0', profile: spec.profile }
+          this.win.webContents.send('signal', signal)
+        }
+        this.deferred.add(spec.key)
+        continue
+      }
+      this.deferred.delete(spec.key)
+      const pane = known ?? this.create(spec)
       if (existing && this.arriving.has(spec.key)) this.reportPage(pane)
       else if (existing && this.replayTimelines && pane.timeline)
         this.report(pane, 'timeline-posts', pane.timeline)
@@ -1622,6 +1636,12 @@ export class Views {
     this.replayTimelines = false
     this.configure()
     return true
+  }
+  // Create a tile's page when the tile first scrolls into view. A shared
+  // timeline feeds other tiles, so its page is always needed.
+  private neverShown(spec: Mount) {
+    if (spec.mode !== 'column' || spec.sharedTimeline || !this.layout) return false
+    return !spec.box || !clipView(spec.box, this.layout.left, this.win.getContentSize())
   }
   private restore(deck: string, spec: Mount) {
     if (spec.mode !== 'column') return

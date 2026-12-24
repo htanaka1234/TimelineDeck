@@ -61,6 +61,10 @@ sealed partial class Program
         }
         switch (StoragePhase)
         {
+            case "isolated":
+                await WaitPanel("login");
+                Log("isolated-first-login");
+                break;
             case "electron-first":
                 await Check("document.querySelector('.col-title')?.textContent==='復元したホーム'");
                 await Check("document.querySelectorAll('.col-title')[1]?.textContent==='復元した検索'");

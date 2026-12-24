@@ -64,17 +64,21 @@ try {
       await until(() => win.evaluate((w) => w.isVisible() && !w.isMinimized()), 'Deck did not return')
     }
     const first = await page.evaluate(async () => (await window.deck.boot()).state.active)
-    const [other] = await Promise.all([
-      electron.waitForEvent('window', { timeout: 15000 }),
-      page.evaluate(
-        async ({ first, second }) => {
-          await window.deck.change(first, { type: 'preferences', patch: { theme: 'light' } })
-          await window.deck.change(first, { type: 'create-deck', id: second, title: 'Linux' })
-          await window.deck.capabilities.desktop.openDeck(second)
-        },
-        { first, second },
-      ),
-    ])
+    await page.evaluate(
+      async ({ first, second }) => {
+        await window.deck.change(first, { type: 'preferences', patch: { theme: 'light' } })
+        await window.deck.change(first, { type: 'create-deck', id: second, title: 'Linux' })
+        await window.deck.capabilities.desktop.openDeck(second)
+      },
+      { first, second },
+    )
+    // The login panel of the first launch is also a window and can open at any time.
+    let other
+    await until(async () => {
+      for (const window of electron.windows())
+        if (window !== page && (await window.locator('.app').count())) other = window
+      return other
+    }, 'The second deck did not open')
     await other.locator('.app').waitFor({ state: 'visible', timeout: 15000 })
     assert.equal(await other.evaluate(async () => (await window.deck.boot()).state.active), second)
     assert.ok(await win.evaluate((w) => w.isVisible()))

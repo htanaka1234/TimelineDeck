@@ -1143,7 +1143,7 @@ try {
   await panelClick(app, '全般', 'settings')
   await panelClick(app, 'タイルの既定値', 'settings')
   await editor.getByRole('checkbox', { name: 'AI', exact: true }).check()
-  await panelClick(app, '閉じる', 'settings')
+  await closePanel(app, '閉じる', 'settings')
   await until(() => editor.isClosed(), 'Editor still open')
   await page.getByRole('button', { name: '常に手前に表示' }).click()
   await click('アカウント')
@@ -1169,7 +1169,7 @@ try {
   // Neither completion action should overwrite a change in Settings.
   await panelClick(app, 'タイルの既定値', 'settings')
   await settings.locator('#refresh-seconds').fill('81')
-  await panelClick(app, '閉じる', 'settings')
+  await closePanel(app, '閉じる', 'settings')
   await until(async () => (await owner()) === undefined, 'Setup did not survive closing settings')
   assert.equal(await initialTopic.isChecked(), false)
   await panelClick(app, '設定を完了してタイルを追加', 'login')
