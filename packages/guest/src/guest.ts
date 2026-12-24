@@ -136,8 +136,11 @@ function keepPostInPlace() {
     return
   }
   if (refreshOrigin || position || config?.expanded || !trackingPost()) return
-  if (held?.top === undefined || held.url !== location.href) return rememberPost()
+  if (held?.top === undefined) return rememberPost()
   const el = postFor(held)
+  // X can change the URL and shift the same row in one step. Taking a new
+  // position here would mistake that shift for the reader's own scrolling.
+  if (held.url !== location.href && (!el || el !== held.article)) return rememberPost()
   if (!el) return
   const viewportDelta = el.getBoundingClientRect().top - held.top
   const layoutDelta = viewportDelta + scrollY - held.y
