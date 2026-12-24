@@ -67,7 +67,14 @@ sealed partial class Program
         retired.Add(id);
         try
         {
-            await Profiles.DeleteAsync(sessions, scope + id, Handle);
+            await addonChanges.WaitAsync();
+            try
+            {
+                foreach (var host in hosts.ToArray()) host.CloseExtensionPopup();
+                await Profiles.DeleteAsync(sessions, scope + id, Handle);
+                Addons.Detach(id);
+            }
+            finally { addonChanges.Release(); }
             cleanup.Remove(id);
             SaveAccounts(updated);
         }
@@ -88,9 +95,10 @@ sealed partial class Program
             if (tile.Profile == id) CloseTile(key);
     }
 
-    async Task<bool> Apply(JsonObject request)
+    async Task<bool> Apply(JsonObject request, string? linkDeck = null)
     {
-        if (closed || parked || restarting || (string?)request["deck"] != deck) return false;
+        if (closed || (parked && linkDeck == null) || restarting || (string?)request["deck"] != deck) return false;
+        if (linkDeck != null) request["deck"] = linkDeck;
         var change = request["change"]!;
         var type = (string?)change["type"];
         var register = type == "register" ? (string?)change["profile"]?["id"] : null;
@@ -99,7 +107,7 @@ sealed partial class Program
         if (type == "remove-profile" && (remove == null || !Registered(remove))) return false;
         var stamp = revision;
         var json = await Shell.ExecuteScriptAsync($"reduceChange({state.ToJsonString()},{request.ToJsonString()})");
-        if (closed || parked || stamp != revision || Shell.Source != Home || JsonNode.Parse(json) is not JsonObject updated)
+        if (closed || (parked && linkDeck == null) || stamp != revision || Shell.Source != Home || JsonNode.Parse(json) is not JsonObject updated)
             return false;
         if (register != null) cleanup.Remove(register);
         if (remove != null) cleanup.Add(remove);

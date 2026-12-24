@@ -201,7 +201,7 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 **Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header. Only the width applies to web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
-### Try lightweight timelines in Electron
+### Try lightweight timelines in Electron and Air
 
 Turn on **Settings → Appearance → Posts → Lightweight timelines (experimental)**. The switch is off by default. Changes are saved and apply to open decks.
 
@@ -428,7 +428,11 @@ While the viewer is open, tile titles stay hidden even at the top edge. The sour
 
 Directly accessible images and MP4s can be saved as files. Where the browser supports it, streaming videos and GIFs up to 10 minutes long can be recorded to MP4 during playback. The file size limit is 128 MiB. Formats, provider restrictions and changes to X may affect saving or in-page controls.
 
-In **Settings → Extensions**, open the extensions folder and place a separate folder for each extension directly inside it. The app loads them at the next start. You can also choose a ZIP or CRX from a public GitHub release, extract it, review permissions and add it. You can enable extensions per account, check for updates, replace them or remove them.
+**Air** supports Manifest V3 extensions. In **Settings → Extensions**, enter a Chrome Web Store detail URL or a GitHub repository URL, or select **Add from folder** and choose the directory containing `manifest.json`. Review permissions, enable the extension for selected accounts or independent web tiles, then reload the page. Only install trusted extensions. They can read pages and access your session.
+
+Daily updates are optional for store and GitHub installs. Permission changes require confirmation. Choose the release manually if GitHub offers multiple packages. WebView2 popups may identify a different tab. Capture via `activeTab` and the special GoFullPage and Image Downloader save actions are unavailable. Independent web tiles can show browser-reported block counts when enabled with one blocker.
+
+**Electron** — In **Settings → Extensions**, open the extensions folder and place a separate folder for each extension directly inside it. The app loads them at the next start. You can also choose a ZIP or CRX from a public GitHub release, extract it, review permissions and add it. You can enable extensions per account, check for updates, replace them or remove them.
 
 Only install extensions from trusted sources. They can access X pages and your signed-in session. [Electron limits the available extension APIs](https://www.electronjs.org/docs/latest/api/extensions).
 
@@ -436,7 +440,7 @@ Install GoFullPage or Image Downloader from the Chrome Web Store and enable it i
 
 ### Downloads from browser tiles and extensions
 
-Browser tiles and PNG downloads from GoFullPage and Image Downloader share the system Downloads folder by default. TimelineDeck adds a number to duplicate names, such as `image (1).png`.
+Browser tiles and Electron’s PNG downloads from GoFullPage and Image Downloader share the system Downloads folder by default. TimelineDeck adds a number to duplicate names, such as `image (1).png`.
 
 In **Settings → General → Downloads**, just below the external browser settings, select **Change location** or **Use system default**. Turn on **Ask where to save each file before downloading** to choose a location and filename each time. These preferences stay in the local profile and are excluded from settings exports.
 

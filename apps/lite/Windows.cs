@@ -35,6 +35,15 @@ sealed partial class Program
     [DllImport("user32.dll")] static extern short GetKeyState(int key);
     [DllImport("user32.dll")] static extern bool ShowWindow(nint hwnd, int command);
 
+    void TileQuitKey(CoreWebView2AcceleratorKeyPressedEventArgs e)
+    {
+        const int control = 17, alt = 18;
+        if (e.VirtualKey != 'Q' || GetKeyState(control) >= 0 || GetKeyState(alt) < 0) return;
+        e.Handled = true;
+        if (e.KeyEventKind == CoreWebView2KeyEventKind.KeyDown && e.PhysicalKeyStatus.WasKeyDown == 0)
+            Caption("quit");
+    }
+
     void FullscreenKey(CoreWebView2AcceleratorKeyPressedEventArgs e)
     {
         const int f11 = 0x7a, shift = 16, control = 17, alt = 18, leftWin = 91, rightWin = 92;
@@ -228,6 +237,47 @@ sealed partial class Program
         if (!keepOrigin && saved?.Maximized == true) presenter.Maximize();
     }
 
+    IEnumerable<Tray.Item?> TrayItems()
+    {
+        bool en = English;
+        yield return new(en ? "Restore deck windows" : "デッキウィンドウを復元", () => WindowAction(RestoreGroup));
+        yield return new(en ? "Hide deck windows" : "デッキウィンドウをしまう", () => WindowAction(HideAll));
+        yield return null;
+        foreach (var d in state["decks"]!.AsArray())
+        {
+            string id = (string)d!["id"]!;
+            string? title = (string?)d["title"];
+            if (string.IsNullOrEmpty(title)) title = en ? "Main deck" : "メインデッキ";
+            yield return new(title, () => OpenFromTray(id));
+        }
+        yield return null;
+        yield return new(en ? "Settings" : "設定", () => OpenFromTray());
+        yield return new(en ? "Quit TimelineDeck Air" : "TimelineDeck Air を終了", () => WindowAction(Quit));
+    }
+
+    async void OpenFromTray(string? id = null)
+    {
+        await changes.WaitAsync();
+        try
+        {
+            if (closed || restarting) return;
+            if (id != null)
+            {
+                if (DeckIds().Contains(id)) await OpenDeck(id);
+                return;
+            }
+            if (PanelWindow("settings") is { } settings) settings.BringForward();
+            else
+            {
+                var owner = DeckHosts.FirstOrDefault(h => !h.parked) ??
+                    DeckHosts.FirstOrDefault(h => group.Contains(h.deck)) ?? this;
+                await owner.OpenPanel(new() { ["mode"] = "settings", ["page"] = 0 });
+            }
+        }
+        catch (Exception ex) { if (!closed) Fail(ex); }
+        finally { changes.Release(); }
+    }
+
     async Task RestoreWindows()
     {
         if (fixtures || StorageTest || StartTest) return;
@@ -237,7 +287,7 @@ sealed partial class Program
         if (deck != ids[0]) state["active"] = deck = ids[0];
         if (!initialBoundsRestored && !Maximized && presenter.State == OverlappedPresenterState.Restored) RestoreBounds();
         if (!AccountTest || args.Contains("--windows"))
-            tray = new(Handle, () => WindowAction(RestoreGroup), () => WindowAction(HideAll), () => WindowAction(Quit), (string?)state["prefs"]?["language"] == "en");
+            tray = new(Handle, () => WindowAction(RestoreGroup), TrayItems);
         Publish();
         foreach (var id in ids.Skip(1)) await OpenDeck(id);
         SaveWindows();
@@ -298,6 +348,7 @@ sealed partial class Program
         if (ids.Length == 0) return;
         SaveWindows();
         Root.group = ids;
+        foreach (var h in hosts.Where(h => h.warmComposer).ToArray()) h.window.Destroy();
         foreach (var h in hosts.Where(h => !h.parked)) h.HideDeck();
     }
 
@@ -342,7 +393,12 @@ sealed partial class Program
         var ids = Root.group;
         Root.group = [];
         foreach (var h in hosts)
-            if (!h.parked || ids.Contains(h.deck) || h.panel != null) h.BringForward();
+            if (!h.warmComposer && (!h.parked || ids.Contains(h.deck) || h.panel != null)) h.BringForward();
+        if (OpenIds().Length == 0)
+        {
+            OpenFromTray(DeckIds()[0]);
+            return;
+        }
         Publish();
     }
 
@@ -453,5 +509,6 @@ sealed partial class Program
             if (destination == null) h.Present();
             h.Emit("snapshot", h.Snapshot());
         }
+        foreach (var h in DeckHosts.ToArray()) h.PreloadComposer();
     }
 }

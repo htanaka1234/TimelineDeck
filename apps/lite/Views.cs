@@ -25,7 +25,12 @@ sealed partial class Program
         public readonly string Profile = profile;
         public string Url = url;
         public bool Web { get; init; }
+        public SharedTimeline? Timeline { get; init; }
         public string? WebRequest;
+        public long? DownloadInput;
+        public string? Counter;
+        public int Blocked;
+        public CoreWebView2DevToolsProtocolEventReceiver? BlockEvents;
         public readonly TileWindow View = new(parent);
         public readonly List<long> Requests = new();
         public JsonObject Config = new();
@@ -60,6 +65,8 @@ sealed partial class Program
         StopLookups(tile);
         if (!tile.Web) _ = Evaluate(tile, "close");
         tile.Network?.Stop();
+        if (extensionPopupTarget == tile) CloseExtensionPopup();
+        tile.Timeline?.Monitor?.Stop();
         tile.Next?.View.Close();
         tile.View.Close();
     }
@@ -76,6 +83,7 @@ sealed partial class Program
         var watched = columns.Values.Where(c => (string?)c!["kind"] == "notifications")
             .Select(c => (string?)c!["profile"]).ToHashSet();
         var active = new HashSet<string>();
+        var shared = new HashSet<string>();
         foreach (var mount in mounts.OfType<JsonObject>())
         {
             if ((string?)mount["key"] is not string key || (string?)mount["profile"] is not string profile ||
@@ -86,6 +94,12 @@ sealed partial class Program
             if (panel != null && !panels.Active) continue;
             if (!panels.Matches(mount, state) && (panel != null || !knownProfile ||
                 !columns.TryGetValue(key, out var col) || col == null || !Bridge.Matches(mount, col))) continue;
+            var source = (string?)mount["sharedTimeline"];
+            if (source != null)
+            {
+                if (panel != null || web || (bool?)state["prefs"]?["sharedTimeline"] != true) continue;
+                key = source;
+            }
             active.Add(key);
             if (tiles.TryGetValue(key, out var old) && (old.Profile != profile || old.Web != web || (!web && old.Url != url))) CloseTile(key);
             if (web && (url == "" || StorageTest || (AccountTest && !LocalWeb(url))))
@@ -99,10 +113,20 @@ sealed partial class Program
                 if (!web && firstColumn is { } first && first.Id == key && first.Tile.Url == url &&
                     first.Tile.Profile == profile && first.Validated.Task.IsCompletedSuccessfully)
                     tile = first.Tile;
-                else tile = new Tile(Handle, url, profile) { Web = web };
+                else tile = new Tile(Handle, url, profile) { Web = web, Timeline = source == null ? null : new() };
                 tiles.Add(key, tile);
             }
             tile.Config = mount.DeepClone().AsObject();
+            if (tile.Timeline is { } timeline)
+            {
+                tile.Config["key"] = key;
+                tile.Config["busy"] = searchOpen;
+                LayoutTimeline(tile, timeline, layout, mount);
+                shared.UnionWith(timeline.Members);
+                if (added) Attach(key, tile);
+                Configure(tile);
+                continue;
+            }
             if (web)
             {
                 tile.Config["blockNewWindows"] = columns[key]!["blockNewWindows"]?.DeepClone();
@@ -153,7 +177,7 @@ sealed partial class Program
         foreach (var (id, t) in tiles.ToArray())
         {
             if (active.Contains(id)) continue;
-            if (!columns.ContainsKey(id)) CloseTile(id);
+            if (shared.Contains(id) || !columns.ContainsKey(id)) CloseTile(id);
             else { t.Exposed = false; Configure(t); }
         }
     }
@@ -188,6 +212,12 @@ sealed partial class Program
         ConfigureLookups(t, show);
         t.Config["paused"] = !show;
         t.View.Show(show);
+        if (t.Timeline != null)
+        {
+            if (!show && t.Previous != "paused") _ = Evaluate(t, "pause");
+            t.Previous = show ? "active" : "paused";
+            return;
+        }
         if (t.Changing && !show) return;
         if (show && t.Suspended)
         {
@@ -228,7 +258,7 @@ sealed partial class Program
             t.LastNumber = t.Number;
             t.Notify("tile-number", t.Number.HasValue ? new object[] { t.Number.Value } : Array.Empty<object>());
         }
-        if (!show && !t.Suspended && !t.Editing && !searches.ContainsKey(t)) Suspend(t);
+        if (!show && !warmComposer && !t.Suspended && !t.Editing && !searches.ContainsKey(t)) Suspend(t);
     }
 
     void ApplyZoom(Tile t)
@@ -353,7 +383,7 @@ sealed partial class Program
             var profile = t.Web && t.Profile == "" ? "web:" + scope : scope + t.Profile;
             // Read once while waiting for the first paint. A staged replacement
             // or an already-filtered column needs the complete guest immediately.
-            t.Light = !t.Web && first == null && t.Original == null && (string?)t.Config["mode"] == "column" &&
+            t.Light = !t.Web && t.Timeline == null && first == null && t.Original == null && (string?)t.Config["mode"] == "column" &&
                 !t.NeedsWords && !(StartTest && args.Contains("--full-guest"));
             if (t.Light)
             {
@@ -379,8 +409,14 @@ sealed partial class Program
             MarkTile(index, "Controller");
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
+            if (!fixtures && (t.Web || t.Timeline != null))
+            {
+                await AttachAddons(t.Profile == "" ? Extensions.WebProfile : t.Profile, browser.Profile);
+                if (!Current()) return;
+            }
             t.View.Controller.AcceleratorKeyPressed += (_, e) =>
             {
+                t.Owner.TileQuitKey(e);
                 if (!t.Owner.searches.ContainsKey(t)) t.Owner.FullscreenKey(e);
             };
             if (first != null)
@@ -405,8 +441,7 @@ sealed partial class Program
                 AttachWeb(id, t, Current);
                 return;
             }
-            var source = t.Light ? lightSource! : guestSource ??= File.ReadAllTextAsync(Path.Combine(Assets, "guest.js"));
-            var installed = InstallGuest(browser, source);
+            browser.DownloadStarting += (_, e) => e.Cancel = true;
             MarkTile(index, "Install");
             if (t.Original != null) t.View.StageBehind(t.Original.View);
             browser.ProcessFailed += (_, _) => { if (t.Original != null) t.Failed = true; };
@@ -431,6 +466,13 @@ sealed partial class Program
                 try { t.Owner.ObserveResponse(t, e); }
                 catch (COMException) { /* A cancelled request may no longer have response headers. */ }
             };
+            if (t.Timeline != null)
+            {
+                await AttachTimeline(id, t, Current);
+                return;
+            }
+            var source = t.Light ? lightSource! : guestSource ??= File.ReadAllTextAsync(Path.Combine(Assets, "guest.js"));
+            var installed = InstallGuest(browser, source);
             browser.NavigationStarting += (_, a) =>
             {
                 if (!Current() || !IsGuestUrl(a.Uri)) return;
@@ -455,13 +497,13 @@ sealed partial class Program
             else
             {
                 if (AccountTest || StorageTest) ServeAccountFixture(browser);
-                browser.NavigationStarting += (_, a) =>
+                browser.NavigationStarting += (sender, a) =>
                 {
                     a.Cancel = !IsGuestUrl(a.Uri);
                     if (a.Cancel)
                     {
                         if (Current() && t.Exposed && a.IsUserInitiated && !a.IsRedirected && !AccountTest && !StorageTest && t.Owner.Registered(t.Profile))
-                            Links.Open(t.Owner.state, a.Uri, t.Profile);
+                            _ = t.Owner.OpenLink(a.Uri, t.Profile, Preferred(id, GetKeyState(16) < 0), t);
                     }
                 };
                 bool composing = false;
@@ -476,16 +518,17 @@ sealed partial class Program
                         else if (composing && !path.StartsWith("/i/flow/", StringComparison.Ordinal))
                         {
                             composing = false;
-                            t.Owner.Emit("signal", new Signal(id, "close", "", t.Profile));
+                            if (!t.Owner.warmComposer)
+                                t.Owner.Emit("signal", new Signal(id, "close", "", t.Profile));
                         }
                     }
                 };
             }
-            browser.NewWindowRequested += (_, a) =>
+            browser.NewWindowRequested += (sender, a) =>
             {
                 a.Handled = true;
                 if (Current() && t.Exposed && a.IsUserInitiated && !fixtures && !AccountTest && !StorageTest && t.Owner.Registered(t.Profile))
-                    Links.Open(t.Owner.state, a.Uri, t.Profile);
+                    _ = t.Owner.OpenLink(a.Uri, t.Profile, Preferred(id, GetKeyState(16) < 0), t);
             };
             // Child windows cover React visually, but the shell still animates underneath.
             browser.NavigationCompleted += (_, a) =>
@@ -609,7 +652,7 @@ sealed partial class Program
                             if (!target.Web && target.Profile == t.Profile && new Uri(target.Url).AbsolutePath.StartsWith("/notifications", StringComparison.Ordinal))
                                 target.Unread = count;
                 }
-                if (type == "key" && (!t.Exposed || value == "submit")) return;
+                if (type == "key" && (!t.Exposed || value is "submit" or "quit")) return;
                 if (type is "auto" or "focus" or "key" or "tile-numbers" or "wheel" ||
                     (id == "login" && t.Owner.panels.Pending == t.Profile && type is "auth-options" or "identity"))
                     t.Owner.Emit("signal", new Signal(id, type, value ?? "", t.Profile));
@@ -620,6 +663,7 @@ sealed partial class Program
             MarkTile(index, "Installed");
             if (navigateAfter != null) await navigateAfter;
             if (first != null && !await first.Validated.Task) return;
+            if (Current() && !fixtures && Registered(t.Profile)) await AttachAddons(t.Profile, browser.Profile);
             if (Current())
             {
                 if (first != null) Mark("firstNavigate");

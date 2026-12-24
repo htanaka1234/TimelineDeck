@@ -1,10 +1,13 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace TimelineDeck.Lite;
 
-static class Links
+sealed class Links
 {
     sealed record Browser(string Id, string Name, string Path, string? Profile = null);
 
@@ -40,13 +43,57 @@ static class Links
         }
     }
 
-    static readonly Dictionary<string, Browser> Browsers = Installed().ToDictionary(b => b.Id);
+    readonly Dictionary<string, Browser> browsers = Installed().ToDictionary(b => b.Id);
+    public string RegistryFile { get; }
 
-    public static JsonArray Choices()
+    public Links(string folder)
+    {
+        // Keep executable paths beside accounts.json, outside imported and exported settings.
+        RegistryFile = Path.Combine(folder, "browsers.json");
+        try
+        {
+            if (!File.Exists(RegistryFile) || JsonNode.Parse(Storage.Read(RegistryFile)) is not JsonArray saved) return;
+            foreach (var item in saved)
+                if (item is JsonValue value && value.TryGetValue<string>(out var path) && Custom(path) is { } browser)
+                    browsers.TryAdd(browser.Id, browser);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException or ArgumentException) { }
+    }
+
+    static Browser? Custom(string path)
+    {
+        if (path.Length < 8 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\' ||
+            path.AsSpan(3).ContainsAny(':', '"', '\0') || !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(path)) return null;
+        path = Path.GetFullPath(path);
+        // Same ID as Electron for a manually selected Windows executable.
+        var id = "browser-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant())));
+        return new(id, Path.GetFileName(path), path);
+    }
+
+    public string Select(string path)
+    {
+        var browser = Custom(path) ?? throw new InvalidDataException();
+        foreach (var existing in browsers.Values)
+            if (existing.Profile == null && string.Equals(existing.Path, browser.Path, StringComparison.OrdinalIgnoreCase))
+                return existing.Id;
+        var files = new JsonArray();
+        foreach (var entry in browsers.Values)
+            if (entry.Id.StartsWith("browser-", StringComparison.Ordinal)) files.Add((JsonNode)entry.Path);
+        files.Add((JsonNode)browser.Path);
+        Storage.Write(RegistryFile, files.ToJsonString());
+        browsers.Add(browser.Id, browser);
+        return browser.Id;
+    }
+
+    public JsonArray Choices()
     {
         var choices = new JsonArray();
-        foreach (var b in Browsers.Values)
-            choices.Add((JsonNode)new JsonObject { ["id"] = b.Id, ["name"] = b.Name, ["path"] = b.Path });
+        foreach (var b in browsers.Values)
+        {
+            var name = browsers.Values.Any(other => other.Id != b.Id && other.Name == b.Name) ? b.Path : b.Name;
+            choices.Add((JsonNode)new JsonObject { ["id"] = b.Id, ["name"] = name, ["path"] = b.Path });
+        }
         return choices;
     }
 
@@ -54,11 +101,11 @@ static class Links
         (string?)state["profiles"]!.AsArray().FirstOrDefault(p => (string?)p?["id"] == profile)?["edge"]
             ?? (string?)state["prefs"]?["edge"] ?? "";
 
-    internal static ProcessStartInfo? StartInfo(JsonObject state, string url, string? profile)
+    internal ProcessStartInfo? StartInfo(JsonObject state, string url, string? profile)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
             || uri.UserInfo.Length != 0 || url.Any(char.IsControl)) return null;
-        if (!Browsers.TryGetValue(BrowserFor(state, profile), out var browser) || !File.Exists(browser.Path))
+        if (!browsers.TryGetValue(BrowserFor(state, profile), out var browser) || !File.Exists(browser.Path))
             return new(uri.AbsoluteUri) { UseShellExecute = true };
         var info = new ProcessStartInfo(browser.Path);
         if (browser.Profile != null) info.ArgumentList.Add("--profile-directory=" + browser.Profile);
@@ -66,7 +113,7 @@ static class Links
         return info;
     }
 
-    public static bool Open(JsonObject state, string url, string? profile)
+    public bool Open(JsonObject state, string url, string? profile)
     {
         if (StartInfo(state, url, profile) is not { } info) return false;
         try

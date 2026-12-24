@@ -41,7 +41,7 @@ sealed partial class Program
         // and controllers must be created on the UI thread.
         var hardware = args.Contains("--hardware");
         var layers = args.Contains("--perf") && args.Contains("--layers");
-        var options = layers ? null : Task.Run(() => CreateOptions(hardware, args));
+        var options = layers ? null : Task.Run(() => CreateOptions(hardware));
         var loop = DispatcherQueueController.CreateOnCurrentThread();
         loop.DispatcherQueue.TryEnqueue(() =>
         {
@@ -94,8 +94,11 @@ sealed partial class Program
     readonly Dictionary<string, Tile> tiles = new();
     CoreWebView2Environment env = null!;
     JsonObject state = null!;
+    static bool SystemEnglish => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "ja";
+    static bool UseEnglish(string? language) => language == "en" || language == "system" && SystemEnglish;
+    bool English => UseEnglish((string?)state["prefs"]?["language"]);
     static JsonArray? demoPosts;
-    JsonArray? browsers;
+    Links? browsers;
     Dictionary<string, string> pages = new();
     string deck = "";
     int revision;
@@ -123,9 +126,9 @@ sealed partial class Program
     }
 
     // A soft limit lets same-site tiles share a renderer without overriding site isolation.
-    static CoreWebView2EnvironmentOptions CreateOptions(bool hardware, string[] args) => new()
+    static CoreWebView2EnvironmentOptions CreateOptions(bool hardware) => new()
     {
-        AreBrowserExtensionsEnabled = args.Contains("--verify-accounts") && args.Contains("--web"),
+        AreBrowserExtensionsEnabled = true,
         AdditionalBrowserArguments = "--renderer-process-limit=2" + (hardware ? "" : " --disable-gpu")
     };
 
@@ -202,7 +205,7 @@ sealed partial class Program
             var environment = options == null ? null : CreateEnvironment(await options);
             var initial = !perf && fixtures ? (args.Contains("--columns=24") ? "24" : "4") : "demo";
             // Discover installed browsers and Edge profiles off the UI thread while WebView2 starts.
-            var data = Task.Run(() => (ReadDeck(initial), fixtures ? null : Links.Choices()));
+            var data = Task.Run(() => (ReadDeck(initial), fixtures ? null : new Links(folder)));
             // Keep the typed presenter. Native AOT can't rely on a downcast
             // from the automatically projected AppWindowPresenter.
             presenter = OverlappedPresenter.Create();
@@ -213,7 +216,7 @@ sealed partial class Program
                 ShowWindow();
                 await MeasureLayer("window");
             }
-            env = await (environment ?? CreateEnvironment(CreateOptions(hardware, args)));
+            env = await (environment ?? CreateEnvironment(CreateOptions(hardware)));
             if (closed) return;
             Mark("environment");
             var parent = TileWindow.Parent(Handle);
@@ -243,7 +246,7 @@ sealed partial class Program
             // The shell needs only its own environment. Prepare a separate session
             // directory while its controller starts, before any guest can attach.
             var sessionEnvironment = string.Equals(paths.session, paths.profile, StringComparison.OrdinalIgnoreCase)
-                ? null : CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.session), CreateOptions(hardware, args));
+                ? null : CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.session), CreateOptions(hardware));
 
             // With one data folder the tiles can open alongside the shell.
             if (sessionEnvironment == null) sessions = env;
@@ -269,6 +272,7 @@ sealed partial class Program
             if (closed) return;
             ReleaseFirstColumn();
             await RestoreWindows();
+            if (!fixtures && !AccountTest && !StorageTest) _ = CheckAddons();
             if (traceStorage)
             {
                 // Sample after paint. Keep the first process of each kind on the host timeline.
@@ -408,11 +412,13 @@ sealed partial class Program
     void ClearTiles()
     {
         CancelColumnExpiry();
+        CloseExtensionPopup();
         foreach (var result in searches.Values.ToArray()) result.Destroy();
         foreach (var tile in tiles.Values)
         {
             tile.CancelMedia();
             tile.Network?.Stop();
+            tile.Timeline?.Monitor?.Stop();
             tile.Next?.View.Close();
             tile.View.Close();
         }
@@ -443,6 +449,8 @@ sealed partial class Program
                 if ((string?)m["name"] == "watchCaptionExit") await WatchCaptionExit(Value(m, "height"));
                 if (panel == null && (string?)m["name"] == "drag" && (string?)m["deck"] == deck) Drag(m["point"] as JsonObject);
                 if ((string?)m["name"] == "detachSearch") DetachSearch((string?)m["profile"], (string?)m["url"]);
+                if ((string?)m["name"] == "postMenu" && m["target"] is JsonObject target)
+                    PostMenu((string?)m["tile"] ?? "", null, target);
                 if ((string?)m["name"] == "closePanel" && panel != null) Caption("close-window");
                 if ((string?)m["name"] == "painted") shellPainted?.Invoke();
                 if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout) ShellLayout(layout);
@@ -451,7 +459,11 @@ sealed partial class Program
                     (t.Exposed || key == "login"))
                 {
                     var action = command["action"]?.ToString();
-                    if (t.Web) WebCommand(t, action);
+                    if (t.Timeline != null)
+                    {
+                        if (action == "reload") Tick(key, t, "manual");
+                    }
+                    else if (t.Web) WebCommand(t, action);
                     else if (action == "reload" && !fixtures) t.Browser.Reload();
                     else t.Notify("command", action);
                 }
@@ -479,7 +491,8 @@ sealed partial class Program
                     ReadUpdateMode();
                     result = new BootData(state, revision, OpenIds(), avatars, false, [],
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
-                            feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers,
+                            english: SystemEnglish, dark: SystemDark,
+                            feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers?.Choices(),
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning,
                         captionMaximized = Maximized, firstLogin, panel, demoPosts, Fullscreen);
                     firstLogin = false;
@@ -488,6 +501,14 @@ sealed partial class Program
                     var action = (string?)p["action"];
                     result = action is "updates" or "portable" or "restart" or "package-update" ? await Portable(action!) : Help(action);
                     if (closed) return;
+                    break;
+                case "extensions" when !fixtures:
+                    try { result = await ManageAddons(p); }
+                    catch (Exception ex) { if (!closed) Send(new Failure(id, ex.Message)); return; }
+                    break;
+                case "downloads" when !fixtures:
+                    try { result = await Downloads((string?)p["action"]); }
+                    catch (Exception) { if (!closed) Send(new Failure(id, "Download settings failed")); return; }
                     break;
                 case "picker" when !fixtures && p["kind"] is JsonValue kind:
                     if (picking) { Send(new Failure(id, "Picker already open")); return; }
@@ -571,7 +592,8 @@ sealed partial class Program
                     finally { changes.Release(); }
                     break;
                 case "link":
-                    result = !fixtures && !AccountTest && !StorageTest && Links.Open(state, (string)p["url"]!, (string?)p["profile"]);
+                    result = await OpenLink((string)p["url"]!, (string?)p["profile"],
+                        Preferred((string?)p["tile"], (bool?)p["shift"] == true));
                     break;
                 default: Send(new Failure(id, "Unsupported method")); return;
             }

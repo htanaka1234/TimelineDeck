@@ -9,6 +9,14 @@ sealed class Extensions
     public const string WebProfile = "web";
     readonly string file;
     JsonObject settings = new();
+    public IEnumerable<string> Keys => settings.Where(p => p.Value?["copy"] != null).Select(p => p.Key);
+    public JsonObject Entry(string key) => settings[key]!.AsObject();
+    public void Put(string key, JsonObject entry)
+    {
+        var next = settings.DeepClone().AsObject();
+        next[key] = entry.DeepClone();
+        Save(next);
+    }
 
     public Extensions(string folder)
     {
@@ -53,7 +61,10 @@ sealed class Extensions
         var next = settings.DeepClone().AsObject();
         bool changed = false;
         foreach (var entry in next)
+        {
             if (entry.Value?["profiles"] is JsonObject overrides) changed |= overrides.Remove(profile);
+            if (entry.Value?["ids"] is JsonObject ids) changed |= ids.Remove(profile);
+        }
         if (changed) Save(next);
     }
 

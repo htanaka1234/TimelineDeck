@@ -4,6 +4,23 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
+    static bool SystemDark
+    {
+        get
+        {
+            try
+            {
+                return Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                    "AppsUseLightTheme", 1) is 0;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                return false;
+            }
+        }
+    }
+
     const uint PowerBroadcast = 0x0218;
     const uint SettingChange = 0x8013;
     static readonly Guid SessionDisplayStatus = new("2b84c20e-ad23-4ddf-93db-05ffbd7efca5");
@@ -92,6 +109,8 @@ sealed partial class Program
             return 0;
         }
         if (!closed && message == 0x7e) FitWindow(); // WM_DISPLAYCHANGE
+        if (!closed && Shell != null && message == 0x001A) // WM_SETTINGCHANGE
+            Emit("signal", new Signal("", "theme", SystemDark ? "dark" : "light"));
         if (!closed && message == SessionChange && wParam is 7 or 8) // WTS_SESSION_LOCK / UNLOCK
         {
             sessionLocked = wParam == 7;

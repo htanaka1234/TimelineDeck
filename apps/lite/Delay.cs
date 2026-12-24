@@ -26,7 +26,7 @@ sealed partial class Program
     readonly HashSet<Tile> paintedTiles = [];
 
     static bool FourColumns(JsonObject layout) => layout["mounts"] is JsonArray { Count: 4 } mounts &&
-        mounts.All(m => m?["mode"]?.ToString() == "column" && m["box"] is JsonObject &&
+        mounts.All(m => m?["mode"]?.ToString() == "column" && m["sharedTimeline"] == null && m["box"] is JsonObject &&
             m["url"]?.ToString() is string url && IsGuestUrl(url));
 
     async Task SaveLayout(JsonObject layout)

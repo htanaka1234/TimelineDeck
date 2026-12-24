@@ -32,20 +32,19 @@ sealed class Tray : IDisposable
         public nint BalloonIcon;
     }
 
-    readonly Action restore, hide, quit;
-    readonly bool english;
+    public sealed record Item(string Title, Action Click);
+    readonly Action restore;
+    readonly Func<IEnumerable<Item?>> items;
     readonly WindowProc proc;
     readonly uint taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
     readonly nint ownedIcon;
     IconData data;
     public bool Available { get; private set; }
 
-    public Tray(nint hwnd, Action restore, Action hide, Action quit, bool en)
+    public Tray(nint hwnd, Action restore, Func<IEnumerable<Item?>> items)
     {
         this.restore = restore;
-        this.hide = hide;
-        this.quit = quit;
-        english = en;
+        this.items = items;
         proc = Receive;
         if (!SetWindowSubclass(hwnd, proc, 2, 0)) return;
         var file = Path.Combine(AppContext.BaseDirectory, "dist", "app.ico");
@@ -95,15 +94,17 @@ sealed class Tray : IDisposable
         if (menu == 0) return null;
         try
         {
-            AppendMenuW(menu, 0, 1, english ? "Restore deck windows" : "デッキウィンドウを復元");
-            AppendMenuW(menu, 0, 2, english ? "Hide deck windows" : "デッキウィンドウをしまう");
-            AppendMenuW(menu, 0x800, 0, null);
-            AppendMenuW(menu, 0, 3, english ? "Quit TimelineDeck Air" : "TimelineDeck Air を終了");
+            // TrackPopupMenuEx pumps messages. Keep each label paired with the original deck ID.
+            var entries = items().ToArray();
+            for (int i = 0; i < entries.Length; i++)
+                if (entries[i] is { } entry)
+                    AppendMenuW(menu, 0, (nuint)(i + 1), entry.Title.Replace("&", "&&"));
+                else AppendMenuW(menu, 0x800, 0, null);
             SetForegroundWindow(data.Window);
             const uint RightButton = 2, ReturnCommand = 0x100;
             var selected = TrackPopupMenuEx(menu, RightButton | ReturnCommand, x, y, data.Window, 0);
             PostMessageW(data.Window, 0, 0, 0);
-            return selected switch { 1 => restore, 2 => hide, 3 => quit, _ => null };
+            return selected > 0 && selected <= entries.Length ? entries[selected - 1]?.Click : null;
         }
         finally { DestroyMenu(menu); }
     }

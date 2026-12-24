@@ -484,11 +484,8 @@ function App({ boot }: { boot: Boot }) {
   const { prefs } = state
   const [originals, setOriginals] = useState(new Set<string>())
   const sources = React.useMemo(
-    () =>
-      info.runtime.name === 'Electron' && !panel
-        ? timelineSources(state, columns, originals)
-        : new Map<string, TimelineSource>(),
-    [state, columns, originals, info, panel],
+    () => (!panel ? timelineSources(state, columns, originals) : new Map<string, TimelineSource>()),
+    [state, columns, originals, panel],
   )
   const [timelines, setTimelines] = useState(new Map<string, TimelinePost[]>())
   useEffect(() => {
@@ -1019,7 +1016,7 @@ function App({ boot }: { boot: Boot }) {
     },
   }
   function keyboard(action: string, key = current?.id, panel?: Panel) {
-    if (action === 'quit') return void window.deck.capabilities.desktop?.tools('quit')
+    if (action === 'quit') return void windowAction?.('quit')
     if (action === 'escape') {
       if (resizeStart.current) return stopResize()
       if (grab) {
@@ -1242,7 +1239,7 @@ function App({ boot }: { boot: Boot }) {
     const key = keyAction(e, edit)
     if (
       !key ||
-      (key === 'quit' && !window.deck.capabilities.desktop) ||
+      (key === 'quit' && !windowAction) ||
       (key === 'compose' && offline && !window.deck.capabilities.demo) ||
       (panel && key !== 'escape' && key !== 'quit' && panel.mode !== 'compose') ||
       (offline && panel?.mode === 'compose' && key === 'submit')

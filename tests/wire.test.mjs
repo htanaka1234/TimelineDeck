@@ -187,8 +187,24 @@ test('only negotiated web operations and valid deck signals reach the UI', async
   assert.ok(await client.capabilities.web.webAddress('tile', 'https://example.org'))
   const received = []
   client.onSignal((signal) => received.push(signal.type))
+  const post = {
+    url: 'https://x.com/test/status/1',
+    author: 'Test',
+    text: 'Hello',
+    time: 'now',
+    language: 'en',
+    quote: false,
+    reply: false,
+    repost: false,
+    ad: false,
+  }
   for (const [type, value] of [
     ['limits', 'not JSON'],
+    ['browsers', '[{"id":"missing-fields"}]'],
+    ['browsers', '[{"id":"example","name":"Example","path":"example.exe"}]'],
+    ['timeline-posts', JSON.stringify([{ ...post, url: 'https://example.org/' }])],
+    ['timeline-posts', JSON.stringify([{ ...post, quotedTexts: [42] }])],
+    ['timeline-posts', JSON.stringify([post])],
     ['location', '/bad'],
     ['tools', 'quit'],
     ['timer', '{}'],
@@ -200,9 +216,23 @@ test('only negotiated web operations and valid deck signals reach the UI', async
     ['fullscreen', '1'],
     ['fullscreen', 'yes'],
     ['fullscreen', '0'],
+    ['post-menu', '1'],
+    ['post-menu', 'yes'],
+    ['post-menu', '0'],
   ])
     send({ kind: 'event', name: 'signal', payload: { key: 'tile', type, value } })
-  assert.deepEqual(received, ['limits', 'loading', 'maximized', 'maximized', 'fullscreen', 'fullscreen'])
+  assert.deepEqual(received, [
+    'browsers',
+    'timeline-posts',
+    'limits',
+    'loading',
+    'maximized',
+    'maximized',
+    'fullscreen',
+    'fullscreen',
+    'post-menu',
+    'post-menu',
+  ])
   close()
 })
 test('page monitoring only relays operation and quota fields', async () => {

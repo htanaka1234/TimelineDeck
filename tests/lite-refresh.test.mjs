@@ -27,6 +27,18 @@ const response = {
   },
 }
 
+test('Air reloads a shared page only when visible and respects rate limits on manual refresh', () => {
+  const refresh = createRefresh()
+  const shared = { ...tick, sharedTimeline: 'source' }
+  refresh(response)
+  assert.equal(refresh({ ...shared, available: false }).command, undefined)
+  assert.equal(refresh(shared).command, 'reload')
+  const manual = { ...shared, type: 'manual' }
+  assert.equal(refresh(manual), 'reload')
+  refresh({ ...response, status: 429, headers: { ...response.headers, 'x-rate-limit-remaining': ['0'] } })
+  assert.equal(refresh(manual), undefined)
+})
+
 test('Lite keeps the paced deadline while a deck is in the tray', () => {
   const refresh = createRefresh()
   const until = refresh({ ...tile, type: 'park', seconds: 120 })

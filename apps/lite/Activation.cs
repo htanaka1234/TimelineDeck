@@ -31,6 +31,9 @@ sealed partial class Program
     nint TileInput(string key, Tile tile, nint hwnd, uint message, nuint w, nint l)
     {
         const uint MouseActivate = 0x21, MouseMove = 0x200, MouseWheel = 0x20a, MouseLeave = 0x2a3;
+        if (tile.Web && tile.Exposed && (message == 0x202 || // WM_LBUTTONUP
+            message == 0x100 && w is 13 or 32 && (l & (1 << 30)) == 0)) // Enter or Space, no repeats
+            tile.DownloadInput = Environment.TickCount64;
         bool move = message == MouseMove && (w & 0x73) == 0; // No mouse buttons held.
         if ((move || message is MouseLeave or 0x201 or 0x204 or 0x207 or 0x20b) &&
             !closed && !hidden && tile.Exposed && !tile.Viewer && tiles.GetValueOrDefault(key) == tile &&

@@ -117,12 +117,24 @@ sealed partial class Program
     {
         try
         {
-            var file = StorageTest ? TestPick(kind) : await PickFile(kind);
+            var file = StorageTest || AccountTest && kind == "browser" ? TestPick(kind) : await PickFile(kind);
             if (file == null || kind == "folder") return file;
+            if (kind == "browser")
+            {
+                if (closed || restarting) return null;
+                var id = browsers!.Select(file);
+                var signal = new Signal("", "browsers", browsers.Choices().ToJsonString());
+                foreach (var h in hosts.Where(h => h.Shell != null && !h.closed)) h.Emit("signal", signal);
+                return id;
+            }
             if (kind == "open") storage.Reset();
             if (kind == "save")
             {
-                if (string.Equals(Path.GetFullPath(file), AccountFile, StringComparison.OrdinalIgnoreCase) ||
+                var target = Path.GetFullPath(file);
+                if (string.Equals(target, AccountFile, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(target, browsers!.RegistryFile, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(target, DownloadFile, StringComparison.OrdinalIgnoreCase) ||
+                    target.StartsWith(AddonRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
                     !file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
                 Storage.Write(file, state.ToJsonString());
                 return true;

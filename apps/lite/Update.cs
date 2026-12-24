@@ -138,7 +138,7 @@ static class Update
         return await Prepare(candidate, await response.Content.ReadAsStreamAsync(timeout.Token), parentFolder, timeout.Token);
     }
 
-    static async Task Copy(Stream input, Stream output, long size, byte[] buffer, CancellationToken token)
+    internal static async Task Copy(Stream input, Stream output, long size, byte[] buffer, CancellationToken token)
     {
         while (true)
         {
@@ -223,7 +223,7 @@ static class Update
         }
     }
 
-    static bool UnsafePart(string part) => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') ||
+    internal static bool UnsafePart(string part) => part.Length == 0 || part.EndsWith('.') || part.EndsWith(' ') ||
         part.Any(c => c < ' ' || "\\:*\"?<>|".Contains(c)) ||
         Regex.IsMatch(part, @"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]) *(\.|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 

@@ -1,5 +1,5 @@
 import { createDeckClient, type DeckHost } from './deck.ts'
-import { validState, type Boot, type Snapshot, type RestorePreview } from './model.ts'
+import { postUrl, validState, type Boot, type Snapshot, type RestorePreview } from './model.ts'
 import type { Panel } from './panels.ts'
 import { openWire, record, type TextPort } from './wire.ts'
 
@@ -62,6 +62,7 @@ function validLimits(value: unknown) {
 function validSignal(type: string, value: string | undefined, web: boolean) {
   switch (type) {
     case 'maximized':
+    case 'post-menu':
     case 'fullscreen':
       return value === '0' || value === '1'
     case 'caption':
@@ -93,7 +94,10 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
     case 'drop':
       return true
     case 'timer':
+    case 'timeline-posts':
     case 'limits':
+    case 'browsers':
+    case 'addons':
     case 'web-navigation':
     case 'listName':
       break
@@ -108,6 +112,32 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
     return false
   }
   if (type === 'limits') return validLimits(data)
+  if (type === 'addons')
+    return Array.isArray(data) && data.every((a) => record(a) && typeof a.key === 'string' &&
+      typeof a.name === 'string' && typeof a.version === 'string' && record(a.profiles) &&
+      Object.values(a.profiles).every((value) => typeof value === 'boolean'))
+  if (type === 'browsers')
+    return (
+      Array.isArray(data) &&
+      data.every(
+        (b) => record(b) && typeof b.id === 'string' && typeof b.name === 'string' && typeof b.path === 'string',
+      )
+    )
+  if (type === 'timeline-posts')
+    return (
+      Array.isArray(data) &&
+      data.every(
+        (p) =>
+          record(p) &&
+          typeof p.url === 'string' &&
+          !!p.url &&
+          postUrl(p.url) === p.url &&
+          [p.author, p.text, p.language, p.time].every((v) => typeof v === 'string') &&
+          [p.quote, p.reply, p.repost, p.ad].every((v) => typeof v === 'boolean') &&
+          (p.quotedTexts === undefined ||
+            (Array.isArray(p.quotedTexts) && p.quotedTexts.every((v) => typeof v === 'string'))),
+      )
+    )
   if (!record(data)) return false
   if (type === 'timer')
     return (

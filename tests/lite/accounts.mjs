@@ -15,12 +15,14 @@ assert.ok(
         '--account-perf',
         '--filter-perf',
         '--reading',
+        '--shared',
+        '--addons',
         '--windows',
         '--transfer-perf',
         '--media',
         '--media-perf',
       ].includes(perf)),
-  'Expected Air.exe [--account-perf|--filter-perf|--reading|--windows|--transfer-perf|--media|--media-perf]',
+  'Expected Air.exe [--account-perf|--filter-perf|--reading|--shared|--addons|--windows|--transfer-perf|--media|--media-perf]',
 )
 const run = randomUUID()
 const dir = join(tmpdir(), 'TimelineDeck-Accounts-' + run)
@@ -30,7 +32,11 @@ try {
     ? ['media-verified']
     : perf === '--windows'
       ? ['windows', 'windows-restored']
-      : ['deck-isolation', 'deleted', 'verified']
+      : perf === '--addons'
+        ? ['addon-settings', 'addon-removal']
+        : perf === '--shared'
+          ? ['shared-timeline']
+          : ['deck-isolation', 'deleted', 'verified']
   const options = perf ? [perf, extra].filter(Boolean) : ['--first-login']
   for (const phase of phases) {
     const { stdout } = await promisify(execFile)(lite, ['--verify-accounts', ...options], {

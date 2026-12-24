@@ -9,12 +9,13 @@ sealed partial class Program
 {
     // WebResourceResponseReceived only guarantees headers. Pair the exact request
     // with loadingFinished/loadingFailed, including responses with a slow body.
-    sealed class NetworkWait(Program owner, Tile tile)
+    sealed class NetworkWait(Program owner, Tile tile, Action? changed = null)
     {
         readonly TaskCompletionSource<Task> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         readonly Dictionary<string, TaskCompletionSource> pending = new();
         CoreWebView2DevToolsProtocolEventReceiver? requests, finished, failed;
         public bool Started => started.Task.IsCompletedSuccessfully;
+        public bool Busy => pending.Count > 0;
         public Task Completion => Started ? started.Task.Result : Task.CompletedTask;
         long deadline;
 
@@ -32,7 +33,7 @@ sealed partial class Program
 
         async void OnRequest(CoreWebView2 sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs args)
         {
-            if (tile.Network != this || Started || !owner.tiles.ContainsValue(tile)) return;
+            if (tile.Network != this && tile.Timeline?.Monitor != this || Started || !owner.tiles.ContainsValue(tile)) return;
             string id;
             JsonObject input;
             using (var data = JsonDocument.Parse(args.ParameterObjectAsJson))
@@ -40,9 +41,16 @@ sealed partial class Program
                 var root = data.RootElement;
                 var request = root.GetProperty("request");
                 if (!Uri.TryCreate(request.GetProperty("url").GetString(), UriKind.Absolute, out var uri) ||
-                    uri.Scheme != "https" || !uri.IsDefaultPort ||
-                    !(uri.AbsolutePath.Contains("/graphql/") || uri.AbsolutePath.EndsWith("/home_timeline.json"))) return;
+                    uri.Scheme != "https" || !uri.IsDefaultPort) return;
                 id = root.GetProperty("requestId").GetString()!;
+                if (changed != null)
+                {
+                    if (root.TryGetProperty("type", out var type) && type.GetString() is "Fetch" or "XHR" &&
+                        (uri.Host is "x.com" or "twitter.com" || uri.Host.EndsWith(".x.com") || uri.Host.EndsWith(".twitter.com")) &&
+                        pending.TryAdd(id, new())) changed();
+                    return;
+                }
+                if (!(uri.AbsolutePath.Contains("/graphql/") || uri.AbsolutePath.EndsWith("/home_timeline.json"))) return;
                 input = new() { ["path"] = uri.GetLeftPart(UriPartial.Path), ["method"] = request.GetProperty("method").GetString() };
             }
             var end = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -65,7 +73,9 @@ sealed partial class Program
             if (pending.Count == 0) return;
             using var data = JsonDocument.Parse(args.ParameterObjectAsJson);
             var id = data.RootElement.GetProperty("requestId").GetString()!;
-            if (pending.Remove(id, out var end)) end.TrySetResult();
+            if (!pending.Remove(id, out var end)) return;
+            end.TrySetResult();
+            if (!Busy) changed?.Invoke();
         }
 
         public async Task Wait(int startMs)

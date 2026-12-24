@@ -8,8 +8,11 @@ import { port } from './port.mjs'
 import { readLiteSettings } from './settings.mjs'
 import { createRefresh } from './refresh.mjs'
 import { liteStart } from './start.mjs'
+import { postMenu } from './links.mjs'
 
 window.liteStart = liteStart
+window.litePostMenu = postMenu
+window.liteLink = planLink
 
 // The shell owns both the clock and the progress bars. Send only the action
 // back to C# and paint all clocks that changed together in one React batch.
@@ -47,8 +50,8 @@ window.liteWebAddress = (state, deck, { tile, url, shift }) => {
   const address = webAddress(url)
   if (!address) return null
   if (shift && state.prefs.preferredBrowser === 'web')
-    return planLink(state, deck, address, undefined, { type: 'adjacent', tile })?.change
-  return { type: 'edit-column', id: tile, patch: { url: address } }
+    return planLink(state, deck, address, undefined, { type: 'adjacent', tile })
+  return { deck, tile, url: address, change: { type: 'edit-column', id: tile, patch: { url: address } } }
 }
 
 window.reduceChange = (state, { deck, change, clear }) => {
@@ -81,6 +84,20 @@ window.moveLiteTile = (state, tile, destination) => {
 
 const connected = connectDeck(port).then(({ client, close, request, on }) => {
   if (client.capabilities.storage) {
+    client.capabilities.extensions = {
+      extensions: (command) => request('extensions', command, 300000),
+      extensionPopup: (tile, key, anchor) => request('extensions', { action: 'popup', tile, key, anchor }, 300000),
+    }
+    client.capabilities.downloads = {
+      downloads: (action) => request('downloads', { action }, 300000),
+    }
+    client.capabilities.browser = {
+      async pickBrowser() {
+        const id = await request('picker', { kind: 'browser' }, 300000)
+        if (id !== null && typeof id !== 'string') throw Error('Invalid browser selection')
+        return id
+      },
+    }
     client.capabilities.help = async (action) => {
       const result = await request('help', { action }, 300000)
       if (result !== null && typeof result !== 'string') throw Error('Invalid help response')
@@ -153,6 +170,12 @@ const connected = connectDeck(port).then(({ client, close, request, on }) => {
       demoListeners.add(fn)
       fn(posts)
       return () => demoListeners.delete(fn)
+    },
+  }
+  client.capabilities.postMenu = {
+    postMenu(selection, body, author, tile) {
+      const target = { text: selection || body, body, author: selection ? '' : author }
+      port.send(JSON.stringify({ v: 1, kind: 'event', name: 'postMenu', tile, target }))
     },
   }
   client.capabilities.detachSearch = (profile, url) =>

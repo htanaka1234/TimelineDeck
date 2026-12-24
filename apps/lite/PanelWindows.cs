@@ -7,6 +7,7 @@ sealed partial class Program
 {
     JsonObject? panel;
     bool panelReady;
+    bool warmComposer;
     string? PanelMode => panel?["mode"]?.ToString();
     static bool Scoped(string? mode) => mode is "compose" or "search" or "add" or "edit";
     bool ScopedPanel => Scoped(PanelMode);
@@ -22,8 +23,30 @@ sealed partial class Program
 
     void ReleaseChildren()
     {
-        foreach (var h in hosts.Where(h => h.deck == deck && h.ScopedPanel && h.PanelMode != "compose").ToArray())
+        foreach (var h in hosts.Where(h => h.deck == deck && h.ScopedPanel && (h.PanelMode != "compose" || h.warmComposer)).ToArray())
             h.window.Destroy();
+    }
+
+    void PreloadComposer()
+    {
+        if (parked || closed || restarting || deck == "") return;
+        var draft = PanelWindow(PanelKey("compose"));
+        if (draft is { warmComposer: false }) return;
+        var prefs = state["prefs"]!;
+        if ((bool?)prefs["warm"] != true || state["profiles"] is not JsonArray { Count: > 0 })
+        {
+            draft?.window.Destroy();
+            return;
+        }
+        var current = state["decks"]!.AsArray().Single(d => (string?)d!["id"] == deck)!;
+        var primary = (string)current["primary"]!;
+        var author = (bool?)prefs["reset"] == true ? primary : (string?)current["lastPoster"] ?? primary;
+        if ((string?)draft?.panel?["profile"] == author) return;
+        draft?.window.Destroy();
+        _ = OpenPanel(new JsonObject
+        {
+            ["mode"] = "compose", ["deck"] = deck, ["primary"] = primary, ["profile"] = author
+        }, preload: true);
     }
 
     async void ClosePanel()
@@ -34,6 +57,8 @@ sealed partial class Program
             if (closed || restarting) return;
             var pending = panels.Pending;
             window.Destroy();
+            if (PanelMode == "compose" && !warmComposer)
+                DeckHosts.FirstOrDefault(h => h.deck == deck)?.PreloadComposer();
             if (PanelMode == "search") Root.Publish();
             if (pending != null) await Root.Discard(pending, Root.state);
         }
@@ -41,17 +66,18 @@ sealed partial class Program
         finally { changes.Release(); }
     }
 
-    async Task OpenPanel(JsonObject next)
+    async Task OpenPanel(JsonObject next, bool preload = false)
     {
-        if (closed || restarting || parked) return;
         var mode = next["mode"]?.ToString();
+        if (closed || restarting) return;
+        if (parked && mode != "settings" && !(mode == "search" && searches.Count > 0)) return;
         var column = next["column"]?.ToString();
         if (mode == "edit" && !state["decks"]!.AsArray().Any(d => (string?)d!["id"] == deck &&
             d["columns"]!.AsArray().Any(c => (string?)c!["id"] == column))) return;
         var key = PanelKey(mode, column);
         var existing = PanelWindow(key);
         if (mode == "setup" && existing != this) return;
-        if (existing != null && existing != this && mode is not ("settings" or "detail" or "picture" or "search")
+        if (existing != null && !existing.warmComposer && existing != this && mode is not ("settings" or "detail" or "picture" or "search")
             && !(mode == "add" && panel != null))
         {
             existing.BringForward();
@@ -74,7 +100,14 @@ sealed partial class Program
         }
         if (existing != null)
         {
+            if (existing.warmComposer && (string?)existing.panel!["profile"] != (string?)next["profile"])
+                existing.CloseTile("compose");
             existing.panel = next;
+            if (existing.warmComposer)
+            {
+                existing.warmComposer = false;
+                if (!existing.panelReady) return;
+            }
             if (existing.deck != deck)
             {
                 existing.state["active"] = existing.deck = deck;
@@ -101,26 +134,30 @@ sealed partial class Program
             _ => (0, 0)
         };
         if (width == 0) return;
-        var offset = (int)(hosts.Count(h => h.panel != null) % 5 * 24 * Scale);
+        var offset = (int)(hosts.Count(h => h.panel != null && !h.warmComposer) % 5 * 24 * Scale);
         var w = (int)(width * Scale);
         var h = (int)(height * Scale);
         var bounds = new Rectangle(Bounds.X + (Bounds.Width - w) / 2 + offset,
             Bounds.Y + (Bounds.Height - h) / 2 + offset, w, h);
-        var child = NewHost(deck, next);
+        var child = NewHost(deck == "" ? (string)state["active"]! : deck, next);
         try
         {
             child.panels = access;
+            child.warmComposer = preload;
             child.window.MoveAndResize(Physical(Positions.Fit(bounds, WorkAreas())));
             child.Present();
             await child.LoadHost();
             if (child.closed) return;
-            child.BringForward();
+            // A request can claim a preloaded window before its shell finishes booting.
+            if (child.panel != next) child.Emit("panel", child.panel!);
+            if (!child.warmComposer && !child.parked) child.BringForward();
             child.panelReady = true;
             if (mode == "search") Publish();
         }
         catch (Exception ex)
         {
-            if (!child.closed) child.window.Destroy();
+            if (child.closed) return;
+            child.window.Destroy();
             if (access.Pending is string abandoned && !Root.closed) await Root.Discard(abandoned, Root.state);
             if (!closed) Emit("signal", new Signal("", "error", ex.Message));
         }

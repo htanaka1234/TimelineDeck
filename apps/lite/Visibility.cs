@@ -65,10 +65,17 @@ sealed partial class Program
         var hwnd = Handle;
         bool cloaked = Cloaked(hwnd);
         var covers = CoversAbove(hwnd);
+        bool Visible(ScreenRect clip) => Uncovered(clip, covers).Any(r => MonitorFromRect(in r, 0) != 0);
+        var origin = new System.Drawing.Point();
+        ClientToScreen(hwnd, ref origin);
+        int X(double x) => origin.X + (int)Math.Round(x * Scale);
+        int Y(double y) => origin.Y + (int)Math.Round(y * Scale);
         foreach (var t in tiles.Values)
         {
             if (!t.Exposed) continue;
-            bool covered = cloaked || !Uncovered(t.View.Clip, covers).Any(r => MonitorFromRect(in r, 0) != 0);
+            bool covered = cloaked || !(t.Timeline is { } source
+                ? source.Clips.Any(r => Visible(new(X(r.Left), Y(r.Top), X(r.Right), Y(r.Bottom))))
+                : Visible(t.View.Clip));
             if (covered == t.Covered) continue;
             t.Covered = covered;
             Configure(t);
@@ -96,7 +103,8 @@ sealed partial class Program
                 }
                 if (!tile.Ready || !tile.Exposed || tile.Covered || tile.Refreshing || tile.Deciding ||
                     (string?)tile.Config["mode"] != "column" || !AutoEnabled(tile) || now - tile.LastTick < 1500) continue;
-                tile.Notify("command", "refresh-watchdog");
+                if (tile.Timeline != null) Tick((string)tile.Config["key"]!, tile, "ready");
+                else tile.Notify("command", "refresh-watchdog");
             }
         };
         timer.Start();

@@ -17,7 +17,9 @@ sealed partial class Program
         if (fixtures || args.Contains("--no-start-view") || AccountTest || (StorageTest && !StartTest)) return;
         var prefs = startup?["prefs"] as JsonObject;
         bool demo = startup?["profiles"] is not JsonArray { Count: > 0 };
-        bool english = prefs?["language"]?.ToString() == "en", light = prefs?["theme"]?.ToString() is "light" or "system";
+        bool english = UseEnglish((string?)prefs?["language"]);
+        var theme = (string?)prefs?["theme"];
+        bool light = theme == "light" || theme == "system" && !SystemDark;
         bool pinned = startup == null || prefs?["pinToolbar"]?.ToString() == "true";
         StartToolbar Toolbar() => new(window.ClientSize.Width, TileWindow.GetDpiForWindow(Handle),
             english, light, demo, pinned, Maximized);
@@ -81,7 +83,8 @@ sealed partial class Program
 
     void WarmFirstColumn()
     {
-        if (startView == null || cleanup.Count > 0 || startup?["decks"] is not JsonArray decks ||
+        if (startView == null || cleanup.Count > 0 || startup?["prefs"]?["sharedTimeline"]?.ToString() == "true" ||
+            startup?["decks"] is not JsonArray decks ||
             startup["profiles"] is not JsonArray profiles) return;
         var active = decks.OfType<JsonObject>().FirstOrDefault(d => d["id"]?.ToString() == startup["active"]?.ToString());
         if (active?["columns"] is not JsonArray columns || columns.FirstOrDefault() is not JsonObject col ||
