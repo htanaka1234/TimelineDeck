@@ -2,6 +2,7 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.UI.Dispatching;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
+using Windows.Storage.Streams;
 
 namespace TimelineDeck.Lite;
 
@@ -239,12 +240,32 @@ sealed partial class Program
         await t.Browser.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent", input.ToJsonString());
     }
 
+    // JPEG keeps a large tile with photos below the wire's message limit.
+    static async Task<string> Capture(Tile t)
+    {
+        using var stream = new InMemoryRandomAccessStream();
+        await t.Browser.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, stream);
+        stream.Seek(0);
+        using var jpeg = new MemoryStream();
+        await stream.AsStreamForRead().CopyToAsync(jpeg);
+        return Convert.ToBase64String(jpeg.GetBuffer(), 0, (int)jpeg.Length);
+    }
+
     async Task Advance(Tile t, string type, string? step)
     {
         int version = t.Version;
         bool Current() => version == t.Version && t.Refreshing && t.Next == null && Available(t);
         if (step == "done") { FinishRefresh(t); return; }
         if (!Available(t)) { t.Notify("command", "refresh-cancel"); return; }
+        // The guest cannot copy a page without a visible post, or with a visible
+        // video or loading image. Cover it with a capture and keep the same action.
+        if (step == "image" && t.Action != null)
+        {
+            var image = await Capture(t);
+            if (!Current()) { Cancel(); return; }
+            t.Notify("command", (t.Action == "wheel" ? "image-wheel-check:" : "image-refresh-check:") + image);
+            return;
+        }
         if (step == "short" || (type == "incremental-dom" && step == "capture") ||
             (step == "ready" && t.Action == "activate-tab"))
         {

@@ -17,6 +17,33 @@ function coverStyles() {
   return sheet
 }
 
+function show(host: HTMLElement) {
+  host.dataset.deckCover = ''
+  const background = getComputedStyle(document.documentElement).backgroundColor
+  host.style.cssText = `position:fixed;inset:0;overflow:hidden;z-index:2147483646;
+      background:${background === 'rgba(0, 0, 0, 0)' ? '#10151c' : background}`
+  document.documentElement.append(host)
+}
+
+// A capture of the page from the host, for pages that cannot be copied. A canvas
+// needs no image request, which X's content security policy could refuse.
+export async function decodeCover(jpeg: string) {
+  const bytes = Uint8Array.from(atob(jpeg), (c) => c.charCodeAt(0))
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }))
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0)
+  bitmap.close()
+  canvas.style.cssText = 'display:block;width:100%;height:100%'
+  return () => {
+    const host = document.createElement('div')
+    host.attachShadow({ mode: 'closed' }).append(canvas)
+    show(host)
+    return host
+  }
+}
+
 export function timelineCover(): HTMLElement | undefined {
   const host = document.createElement('div')
   try {
@@ -53,11 +80,7 @@ export function timelineCover(): HTMLElement | undefined {
     const shadow = host.attachShadow({ mode: 'closed' })
     shadow.adoptedStyleSheets = [styles]
     shadow.append(body)
-    host.dataset.deckCover = ''
-    const background = getComputedStyle(document.documentElement).backgroundColor
-    host.style.cssText = `position:fixed;inset:0;overflow:hidden;z-index:2147483646;
-      background:${background === 'rgba(0, 0, 0, 0)' ? '#10151c' : background}`
-    document.documentElement.append(host)
+    show(host)
     originals.forEach((strip, i) => {
       if (strip.scrollLeft) copies[i].scrollTo({ left: strip.scrollLeft, behavior: 'instant' })
     })

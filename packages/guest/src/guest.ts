@@ -22,7 +22,7 @@ import { overlayScrollbar } from '@timelinedeck/dom/scrollbar'
 import { selectedPostText } from '@timelinedeck/dom/selection'
 import { siteFontFamily } from '@timelinedeck/dom/site-font'
 import { timelineHeads } from '@timelinedeck/dom/timeline-heads'
-import { releaseCoverStyles, timelineCover } from './timeline-cover'
+import { decodeCover, releaseCoverStyles, timelineCover } from './timeline-cover'
 import { type Head } from '@timelinedeck/core/timeline-heads'
 import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
 import { matchWords } from '@timelinedeck/core/words'
@@ -86,6 +86,8 @@ let wheelFrame = 0
 let refreshOrigin: (ReturnType<typeof readingPosition> & { wheel?: number }) | undefined
 let cover: HTMLElement | undefined
 const localCovers = new WeakSet<Node>()
+// Any command that ends a refresh also drops a capture that is still decoding.
+let captureVersion = 0
 let anchoredTop = 0
 let lastShift: { y: number; by: number; until: number } | undefined
 function clearShift() {
@@ -1178,6 +1180,33 @@ function postMenu(e: MouseEvent) {
   e.stopImmediatePropagation()
   host.send('post-menu', target)
 }
+// Cover the timeline if asked to, then tell the host that it can start the action.
+function checkRefresh(wheel: boolean, makeCover?: () => HTMLElement | undefined) {
+  if (!(wheel ? wheelReady() : timelineReady()) || readingOlder) return send('incremental', 'done')
+  if (makeCover) {
+    cover = makeCover()
+    if (!cover) return send('incremental', 'image')
+    localCovers.add(cover)
+  }
+  stopFollowing()
+  heads?.refresh()
+  refreshOrigin = readingPosition()
+  const saved = refreshOrigin
+  if (cover)
+    afterPaint(() => {
+      if (refreshOrigin === saved) send('incremental', 'ready')
+    })
+  else send('incremental', 'ready')
+}
+async function coverWithCapture(wheel: boolean, jpeg: string) {
+  const version = ++captureVersion
+  try {
+    const show = await decodeCover(jpeg)
+    if (version === captureVersion) checkRefresh(wheel, show)
+  } catch {
+    if (version === captureVersion) send('incremental', 'done')
+  }
+}
 function action(key: string) {
   if (key === 'refresh-pulse' || key === 'refresh-watchdog') {
     // The host inspects native exposure. An otherwise throttled guest runs
@@ -1194,31 +1223,19 @@ function action(key: string) {
     return true
   }
   if (key === 'refresh-uncover') {
+    captureVersion++
     cover?.remove()
     cover = undefined
     refreshOrigin = undefined
     return true
   }
   if (['refresh-check', 'wheel-check', 'dom-refresh-check', 'dom-wheel-check'].includes(key)) {
-    if ((key.endsWith('wheel-check') ? wheelReady() : timelineReady()) && !readingOlder) {
-      if (key.startsWith('dom-')) {
-        cover = timelineCover()
-        if (!cover) {
-          send('incremental', 'image')
-          return true
-        }
-        localCovers.add(cover)
-      }
-      stopFollowing()
-      heads?.refresh()
-      refreshOrigin = readingPosition()
-      const saved = refreshOrigin
-      if (cover)
-        afterPaint(() => {
-          if (refreshOrigin === saved) send('incremental', 'ready')
-        })
-      else send('incremental', 'ready')
-    } else send('incremental', 'done')
+    checkRefresh(key.endsWith('wheel-check'), key.startsWith('dom-') ? timelineCover : undefined)
+    return true
+  }
+  const capture = key.match(/^image-(refresh|wheel)-check:/)
+  if (capture) {
+    void coverWithCapture(capture[1] === 'wheel', key.slice(capture[0].length))
     return true
   }
   if (key === 'activate-home' || key === 'activate-tab' || key === 'activate-notice') {
@@ -1226,6 +1243,7 @@ function action(key: string) {
     return true
   }
   if (key === 'refresh-settle' || key === 'refresh-quiet' || key === 'refresh-cancel') {
+    captureVersion++
     finishRefresh(key === 'refresh-cancel', key !== 'refresh-quiet')
     return true
   }

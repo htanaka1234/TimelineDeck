@@ -31,6 +31,28 @@ sealed partial class Program
         await Until("list replacement", () => Task.FromResult(tiles[key] != list && tiles[key].View.IsOnTop()));
         Log("verified", ("listWheelRecovery", true));
 
+        // X places the first post below a list's banner, out of view in a short tile.
+        // The guest then has no post to copy and needs a capture from the host.
+        html[key] = """
+            <!doctype html><main><div style="height:2000px">Banner</div><article style="height:3000px">List</article></main>
+            <script>
+            window.moves = []
+            window.covers = []
+            addEventListener('wheel', e => {
+                window.moves.push(Math.sign(e.deltaY))
+                window.covers.push(!!document.querySelector('[data-deck-cover]'))
+            }, true)
+            </script>
+            """;
+        await Load((model, html));
+        await Until("short list column", () => Task.FromResult(tiles.TryGetValue(key, out var t) && t.Ready && t.Exposed));
+        list = tiles[key];
+        await Until("captured cover", async () => await list.Browser.ExecuteScriptAsync(
+            "window.moves.join(',')==='1,-1' && window.covers.every(Boolean)") == "true");
+        await Until("captured cover removed", async () => await list.Browser.ExecuteScriptAsync(
+            "!document.querySelector('[data-deck-cover]') && scrollY===0") == "true");
+        Log("verified", ("captureCover", true));
+
         column["kind"] = "search";
         column["url"] = search;
         html[key] = """
