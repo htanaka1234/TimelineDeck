@@ -31,7 +31,7 @@ Windows で複数のタイムラインを常時表示する負荷を下げる。
 | L07 閲覧・投稿 | — | POST-02、POST-03 | OS メニューの 4 操作は確認済み。実クリップボード、ウェブ検索の外部起動、実際の X カードの表示と本人確認の挙動を照合する。外部投稿やフォロー・解除は行わない。 |
 | L08 複数窓 | — | DECK-08、TILE-07、TILE-09 | [DECK-09](lite-device-checks.md) は 100% の単画面で確認済み。異なる DPI の複数画面で作業領域への補正、タイルの移動・切り離し・取消を確認する。 |
 | L09 保存 | — | — | [追加 2 件を確認](lite-device-checks.md)。Native AOT 版で保存形式の指定時に起きた例外を修正。 |
-| L10 拡張 | EXT-01、EXT-02、EXT-03、EXT-04 | — | **非提供**。[試験結果](store-extensions.md#lite-の対応範囲)に従い UI を非公開に保つ。配布前に機能差を明示する。提供を再検討する場合に限りストア版で対象タイルの分離と撮影を再検証する。 |
+| L10 拡張 | EXT-01、EXT-02、EXT-03、EXT-04 | — | **提供**。当初は非提供とし、後に EXT-01〜04 へ対応した。[試験結果と制約](store-extensions.md#lite-の対応範囲)を参照。 |
 | L11 配布 | — | HELP-01、UPDATE-03、UPDATE-04 | [配布候補の検証](lite-l11-release.md)で保留した 2 件を下記の単位で管理する。 |
 
 ### L02・L03・L06 の仕様照合
@@ -210,7 +210,7 @@ Electron の [複数窓試験](../tests/multiwindow.mjs)と [タイル試験](..
 
 `npm test` は 158 件合格、1 件スキップ、.NET Release は 39 件合格。`node tests/web-tile.mjs` と Lite の Native AOT 版の `--web`、`--windows`、`--media`、`--reading` を実行した。コントローラーの準備を早めた後は `--web`、`--windows` と性能試験を再実行した。
 
-ユーザー判断で L10 は合格。拡張機能の EXT-01〜04 は未対応のままとする。
+ユーザー判断で L10 は合格。当時は拡張機能の EXT-01〜04 を未対応とし、後に[対応した](store-extensions.md#lite-の対応範囲)。
 
 ## L11　Windows 配布候補を検証する
 

@@ -24,8 +24,8 @@ assert.ok(
       ].includes(perf)),
   'Expected Air.exe [--account-perf|--filter-perf|--reading|--shared|--addons|--windows|--transfer-perf|--media|--media-perf]',
 )
-const run = randomUUID()
-const dir = join(tmpdir(), 'TimelineDeck-Accounts-' + run)
+const run = randomUUID().replaceAll('-', '')
+const dir = join(tmpdir(), 'TD-' + run)
 await mkdir(dir)
 try {
   const phases = perf?.startsWith('--media')

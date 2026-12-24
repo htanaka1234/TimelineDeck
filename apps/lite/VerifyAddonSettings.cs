@@ -9,7 +9,7 @@ sealed partial class Program
         var dir = Directory.CreateDirectory(Path.Combine(folder, "toolbar-test")).FullName;
         File.WriteAllText(Path.Combine(dir, "manifest.json"), """
             {"manifest_version":3,"name":"Toolbar test","version":"1.0",
-             "action":{"default_popup":"popup.html"},"permissions":["declarativeNetRequest","tabs"],
+             "action":{"default_popup":"popup.html"},"permissions":["declarativeNetRequest","tabs","storage"],
              "content_scripts":[{"matches":["http://127.0.0.1/*"],"js":["translate.js"]}],
              "declarative_net_request":{"rule_resources":[{"id":"test","enabled":true,"path":"rules.json"}]}}
             """);
@@ -44,6 +44,21 @@ sealed partial class Program
         await Shell.ExecuteScriptAsync(button + ".click()");
         await Until("toolbar popup", () => Task.FromResult(extensionPopupTarget == red &&
             extensionPopup?.View.Controller?.CoreWebView2.DocumentTitle == "Toolbar test"));
+        // Extensions installed before the tab helper existed must keep their ID and stored data.
+        await RunScript(extensionPopup!.View.Controller!.CoreWebView2, "chrome.storage.local.set({kept: 'yes'})");
+        foreach (var host in hosts.ToArray()) host.CloseExtensionPopup();
+        var old = Addons.Entry(key).DeepClone().AsObject();
+        old.Remove("tabs");
+        Addons.Put(key, old);
+        File.Delete(Path.Combine(AddonPath(old), "timelinedeck-tab.js"));
+        await AttachAddons(Extensions.WebProfile, red.Browser.Profile);
+        if ((string?)Addons.Entry(key)["ids"]!["web"] != id || Addons.Entry(key)["tabs"]?["web"] == null ||
+            !File.Exists(Path.Combine(AddonPath(old), "timelinedeck-tab.js"))) throw new Exception("Extension was not upgraded");
+        await Shell.ExecuteScriptAsync(button + ".click()");
+        await Until("upgraded popup", () => Task.FromResult(extensionPopupTarget == red &&
+            extensionPopup?.View.Controller?.CoreWebView2.DocumentTitle == "Toolbar test"));
+        if ((string?)await RunScript(extensionPopup!.View.Controller!.CoreWebView2,
+            "chrome.storage.local.get('kept').then(data => data.kept)") != "yes") throw new Exception("Lost extension data on upgrade");
         await ManageAddons(new() { ["action"] = "remove", ["key"] = key });
         await Until("toolbar removal", async () => extensionPopup == null && await Shell.ExecuteScriptAsync("!" + button) == "true");
         approveAddonTest = false;

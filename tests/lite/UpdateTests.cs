@@ -71,7 +71,7 @@ public class UpdateTests : IDisposable
             header[88] = 0x0b;
             header[89] = 2;
             using (var file = zip.CreateEntry("Air.exe").Open()) file.Write(header);
-            foreach (var name in new[] { "dist/guest.js", "dist/guest-light.js", "dist/timeline.js", "dist/words.js", "dist/ui/ui.js" })
+            foreach (var name in new[] { "dist/guest.js", "dist/guest-light.js", "dist/timeline.js", "dist/words.js", "dist/extension-tab.js", "dist/extension-page.js", "dist/ui/ui.js" })
                 if (name != omit) using (var script = zip.CreateEntry(name).Open()) script.WriteByte(1);
             if (extra != null) zip.CreateEntry(extra);
         }
@@ -125,6 +125,8 @@ public class UpdateTests : IDisposable
     [InlineData("dist/guest-light.js")]
     [InlineData("dist/timeline.js")]
     [InlineData("dist/words.js")]
+    [InlineData("dist/extension-tab.js")]
+    [InlineData("dist/extension-page.js")]
     public async Task IncompleteGuestScriptsAreRejected(string file)
     {
         await Assert.ThrowsAsync<InvalidDataException>(() => Install(Zip(omit: file)));

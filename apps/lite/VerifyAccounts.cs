@@ -200,7 +200,8 @@ sealed partial class Program
         switch (Accounts().Count)
         {
             case 0:
-                if (args.Contains("--web") || args.Contains("--web-perf") || args.Contains("--web-add"))
+                if (args.Contains("--web") || args.Contains("--web-perf") || args.Contains("--web-add") ||
+                    args.Contains("--web-store"))
                 {
                     await VerifyWeb(Change);
                     break;

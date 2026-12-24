@@ -191,4 +191,27 @@ static class ExtensionPackage
         }
         return root ?? throw new InvalidDataException("Missing manifest.json");
     }
+
+    // Extension workers cannot be scripted from WebView2. Load the tab helper before the original worker.
+    // The wrapper stays in the same folder because importScripts resolves relative to the worker.
+    public static void AddTabHelper(string directory, string script)
+    {
+        const string helper = "timelinedeck-tab.js", wrapper = "timelinedeck-worker.js";
+        File.WriteAllText(Path.Combine(directory, helper), script);
+        var file = Path.Combine(directory, "manifest.json");
+        var manifest = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        if (manifest["background"] is not JsonObject background || (string?)background["service_worker"] is not string worker) return;
+        var parts = worker.Split('/').Where(part => part is not ("" or ".")).ToArray();
+        if (parts.Length == 0 || parts.Any(Update.UnsafePart)) throw new InvalidDataException("Invalid extension worker");
+        if (parts[^1] == wrapper) return;
+        string Url(IEnumerable<string> path) => JsonValue.Create("/" + string.Join('/', path.Select(Uri.EscapeDataString))).ToJsonString();
+        var scripts = new[] { Url([helper]), Url(parts) };
+        var code = (string?)background["type"] == "module"
+            ? string.Concat(scripts.Select(url => $"import {url}\n"))
+            : $"importScripts({string.Join(", ", scripts)})\n";
+        parts[^1] = wrapper;
+        File.WriteAllText(Path.Combine([directory, .. parts]), code);
+        background["service_worker"] = string.Join('/', parts);
+        File.WriteAllText(file, manifest.ToJsonString());
+    }
 }
