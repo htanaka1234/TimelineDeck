@@ -104,7 +104,7 @@ npm run test:mac
 
 `npm run test:mac` は ZIP の作成・再展開、起動確認、ネイティブの休止と復帰、一時フォルダーへのインストール・差し替え、パッケージ版の画面テストを順番に実行します。起動確認だけなら `npm run test:mac:smoke` です。実際の X へのログインは要りません。実行中はテスト用ウィンドウが表示されることがあります。
 
-[macOS CI](../.github/workflows/macos.yml) は `macos-15` で arm64 版の ZIP を検証します。全ステップが成功すると、ZIP とチェックサムを `TimelineDeck-macos-arm64-preview` として 7 日間保存します。配布用 Developer ID 署名や公証は行いません。
+[macOS CI](../.github/workflows/macos.yml) は `macos-26` で arm64 版の ZIP を検証します。手動で実行するときは `macos-15` も選べます。全ステップが成功すると、ZIP とチェックサムを `TimelineDeck-macos-arm64-preview` として 7 日間保存します。配布用 Developer ID 署名や公証は行いません。
 
 | Windows との対応 | Mac での検証と範囲 |
 | --- | --- |

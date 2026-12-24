@@ -9,7 +9,7 @@ on:
         description: Apple silicon runner
         type: choice
         options: [macos-15, macos-26]
-        default: macos-15
+        default: macos-26
 
 permissions:
   contents: read
@@ -17,7 +17,7 @@ permissions:
 jobs:
   macos:
     name: macOS arm64
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
