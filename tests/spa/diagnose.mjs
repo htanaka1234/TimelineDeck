@@ -89,7 +89,8 @@ async function trace(session, categories, during) {
   const { stream, dataLossOccurred } = await completed
   const parts = []
   for (;;) {
-    const { data, base64Encoded, eof } = await session.send('IO.read', { handle: stream, size: 4 << 20 })
+    // Node's WebSocket closes the connection on messages above about 4 MiB.
+    const { data, base64Encoded, eof } = await session.send('IO.read', { handle: stream, size: 1 << 20 })
     parts.push(Buffer.from(data, base64Encoded ? 'base64' : 'utf8'))
     if (eof) break
   }
