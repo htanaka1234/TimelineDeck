@@ -21,10 +21,12 @@ try {
   const state = register(initialState(), profile)
   const columns = (prefix, count) =>
     Array.from({ length: count }, (_, i) =>
-      makeColumn(profile, 'url', { ...defaults, refreshSeconds: 0 }, queryUrl(prefix + (i + 1), true)),
+      makeColumn(profile, 'url', { ...defaults, width: 300, refreshSeconds: 0 }, queryUrl(prefix + (i + 1), true)),
     )
   const left = state.decks[0]
   left.columns = columns('a', 6)
+  // Stack the tiles in pairs to fit the window. An off-screen tile waits to be shown.
+  for (const [i, column] of left.columns.entries()) column.stack = left.columns[i - (i % 2)].id
   const right = { ...left, id: id(), title: 'B', columns: columns('b', 3) }
   state.decks.push(right)
   await app.evaluate(({ session, app }, id) => {

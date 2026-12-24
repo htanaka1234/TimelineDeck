@@ -137,10 +137,12 @@ sealed partial class Program
     }
 
     // A soft limit lets same-site tiles share a renderer without overriding site isolation.
+    // The first column navigates before the other controllers exist, so the limit alone
+    // leaves it in a renderer of its own. One process per site brings it back together.
     static CoreWebView2EnvironmentOptions CreateOptions(bool hardware) => new()
     {
         AreBrowserExtensionsEnabled = true,
-        AdditionalBrowserArguments = "--renderer-process-limit=2" + (hardware ? "" : " --disable-gpu")
+        AdditionalBrowserArguments = "--renderer-process-limit=2 --process-per-site" + (hardware ? "" : " --disable-gpu")
     };
 
     Windows.Foundation.IAsyncOperation<CoreWebView2Environment> CreateEnvironment(CoreWebView2EnvironmentOptions options) =>

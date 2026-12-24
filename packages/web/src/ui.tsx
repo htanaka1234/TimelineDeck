@@ -103,6 +103,7 @@ import { stacks, fixed, dragPair, type Drop } from '@timelinedeck/core/tiles'
 import { resizeFrom } from '@timelinedeck/dom/column-resize'
 import { timelineSources, type TimelineSource, type TimelinePost } from '@timelinedeck/core/shared-timeline'
 import { Countdown, sameCountdown, setCountdown } from './countdown'
+import { savedListNames, saveListName } from './list-names'
 import { SharedTimeline } from './shared-timeline'
 import { WebTile } from './web-tile'
 import { useAddons } from './web-addons'
@@ -563,7 +564,8 @@ function App({ boot }: { boot: Boot }) {
   const title = (c: Column) => {
     const p = pages[c.id]
     const id = listId(p?.location || '') || (c.kind === 'lists' && listId(c.url))
-    if (id && !c.title) return p?.list?.id === id ? p.list.name : t('リスト ', 'List ') + id
+    if (id && !c.title)
+      return p?.list?.id === id ? p.list.name : (savedListNames()[id] ?? t('リスト ', 'List ') + id)
     return titleOf(c, en)
   }
   const notify = useCallback((message: string) => {
@@ -1218,7 +1220,9 @@ function App({ boot }: { boot: Boot }) {
     else if (type === 'prior') search('', true, value, who)
     else if (type === 'listName') {
       // The first heading can arrive before the shell receives its location.
-      setPage(key, { list: JSON.parse(value) })
+      const list: { id: string; name: string } = JSON.parse(value)
+      saveListName(list, state)
+      setPage(key, { list })
     } else if (type === 'still') {
       setPage(key, { still: value })
     } else if (type === 'timer') {
