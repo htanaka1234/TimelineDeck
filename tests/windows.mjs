@@ -111,3 +111,13 @@ export async function steadySwitch(panel, name, on) {
     name + ' should not flip back after a click',
   )
 }
+
+// A window that closes by a script can go before Playwright gets the reply to that script.
+export async function closingWindow(page, action) {
+  try {
+    await action
+  } catch (error) {
+    if (!page.isClosed() || !error.message.includes('Target page, context or browser has been closed'))
+      throw error
+  }
+}

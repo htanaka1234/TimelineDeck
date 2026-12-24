@@ -4,7 +4,7 @@ import path from 'node:path'
 import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, queryUrl, register } from '@timelinedeck/core/model'
 import { executablePath } from './executable.mjs'
-import { paintHiddenWindow, until } from './windows.mjs'
+import { closingWindow, paintHiddenWindow, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-windows-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
@@ -100,9 +100,12 @@ try {
   await until(async () => (await starts()).length >= expected.length, 'Restored deck did not load')
   assert.deepEqual(await starts(), expected)
   await advance('a4', 'b3')
-  await page.evaluate(() => {
-    void window.deck.capabilities.desktop.tools('close-window')
-  })
+  await closingWindow(
+    page,
+    page.evaluate(() => {
+      void window.deck.capabilities.desktop.tools('close-window')
+    }),
+  )
   await until(() => app.windows().length === 0, 'Deck group did not close')
   await app.evaluate(({ app }) => {
     globalThis.started = []
