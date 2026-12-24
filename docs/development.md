@@ -104,7 +104,15 @@ npm run test:mac
 
 `npm run test:mac` は ZIP の作成・再展開、起動確認、ネイティブの休止と復帰、一時フォルダーへのインストール・差し替え、パッケージ版の画面テストを順番に実行します。起動確認だけなら `npm run test:mac:smoke` です。実際の X へのログインは要りません。実行中はテスト用ウィンドウが表示されることがあります。
 
-[macOS CI](../.github/workflows/macos.yml) は `macos-15` で arm64 版の ZIP を検証します。全ステップが成功すると、ZIP とチェックサムを `TimelineDeck-macos-arm64-preview` として 7 日間保存します。配布用 Developer ID 署名や公証は行いません。
+[macOS CI](../.github/workflows/macos.yml) は `macos-26` か `macos-15` で arm64 版の ZIP を検証します。全ステップが成功すると、ZIP とチェックサムを `TimelineDeck-macos-arm64-preview` として 7 日間保存します。配布用 Developer ID 署名や公証は行いません。
+
+PR では [macos-pr.yml](../.github/workflows/macos-pr.yml) が両方の runner に同時に申し込み、先に割り当てられたほうだけで試験します。割り当てられなければ、45 分間を目安に申し込み直します。
+
+- 試験が失敗すると、`macOS tests` が失敗になります。
+- 最後まで runner を確保できないと、`macOS tests` は成功扱いになり、`macOS NOT tested (no runner)` が「スキップ」ではなく「成功」と表示されます。この場合、macOS では何も試験していません。
+- フォークからの PR では実行しません。
+
+試験していないコミットは、Actions の「macOS preview」を手動で実行して確かめます。macOS 版を公開する前に、公開するコミットでの成功を確認してください。
 
 | Windows との対応 | Mac での検証と範囲 |
 | --- | --- |
