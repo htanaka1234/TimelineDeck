@@ -67,6 +67,8 @@ npm run test:mac
 
 [macOS CI](../.github/workflows/macos.yml) keeps the verified ZIP and checksum in `TimelineDeck-macos-arm64-preview` for seven days. The preview has no Developer ID signature or notarization.
 
+For pull requests, [macos-pr.yml](../.github/workflows/macos-pr.yml) queues both `macos-26` and `macos-15` and tests on the first one that starts, trying again for about 45 minutes. Failed tests fail `macOS tests`. If no runner becomes available, that check passes and `macOS NOT tested (no runner)` runs instead of being skipped: nothing was tested on macOS. It does not run for forks. Start "macOS preview" by hand to test such a commit, and always before publishing a macOS version.
+
 ## Windows verification and distribution
 
 After building, run `node tests/web-tile.mjs` for offline extension checks. The optional `npm run test:extensions` command downloads and runs [ten Chrome Web Store extensions](store-extensions.md) in a temporary profile. It sends a fixed German sentence to Google Translate. The image tests simulate the save dialog response and verify the saved PNG files.
