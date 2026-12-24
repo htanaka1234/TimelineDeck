@@ -99,6 +99,7 @@ export class Desktop {
   private raiseOrder = 0
   private quitting = false
   private parked: string[] = []
+  private firstShell?: Promise<void>
   private tray?: DeckTray
   private readonly windows = new Map<Electron.WebContents, Surface>()
   private readonly decks = new Map<string, Surface>()
@@ -240,7 +241,15 @@ export class Desktop {
     win.once('close', () => this.detach(surface, wc))
     win.once('closed', () => this.detach(surface, wc))
     win.on('query-session-end', () => this.beforeQuit())
-    return win.loadFile(index)
+    return this.loadShell(win)
+  }
+  // The app's own pages share a renderer. Loading several while it is still
+  // starting can break a window's connection to it, so the first loads alone.
+  private loadShell(win: BrowserWindow) {
+    if (this.firstShell) return this.firstShell.then(() => (win.isDestroyed() ? undefined : win.loadFile(index)))
+    const loading = win.loadFile(index)
+    this.firstShell = loading.catch(() => {})
+    return loading
   }
   private record() {
     for (const [deck, { placement }] of this.decks) this.positions.remember(deck, placement!.position())

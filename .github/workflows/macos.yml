@@ -74,7 +74,7 @@ jobs:
       - name: Deck windows, shared sessions, menu bar and restart
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
-        run: node tests/multiwindow.mjs --packaged && node tests/timeline-loads.mjs --packaged
+        run: node tests/multiwindow.mjs --packaged && node tests/timeline-loads.mjs --packaged && node tests/shared-renderer.mjs --packaged && node tests/offscreen-tiles.mjs --packaged
       - name: Packaged X views with local fixtures
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6

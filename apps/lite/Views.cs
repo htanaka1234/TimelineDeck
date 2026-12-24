@@ -71,6 +71,24 @@ sealed partial class Program
         tile.View.Close();
     }
 
+    // Columns whose page waits until the tile first scrolls into view.
+    readonly HashSet<string> unopened = [];
+    bool openAll;
+
+    // A shared timeline feeds other tiles, so its page is always needed.
+    bool NeverShown(JsonObject mount, JsonObject layout) => !openAll && (string?)mount["mode"] == "column" &&
+        mount["sharedTimeline"] == null && (mount["box"] is not JsonObject box || VisibleClip(box, layout) == null);
+
+    Rect? VisibleClip(JsonObject box, JsonObject layout)
+    {
+        var clip = box["clip"] ?? box;
+        var left = Math.Max(Value(layout, "left"), Value(clip, "x"));
+        var top = Math.Max(0, Value(clip, "y"));
+        var right = Math.Min(Width, Value(clip, "x") + Value(clip, "width"));
+        var bottom = Math.Min(Height, Value(clip, "y") + Value(clip, "height"));
+        return right > left && bottom > top ? new Rect(left, top, right - left, bottom - top) : null;
+    }
+
     void Sync(JsonObject layout)
     {
         if (parked || (string?)layout["deck"] != deck || layout["mounts"] is not JsonArray mounts) return;
@@ -108,6 +126,13 @@ sealed partial class Program
                 continue;
             }
             bool added = !tiles.TryGetValue(key, out var tile);
+            if (tile == null && NeverShown(mount, layout) && firstColumn?.Id != key)
+            {
+                // The shell must not animate a spinner for a page nobody asked for yet.
+                if (unopened.Add(key)) Emit("signal", new Signal(key, "loading", "0", profile));
+                continue;
+            }
+            unopened.Remove(key);
             if (tile == null)
             {
                 if (!web && firstColumn is { } first && first.Id == key && first.Tile.Url == url &&
@@ -156,21 +181,17 @@ sealed partial class Program
             tile.Exposed = false;
             if (mount["box"] is JsonObject b)
             {
-                var clip = b["clip"] ?? b;
-                var x = Value(b, "x"); var y = Value(b, "y");
-                var left = Math.Max(Value(layout, "left"), Value(clip, "x"));
-                var top = Math.Max(0, Value(clip, "y"));
-                var right = Math.Min(Width, Value(clip, "x") + Value(clip, "width"));
-                var bottom = Math.Min(Height, Value(clip, "y") + Value(clip, "height"));
-                tile.Exposed = right > left && bottom > top;
-                if (tile.Exposed) tile.View.Place(new Rect(x, y, Value(b, "width"), Value(b, "height")),
-                    new Rect(left, top, right - left, bottom - top), Scale);
+                var clip = VisibleClip(b, layout);
+                tile.Exposed = clip != null;
+                if (clip is { } area) tile.View.Place(
+                    new Rect(Value(b, "x"), Value(b, "y"), Value(b, "width"), Value(b, "height")), area, Scale);
             }
             if (added && firstColumn?.Tile != tile) Attach(key, tile, prioritizeFour: prioritizeFour);
             tile.Number = (int?)mount["tileNumber"];
             Configure(tile);
         }
         ReleaseFirstColumn();
+        unopened.IntersectWith(active);
         // A stale panel layout must not hide or replace the current views.
         if (mounts.Count > 0 && active.Count == 0 && (panels.Active ||
             mounts.OfType<JsonObject>().Any(m => m["mode"]?.ToString() is "login" or "search" or "compose"))) return;

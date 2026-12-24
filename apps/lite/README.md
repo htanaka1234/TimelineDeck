@@ -17,6 +17,8 @@ Windows x64 でローカルの試験ページを表示し、表示列ごとに�
 
 [両版の比較](../../docs/lite-refresh-split.md)は Electron 45.7.0 と Air（WebView2 159.0.4402.78）で行いました。その後に [Electron の更新処理も改善](../../docs/electron-refresh.md)しています。公開版同士や実際の X で同じ差が出るとは限りません。
 
+X の公式 Web クライアントを読み込んで比べる手順は[公式 SPA を使った比較](../../docs/spa-benchmark.md)にあります。
+
 ## Windows へのインストール / Install on Windows
 
 `TimelineDeck-Air-Setup-1.0.0-alpha.9.0.1-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
