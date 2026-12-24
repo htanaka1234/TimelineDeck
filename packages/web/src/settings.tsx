@@ -60,7 +60,7 @@ import {
 import { WebAddonControls, useAddons } from './web-addons'
 import type { DownloadAction, DownloadSettings } from '@timelinedeck/core/deck'
 
-function Downloads() {
+function Downloads({ air }: { air: boolean }) {
   const t = useText()
   const [settings, setSettings] = useState<DownloadSettings>()
   const [busy, setBusy] = useState(false)
@@ -85,7 +85,7 @@ function Downloads() {
     <>
       <h3>{t('ダウンロード', 'Downloads')}</h3>
       <p className="hint">
-        {window.deck.capabilities.extensions
+        {!air && window.deck.capabilities.extensions
           ? t(
               'ブラウザタイルと、GoFullPage・Image Downloader で共通の保存先です。',
               'Browser tiles, GoFullPage and Image Downloader share this location.',
@@ -124,7 +124,7 @@ function Downloads() {
   )
 }
 
-function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: (shift: boolean) => void }) {
+function Addons({ profiles, openStore, air }: { profiles: Profile[]; openStore: (shift: boolean) => void; air: boolean }) {
   const t = useText()
   const [url, setUrl] = useState('')
   const [store, setStore] = useState('')
@@ -132,14 +132,19 @@ function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: (shif
   return (
     <>
       <p className="hint">
-        {t(
-          '展開済みの拡張機能をフォルダーに置くと、次回起動時に読み込みます。有効にした閲覧先にアクセスできるため、信頼できるものだけを追加してください。',
-          'Unpacked extensions in this folder load on restart. Only install trusted extensions. They can access pages where you enable them.',
-        )}
+        {air
+          ? t(
+              '信頼できる Manifest V3 拡張機能だけを追加し、使用するアカウントを選んでください。拡張機能は閲覧内容を読み取れます。WebView2 ではポップアップの対象タブが異なる場合があります。activeTab による撮影には対応していません。',
+              'Add only trusted Manifest V3 extensions and choose where to enable them. They can read your browsing data. WebView2 popups may target a different tab. Capture via activeTab is unsupported.',
+            )
+          : t(
+              '展開済みの拡張機能をフォルダーに置くと、次回起動時に読み込みます。有効にした閲覧先にアクセスできるため、信頼できるものだけを追加してください。',
+              'Unpacked extensions in this folder load on restart. Only install trusted extensions. They can access pages where you enable them.',
+            )}
       </p>
-      <button className="secondary" onClick={() => run({ action: 'folder' })}>
+      <button className="secondary" disabled={busy} onClick={() => run({ action: 'folder' })}>
         <FolderOpen size={16} />
-        {t('拡張機能フォルダー', 'Extensions folder')}
+        {air ? t('フォルダーから追加', 'Add from folder') : t('拡張機能フォルダー', 'Extensions folder')}
       </button>
       <h3>{t('Chrome ウェブストアから追加', 'Install from Chrome Web Store')}</h3>
       <button
@@ -203,11 +208,13 @@ function Addons({ profiles, openStore }: { profiles: Profile[]; openStore: (shif
               <Switch
                 label={p.name}
                 checked={i.profiles[p.id] ?? i.defaultOn}
+                  disabled={busy}
                 change={(value) => run({ action: 'toggle', profile: p.id, value, key: i.key })}
               />
               {i.options && (
                 <button
                   className="secondary"
+                  disabled={busy || (air && !(i.profiles[p.id] ?? i.defaultOn))}
                   onClick={() => run({ action: 'options', profile: p.id, key: i.key })}
                 >
                   {t('設定', 'Options')}
@@ -859,7 +866,7 @@ export function Settings({
                 'External pages use the account signed in to your browser.',
               )}
             </p>
-            {window.deck.capabilities.downloads && <Downloads />}
+            {window.deck.capabilities.downloads && <Downloads air={info.runtime.name === 'WebView2'} />}
           </>
         )}
         {page === 1 && (
@@ -1132,7 +1139,7 @@ export function Settings({
           />
         )}
         {page === 4 && window.deck.capabilities.extensions && (
-          <Addons profiles={state.profiles} openStore={(shift) => tool('chrome-store', shift)} />
+          <Addons profiles={state.profiles} openStore={(shift) => tool('chrome-store', shift)} air={info.runtime.name === 'WebView2'} />
         )}
         {page === 5 && window.deck.capabilities.storage && info.storage && (
           <>

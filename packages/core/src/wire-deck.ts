@@ -97,6 +97,7 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
     case 'timeline-posts':
     case 'limits':
     case 'browsers':
+    case 'addons':
     case 'web-navigation':
     case 'listName':
       break
@@ -111,6 +112,10 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
     return false
   }
   if (type === 'limits') return validLimits(data)
+  if (type === 'addons')
+    return Array.isArray(data) && data.every((a) => record(a) && typeof a.key === 'string' &&
+      typeof a.name === 'string' && typeof a.version === 'string' && record(a.profiles) &&
+      Object.values(a.profiles).every((value) => typeof value === 'boolean'))
   if (type === 'browsers')
     return (
       Array.isArray(data) &&

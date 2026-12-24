@@ -67,7 +67,14 @@ sealed partial class Program
         retired.Add(id);
         try
         {
-            await Profiles.DeleteAsync(sessions, scope + id, Handle);
+            await addonChanges.WaitAsync();
+            try
+            {
+                foreach (var host in hosts.ToArray()) host.CloseExtensionPopup();
+                await Profiles.DeleteAsync(sessions, scope + id, Handle);
+                Addons.Detach(id);
+            }
+            finally { addonChanges.Release(); }
             cleanup.Remove(id);
             SaveAccounts(updated);
         }

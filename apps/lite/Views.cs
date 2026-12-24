@@ -28,6 +28,9 @@ sealed partial class Program
         public SharedTimeline? Timeline { get; init; }
         public string? WebRequest;
         public long? DownloadInput;
+        public string? Counter;
+        public int Blocked;
+        public CoreWebView2DevToolsProtocolEventReceiver? BlockEvents;
         public readonly TileWindow View = new(parent);
         public readonly List<long> Requests = new();
         public JsonObject Config = new();
@@ -62,6 +65,7 @@ sealed partial class Program
         StopLookups(tile);
         if (!tile.Web) _ = Evaluate(tile, "close");
         tile.Network?.Stop();
+        if (extensionPopupTarget == tile) CloseExtensionPopup();
         tile.Timeline?.Monitor?.Stop();
         tile.Next?.View.Close();
         tile.View.Close();
@@ -405,6 +409,11 @@ sealed partial class Program
             MarkTile(index, "Controller");
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
+            if (!fixtures && (t.Web || t.Timeline != null))
+            {
+                await AttachAddons(t.Profile == "" ? Extensions.WebProfile : t.Profile, browser.Profile);
+                if (!Current()) return;
+            }
             t.View.Controller.AcceleratorKeyPressed += (_, e) =>
             {
                 t.Owner.TileQuitKey(e);
@@ -654,6 +663,7 @@ sealed partial class Program
             MarkTile(index, "Installed");
             if (navigateAfter != null) await navigateAfter;
             if (first != null && !await first.Validated.Task) return;
+            if (Current() && !fixtures && Registered(t.Profile)) await AttachAddons(t.Profile, browser.Profile);
             if (Current())
             {
                 if (first != null) Mark("firstNavigate");

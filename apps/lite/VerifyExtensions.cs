@@ -64,6 +64,7 @@ sealed partial class Program
             throw new InvalidOperationException("Expected two visible local Web tiles in one isolated profile");
 
         var evidence = new JsonObject();
+        await VerifyAddonToolbar(red);
         foreach (bool active in new[] { true, false })
         {
             var name = active ? "activeTab" : "unprivileged";
@@ -74,6 +75,7 @@ sealed partial class Program
                  "action":{"default_popup":"popup.html"},"background":{"service_worker":"worker.js"}}
                 """);
             File.WriteAllText(Path.Combine(dir, "worker.js"), ProbeWorker);
+            File.WriteAllText(Path.Combine(dir, "options.html"), "<!doctype html><title>Extension options</title>");
             File.WriteAllText(Path.Combine(dir, "popup.js"), ProbePopup);
             foreach (var file in new[] { "popup.html", "red.html" })
                 File.WriteAllText(Path.Combine(dir, file), "<!doctype html><title>Loading</title><script src='popup.js'></script>");
@@ -100,6 +102,7 @@ sealed partial class Program
                     throw new Exception("Cancelled uninstall changed the extension");
                 samples["enabled"] = true;
                 samples["cancelled"] = true;
+                if (active) await VerifyPopup(red, extension.Id);
                 samples["red"] = await ProbeAction(red, extension.Id, active ? "popup.html#set" : "popup.html");
                 if (!active) continue;
                 samples["blue"] = await ProbeAction(blue, extension.Id, "popup.html");

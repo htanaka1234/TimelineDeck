@@ -41,7 +41,7 @@ sealed partial class Program
         // and controllers must be created on the UI thread.
         var hardware = args.Contains("--hardware");
         var layers = args.Contains("--perf") && args.Contains("--layers");
-        var options = layers ? null : Task.Run(() => CreateOptions(hardware, args));
+        var options = layers ? null : Task.Run(() => CreateOptions(hardware));
         var loop = DispatcherQueueController.CreateOnCurrentThread();
         loop.DispatcherQueue.TryEnqueue(() =>
         {
@@ -126,9 +126,9 @@ sealed partial class Program
     }
 
     // A soft limit lets same-site tiles share a renderer without overriding site isolation.
-    static CoreWebView2EnvironmentOptions CreateOptions(bool hardware, string[] args) => new()
+    static CoreWebView2EnvironmentOptions CreateOptions(bool hardware) => new()
     {
-        AreBrowserExtensionsEnabled = args.Contains("--verify-accounts") && args.Contains("--web"),
+        AreBrowserExtensionsEnabled = true,
         AdditionalBrowserArguments = "--renderer-process-limit=2" + (hardware ? "" : " --disable-gpu")
     };
 
@@ -216,7 +216,7 @@ sealed partial class Program
                 ShowWindow();
                 await MeasureLayer("window");
             }
-            env = await (environment ?? CreateEnvironment(CreateOptions(hardware, args)));
+            env = await (environment ?? CreateEnvironment(CreateOptions(hardware)));
             if (closed) return;
             Mark("environment");
             var parent = TileWindow.Parent(Handle);
@@ -246,7 +246,7 @@ sealed partial class Program
             // The shell needs only its own environment. Prepare a separate session
             // directory while its controller starts, before any guest can attach.
             var sessionEnvironment = string.Equals(paths.session, paths.profile, StringComparison.OrdinalIgnoreCase)
-                ? null : CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.session), CreateOptions(hardware, args));
+                ? null : CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.session), CreateOptions(hardware));
 
             // With one data folder the tiles can open alongside the shell.
             if (sessionEnvironment == null) sessions = env;
@@ -272,6 +272,7 @@ sealed partial class Program
             if (closed) return;
             ReleaseFirstColumn();
             await RestoreWindows();
+            if (!fixtures && !AccountTest && !StorageTest) _ = CheckAddons();
             if (traceStorage)
             {
                 // Sample after paint. Keep the first process of each kind on the host timeline.
@@ -410,6 +411,7 @@ sealed partial class Program
 
     void ClearTiles()
     {
+        CloseExtensionPopup();
         foreach (var result in searches.Values.ToArray()) result.Destroy();
         foreach (var tile in tiles.Values)
         {
@@ -498,6 +500,10 @@ sealed partial class Program
                     var action = (string?)p["action"];
                     result = action is "updates" or "portable" or "restart" or "package-update" ? await Portable(action!) : Help(action);
                     if (closed) return;
+                    break;
+                case "extensions" when !fixtures:
+                    try { result = await ManageAddons(p); }
+                    catch (Exception ex) { if (!closed) Send(new Failure(id, ex.Message)); return; }
                     break;
                 case "downloads" when !fixtures:
                     try { result = await Downloads((string?)p["action"]); }

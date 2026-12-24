@@ -48,6 +48,8 @@ try {
     console.log({ p95: samples.sort((a, b) => a - b)[47], requests })
   } else {
     assert.ok(rows.some((row) => row.type === 'extensions'))
+    assert.ok(rows.some((row) => row.type === 'extension-windows' && row.verified))
+    assert.ok(rows.some((row) => row.type === 'addon-toolbar'))
     assert.ok(rows.some((row) => row.type === 'web-downloads' && row.verified))
     assert.deepEqual((await readdir(join(dir, 'Downloads'))).sort(), ['example (1).txt', 'example.txt'])
     assert.deepEqual((await readdir(join(dir, 'custom'))).sort(), [

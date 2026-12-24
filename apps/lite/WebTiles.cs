@@ -83,6 +83,7 @@ sealed partial class Program
     {
         var browser = t.Browser;
         browser.Settings.IsWebMessageEnabled = false;
+        TrackBlocks(key, t);
         browser.Settings.AreHostObjectsAllowed = false;
         browser.Settings.IsZoomControlEnabled = false;
         t.View.Controller!.AllowExternalDrop = false;
@@ -107,6 +108,7 @@ sealed partial class Program
             clickedUrl = !e.Cancel && e.IsUserInitiated && t.DownloadInput.HasValue ? e.Uri : null;
             if (e.Cancel) return;
             t.Navigation = e.NavigationId;
+            t.Blocked = 0;
             t.Failed = t.Loaded = false;
             t.LastTick = Environment.TickCount64;
         };
@@ -123,7 +125,11 @@ sealed partial class Program
             var target = e.ContextMenuTarget;
             if (!current() || !t.Exposed || target.IsEditable) return;
             var image = target.Kind == CoreWebView2ContextMenuTargetKind.Image ? target.SourceUri : null;
-            if (!target.HasSelection && !Bridge.WebUrl(target.LinkUri) && !Bridge.WebUrl(image)) return;
+            if (!target.HasSelection && !Bridge.WebUrl(target.LinkUri) && !Bridge.WebUrl(image))
+            {
+                if (t.Owner.Linguist(t) is string id) t.Owner.TranslationMenu(t, e, id);
+                return;
+            }
             e.Handled = true;
             t.Owner.PostMenu(key, t, new JsonObject
                 { ["text"] = target.SelectionText, ["link"] = target.LinkUri, ["image"] = image });
@@ -142,6 +148,38 @@ sealed partial class Program
         t.Owner.Configure(t);
     }
 
+    async void TrackBlocks(string key, Tile tile)
+    {
+        if (!tile.Web || tile.Profile != "") return;
+        var blockers = Addons.Keys.Select(Addons.Entry).Where(entry =>
+            (bool?)entry["blocker"] == true && (bool?)entry["profiles"]?[Extensions.WebProfile] == true).Take(2).ToArray();
+        var counter = blockers.Length == 1 && (bool?)blockers[0]["feedback"] == true
+            ? (string?)blockers[0]["ids"]?[Extensions.WebProfile] : null;
+        if (counter == tile.Counter) return;
+        tile.Counter = counter;
+        tile.Blocked = 0;
+        var browser = tile.Browser;
+        if (tile.Ready) ReportWeb(key, tile);
+        try
+        {
+            if (counter != null && tile.BlockEvents == null)
+            {
+                tile.BlockEvents = browser.GetDevToolsProtocolEventReceiver("Network.loadingFailed");
+                tile.BlockEvents.DevToolsProtocolEventReceived += (_, e) =>
+                {
+                    if (tile.Counter == null || !tile.Ready || tile.Owner.closed ||
+                        tile.Owner.tiles.GetValueOrDefault(key) != tile ||
+                        (string?)JsonNode.Parse(e.ParameterObjectAsJson)?["errorText"] != "net::ERR_BLOCKED_BY_CLIENT") return;
+                    tile.Blocked++;
+                    tile.Owner.ReportWeb(key, tile);
+                };
+            }
+            await browser.CallDevToolsProtocolMethodAsync(counter == null ? "Network.disable" : "Network.enable",
+                "{\"maxPostDataSize\":0}");
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException) { tile.Counter = null; }
+    }
+
     void ReportWeb(string key, Tile t)
     {
         var browser = t.Browser;
@@ -151,6 +189,8 @@ sealed partial class Program
             ["back"] = browser.CanGoBack, ["forward"] = browser.CanGoForward, ["failed"] = t.Failed
         };
         t.Previous = deck;
+        if (t.Counter is string counter && t.Blocked > 0)
+            navigation["actions"] = new JsonObject { [counter] = new JsonObject { ["text"] = t.Blocked.ToString() } };
         Emit("signal", new Signal(key, "web-navigation", navigation.ToJsonString(), t.Profile));
     }
 

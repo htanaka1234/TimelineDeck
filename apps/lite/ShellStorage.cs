@@ -134,6 +134,7 @@ sealed partial class Program
                 if (string.Equals(target, AccountFile, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(target, browsers!.RegistryFile, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(target, DownloadFile, StringComparison.OrdinalIgnoreCase) ||
+                    target.StartsWith(AddonRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
                     !file.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
                 Storage.Write(file, state.ToJsonString());
                 return true;

@@ -84,6 +84,10 @@ window.moveLiteTile = (state, tile, destination) => {
 
 const connected = connectDeck(port).then(({ client, close, request, on }) => {
   if (client.capabilities.storage) {
+    client.capabilities.extensions = {
+      extensions: (command) => request('extensions', command, 300000),
+      extensionPopup: (tile, key, anchor) => request('extensions', { action: 'popup', tile, key, anchor }, 300000),
+    }
     client.capabilities.downloads = {
       downloads: (action) => request('downloads', { action }, 300000),
     }

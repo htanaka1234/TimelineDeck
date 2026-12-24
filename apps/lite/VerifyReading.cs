@@ -34,6 +34,10 @@ sealed partial class Program
         }
         var first = await Visible(this, a, alice);
         var other = await Visible(this, b, bob);
+        // Reading fixtures run unattended and need an active profile lookup.
+        if (Idle()) Log("reading-idle");
+        await change("{type:'preferences',patch:{idleMinutes:0}}");
+        await Until("profile preview available", () => Task.FromResult(CanVisit(other)));
         LookupSignal(other, "profile-preview", "fixture");
         await Until("isolated profile", () => Task.FromResult(
             Cached(other, "fixture")?["text"]?.ToString() == "Local profile for bob"));

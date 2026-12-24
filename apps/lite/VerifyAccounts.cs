@@ -207,6 +207,11 @@ sealed partial class Program
                 }
                 await Register("alice");
                 await Register("bob");
+                if (args.Contains("--addons"))
+                {
+                    await VerifyAddonSettings(Owner("alice"), Owner("bob"));
+                    break;
+                }
                 if (args.Contains("--shared"))
                 {
                     await VerifySharedTimeline(Change, Check, Columns());
@@ -276,7 +281,14 @@ sealed partial class Program
                 Log("restored", ("accounts", "alice,bob"));
                 if (args.Contains("--first-login")) await CheckAvatars();
                 var id = Owner("alice");
+                if (args.Contains("--addons")) await CheckAddonProfiles(id, Owner("bob"));
                 await Change($"{{type:'remove-profile',id:'{id}'}}");
+                if (args.Contains("--addons"))
+                {
+                    await VerifyAddonRemoval(id, Owner("bob"));
+                    await Session("bob");
+                    break;
+                }
                 if (!retired.Contains(id) || cleanup.Contains(id) || Registered(id) || Columns().Count != 1 ||
                     state["decks"]![1]!["columns"]!.AsArray().Count != 0 ||
                     tiles.Values.Any(t => t.Profile == id)) throw new Exception("Incomplete deletion");

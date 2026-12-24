@@ -57,11 +57,15 @@ Under **Settings → General → Preferred browser**, choose **Browse…** to re
 
 Choose **Web browsing tile** as the preferred browser to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to choose where to open it, a link, an image, or web search results.
 
-「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。現時点ではサイトからの権限要求を拒否し、拡張機能の追加や操作は提供しません。
+「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。サイトからの権限要求は拒否します。
 
-Choose **Web browsing** when adding a tile and enter an HTTP or HTTPS URL. Web tiles without an account share a dedicated browsing profile. Selecting an account uses its session. Neither mode injects the X scripts. Air currently denies site permission requests and keeps browser extensions unavailable.
+Choose **Web browsing** when adding a tile and enter an HTTP or HTTPS URL. Web tiles without an account share a dedicated browsing profile. Selecting an account uses its session. Neither mode injects the X scripts. Air denies site permission requests.
 
-`node tests/lite/web.mjs $lite` でローカルの赤と青のページを開き、履歴、窓間移動と[拡張の互換性](../../docs/store-extensions.md#lite-の対応範囲)を検証します。通常起動では拡張を読み込みません。計測方法は [L10 の記録](../../docs/lite-l10-performance.md)を参照してください。
+「設定」→「拡張機能」で Chrome ウェブストア、GitHub の公開リリース、展開済みフォルダーから Manifest V3 拡張機能を追加できます。既定では無効です。アカウントと、アカウントを指定しない Web タイルは個別に切り替えます。読み込み済みページへの反映には再読み込みが必要な場合があります。
+
+Use **Settings → Extensions** to install Manifest V3 extensions from the Chrome Web Store, public GitHub releases or unpacked folders. Enable them separately for each account and independent web tiles. Reload open pages to apply content scripts. WebView2 does not reliably target the selected tab from a popup or grant activeTab capture.
+
+`node tests/lite/accounts.mjs $lite --addons` で追加、アカウント別の適用、再起動と削除を確認します。`node tests/lite/web.mjs $lite` でローカルの赤と青のページを開き、履歴、窓間移動と[拡張の互換性](../../docs/store-extensions.md#lite-の対応範囲)を検証します。計測方法は [L10 の記録](../../docs/lite-l10-performance.md)を参照してください。
 
 ## 画像・動画の保存 / Saving photos and videos
 
