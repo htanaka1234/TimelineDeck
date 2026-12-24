@@ -126,7 +126,9 @@ export async function testProfileCard(app, page) {
         [column.url, script, xy, click],
       )
     const leaveCard = async () => {
-      await guest('true', [14, 400])
+      const outside = [2, 400]
+      assert.ok(await guest(`!document.elementFromPoint(${outside.join(',')}).closest('.deck-profile')`))
+      await guest('true', outside)
       await until(() => guest("!document.querySelector('.deck-profile')"), 'Preview remained after leaving')
     }
     await until(
