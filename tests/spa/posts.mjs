@@ -68,7 +68,12 @@ export function post(source, index, time) {
     const count = kind < 0.28 ? 1 : 2 + Math.floor(next() * 3)
     for (let i = 0; i < count; i++) {
       const [width, height] = pick(next, shapes)
-      result.media.push({ id: snowflake(time - 1000, sequence + i), key: `${source}-${index}-${i}`, width, height })
+      result.media.push({
+        id: snowflake(time - 1000, sequence + i),
+        key: `${source}-${index}-${i}`,
+        width,
+        height,
+      })
     }
   } else if (kind < 0.52) {
     result.quoted = {

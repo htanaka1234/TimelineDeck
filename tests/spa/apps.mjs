@@ -16,18 +16,19 @@ export function browserSwitches({ port, spki }, debugPort) {
 }
 
 // Both apps restore the same decks and window bounds from their own files.
+// Every deck gets its own window, placed at bounds with the same index.
 export async function writeProfile(app, dir, state, bounds) {
   await mkdir(dir, { recursive: true })
-  const { active } = state
-  const { x, y, width, height } = bounds
+  const open = state.decks.map((deck) => deck.id)
+  const place = (convert) => Object.fromEntries(open.map((id, index) => [id, convert(bounds[index])]))
   if (app === 'air') {
+    const positions = place((box) => ({ bounds: box, maximized: false }))
     await writeFile(join(dir, 'accounts.json'), JSON.stringify({ state, retired: [], cleanup: [] }))
-    const positions = { [active]: { bounds: { x, y, width, height }, maximized: false } }
-    await writeFile(join(dir, 'positions.json'), JSON.stringify({ open: [active], positions }))
+    await writeFile(join(dir, 'positions.json'), JSON.stringify({ open, positions }))
   } else {
+    const positions = place((box) => ({ ...box, maximized: false }))
     await writeFile(join(dir, 'deck.json'), JSON.stringify(state))
-    const positions = { [active]: { x, y, width, height, maximized: false } }
-    await writeFile(join(dir, 'window.json'), JSON.stringify({ open: [active], positions }))
+    await writeFile(join(dir, 'window.json'), JSON.stringify({ open, positions }))
   }
 }
 

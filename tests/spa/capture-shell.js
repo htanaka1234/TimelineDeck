@@ -61,7 +61,8 @@
     const at = cookie.indexOf('=')
     secrets['cookie ' + cookie.slice(0, at)] = decode(cookie.slice(at + 1)).replace(/^"|"$/g, '')
   }
-  if (!secrets['user ID'] || !secrets['user name']) throw Error('Could not identify the account to remove. Nothing was saved.')
+  if (!secrets['user ID'] || !secrets['user name'])
+    throw Error('Could not identify the account to remove. Nothing was saved.')
   for (const [name, value] of Object.entries(secrets))
     if (value && String(value).length >= 5 && shell.includes(String(value)))
       throw Error('The result still contains the ' + name + '. Nothing was saved.')

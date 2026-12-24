@@ -17,7 +17,9 @@ const time = (date) => der(0x17, Buffer.from(date.toISOString().replace(/^..|[-:
 export function selfSigned(name, now = Date.now()) {
   const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
   const spki = publicKey.export({ type: 'spki', format: 'der' })
-  const issuer = sequence(der(0x31, sequence(der(0x06, Buffer.from('550403', 'hex')), der(0x0c, Buffer.from(name)))))
+  const issuer = sequence(
+    der(0x31, sequence(der(0x06, Buffer.from('550403', 'hex')), der(0x0c, Buffer.from(name)))),
+  )
   const serial = randomBytes(8)
   serial[0] = 1
   const day = 86400000
