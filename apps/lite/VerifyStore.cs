@@ -73,9 +73,32 @@ sealed partial class Program
                     }))
                     """);
                 var at = await Move(button);
-                SendMessageW(view.InputWindow, 0x201, 1, at);
-                SendMessageW(view.InputWindow, 0x202, 0, at);
+                void Click()
+                {
+                    SendMessageW(view.InputWindow, 0x201, 1, at);
+                    SendMessageW(view.InputWindow, 0x202, 0, at);
+                }
+                Click();
                 await Until("saved file " + id, () => Task.FromResult(Count() == before + 1));
+
+                var custom = Directory.CreateDirectory(Path.Combine(folder, "custom")).FullName;
+                await Downloads("choose");
+                Click();
+                await Until("custom folder " + id, () => Task.FromResult(Directory.GetFiles(custom, "*.png").Any(f => !Path.GetFileName(f).StartsWith('.'))));
+                var files = Directory.GetFiles(custom).Length;
+                await Downloads("ask");
+                foreach (var approve in new[] { false, true })
+                {
+                    downloadPrompt = null;
+                    approveDownload = approve;
+                    Click();
+                    await Until($"confirmed {approve} {id}", () => Task.FromResult(downloadPrompt != null && !picking &&
+                        (!approve || File.Exists(Path.Combine(custom, "approved.txt")))));
+                    if (!approve && Directory.GetFiles(custom).Length != files) throw new Exception("Saved after cancel");
+                }
+                await Downloads("direct");
+                await Downloads("reset");
+                Directory.Delete(custom, true);
                 Log("store-extension", ("id", id), ("version", (string)manifest["version"]!));
             }
             finally
