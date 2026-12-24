@@ -244,6 +244,7 @@ sealed partial class Program
         try
         {
             await VerifyNotifications();
+            await VerifyOffscreen();
             await VerifyRecovery();
         }
         finally { fixturePrelude = null; }

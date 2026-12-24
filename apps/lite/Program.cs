@@ -313,6 +313,7 @@ sealed partial class Program
                 else if (args.Contains("--layers")) await MeasureLayer("ui");
                 else if (args.Contains("--verify") && args.Contains("--timers")) await VerifyTiming();
                 else if (args.Contains("--verify") && args.Contains("--recovery")) await VerifyRecovery();
+                else if (args.Contains("--verify") && args.Contains("--offscreen")) await VerifyOffscreen();
                 else if (args.Contains("--verify")) await Verify();
                 else if (!args.Contains("--startup")) await Benchmark();
                 window.Destroy();
@@ -373,7 +374,9 @@ sealed partial class Program
         Shell.NavigationStarting += (_, a) =>
         {
             a.Cancel = a.Uri != Home;
-            if (!a.Cancel) bridge.Reset();
+            if (a.Cancel) return;
+            bridge.Reset();
+            unopened.Clear();
         };
         Shell.NewWindowRequested += (_, a) => a.Handled = true;
         Shell.WebMessageReceived += Receive;
