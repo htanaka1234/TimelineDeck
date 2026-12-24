@@ -1,6 +1,6 @@
 # Electron の設定を一つずつ変えた場合と Lite の比較
 
-Windows 10.0.26300、Ryzen 7 8845HS、Electron 45.7.0、WebView2 159.0.4402.72。Electron は GPU 支援を無効にし、読み込みが完了したタイルのスピナーを停止する。レンダラー数の上限は指定しない。変更前の設定は [計測用エントリーポイント](../tests/tile-perf.cjs)から `--variant=baseline` で再現できる。
+Windows 10.0.26300、Ryzen 7 8845HS、Electron 45.7.0、WebView2 159.0.4402.72。Electron は GPU 支援を無効にし、読み込みが完了したタイルのスピナーを停止する。この比較の時点ではレンダラーを共有していない。現在は `process-per-site` で、同じアカウントのタイルを 1 つのレンダラーにまとめる（[結果](spa-benchmark-results.md)）。変更前の設定は [計測用エントリーポイント](../tests/tile-perf.cjs)から `--variant=baseline` で再現できる。
 
 ## 採用後の実測
 

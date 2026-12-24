@@ -54,6 +54,7 @@ jobs:
             timeout 10 sh -c "until xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 0x; do sleep 0.1; done"
             npm run test:linux:smoke -- --ozone-platform=x11 --require-minimize
             node tests/timeline-loads.mjs --packaged
+            node tests/shared-renderer.mjs --packaged
           '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
