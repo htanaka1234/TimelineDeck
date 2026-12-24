@@ -486,9 +486,11 @@ try {
     `(() => {
     const btn=document.createElement('button')
     btn.textContent="3 件のポストを表示"
-    btn.onclick=()=>{window.opened=true;btn.remove()}
+    // The click can come before the next frame. A removed button has no computed style.
+    const sample=()=>{window.noticePaint??=[getComputedStyle(btn).clipPath,document.querySelector('article').getBoundingClientRect().top]}
+    btn.onclick=()=>{sample();window.opened=true;btn.remove()}
     document.querySelector('main').prepend(btn)
-    requestAnimationFrame(()=>{window.noticePaint= [getComputedStyle(btn).clipPath,document.querySelector('article').getBoundingClientRect().top]})
+    requestAnimationFrame(sample)
   })()`,
   )
   await until(() => guest(live, '!!window.opened && scrollY===0'), 'Search did not reveal the new-post notice')
