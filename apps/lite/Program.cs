@@ -50,7 +50,7 @@ sealed partial class Program
             var perf = args.Contains("--perf");
             var fixtures = perf || args.Contains("--fixture");
             var folder = fixtures ? Path.Combine(Environment.GetEnvironmentVariable("TIMELINE_PERF_DIR") ?? Path.GetTempPath(), "TimelineDeck-Air-" + Guid.NewGuid())
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimelineDeckLite", "WebView2");
+                : DataFolder(args);
             if (args.Contains("--verify-accounts"))
             {
                 if (fixtures || !Guid.TryParse(Environment.GetEnvironmentVariable("LITE_ACCOUNT_RUN"), out var run))
@@ -74,6 +74,17 @@ sealed partial class Program
         {
             System.Diagnostics.Process.Start(RestartInfo(args))?.Dispose();
         }
+    }
+
+    // Like Electron's --user-data-dir, keep settings, sessions and the instance lock in another folder.
+    static string DataFolder(string[] args)
+    {
+        const string option = "--data-dir=";
+        var custom = args.FirstOrDefault(a => a.StartsWith(option, StringComparison.Ordinal))?[option.Length..];
+        if (custom == null)
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TimelineDeckLite", "WebView2");
+        if (!Path.IsPathFullyQualified(custom)) throw new ArgumentException("Use an absolute path with --data-dir");
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(custom));
     }
 
     static bool relaunch;
