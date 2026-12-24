@@ -83,6 +83,7 @@ function load(popup, saved, failure = 'Cannot access contents of the page.') {
   return {
     ...world.chrome,
     world,
+    links,
     receive: (data) => receive({ data }),
     open,
     requests,
