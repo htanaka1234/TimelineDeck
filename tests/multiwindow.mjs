@@ -125,6 +125,21 @@ const setBounds = async (app, page, box) =>
     win.setBounds(box)
   }, box)
 const position = async (app, page) => (await app.browserWindow(page)).evaluate((win) => win.getBounds())
+// Read the page's own pixels between the toolbar controls. Every deck shares a renderer.
+async function clearTitle(app, ...pages) {
+  if (process.platform !== 'win32') return
+  for (const page of pages) {
+    const win = await app.browserWindow(page)
+    await until(
+      () =>
+        win.evaluate(async (win) => {
+          const gap = await win.webContents.capturePage({ x: 180, y: 2, width: 4, height: 4 })
+          return gap.toBitmap()[3] === 0
+        }),
+      'The title bar should stay transparent in every deck',
+    )
+  }
+}
 const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON.parse)
 {
   const { app, page } = await launch()
@@ -348,6 +363,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await work.waitForSelector('.app:not(.maximized)')
     assert.deepEqual(await position(app, work), boundsB)
     assert.deepEqual(await position(app, daily), boundsA)
+    await clearTitle(app, daily, work)
     await minimize(work)
     assert.deepEqual((await boot(daily)).open, [first.id])
     const remaining = await snapshot()
