@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
 import { id, initialState } from '@timelinedeck/core/model'
-import { closePanel, paintHiddenWindow, panelWindow, setNumber, until } from './windows.mjs'
+import { closePanel, closingWindow, paintHiddenWindow, panelWindow, setNumber, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-settings-'))
 const state = initialState()
@@ -145,7 +145,7 @@ try {
   // Closing the tile settings asks only when something changed.
   await second('タイル設定…')
   let edit = await panelWindow(app, 'edit')
-  await edit.keyboard.press('Escape')
+  await closingWindow(edit, edit.keyboard.press('Escape'))
   await until(() => edit.isClosed(), 'Unchanged settings did not close')
   await second('タイル設定…')
   edit = await panelWindow(app, 'edit')

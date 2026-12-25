@@ -33,6 +33,7 @@ sealed record ProcessStart(string kind, double ms);
 [JsonSerializable(typeof(DeckSnapshot))]
 [JsonSerializable(typeof(BootData))]
 [JsonSerializable(typeof(ProcessStart[]))]
+[JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(uint))]
 [JsonSerializable(typeof(long))]
 [JsonSerializable(typeof(double[]))]

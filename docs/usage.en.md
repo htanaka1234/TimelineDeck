@@ -12,10 +12,10 @@ To switch the interface to English, open **設定** (Settings) → **全般** (G
 2. Select **Sign in to X** at the top right. Move the pointer to the top edge or press **F10** to reveal the toolbar. Sign in on X. If a third-party sign-in provider fails, try your X username or email address.
 3. Check the display name, badge, color, browser, snoozed topics, image settings, regions and languages. Choose what to do next.
 
-   | Button                       | Result                                                                                                                                     |
-   | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-   | **Finish setup**             | Save the account and close setup.                                                                                                          |
-   | **Finish and add a tile**    | Save the account and open **Add tile** with it selected.                                                                                   |
+   | Button | Result |
+   | --- | --- |
+   | **Finish setup** | Save the account and close setup. |
+   | **Finish and add a tile** | Save the account and open **Add tile** with it selected. |
    | **Finish and create a deck** | Save the account and open **Manage decks** with it selected under **Create a deck**. Enter a name and select **Create** for an empty deck. |
 
 Closing the next dialog keeps the registered account. When you add your first account, the demo tiles close. You choose which tiles to add, including Home. Use **Add tile** in the empty deck or sidebar. For another account, select the account name at the bottom of the sidebar, then **Manage accounts → Add X account**.
@@ -34,26 +34,26 @@ Under **Create a deck**, check the primary account, enter a name and select **Cr
 
 Each entry shows the primary account’s picture and name and the tile count. Use the pencil next to the deck name to rename it. The up and down arrows also change the order in the sidebar and tray menus. The highlight follows the frontmost deck even while Settings stays open.
 
-| Task                           | Action                                                                                                                                                                         |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Switch decks in this window    | Select the deck name. The window keeps its position and restores that deck’s size and maximized state.                                                                         |
-| View two decks side by side    | Use the separate-window button beside another deck’s name.                                                                                                                     |
-| Find an open deck              | Select its name or bring it to the front. Each deck opens in only one window.                                                                                                  |
-| Put away one deck              | Press **−** in that window. The other decks stay open.                                                                                                                         |
-| Restore the last deck put away | Double-click the tray icon. The last deck you put away returns alongside the ones still open.                                                                                  |
-| Close all decks                | Press **×** on any deck. Settings and drafts remain available.                                                                                                                 |
-| Restore the group              | Double-click the tray icon. Only the decks visible when you pressed **×** return.                                                                                              |
-| Open one deck or Settings      | Right-click the tray icon and choose a deck name or **Settings**.                                                                                                              |
-| Quit TimelineDeck              | Use the power button at the bottom right of the sidebar, **Ctrl + Q**, or **Quit TimelineDeck** in the tray menu. Hover over the icon-only sidebar to reveal the power button. |
+| Task | Action |
+| --- | --- |
+| Switch decks in this window | Select the deck name. The window keeps its position and restores that deck’s size and maximized state. |
+| View two decks side by side | Use the separate-window button beside another deck’s name. |
+| Find an open deck | Select its name or bring it to the front. Each deck opens in only one window. |
+| Put away one deck | Press **−** in that window. The other decks stay open. |
+| Restore the last deck put away | Double-click the tray icon. The last deck you put away returns alongside the ones still open. |
+| Close all decks | Press **×** on any deck. Settings and drafts remain available. |
+| Restore the group | Double-click the tray icon. Only the decks visible when you pressed **×** return. |
+| Open one deck or Settings | Right-click the tray icon and choose a deck name or **Settings**. |
+| Quit TimelineDeck | Use the power button at the bottom right of the sidebar, **Ctrl + Q**, or **Quit TimelineDeck** in the tray menu. Hover over the icon-only sidebar to reveal the power button. |
 
 For example, put away Hobbies with **−**, then press **×** in Work. If Work and Personal were open together, double-clicking the tray icon restores those two. If you put away the last remaining deck with **−**, only that deck returns.
 
 Closing a deck with **−** or **×** stops automatic fetching. Pages kept in memory freeze after three seconds out of view. The countdown continues while the page is frozen. Tile settings stay saved.
 
-| When you close the deck                                                           | When you reopen it                                                                                                             |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Auto refresh is on and time remains                                               | Reopen before the countdown ends to return to the same page and scroll position. The countdown includes the time spent closed. |
-| Auto refresh is off, the tile is Notifications, or the countdown has reached zero | The page is discarded on close and loads fresh when you reopen the deck.                                                       |
+| When you close the deck | When you reopen it |
+| --- | --- |
+| Auto refresh is on and time remains | Reopen before the countdown ends to return to the same page and scroll position. The countdown includes the time spent closed. |
+| Auto refresh is off, the tile is Notifications, or the countdown has reached zero | The page is discarded on close and loads fresh when you reopen the deck. |
 
 If you close a deck when a tile has 30 seconds remaining and reopen it 10 seconds later, about 20 seconds remain. After all 30 seconds pass, or when you quit the app, TimelineDeck releases the page.
 
@@ -124,12 +124,12 @@ Select **Settings → Links and downloads → External browser app** to choose a
 
 To override the choice, open **Settings → Accounts → Edit** and select a browser under **External browser app**. You can also use **Browse…** here.
 
-| Browser choice in the account | Where links open                                                        |
-| ----------------------------- | ----------------------------------------------------------------------- |
-| Default (Links settings)      | The browser selected under Links and downloads, including later changes |
-| System default                | The Windows default browser                                             |
-| Browser or file name          | The browser selected from the list or with **Browse…**                  |
-| Edge · profile name           | The specified Edge profile                                              |
+| Browser choice in the account | Where links open |
+| --- | --- |
+| Default (Links settings) | The browser selected under Links and downloads, including later changes |
+| System default | The Windows default browser |
+| Browser or file name | The browser selected from the list or with **Browse…** |
+| Edge · profile name | The specified Edge profile |
 
 Links, posts, images and web searches use the account for the tile or search results. Browser tiles share the source account’s sign-in session. Links leave other accounts’ tiles unchanged. Tiles added manually or created in earlier versions share a separate session. External browsers use their own sign-in sessions.
 
@@ -166,31 +166,31 @@ Under **Tile settings**, the default **%** unit divides the space left after loc
 
 ### Tile controls
 
-| Task                              | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Switch decks                      | Select the deck name at the top of the sidebar. Use **Manage decks** in that menu to create, reorder, rename or remove decks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Add a tile                        | In the sidebar, choose **Add tile** and select Home, Notifications, Mentions, Lists, Bookmarks or Messages. The tile uses the deck’s primary account.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Specify a type or account         | **Add tile → More options** lets you choose another account, a list ID, a search, a profile, likes, media, communities, trending topics, scheduled posts or an X URL.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Add a URL                         | Drop a browser address or a Windows `.url` shortcut. Legacy twitter.com links also work.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Search                            | Enter keywords or an X URL in the toolbar and select **Search** or press **Enter**. Results appear on the right. Another search replaces them. Close with **×** or **Esc**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| Advanced and saved searches       | Use the sliders to the left of **Search** to switch accounts, choose an order or save queries.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Close a tile                      | Click **×** at the right end of the tile’s title bar to remove the tile from the deck. Select **Undo** at the bottom of the window within about 8 seconds to put it back at the same position and height. On title bars that hide automatically, **×** stays dimmed and disabled for about half a second each time the bar appears. Wait for it to return to its normal color before clicking.                                                                                                                                                                                                                                                                                                                          |
-| Edit a tile                       | The sliders at the right of the tile title open settings for its name, account, base URL, column width, height, X sidebar, composer, page header, reposts, refresh interval, images, word rules, regions and languages.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Resize                            | Drag just to the right of a boundary. The column on the left takes a fixed width of 300–1600 px. Release to save or press **Esc** to cancel. Other fixed widths stay unchanged. Automatic columns share the remaining space. To reset, choose **Tile settings → Column width (px) → Auto** and apply.                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Duplicate                         | **Duplicate tile** in tile settings creates a copy in a new column on the far right using the values in the editor. The two tiles can then be edited independently.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| Reorder or scroll                 | Drag a tile’s title bar or its sidebar entry. Release at the blue insertion line or press **Esc** to cancel. Use the wheel over the title bar to scroll sideways.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| View a list                       | Opening a list displays its name in the tile and sidebar. A custom tile name takes precedence.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Post                              | Select **Compose** to the right of search. Check the account, then use the X post button or **Ctrl + Enter**. Attach images or schedule a post in the X composer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Tile menu                         | Right-click a tile in the sidebar or its title bar to reload it, start or stop auto refresh, open its settings, duplicate it to the right, move it to another deck or close it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Deck menu                         | Right-click a deck in the deck list to open it in a new window, keep it on top, rename it or manage decks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Use selected text                 | Select text and right-click it. **Copy**, **Search X**, **Search the web**, **Add search tile** and **Add to blocked words…** come first. **Search X** uses the tile account. **Search the web** opens Google results where your links open.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Copy a post                       | Right-click a post and choose **Copy post link** or **Copy post text** for all visible body text. Links also offer **Copy link**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Copy or save an image             | Right-click an image on X for **Copy image**, **Save image…** and **Copy image link**. Photos attached to posts are copied and saved at their original size. In browser tiles this also works for images on the current page.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Look up the author                | Right-click a post and choose **Search posts from @author** or **Open @author in a tile**. The tile opens to the right of the current one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Text field menu                   | Text fields in the app and on X offer **Cut**, **Copy**, **Paste** and **Select all**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Choose what to open               | Right-click anywhere in a post and choose **Open post**. Links and images also offer **Open link** and **Open image**, respectively. Each opens right away in the place chosen under **Settings → Links and downloads → Open links in**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Open it somewhere else            | Use **Open in**. If there are several things to open, choose **Post**, **Link**, **Image** or **Web search** first. The menu lists the choice you do not normally use first, then **New tile**. **External browser** opens the page outside the app. **Browser tile** looks only at tiles for the source account. It uses the green tile, then this deck's blue tile if there is no green tile. If neither exists, it creates a tile. **New tile** adds a tile to the right of the current one. To add a tile to another deck, choose its name below the separator.                                                                                                                                                     |
-| Browser tile menu                 | Right-click an empty part of the page for **Back**, **Reload**, **Copy page link** and **Open in external browser**. The external browser can be [chosen per account](#choose-a-browser-per-account).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Task | How |
+| --- | --- |
+| Switch decks | Select the deck name at the top of the sidebar. Use **Manage decks** in that menu to create, reorder, rename or remove decks. |
+| Add a tile | In the sidebar, choose **Add tile** and select Home, Notifications, Mentions, Lists, Bookmarks or Messages. The tile uses the deck’s primary account. |
+| Specify a type or account | **Add tile → More options** lets you choose another account, a list ID, a search, a profile, likes, media, communities, trending topics, scheduled posts or an X URL. |
+| Add a URL | Drop a browser address or a Windows `.url` shortcut. Legacy twitter.com links also work. |
+| Search | Enter keywords or an X URL in the toolbar and select **Search** or press **Enter**. Results appear on the right. Another search replaces them. Close with **×** or **Esc**. |
+| Advanced and saved searches | Use the sliders to the left of **Search** to switch accounts, choose an order or save queries. |
+| Close a tile | Click **×** at the right end of the tile’s title bar to remove the tile from the deck. Select **Undo** at the bottom of the window within about 8 seconds to put it back at the same position and height. On title bars that hide automatically, **×** stays dimmed and disabled for about half a second each time the bar appears. Wait for it to return to its normal color before clicking. |
+| Edit a tile | The sliders at the right of the tile title open settings for its name, account, base URL, column width, height, X sidebar, composer, page header, reposts, refresh interval, images, word rules, regions and languages. |
+| Resize | Drag just to the right of a boundary. The column on the left takes a fixed width of 300–1600 px. Release to save or press **Esc** to cancel. Other fixed widths stay unchanged. Automatic columns share the remaining space. To reset, choose **Tile settings → Column width (px) → Auto** and apply. |
+| Duplicate | **Duplicate tile** in tile settings creates a copy in a new column on the far right using the values in the editor. The two tiles can then be edited independently. |
+| Reorder or scroll | Drag a tile’s title bar or its sidebar entry. Release at the blue insertion line or press **Esc** to cancel. Use the wheel over the title bar to scroll sideways. |
+| View a list | Opening a list displays its name in the tile and sidebar. A custom tile name takes precedence. |
+| Post | Select **Compose** to the right of search. Check the account, then use the X post button or **Ctrl + Enter**. Attach images or schedule a post in the X composer. |
+| Tile menu | Right-click a tile in the sidebar or its title bar to reload it, start or stop auto refresh, open its settings, duplicate it to the right, move it to another deck or close it. |
+| Deck menu | Right-click a deck in the deck list to open it in a new window, keep it on top, rename it or manage decks. |
+| Use selected text | Select text and right-click it. **Copy**, **Search X**, **Search the web**, **Add search tile** and **Add to blocked words…** come first. **Search X** uses the tile account. **Search the web** opens Google results where your links open. |
+| Copy a post | Right-click a post and choose **Copy post link** or **Copy post text** for all visible body text. Links also offer **Copy link**. |
+| Copy or save an image | Right-click an image on X for **Copy image**, **Save image…** and **Copy image link**. Photos attached to posts are copied and saved at their original size. In browser tiles this also works for images on the current page. |
+| Look up the author | Right-click a post and choose **Search posts from @author** or **Open @author in a tile**. The tile opens to the right of the current one. |
+| Text field menu | Text fields in the app and on X offer **Cut**, **Copy**, **Paste** and **Select all**. |
+| Choose what to open | Right-click anywhere in a post and choose **Open post**. Links and images also offer **Open link** and **Open image**, respectively. Each opens right away in the place chosen under **Settings → Links and downloads → Open links in**. |
+| Open it somewhere else | Use **Open in**. If there are several things to open, choose **Post**, **Link**, **Image** or **Web search** first. The menu lists the choice you do not normally use first, then **New tile**. **External browser** opens the page outside the app. **Browser tile** looks only at tiles for the source account. It uses the green tile, then this deck's blue tile if there is no green tile. If neither exists, it creates a tile. **New tile** adds a tile to the right of the current one. To add a tile to another deck, choose its name below the separator. |
+| Browser tile menu | Right-click an empty part of the page for **Back**, **Reload**, **Copy page link** and **Open in external browser**. The external browser can be [chosen per account](#choose-a-browser-per-account). |
 | Choose the browser tile for links | Click the dot in a browser tile's title bar to cycle through three levels. An outlined dot is normal, blue opens this deck's links, and green opens links from every deck. Each account can have one blue tile per deck and one green tile across all decks. The last tile you select keeps the colour. While a green tile exists, blue tiles for the same account act and look normal. A regular click follows **Open links in**. If you chose **Browser tile** and neither colour is available, a link opens a new blue tile. Choosing **Browser tile** from the context menu respects tile priority even when the external browser is the default. Shift-clicking or choosing a deck by name bypasses tile priority. |
 
 Notifications and Mentions open at the first notification. TimelineDeck stops correcting the initial scroll position when you start scrolling, clicking or otherwise interacting with the tile.
@@ -265,9 +265,9 @@ From **Tile settings**, **Add blocked word** and **Add allowed word** take you t
 
 A match with any enabled word hides the entire post. You can also change the choice for one tile under **Tile settings**. An unfinished word stays while you visit other pages, until you close Settings.
 
-| Search in            | Searched text                                                                                                                                                              |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Post text (default)  | The text of the post and of quoted posts                                                                                                                                   |
+| Search in | Searched text |
+| --- | --- |
+| Post text (default) | The text of the post and of quoted posts |
 | All text on the post | Also account names, @usernames, labels such as “reposted”, reply targets and link cards. Post times, action buttons and their counts, and image descriptions are excluded. |
 
 **Apply to all tiles** enables one rule in every tile, including closed decks and tiles you add later. Duplicates inherit the original selections. Words from earlier versions stay enabled only in the tiles you chose.
@@ -286,12 +286,12 @@ Patterns use [RE2JS syntax](https://github.com/le0pard/re2js). Lookahead, lookbe
 
 Use **Settings → Filters → Add allowed word** to register a word and choose its tiles in the same way.
 
-| Match in the searched text                         | Result                                                               |
-| -------------------------------------------------- | -------------------------------------------------------------------- |
-| An allowed word with **Override blocked words** on | Show the post regardless of every filter, including blocked words.   |
-| A blocked word                                     | Hide the post, even if another allowed word also matches.            |
-| Only another allowed word                          | Show the post regardless of ad, repost, region and language filters. |
-| Neither                                            | Apply the usual filters.                                             |
+| Match in the searched text | Result |
+| --- | --- |
+| An allowed word with **Override blocked words** on | Show the post regardless of every filter, including blocked words. |
+| A blocked word | Hide the post, even if another allowed word also matches. |
+| Only another allowed word | Show the post regardless of ad, repost, region and language filters. |
+| Neither | Apply the usual filters. |
 
 For example, allow “service resumed” in a tile that hides reposts to keep matching transit updates visible. To also keep posts that match a blocked word, enable **Override blocked words** when you save the allowed word. It is off by default. Rules apply to posts X has delivered.
 
@@ -433,39 +433,39 @@ Use the fullscreen button at the top of the sidebar or press **F11** to toggle f
 
 The defaults are:
 
-| Keys                         | Action                                                                                     |
-| ---------------------------- | ------------------------------------------------------------------------------------------ |
-| Ctrl                         | Hold to highlight the selected tile and show numbers on the tiles and in the sidebar       |
-| Ctrl + 1–9, Ctrl + ← / →     | Select a numbered tile or the previous / next tile in number order                         |
-| Ctrl + Home / End            | Select the first / last tile                                                               |
-| Ctrl + Shift + ← / →         | Move the selected tile                                                                     |
-| Shift + wheel                | Scroll horizontally through compact images under the pointer, or across the deck elsewhere |
-| Home / End, F5, Backspace    | Go to top / bottom, reload, go back                                                        |
-| F9, F10                      | Toggle the sidebar, reveal the toolbar                                                     |
-| F11                          | Toggle fullscreen                                                                          |
-| Ctrl + K, F3                 | Focus the top search box                                                                   |
-| Ctrl + N                     | Open Compose                                                                               |
-| Ctrl + P, Ctrl + Shift + P   | Switch to the next or previous posting account in Compose                                  |
-| Ctrl + Enter                 | Send a post                                                                                |
-| Ctrl + Q                     | Save the open deck arrangement and quit                                                    |
-| Ctrl + ↑ / ↓                 | Select a post                                                                              |
-| Ctrl + Shift + ↑ / ↓         | Jump to the next newer / older timeline start                                              |
-| Ctrl + R, Ctrl + B, Ctrl + L | Repost, bookmark, like                                                                     |
-| Ctrl + F                     | Like the selected post, or search if no post is selected                                   |
-| ?, Esc                       | Open shortcut settings, close                                                              |
+| Keys | Action |
+| --- | --- |
+| Ctrl | Hold to highlight the selected tile and show numbers on the tiles and in the sidebar |
+| Ctrl + 1–9, Ctrl + ← / → | Select a numbered tile or the previous / next tile in number order |
+| Ctrl + Home / End | Select the first / last tile |
+| Ctrl + Shift + ← / → | Move the selected tile |
+| Shift + wheel | Scroll horizontally through compact images under the pointer, or across the deck elsewhere |
+| Home / End, F5, Backspace | Go to top / bottom, reload, go back |
+| F9, F10 | Toggle the sidebar, reveal the toolbar |
+| F11 | Toggle fullscreen |
+| Ctrl + K, F3 | Focus the top search box |
+| Ctrl + N | Open Compose |
+| Ctrl + P, Ctrl + Shift + P | Switch to the next or previous posting account in Compose |
+| Ctrl + Enter | Send a post |
+| Ctrl + Q | Save the open deck arrangement and quit |
+| Ctrl + ↑ / ↓ | Select a post |
+| Ctrl + Shift + ↑ / ↓ | Jump to the next newer / older timeline start |
+| Ctrl + R, Ctrl + B, Ctrl + L | Repost, bookmark, like |
+| Ctrl + F | Like the selected post, or search if no post is selected |
+| ?, Esc | Open shortcut settings, close |
 
 These combinations are also assigned by default:
 
-| Action                                                   | Additional keys                                          |
-| -------------------------------------------------------- | -------------------------------------------------------- |
-| Open Compose, send a post, quit                          | Ctrl + Shift + N, Ctrl + Shift + Enter, Ctrl + Shift + Q |
-| Focus the top search box                                 | Ctrl + Shift + K, Ctrl / Shift / Ctrl + Shift + F3       |
-| Toggle the sidebar                                       | Ctrl / Shift / Ctrl + Shift + F9                         |
-| Reveal the toolbar                                       | Ctrl / Shift / Ctrl + Shift + F10                        |
-| Select the first / last tile                             | Ctrl + Shift + Home / End                                |
-| Go to top / bottom, reload, go back                      | Shift + Home / End, Shift + F5, Shift + Backspace        |
-| Repost, bookmark, like                                   | Ctrl + Shift + R, Ctrl + Shift + B, Ctrl + Shift + L     |
-| Like the selected post, or search if no post is selected | Ctrl + Shift + F                                         |
+| Action | Additional keys |
+| --- | --- |
+| Open Compose, send a post, quit | Ctrl + Shift + N, Ctrl + Shift + Enter, Ctrl + Shift + Q |
+| Focus the top search box | Ctrl + Shift + K, Ctrl / Shift / Ctrl + Shift + F3 |
+| Toggle the sidebar | Ctrl / Shift / Ctrl + Shift + F9 |
+| Reveal the toolbar | Ctrl / Shift / Ctrl + Shift + F10 |
+| Select the first / last tile | Ctrl + Shift + Home / End |
+| Go to top / bottom, reload, go back | Shift + Home / End, Shift + F5, Shift + Backspace |
+| Repost, bookmark, like | Ctrl + Shift + R, Ctrl + Shift + B, Ctrl + Shift + L |
+| Like the selected post, or search if no post is selected | Ctrl + Shift + F |
 
 ### Posting, media and extensions
 
