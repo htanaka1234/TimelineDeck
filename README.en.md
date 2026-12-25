@@ -7,7 +7,7 @@ TimelineDeck is a tiling browser designed specifically for browsing [X](https://
 - **Fit more posts on screen.** Tile controls appear when you need them, leaving more room for text and media.
 - **Arrange decks across windows.** Keep Home and Notifications on one monitor and work lists and searches on another.
 - **Mix accounts in one deck.** Choose a primary account for posting and searching in each deck. Pick a different account for any tile. Each account has its own saved searches and browser preference.
-- **Filter what you read.** Combine regular expressions for blocked and allowed words with author regions and post languages in each tile. Set separate region and language rules for quotes and replies.
+- **Filter what you read.** Combine blocked and allowed words, author regions and post languages in each tile. Words can also be regular expressions. Set separate region and language rules for quotes and replies.
 - **Manage X rate limits.** Check remaining requests and reset times in the sidebar. Choose how much to reserve for manual use. When requests run low, TimelineDeck slows tiles sharing a limit by the same factor, preserving their relative refresh intervals.
 
 X Corp. does not provide or endorse this app.

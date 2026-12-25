@@ -101,4 +101,9 @@ test('blocked words win over allowed quotes and each tile filters its own copy',
   ]
   assert.deepEqual(filterPosts(posts, { wordIds: ['block', 'allow'], showReposts: false }, prefs), [posts[1]])
   assert.equal(filterPosts(posts, {}, prefs).length, 3)
+  const named = { text: 'Post', fullText: 'Taro reposted\nHanako\nPost' }
+  const rule = { id: 'name', pattern: 'Taro', ignoreCase: false }
+  const kept = (word) => filterPosts([named], { wordIds: ['name'] }, { blockedWords: [word] }).length
+  assert.equal(kept(rule), 1)
+  assert.equal(kept({ ...rule, scope: 'post' }), 0)
 })
