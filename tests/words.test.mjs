@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compileWord, matchWords, validWord } from '@timelinedeck/core/words'
+import { compileWord, matchWords, plainPattern, plainText, validWord } from '@timelinedeck/core/words'
 import { defaults, demo, id, initialState, makeColumn, validState } from '@timelinedeck/core/model'
 import { applyChange } from '@timelinedeck/core/workspace'
 
@@ -13,14 +13,42 @@ test('the preview and the column match the same Unicode patterns, including line
   const preview = compileWord(sale).matcher(text)
   assert.ok(preview.find())
   assert.equal(preview.group(0), 'Sale42')
-  const enabled = matchWords([sale, emoji], [sale.id, emoji.id])
+  const matches = (words, ids) => (text) =>
+    matchWords(words, ids)([text], () => assert.fail('Read the whole post'))
+  const enabled = matches([sale, emoji], [sale.id, emoji.id])
   assert.ok(enabled(text))
   assert.ok(enabled('テスト🌸\n桜'))
   assert.equal(enabled('sale'), false)
-  assert.equal(matchWords([sale, emoji], [emoji.id])(text), false)
+  assert.equal(matches([sale, emoji], [emoji.id])(text), false)
   assert.equal(matchWords([sale], []), undefined)
   assert.equal(validWord(word('[')), false)
   assert.equal(validWord(word('   ')), false)
+})
+
+test('plain words match literally and saved patterns keep their meaning', () => {
+  for (const text of ['C++', '(株)サンプル', 'a.b\\d|[x]^$*?{1}', 'プレゼント']) {
+    const rule = word(plainPattern(text))
+    assert.ok(validWord(rule))
+    assert.equal(plainText(rule.pattern), text)
+    assert.ok(compileWord(rule).test('前' + text + '後'))
+  }
+  assert.equal(compileWord(word(plainPattern('a.b'))).test('axb'), false)
+  // Rules saved before plain words existed stay regular expressions.
+  for (const pattern of ['懸賞|抽選', 'sale[0-9]+', '^PR', '\\d', '\\n', '\\bAI\\b', 'a\\'])
+    assert.equal(plainText(pattern), undefined)
+})
+
+test('only words set to the whole post search beyond the text', () => {
+  const body = word('太郎')
+  const whole = { ...body, id: id(), scope: 'post' }
+  const bodies = ['おはよう']
+  const post = () => '太郎さんがリポスト\n花子\nおはよう'
+  assert.equal(matchWords([body, whole], [body.id])(bodies, post), false)
+  assert.ok(matchWords([body, whole], [whole.id])(bodies, post))
+  // A post that matches by its text also matches in the wider scope.
+  assert.ok(matchWords([{ ...whole, pattern: '^おはよう$' }], [whole.id])(bodies, post))
+  assert.ok(validWord(whole))
+  assert.equal(validWord({ ...body, scope: 'author' }), false)
 })
 
 test('edits preserve per-column selections, including disabled columns and unopened decks', () => {
@@ -48,7 +76,7 @@ test('edits preserve per-column selections, including disabled columns and unope
   apply({ type: 'add-column', column: copy, below: home.id })
   apply({ type: 'save-word', list: 'blockedWords', word: { ...a, pattern: '変更後' } })
   assert.equal(columns()[1].homeTab, 'following')
-  assert.ok(matchWords(state.prefs.blockedWords, columns()[1].wordIds)('変更後'))
+  assert.ok(matchWords(state.prefs.blockedWords, columns()[1].wordIds)(['変更後'], String))
   apply({ type: 'apply-word', id: b.id, enabled: false })
   assert.deepEqual(columns()[0].wordIds, [a.id])
   assert.ok(

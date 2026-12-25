@@ -262,9 +262,13 @@ export function DemoFeed({
   const blocked = matchWords(words, column.wordIds)
   const allow = matchWords(allowed, column.wordIds)
   const criteria = (post: Post) => column.filter && postRules(column.filter, false, !!post.isReply)
+  const whole = (post: Post) => () =>
+    [post.via && t(post.via + 'さんがリポスト', post.via + ' reposted'), post.name, '@' + post.handle, post.body]
+      .filter(Boolean)
+      .join('\n')
   const included = (post: Post) =>
-    !blocked?.(post.body) &&
-    (allow?.(post.body) ||
+    !blocked?.([post.body], whole(post)) &&
+    (allow?.([post.body], whole(post)) ||
       ((column.showReposts !== false || !post.via) &&
         !criteria(post)?.rules.some(
           (rule) => !matchesFilter(rule, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown'),
@@ -299,7 +303,6 @@ export function DemoFeed({
               />
             )
           }
-          if (body && blocked?.(body)) return null
           const Icon = kind === 'like' ? Heart : kind === 'follow' ? UserRoundPlus : Repeat2
           const msg =
             kind === 'like'
@@ -307,6 +310,7 @@ export function DemoFeed({
               : kind === 'follow'
                 ? t('さんがあなたをフォローしました', ' followed you')
                 : t('さんがあなたのポストをリポストしました', ' reposted your post')
+          if (body && blocked?.([body], () => name + msg + '\n' + body)) return null
           return (
             <div className={'alert ' + kind} key={min}>
               <Icon size={22} />

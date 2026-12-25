@@ -357,7 +357,7 @@ aside button:hover,
 .word-editor .field:first-child {
   margin-top: 0;
 }
-.word-editor .row:last-child {
+.word-editor > .row:last-child {
   justify-content: flex-end;
 }
 .word-editor textarea {
@@ -393,18 +393,26 @@ aside button:hover,
 .column-words input {
   flex-shrink: 0;
 }
-.word-label,
-.word-editor input:not([type]) {
+.word-label code,
+.word-editor .word-pattern {
   font-family: Consolas, ui-monospace, monospace;
 }
 .word-label {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.word-label span {
+.word-label small {
+  display: inline-block;
   margin-left: 8px;
-  color: var(--accent);
-  font-style: italic;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 11px;
+}
+.word-editor summary {
+  cursor: pointer;
+  padding: 7px 0;
+  font-size: 13px;
 }
 .word-entry {
   gap: 6px;

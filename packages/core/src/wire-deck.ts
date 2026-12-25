@@ -113,9 +113,18 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
   }
   if (type === 'limits') return validLimits(data)
   if (type === 'addons')
-    return Array.isArray(data) && data.every((a) => record(a) && typeof a.key === 'string' &&
-      typeof a.name === 'string' && typeof a.version === 'string' && record(a.profiles) &&
-      Object.values(a.profiles).every((value) => typeof value === 'boolean'))
+    return (
+      Array.isArray(data) &&
+      data.every(
+        (a) =>
+          record(a) &&
+          typeof a.key === 'string' &&
+          typeof a.name === 'string' &&
+          typeof a.version === 'string' &&
+          record(a.profiles) &&
+          Object.values(a.profiles).every((value) => typeof value === 'boolean'),
+      )
+    )
   if (type === 'browsers')
     return (
       Array.isArray(data) &&
@@ -134,6 +143,7 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
           postUrl(p.url) === p.url &&
           [p.author, p.text, p.language, p.time].every((v) => typeof v === 'string') &&
           [p.quote, p.reply, p.repost, p.ad].every((v) => typeof v === 'boolean') &&
+          (p.fullText === undefined || typeof p.fullText === 'string') &&
           (p.quotedTexts === undefined ||
             (Array.isArray(p.quotedTexts) && p.quotedTexts.every((v) => typeof v === 'string'))),
       )

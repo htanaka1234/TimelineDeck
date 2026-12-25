@@ -1,10 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SettingsPage } from '@timelinedeck/core/panels'
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { compileWord, type WordList, type WordRule } from '@timelinedeck/core/words'
+import { compileWord, plainPattern, plainText, type WordList, type WordRule } from '@timelinedeck/core/words'
 import { IconButton, useText } from './controls'
 import { id, type State } from '@timelinedeck/core/model'
 import type { Change } from '@timelinedeck/core/workspace'
+
+type Draft = { id: string; text: string; regex: boolean; ignoreCase: boolean; whole: boolean }
+const blank = (): Draft => ({ id: id(), text: '', regex: false, ignoreCase: false, whole: false })
 
 export function WordSettings({
   list,
@@ -22,34 +25,53 @@ export function WordSettings({
   const t = useText()
   const allowed = list === 'allowedWords'
   const title = allowed ? t('許可ワード', 'Allowed words') : t('禁止ワード', 'Blocked words')
-  const [draft, edit] = useState<WordRule>()
+  const [draft, edit] = useState<Draft>()
   const [sample, setSample] = useState('')
   const [deleting, confirm] = useState('')
   const words = state.prefs[list] ?? []
   const columns = state.decks.flatMap((deck) => deck.columns).filter((c) => c.kind !== 'web')
   const editing = words.some((word) => word.id === draft?.id)
+  const word = useMemo((): WordRule | undefined => {
+    if (!draft?.text.trim()) return
+    return {
+      id: draft.id,
+      pattern: draft.regex ? draft.text : plainPattern(draft.text.trim()),
+      ignoreCase: draft.ignoreCase,
+      ...(draft.whole ? { scope: 'post' } : {}),
+    }
+  }, [draft])
   const compiled = useMemo(() => {
-    if (!draft?.pattern.trim()) return
+    if (!word) return
     try {
-      return compileWord(draft)
+      return compileWord(word)
     } catch {
       return null
     }
-  }, [draft])
+  }, [word])
   const duplicate =
-    draft &&
-    words.some((w) => w.id !== draft.id && w.pattern === draft.pattern && w.ignoreCase === draft.ignoreCase)
+    word &&
+    words.some(
+      (w) =>
+        w.id !== word.id &&
+        w.pattern === word.pattern &&
+        w.ignoreCase === word.ignoreCase &&
+        w.scope === word.scope,
+    )
   const match = compiled && sample ? compiled.matcher(sample) : null
-  function open(word?: WordRule) {
+  function open(next?: Draft) {
     confirm('')
     setSample('')
-    edit(word)
+    edit(next)
+  }
+  function openWord({ id, pattern, ignoreCase, scope }: WordRule) {
+    const text = plainText(pattern)
+    open({ id, text: text ?? pattern, regex: text === undefined, ignoreCase, whole: scope === 'post' })
   }
   const section = useRef<HTMLElement>(null)
   // The same Settings window may already have an unfinished pattern.
   useLayoutEffect(() => {
     if (!request) return
-    if (!draft) open({ id: id(), pattern: '', ignoreCase: false })
+    if (!draft) open(blank())
     const frame = requestAnimationFrame(() => {
       section.current?.scrollIntoView({ block: 'start' })
       section.current?.querySelector('input')?.focus({ preventScroll: true })
@@ -61,7 +83,7 @@ export function WordSettings({
       <div className="row">
         <h3 className="grow">{title}</h3>
         {!draft && (
-          <button className="chip" onClick={() => open({ id: id(), pattern: '', ignoreCase: false })}>
+          <button className="chip" onClick={() => open(blank())}>
             <Plus size={15} />
             {allowed ? t('許可ワードを追加', 'Add allowed word') : t('禁止ワードを追加', 'Add blocked word')}
           </button>
@@ -70,12 +92,12 @@ export function WordSettings({
       <small>
         {allowed
           ? t(
-              '本文や引用が一致すると、禁止ワード以外のフィルターにかかわらず表示します。',
-              'Matching posts and quotes bypass all filters except blocked words.',
+              '一致したポストを、禁止ワード以外のフィルターにかかわらず表示します。',
+              'Matching posts bypass all filters except blocked words.',
             )
           : t(
-              'タイル設定で選ぶと、本文や引用に一致するポストを非表示にします。',
-              'Enable a pattern in tile settings to hide matching posts and quotes.',
+              'タイル設定で選ぶと、一致したポストを非表示にします。',
+              'Enable a word in tile settings to hide matching posts.',
             )}
       </small>
       {draft && (
@@ -83,19 +105,24 @@ export function WordSettings({
           className="word-editor"
           onSubmit={async (event) => {
             event.preventDefault()
-            if (compiled && !duplicate && (await change({ type: 'save-word', list, word: draft }))) open()
+            if (word && compiled && !duplicate && (await change({ type: 'save-word', list, word }))) open()
           }}
         >
           <label className="field">
-            {t('正規表現', 'Regular expression')}
+            {draft.regex ? t('正規表現', 'Regular expression') : t('ワード', 'Word')}
             <input
               autoFocus
+              className={draft.regex ? 'word-pattern' : undefined}
               autoComplete="off"
               spellCheck={false}
-              value={draft.pattern}
+              value={draft.text}
               aria-invalid={compiled === null || !!duplicate}
-              placeholder={t('例　懸賞|プレゼント企画', 'Example  giveaway|raffle')}
-              onChange={(e) => edit({ ...draft, pattern: e.target.value })}
+              placeholder={
+                draft.regex
+                  ? t('例　懸賞|プレゼント企画', 'Example  giveaway|raffle')
+                  : t('例　プレゼント企画', 'Example  giveaway')
+              }
+              onChange={(e) => edit({ ...draft, text: e.target.value })}
             />
           </label>
           {compiled === null ? (
@@ -107,13 +134,36 @@ export function WordSettings({
             </small>
           ) : duplicate ? (
             <small role="alert" className="error">
-              {t('この正規表現は登録済みです。', 'This pattern already exists.')}
+              {t('同じ条件のワードが登録済みです。', 'This word already exists.')}
             </small>
           ) : (
             <small>
-              {t('RE2 形式で入力します。前後の / は不要です。', 'Use RE2 syntax without surrounding slashes.')}
+              {draft.regex
+                ? t('RE2 形式で入力します。前後の / は不要です。', 'Use RE2 syntax without surrounding slashes.')
+                : t(
+                    '入力した文字列をそのまま含むポストに一致します。',
+                    'Matches posts that contain exactly this text.',
+                  )}
             </small>
           )}
+          <label className="field">
+            {t('検索範囲', 'Search in')}
+            <select
+              value={draft.whole ? 'post' : 'body'}
+              onChange={(e) => edit({ ...draft, whole: e.target.value === 'post' })}
+            >
+              <option value="body">{t('ポスト本文', 'Post text')}</option>
+              <option value="post">{t('ポスト全体のテキスト', 'All text on the post')}</option>
+            </select>
+          </label>
+          <small>
+            {draft.whole
+              ? t(
+                  '本文と引用に加え、アカウント名、@ユーザー名、「○○さんがリポスト」などの表示、リンクカードも検索します。',
+                  'Searches post and quoted text, account names, @usernames, labels such as “reposted”, and link cards.',
+                )
+              : t('ポストと引用の本文だけを検索します。', 'Searches only the text of posts and quotes.')}
+          </small>
           <label className="row word-case">
             <input
               type="checkbox"
@@ -122,6 +172,17 @@ export function WordSettings({
             />
             {t('大文字と小文字を区別しない', 'Ignore case')}
           </label>
+          <details open={draft.regex || undefined}>
+            <summary>{t('高度な設定', 'Advanced')}</summary>
+            <label className="row word-case">
+              <input
+                type="checkbox"
+                checked={draft.regex}
+                onChange={(e) => edit({ ...draft, regex: e.target.checked })}
+              />
+              {t('正規表現を使う', 'Use a regular expression')}
+            </label>
+          </details>
           <label className="field">
             {t('サンプル文字列', 'Sample text')}
             <textarea
@@ -129,7 +190,7 @@ export function WordSettings({
               rows={3}
               spellCheck={false}
               onChange={(e) => setSample(e.target.value)}
-              placeholder={t('ここにポストの本文を入力して確認', 'Enter post text to check for a match')}
+              placeholder={t('ここにポストの文章を入力して確認', 'Enter post text to check for a match')}
             />
           </label>
           <div className="word-result" role="status">
@@ -203,7 +264,7 @@ export function WordSettings({
                   icon={Pencil}
                   label={t('編集', 'Edit')}
                   disabled={!!draft}
-                  onClick={() => open(word)}
+                  onClick={() => openWord(word)}
                 />
                 <IconButton
                   icon={Trash2}
@@ -222,10 +283,13 @@ export function WordSettings({
 
 export function WordLabel({ word }: { word: WordRule }) {
   const t = useText()
+  const text = plainText(word.pattern)
   return (
-    <code className="word-label">
-      {word.pattern}
-      {word.ignoreCase && <span title={t('大文字と小文字を区別しない', 'Ignore case')}>i</span>}
-    </code>
+    <span className="word-label">
+      {text ?? <code>{word.pattern}</code>}
+      {text === undefined && <small>{t('正規表現', 'Regex')}</small>}
+      {word.scope === 'post' && <small>{t('ポスト全体', 'All text')}</small>}
+      {word.ignoreCase && <small>{t('大小区別なし', 'Ignore case')}</small>}
+    </span>
   )
 }
