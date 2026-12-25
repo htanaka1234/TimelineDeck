@@ -75,6 +75,8 @@ jobs:
         run: node tests/hardware.mjs --packaged
       - name: Test changing keyboard shortcuts
         run: node tests/shortcuts.mjs --packaged
+      - name: Test the settings window, tile menus and undo
+        run: node tests/settings.mjs --packaged
       - name: Test account region and post language filters
         run: node tests/filters.mjs --packaged
 

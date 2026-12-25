@@ -90,8 +90,17 @@ export async function closePanel(app, name, kind) {
   )
 }
 
-export const override = (panel, key) => panel.locator('[data-setting="' + key + '"] .individual-toggle input')
-export const master = (panel) => panel.getByRole('switch', { name: '個別設定をまとめて切り替え' })
+// Whether a tile or an account has a value of its own for this section.
+export const changedHere = async (panel, key) =>
+  (await panel.locator(`[data-setting="${key}"] .override-state[data-changed]`).count()) === 1
+export const resetSection = (panel, key) =>
+  panel.locator(`[data-setting="${key}"] .override-state[data-changed] .link`).click()
+
+// Number fields save with Enter or when they lose the focus, not while typing.
+export async function setNumber(input, value) {
+  await input.fill(String(value))
+  await input.press('Enter')
+}
 
 export const panelSwitch = async (app, name, on) =>
   (await panelWindow(app)).getByRole('switch', { name }).setChecked(on)

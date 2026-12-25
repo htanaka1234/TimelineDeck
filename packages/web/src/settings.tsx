@@ -1081,8 +1081,8 @@ export function Settings({
                 id="shared-timeline"
                 label={t('タイムラインの軽量表示（試験版）', 'Lightweight timelines (experimental)')}
                 detail={t(
-                  '同じ条件のタイルで X が表示した投稿を共有します。指定した間隔で共有元のページを再読み込みします。0 秒で自動更新を停止します。',
-                  'Matching tiles share posts displayed by X. The shared page reloads at the selected interval. Set it to 0 to stop automatic reloads.',
+                  '同じ条件のタイルで X が表示した投稿を共有します。指定した間隔で共有元のページを再読み込みします。自動更新をオフにしたタイルでは再読み込みしません。',
+                  'Matching tiles share posts displayed by X. The shared page reloads at the selected interval. Tiles with auto refresh off are not reloaded.',
                 )}
                 checked={p.sharedTimeline === true}
                 change={(sharedTimeline) => pref({ sharedTimeline })}

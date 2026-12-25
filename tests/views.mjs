@@ -1,4 +1,3 @@
-import { override, master } from './windows.mjs'
 import { executablePath } from './executable.mjs'
 // Real Electron views and isolated sessions, with all X traffic served by a local fixture.
 import assert from 'node:assert/strict'
@@ -469,54 +468,63 @@ try {
       ),
     )
   }
-  const menuClick = (index, destination) =>
-    app.evaluate(
-      (_, [index, destination]) => {
-        const item = globalThis.testMenu.items[index]
-        const action = destination === undefined ? item : item.submenu.items[destination]
-        action.click()
-        globalThis.testMenu.emit('menu-will-close')
-      },
-      [index, destination],
-    )
+  // Follow the labels down the submenus and click the last one.
+  const menuClick = (...labels) =>
+    app.evaluate((_, labels) => {
+      let menu = globalThis.testMenu
+      for (const label of labels) {
+        const item = menu.items.find((i) => i.label === label)
+        if (!item) throw Error('No menu item ' + label)
+        if (item.submenu) menu = item.submenu
+        else item.click()
+      }
+      globalThis.testMenu.emit('menu-will-close')
+    }, labels)
+  const postLink = 'ポストのリンクをコピー'
   const copyBody = '本文をコピー'
   const openPost = 'ポストを開く'
   const openLink = 'リンクを開く'
   const openImage = '画像を開く'
-  const searchWeb = 'Webで検索'
-  const openMenu = (items, targets, other) => [
-    ...items,
-    '',
-    ...targets,
-    '',
-    ...targets.map((label) => [label === searchWeb ? 'Web検索を開く場所' : label + '場所', other, '新しいタイル']),
+  const ofAuthor = ['', '@demo_1 のポストを検索', '@demo_1 をタイルで開く']
+  // A single target lists its places at once. Several targets each get their own submenu.
+  const elsewhere = '別の場所で開く'
+  const postItems = [
+    ...[openPost, [elsewhere, 'ブラウザタイル', '新しいタイル'], ''],
+    ...[postLink, copyBody, ...ofAuthor],
   ]
-  const menuItems = (items, ...targets) => openMenu(items, targets, 'ブラウザタイル')
-  const postItems = menuItems([copyBody], openPost)
-  const textItems = menuItems([copyBody, 'Xで検索'], searchWeb, openPost)
-  const selectedItems = ['コピー', ...textItems]
+  const selectedItems = [
+    ...['コピー', 'Xで検索', 'Webで検索', '検索タイルを追加', '禁止ワードに追加…', ''],
+    ...[openPost, [elsewhere, 'Web検索', 'ポスト'], ''],
+    ...[postLink, copyBody, ...ofAuthor],
+  ]
   const permalink = await guest('home', 'document.querySelector("article time").closest("a").href')
-  const opened = async (index, expected) => {
+  const opened = async (label, expected) => {
     await app.evaluate(() => {
       globalThis.opened = undefined
     })
-    await menuClick(index)
+    await menuClick(label)
     assert.equal(await app.evaluate(() => globalThis.opened), expected)
   }
   await page.waitForSelector('.app.quiet')
-  await menu(false, 'input[placeholder=Search]', false)
-  assert.deepEqual(await menu(false), textItems)
+  assert.deepEqual(await menu(false, 'input[placeholder=Search]'), [
+    '切り取り',
+    'コピー',
+    '貼り付け',
+    '',
+    'すべて選択',
+  ])
+  assert.deepEqual(await menu(false), postItems)
   await page.waitForSelector('.app.tools-open .topbar')
   assert.deepEqual(await viewport(), normal)
-  await menuClick(0)
+  await menuClick(copyBody)
   await page.waitForSelector('.app.quiet')
   assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
-  await opened(4, permalink)
+  await opened(openPost, permalink)
   assert.deepEqual(await menu(false, 'article time'), postItems)
-  await opened(2, permalink)
+  await opened(openPost, permalink)
   await guest('home', 'document.cookie = "viewer=timeline; path=/"')
   assert.deepEqual(await menu(false, 'article time'), postItems)
-  await menuClick(4, 0)
+  await menuClick(elsewhere, 'ブラウザタイル')
   await page.locator('.web-column').waitFor()
   const postPath = new URL(permalink).pathname.slice(1)
   await until(() => guest(postPath, 'document.readyState === "complete"'), 'Browser tile did not load the post')
@@ -546,32 +554,42 @@ try {
     document.querySelector("article").prepend(box)
   })()`,
   )
-  assert.deepEqual(await menu(false, '#nested-link'), menuItems([copyBody], openPost, openLink))
-  await opened(3, 'https://x.com/sample?q=one&f=live')
-  assert.deepEqual(await menu(false, '#unlinked'), menuItems([copyBody], openPost, openImage))
-  await opened(3, 'https://pbs.twimg.com/media/photo?format=jpg&name=large')
-  assert.deepEqual(await menu(false, '#linked'), menuItems([copyBody], openPost, openLink, openImage))
-  await opened(3, 'https://x.com/sample/photo/1')
-  await opened(4, 'https://pbs.twimg.com/media/another')
-  await opened(2, permalink)
+  const targets = (items) => items.filter((i) => !i || typeof i === 'object' || !i.startsWith('@'))
+  const places = (...nouns) => [elsewhere, ...nouns]
+  assert.deepEqual(targets(await menu(false, '#nested-link')), [
+    ...[openPost, openLink, places('ポスト', 'リンク'), ''],
+    ...[postLink, copyBody, 'リンクをコピー', ''],
+  ])
+  await opened(openLink, 'https://x.com/sample?q=one&f=live')
+  const copyImage = ['画像をコピー', '画像を保存…', '画像のリンクをコピー']
+  assert.deepEqual(targets(await menu(false, '#unlinked')), [
+    ...[openPost, openImage, places('ポスト', '画像'), ''],
+    ...[postLink, copyBody, ...copyImage, ''],
+  ])
+  await opened(openImage, 'https://pbs.twimg.com/media/photo?format=jpg&name=large')
+  const linked = [
+    ...[openPost, openLink, openImage, places('ポスト', 'リンク', '画像'), ''],
+    ...[postLink, copyBody, 'リンクをコピー', ...copyImage, ''],
+  ]
+  assert.deepEqual(targets(await menu(false, '#linked')), linked)
+  await opened(openLink, 'https://x.com/sample/photo/1')
+  await opened(openImage, 'https://pbs.twimg.com/media/another')
+  await opened(openPost, permalink)
   const preferBrowser = (preferredBrowser) =>
     page.evaluate(async (preferredBrowser) => {
       const { state } = await window.deck.boot()
       return window.deck.change(state.active, { type: 'preferences', patch: { preferredBrowser } })
     }, preferredBrowser)
   await preferBrowser('web')
-  assert.deepEqual(
-    await menu(false, '#linked'),
-    openMenu([copyBody], [openPost, openLink, openImage], '外部ブラウザ'),
-  )
+  assert.deepEqual(targets(await menu(false, '#linked')), linked)
   await app.evaluate(() => {
     globalThis.opened = undefined
   })
-  await menuClick(7, 0)
+  await menuClick(elsewhere, 'リンク', '外部ブラウザ')
   assert.equal(await app.evaluate(() => globalThis.opened), 'https://x.com/sample/photo/1')
   await preferBrowser('default')
   await menu(false, '#linked')
-  await menuClick(0)
+  await menuClick(copyBody)
   assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
   assert.deepEqual(await menu(false, '#no-web'), postItems)
   assert.deepEqual(await menu(false, '#movie'), postItems)
@@ -596,15 +614,15 @@ try {
   await until(() => guest('home', 'presses===2'), 'The next click was suppressed')
   await guest('home', 'document.querySelector("#menu-fixture").remove()')
   assert.deepEqual(await menu(true), selectedItems)
-  await menuClick(0)
+  await menuClick('コピー')
   assert.equal(await app.evaluate(() => globalThis.copied), '東京 & 海')
-  await menuClick(1)
+  await menuClick(copyBody)
   assert.equal(await app.evaluate(() => globalThis.copied), '今朝の東京 & 海☀️')
-  await menuClick(4)
+  await menuClick('Webで検索')
   const web = new URL(await app.evaluate(() => globalThis.opened))
   assert.equal(web.origin, 'https://www.google.com')
   assert.equal(web.searchParams.get('q'), '東京 & 海')
-  await menuClick(2)
+  await menuClick('Xで検索')
   const searchPanel = await panelWindow(app, 'search')
   await searchPanel.waitForSelector('.search-form input')
   assert.deepEqual(await viewport(), normal)
@@ -629,7 +647,6 @@ try {
   await visible('home', '[data-testid=tweetTextarea_0]', false)
   for (const on of [true, false]) {
     await click('タイル設定')
-    if (on) await master(await panelWindow(app, 'edit')).check()
     await toggle('X のサイドバー', on)
     await toggle('ホームの投稿ボックス', on)
     await toggle('X のページヘッダー', !on)
@@ -878,6 +895,7 @@ try {
     'A media-only post overlapped its avatar',
   )
   await guest('home', 'document.querySelector("#layout-probe").remove()')
+  await panelClick(app, 'フィルター', 'settings')
   const hideAds = 'タイムラインと返信欄の広告を非表示'
   assert.equal(
     await (await panelWindow(app, 'settings')).getByRole('switch', { name: hideAds }).isChecked(),
@@ -926,7 +944,8 @@ try {
   await click('閉じる')
   await click('タイル設定')
   assert.equal(await (await field()).inputValue(), '8')
-  await (await field()).fill('0')
+  await panelSwitch(app, '自動更新する', false)
+  assert.equal(await (await field()).count(), 0)
   await click('適用')
   const auto = page.locator('.col-head .auto-status').first()
   const enable = '自動更新を開始（73 秒ごと）'
@@ -964,7 +983,7 @@ try {
   await showTitleBar(page.locator('.column').last())
   assert.equal(await page.locator('.column').last().locator('.enable-refresh').count(), 0)
   await page.locator('.col-head .head-actions button:last-child').last().click()
-  assert.ok(await (await field()).isDisabled())
+  assert.equal(await (await field()).count(), 0)
   await click('タイルを削除')
   await click('削除')
   await click('設定')
@@ -1172,12 +1191,13 @@ try {
   await accountMenu.getByRole('menuitem', { name: '@demo_1 の設定' }).click()
   const editor = await panelWindow(app, 'settings')
   assert.equal(await editor.getByRole('textbox', { name: '表示名' }).inputValue(), '@demo_1')
-  await panelClick(app, '全般', 'settings')
   await panelClick(app, 'タイルの既定値', 'settings')
   await editor.getByRole('checkbox', { name: 'AI', exact: true }).check()
   await closePanel(app, '閉じる', 'settings')
   await until(() => editor.isClosed(), 'Editor still open')
+  await page.locator('.deck-select').click()
   await page.getByRole('button', { name: '常に手前に表示' }).click()
+  await page.locator('.deck-select').click()
   await click('アカウント')
   await accountMenu.getByRole('menuitem', { name: 'アカウントの管理' }).click()
   const settings = await panelWindow(app, 'settings')
@@ -1196,7 +1216,6 @@ try {
   assert.equal(await setup.getByRole('switch', { name: '投稿者の国・地域を表示' }).isChecked(), false)
   const initialTopic = setup.getByRole('checkbox', { name: 'AI', exact: true })
   assert.ok(await initialTopic.isChecked())
-  await override(setup, 'snoozedTopics').check()
   await initialTopic.uncheck()
   // Neither completion action should overwrite a change in Settings.
   await panelClick(app, 'タイルの既定値', 'settings')
@@ -1254,12 +1273,12 @@ try {
   const secondEditor = await panelWindow(app, 'settings')
   assert.equal(await secondEditor.getByRole('textbox', { name: '表示名' }).inputValue(), '@demo_2')
   assert.equal((await savedState()).decks[0].primary, addedAccount.profiles[0].id)
-  const browser = secondEditor.getByRole('combobox', { name: 'ブラウザー' })
+  const browser = secondEditor.getByRole('combobox', { name: '外部ブラウザの種類' })
   assert.equal(await browser.inputValue(), 'inherit')
   await browser.selectOption({ value: '' })
   const saved = secondEditor.locator('.saved-searches')
-  const saveAccount = secondEditor.getByRole('button', { name: '保存', exact: true })
-  const savePosition = await saveAccount.boundingBox()
+  await until(async () => (await savedState()).profiles[1].edge === '', 'The account browser was not saved')
+  await secondEditor.getByRole('tab', { name: '保存済み検索' }).click()
   await saved.locator('input').fill('東京')
   await saved.getByRole('button', { name: '追加' }).click()
   await saved.getByRole('button', { name: '編集' }).click()
@@ -1268,13 +1287,8 @@ try {
   await saved.locator('select').selectOption('top')
   await saved.getByRole('button', { name: '更新' }).click()
   await saved.getByText('東京タワー').waitFor()
-  await secondEditor.locator('.settings-body').evaluate((el) => {
-    el.scrollTop = el.scrollHeight
-  })
-  assert.deepEqual(await saveAccount.boundingBox(), savePosition)
-  await saveAccount.click()
+  await secondEditor.getByRole('button', { name: 'アカウントの一覧に戻る' }).click()
   await secondEditor.getByRole('heading', { name: '既定のアカウント' }).waitFor()
-  assert.equal((await savedState()).profiles[1].edge, '')
   await closePanel(app, '閉じる', 'settings')
   await page.keyboard.press('Control+k')
   await page.locator('.searchbox input').fill('')
@@ -1446,7 +1460,6 @@ try {
   await until(() => guest(list, '!!document.querySelector("h2")'), 'List page did not return')
   await showTitleBar(page.locator('.column').last())
   await page.locator('.col-head .head-actions button:last-child').last().click()
-  await override(await panelWindow(app, 'edit'), 'display').check()
   await toggle('X のページヘッダー', false)
   await click('適用')
   await visible(list, 'header h2', false)

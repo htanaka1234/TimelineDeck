@@ -2031,6 +2031,8 @@ footer .profile-trigger[aria-expanded='true'] .lucide-chevron-down {
   display: grid;
   justify-items: end;
   flex: none;
+}
+.line > .number-field {
   max-width: 60%;
 }
 .number-field .row {
@@ -2170,7 +2172,7 @@ footer > span {
 }
 .settings .modal-body {
   display: grid;
-  grid-template-columns: 206px minmax(0, 1fr);
+  grid-template-columns: 218px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   padding: 0;
   flex: 1;
@@ -2634,6 +2636,9 @@ footer > span {
   margin-top: 6px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
+}
+.settings nav:has(.settings-results) > button {
+  display: none;
 }
 .settings-results > small {
   padding: 6px 10px;

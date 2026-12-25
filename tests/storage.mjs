@@ -96,10 +96,13 @@ await run(true, async ({ app, page, click, snapshot }) => {
       [path.join(bundle, 'data'), sessionDir],
       [profile, path.join(bundle, 'Contents', 'Resources', 'data')],
     ]) {
-      const result = await page.evaluate((paths) => window.deck.capabilities.storage.applyStorage(paths).catch(() => false), {
-        profile: profileInput,
-        session: sessionInput,
-      })
+      const result = await page.evaluate(
+        (paths) => window.deck.capabilities.storage.applyStorage(paths).catch(() => false),
+        {
+          profile: profileInput,
+          session: sessionInput,
+        },
+      )
       assert.equal(result, false)
       assert.equal(await readFile(file, 'utf8'), original)
     }
@@ -128,7 +131,8 @@ await run(true, async ({ app, page, click, snapshot }) => {
   assert.equal(first.file, 'backup.json')
   assert.equal(await pick(), null)
   assert.equal(await pick(), 'invalid')
-  const apply = (restore) => page.evaluate(({ storage, id }) => window.deck.capabilities.storage.applyStorage(storage, id), restore)
+  const apply = (restore) =>
+    page.evaluate(({ storage, id }) => window.deck.capabilities.storage.applyStorage(storage, id), restore)
   assert.equal(await apply(first), false)
   const previous = await pick()
   assert.notEqual(previous.id, first.id)
@@ -180,7 +184,7 @@ await run(false, async ({ app, page, click, snapshot }) => {
   assert.equal(await page.evaluate(async () => (await window.deck.boot()).demoPosts[0].bookmark), true)
   await click('設定')
   const settings = await panelWindow(app, 'settings')
-  await panelClick(app, '全般', 'settings')
+  await panelClick(app, 'リンクとダウンロード', 'settings')
   const downloads = await app.evaluate(({ app }) => app.getPath('downloads'))
   const custom = path.join(root, '画像')
   await mkdir(custom)

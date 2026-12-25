@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
 import { defaults, id, initialState, makeColumn, queryUrl, register } from '@timelinedeck/core/model'
-import { closingWindow, paintHiddenWindow, panelWindow, until, setIdleSeconds } from './windows.mjs'
+import { closingWindow, paintHiddenWindow, panelWindow, until, setIdleSeconds, setNumber } from './windows.mjs'
 
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 const dir = await mkdtemp(path.resolve('.test-windows-'))
@@ -237,6 +237,11 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     await work.waitForSelector('#navigation.narrow')
     await page.waitForSelector('#navigation:not(.narrow)')
     const topButton = button(page, '常に手前に表示')
+    const toggleTop = async () => {
+      if (!(await topButton.isVisible())) await page.locator('.deck-select').click()
+      await topButton.click()
+    }
+    await page.locator('.deck-select').click()
     assert.equal(await topButton.getAttribute('aria-pressed'), 'true')
     const pinned = async (page) => (await app.browserWindow(page)).evaluate((win) => win.isAlwaysOnTop())
     await until(
@@ -263,14 +268,14 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
       })
     await focusDeck(work)
     await until(async () => (await highlighted()) === first.title, 'The topmost deck lost its highlight')
-    await topButton.click()
+    await toggleTop()
     await until(async () => !(await pinned(page)) && !(await pinned(work)), 'Always on top was not cleared')
     await focusDeck(page)
     await until(async () => (await highlighted()) === first.title, 'Highlight did not follow focus')
     await focusDeck(work)
     await until(async () => (await highlighted()) === second.title, 'Highlight did not move back')
     assert.equal((await boot(settings)).state.active, second.id)
-    await topButton.click()
+    await toggleTop()
     await button(settings, '全般').click()
     console.log('Live deck highlight follows focus and topmost windows without retargeting settings')
     await page.keyboard.press('Control+n')
@@ -560,8 +565,9 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
       await until(
         () =>
           heading.evaluate((element) => {
-            const top = element.getBoundingClientRect().top - element.parentElement.getBoundingClientRect().top
-            return element.matches(':focus') && top >= 0 && top < 32
+            const { top, bottom } = element.getBoundingClientRect()
+            const body = element.parentElement.getBoundingClientRect()
+            return element.matches(':focus') && top >= body.top && bottom <= body.bottom
           }),
         'Refresh settings did not open at the section heading',
       )
@@ -591,21 +597,21 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     assert.equal(general, opened)
     const reserve = general.locator('#rate-reserve')
     assert.equal(await reserve.inputValue(), '50')
-    await reserve.fill('0')
+    await setNumber(reserve, 0)
     await until(
       async () => (await max(daily)) === 60 && (await max(other)) === 60,
       'Reducing the reserve did not restore both intervals',
     )
     checkTimeScale(await markerPosition(), 0)
     assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 26 \/ 50/)
-    await reserve.fill('100')
+    await setNumber(reserve, 100)
     await until(
       async () => (await bar(daily).getAttribute('title')).includes('100%') && !(await ready(other)),
       'Reserving the whole budget did not pause both decks',
     )
     checkTimeScale(await markerPosition(), 1)
     assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 0 \/ 0/)
-    await reserve.fill('50')
+    await setNumber(reserve, 50)
     await until(
       async () => (await max(daily)) > 180 && (await max(other)) > 180 && (await ready(other)),
       'Changing the reserve discarded the shared budget',

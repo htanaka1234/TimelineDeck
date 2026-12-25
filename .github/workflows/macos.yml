@@ -103,6 +103,10 @@ jobs:
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/shortcuts.mjs --packaged
+      - name: Settings window, tile menus and undo
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/settings.mjs --packaged
       - name: Account region and post language filters
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6

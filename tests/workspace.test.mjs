@@ -1,4 +1,4 @@
-import { toggleAll, toggleOverride, overridesOf } from '@timelinedeck/core/inheritance'
+import { clearOverride, setOverrides, overridesOf } from '@timelinedeck/core/inheritance'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -390,7 +390,7 @@ test('posting in another window remembers its author on the originating deck unl
   )
 })
 
-test('applying account defaults pauses only image and filter overrides across decks', () => {
+test('applying account defaults clears only image and filter overrides across decks', () => {
   const alice = { id: id(), name: 'A', handle: 'a', badge: 'A', color: '#3388cc' }
   const bob = { ...alice, id: id(), handle: 'b' }
   const state = register(register(initialState(), alice), bob)
@@ -405,9 +405,9 @@ test('applying account defaults pauses only image and filter overrides across de
   state.decks.push({ ...state.decks[0], id: id(), columns: [legacy] })
   const next = applyChange(state, state.active, { type: 'apply-account-defaults', id: alice.id })
   const [first, second] = next.decks
-  assert.deepEqual(first.columns[0].overrides, { active: { refreshSeconds: 90 }, paused: { filter } })
+  assert.deepEqual(first.columns[0].overrides, { active: { refreshSeconds: 90 }, paused: {} })
   assert.deepEqual(first.columns[1], other)
-  assert.deepEqual(second.columns[0].overrides.paused, { images })
+  assert.equal(second.columns[0].overrides.active.images, undefined)
   assert.equal(columnDisplay(next, second.columns[0]).images, defaults.images)
   assert.ok(validState(next))
 })
@@ -492,7 +492,10 @@ test('the toolbar starts pinned and older settings without pin options remain va
 test('each deck starts with its sidebar pinned and keeps its own window options', () => {
   const state = initialState()
   assert.equal(deckOptions(state.decks[0]).pinSidebar, true)
-  const old = applyChange(state, state.active, { type: 'window', patch: { pinSidebar: false, narrowSidebar: true } })
+  const old = applyChange(state, state.active, {
+    type: 'window',
+    patch: { pinSidebar: false, narrowSidebar: true },
+  })
   const other = id()
   const created = applyChange(old, old.active, { type: 'create-deck', id: other, title: 'Work' })
   assert.deepEqual(deckOptions(created.decks[1]), { pinSidebar: true, narrowSidebar: false, alwaysOnTop: false })
@@ -527,7 +530,7 @@ test('new tiles follow defaults across decks while legacy settings stay explicit
   }
 })
 
-test('section switches restore only the previously active sections after a save and reload', () => {
+test('clearing an override follows the level above and drops values that older versions remembered', () => {
   const account = {
     id: id(),
     name: 'A',
@@ -545,17 +548,102 @@ test('section switches restore only the previously active sections after a save 
   state.decks[0].columns = [home]
   const change = (s, overrides) =>
     applyChange(s, state.active, { type: 'profile', id: account.id, patch: { overrides } })
-  const partial = toggleOverride(overridesOf(account), 'images', account.images)
-  const off = change(state, toggleAll(partial, {}))
+  const cleared = clearOverride(overridesOf(account), 'refreshSeconds')
+  const off = change(state, cleared)
   assert.equal(off.decks[0].columns[0].refreshSeconds, defaults.refreshSeconds)
   const loaded = JSON.parse(JSON.stringify(off))
   assert.ok(validState(loaded))
-  const on = change(loaded, toggleAll(overridesOf(loaded.profiles[0]), {}))
-  assert.deepEqual(on.profiles[0].overrides, partial)
-  assert.equal(on.decks[0].columns[0].refreshSeconds, 0)
-  assert.equal(columnDisplay(on, home).images, undefined)
+  assert.equal(columnDisplay(loaded, home).images.blur, true)
+  loaded.profiles[0].overrides = { active: {}, paused: { images: account.images }, resume: ['images'] }
+  assert.ok(validState(loaded))
+  assert.deepEqual(columnDisplay(loaded, home).images, defaults.images)
+  const on = change(loaded, setOverrides(loaded.profiles[0].overrides, { refreshSeconds: 90 }))
+  assert.deepEqual(on.profiles[0].overrides, { active: { refreshSeconds: 90 }, paused: {} })
+  assert.equal(on.decks[0].columns[0].refreshSeconds, 90)
   loaded.profiles[0].overrides.paused.refreshSeconds = -1
   assert.equal(validState(loaded), false)
+})
+
+test('a closed tile returns to its place without undoing later changes', () => {
+  let state = initialState()
+  const deck = state.active
+  const change = (c) => (state = applyChange(state, deck, c))
+  const [first, second] = state.decks[0].columns
+  change({ type: 'place-tile', id: second.id, drop: { target: first.id, side: 'below' } })
+  change({ type: 'link-priority', id: second.id, level: 'deck' })
+  const before = state.decks[0].columns
+  change({ type: 'remove-column', id: second.id })
+  change({ type: 'edit-column', id: first.id, patch: { title: 'Later' } })
+  const restore = { type: 'restore-column', id: second.id, before }
+  change(restore)
+  assert.ok(validState(state))
+  const ids = before.map((c) => c.id)
+  assert.deepEqual(
+    state.decks[0].columns.map((c) => c.id),
+    ids,
+  )
+  assert.deepEqual(
+    state.decks[0].columns.map((c) => c.stack),
+    before.map((c) => c.stack),
+  )
+  assert.deepEqual(
+    state.decks[0].columns.map((c) => c.height),
+    before.map((c) => c.height),
+  )
+  assert.equal(state.decks[0].columns.find((c) => c.id === first.id).title, 'Later')
+  // A second click does not add it twice, and a removed account cannot come back.
+  assert.equal(applyChange(state, deck, restore), state)
+  const gone = { ...second, id: id(), profile: id() }
+  assert.equal(applyChange(state, deck, { type: 'restore-column', id: gone.id, before: [gone] }), state)
+})
+
+test('moving a tile to another deck stays in the current deck until it is empty', () => {
+  let state = initialState()
+  const deck = state.active
+  const [first] = state.decks[0].columns
+  const other = id()
+  state = applyChange(state, deck, { type: 'create-deck', id: other, title: 'Other' })
+  state = { ...state, active: deck }
+  for (const tile of state.decks[0].columns.toReversed()) {
+    state = applyChange(state, deck, { type: 'move-to-deck', id: tile.id, to: other })
+    assert.ok(validState(state))
+    assert.ok(state.decks.find((d) => d.id === other).columns.some((c) => c.id === tile.id))
+    assert.equal(state.active, tile.id === first.id ? other : deck)
+  }
+  assert.deepEqual(
+    state.decks.map((d) => d.id),
+    [other],
+  )
+})
+
+test('a word for all tiles also covers tiles added later, and a word for chosen tiles does not', () => {
+  let state = initialState()
+  const deck = state.active
+  const change = (c) => (state = applyChange(state, deck, c))
+  const [first, second] = state.decks[0].columns
+  const all = { id: id(), pattern: 'all', ignoreCase: false, everywhere: true }
+  const some = { id: id(), pattern: 'some', ignoreCase: false }
+  change({ type: 'save-word', list: 'blockedWords', word: all })
+  change({ type: 'save-word', list: 'blockedWords', word: some, tiles: [second.id] })
+  const words = (tile) => state.decks[0].columns.find((c) => c.id === tile).wordIds ?? []
+  assert.deepEqual(words(first.id), [all.id])
+  assert.deepEqual(words(second.id), [all.id, some.id])
+  const added = { ...first, id: id(), wordIds: undefined }
+  const copied = { ...second, id: id(), wordIds: [some.id] }
+  change({ type: 'add-column', column: added })
+  change({ type: 'add-column', column: copied })
+  const web = makeWebTile(0)
+  change({ type: 'add-column', column: web })
+  assert.deepEqual(
+    [added, copied, web].map((c) => words(c.id)),
+    [[all.id], [some.id], []],
+  )
+  change({ type: 'apply-word', id: all.id, enabled: false })
+  assert.ok(!state.prefs.blockedWords[0].everywhere)
+  const later = { ...added, id: id() }
+  change({ type: 'add-column', column: later })
+  assert.deepEqual(words(later.id), [])
+  assert.ok(validState(state))
 })
 
 test('a late editor cannot restore a removed column, a deleted deck or a previous primary account', () => {
