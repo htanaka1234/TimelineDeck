@@ -124,7 +124,8 @@ export async function testTimelineHeads(app, page) {
     await jump(down, height * 2 + 480)
     assert.deepEqual(await buttons(), [true, false])
     await jump(up, height + 320)
-    await guest("window.scrollTo({top:230,behavior:'instant'})")
+    // A reader's scroll begins with input, which ends the landing correction.
+    await guest("window.dispatchEvent(new WheelEvent('wheel'));window.scrollTo({top:230,behavior:'instant'})")
     // The previous scroll event is delivered on the next frame. Drain it
     // before observing the shortcut's own scroll sequence.
     await until(() => guest('stops.at(-1)===230'), 'Manual scroll not delivered')
@@ -147,10 +148,13 @@ export async function testTimelineHeads(app, page) {
     await jump('Home', 0)
     // X keeps the middle rows mounted for a few frames after a jump to the top.
     const saved = (await current()).map((h) => h.id)
+    // Start from an older post. The guest returns a scroll it did not expect to the live start.
+    await jump(down, 434)
     await guest(`
       document.querySelector('main').innerHTML = '<div style="height:3000px"></div>' +
         Array.from({ length: 5 }, (_, i) =>
           '<article data-testid="tweet"><a href="/a/status/' + (50 - i) + '"><time>post</time></a></article>').join('')
+      window.dispatchEvent(new WheelEvent('wheel'))
       window.scrollTo({ top: 3000, behavior: 'instant' })
     `)
     await until(() => guest('stops.at(-1) > 1000'), 'Manual scroll not delivered')
