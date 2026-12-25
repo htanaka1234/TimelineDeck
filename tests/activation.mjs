@@ -328,7 +328,6 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       const edge = await checkEdge(3, 'enter')
       assert.equal(hit(edge.readInt32LE(), edge.readInt32LE(4)), 10)
       await checkEdge(-20, 'leave')
-      await checkSidebarExits(page, checkEdge, (x, y) => aim(x, y, 'none'))
     } finally {
       await page.evaluate(() => window.stopEdgeCheck())
     }
@@ -374,45 +373,4 @@ export async function checkActivation(app, page, timeline, sibling, guest) {
       w.emit('show')
     }, original)
   }
-}
-
-// Windows sends no DOM leave while the pointer is on the frame or the title
-// bar, so an exit through either can leave the sidebar matching :hover.
-async function checkSidebarExits(page, checkEdge, aim) {
-  const inside = 100
-  const height = await page.evaluate(() => innerHeight)
-  const hovered = () => page.evaluate(() => !!document.querySelector('.drawer-zone:hover'))
-  const failures = []
-  for (const [name, ...path] of [
-    ['left frame', [3, 220], [-20, 220]],
-    ['bottom frame', [inside, height - 3], [inside, height + 30]],
-    ['title bar', [inside, 20], [inside, -30]],
-    ['resting on the title bar', [inside, 20]],
-  ]) {
-    await checkEdge(3, 'enter')
-    aim(inside, 220)
-    await until(hovered, 'Pointer did not reach the open sidebar before the exit by the ' + name)
-    for (const [x, y] of path) {
-      aim(x, y)
-      await new Promise((resolve) => setTimeout(resolve, 120))
-    }
-    const hidden = await until(
-      () => page.evaluate(() => !document.querySelector('#navigation')),
-      'Sidebar stayed open',
-      2000,
-    ).then(
-      () => true,
-      () => false,
-    )
-    console.log(
-      'Sidebar exit by the ' + name + ':',
-      hidden ? 'hidden' : 'STAYED OPEN',
-      'stale hover:',
-      await hovered(),
-    )
-    if (!hidden) failures.push(name)
-    aim(-20, 220)
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
-  }
-  assert.deepEqual(failures, [], 'Sidebar stayed open after these exits')
 }

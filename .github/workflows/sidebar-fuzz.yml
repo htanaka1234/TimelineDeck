@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [before, after]
+        version: [before, after, air]
         seed: [11, 222]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,6 +26,16 @@ jobs:
         shell: bash
         run: git checkout 025e92c -- apps packages
       - run: npm ci
-      - run: node node_modules/electron/install.js
-      - run: npm run build
-      - run: node tests/sidebar-fuzz.mjs --seconds=240 --seed=${{ matrix.seed }}
+      - if: matrix.version != 'air'
+        run: node node_modules/electron/install.js
+      - if: matrix.version != 'air'
+        run: npm run build
+      - if: matrix.version == 'air'
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - if: matrix.version == 'air'
+        run: node apps/lite/build.mjs
+      - if: matrix.version == 'air'
+        run: dotnet build apps/lite/Lite.csproj -c Debug -p:WindowsAppSDKSelfContained=true -o apps/lite/air-out
+      - run: node tests/sidebar-fuzz.mjs --seconds=240 --seed=${{ matrix.seed }} ${{ matrix.version == 'air' && '--air=apps/lite/air-out/Air.exe' || '' }}

@@ -22,12 +22,37 @@ if (process.platform === 'win32') {
   const flush = X.func('int XFlush(void *)')
   move = (x, y) => { f(d, -1, Math.round(x), Math.round(y), 0); flush(d) }
 }
-const dir = await mkdtemp(path.resolve('.test-fuzz-'))
+const air = process.argv.find((a) => a.startsWith('--air='))?.slice(6)
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const app = await _electron.launch({ executablePath, args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir], env })
+const W = 900, H = 640, OX = 100, OY = 60
+let app, page
+if (air) {
+  const { spawn, execFileSync } = await import('node:child_process')
+  const { targets, connect, until } = await import('./spa/devtools.mjs')
+  const port = 9333
+  const child = spawn(air, ['--fixture', '--columns=4'], { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port }, stdio: 'inherit' })
+  const list = () => targets(port).catch(() => [])
+  let last = []
+  const target = await until(async () => { last = await list(); for (const t of last.filter((t) => t.type === 'page')) { const c = await connect(t.webSocketDebuggerUrl); if (await c.evaluate("!!document.querySelector('.app .drawer-zone')").catch(() => false)) return c; c.close() } }, 'No Air shell', 60000).catch((e) => { console.log(last.map((t) => t.url)); throw e })
+  page = { evaluate: (f, a) => target.evaluate(`(${f})(${JSON.stringify(a)})`) }
+  const u = koffi.load('user32.dll')
+  const hwnd = BigInt(execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${child.pid}).MainWindowHandle.ToInt64()`]).toString().trim())
+  console.log('hwnd', hwnd)
+  u.func('int SetWindowPos(void *, intptr_t, int, int, int, int, uint32_t)')(hwnd, -1, OX, OY, W, H, 0x40)
+  await wait(1500)
+  const pt = Buffer.alloc(8), rc = Buffer.alloc(16)
+  u.func('int ClientToScreen(void *, _Inout_ int32_t *)')(hwnd, pt)
+  u.func('int GetClientRect(void *, _Out_ int32_t *)')(hwnd, rc)
+  console.log('client origin', pt.readInt32LE(0), pt.readInt32LE(4), 'size', rc.readInt32LE(8), rc.readInt32LE(12))
+  app = { close: () => child.kill() }
+} else {
+  const dir = await mkdtemp(path.resolve('.test-fuzz-'))
+  app = await _electron.launch({ executablePath, args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir], env })
+}
 try {
+  if (!air) {
   await setIdleSeconds(app, 0)
-  const page = await app.firstWindow()
+  page = await app.firstWindow()
   await paintHiddenWindow(app, page)
   await app.evaluate(({ app }) => {
     app.on('session-created', (s) => s.protocol.handle('https', () => new Response(
@@ -36,19 +61,19 @@ try {
   })
   const profile = { id: id(), handle: 'heads', name: 'Test', badge: 'T', color: '#3388cc' }
   const state = register(initialState(), profile)
-  state.decks[0].primary = profile.id
   state.decks[0].columns = [0, 1, 2].map(() => makeColumn(profile, 'home', { ...defaults, width: 330 }))
-  console.log('seed', await page.evaluate((s) => window.deck.capabilities.test.seed(s), state)); await page.reload(); await page.waitForSelector('.web')
-  const options = async (patch) => page.evaluate(async (patch) => {
+  await page.evaluate((s) => window.deck.capabilities.test.seed(s), state)
+  await page.reload()
+  await page.waitForSelector('.web')
+  await app.evaluate((_, b) => { const w = globalThis.testDeck; w.show(); w.setAlwaysOnTop(true); w.setBounds(b); w.focus() }, { x: OX, y: OY, width: W, height: H })
+  }
+  const options = (patch) => page.evaluate(async (patch) => {
     const { state } = await window.deck.boot()
     return window.deck.change(state.active, { type: 'window', patch })
   }, patch)
-  await options({ pinSidebar: false, narrowSidebar: false })
-  const W = 900, H = 640, OX = 100, OY = 60
-  await app.evaluate((_, b) => { const w = globalThis.testDeck; w.show(); w.setAlwaysOnTop(true); w.setBounds(b); w.focus() }, { x: OX, y: OY, width: W, height: H })
+  console.log('options', await options({ pinSidebar: false, narrowSidebar: false }))
   move(OX + 600, OY + 400)
   await wait(2500)
-  console.log('views', await app.evaluate(() => globalThis.testDeck.contentView.children.filter((h) => h.getVisible()).map((h) => h.getBounds())), 'bounds', await app.evaluate(() => globalThis.testDeck.getContentBounds()))
   await page.evaluate(() => {
     window.log = []
     const add = (s) => { log.push(Math.round(performance.now()) + ' ' + s); if (log.length > 400) log.splice(0, 200) }
@@ -80,11 +105,11 @@ try {
     const edge = pick(2, 6, 8, 10, 12, 14)
     await go(edge, y, step, ms)
     await wait(pick(0, 10, 30, 60, 120, 250, 450))
-    if (rnd() < 0.6) { await go(pick(20, 100, 180, 200, 210), pick(y, 70, 300, 600), pick(5, 30, 120), ms); await wait(pick(0, 30, 80, 200, 340)) }
-    const exit = pick(['X', 500, pick(y, 300)], ['left', -50, pick(y, 300)], ['top', pick(20, 100, 180), pick(15, -30)], ['bottom', pick(20, 100, 180), H + 40], ['edge-left', 3, y, -50, y], ['X-title', 400, 52], ['X-near', 250, 300])
-    const s2 = pick(4, 20, 80, 300), m2 = pick(3, 8, 16)
+    if (rnd() < 0.5) { await go(pick(20, 100, 180, 200, 210), pick(y, 70, 300, 600), pick(5, 30, 120), ms); await wait(pick(0, 30, 80, 200, 340)) }
+    const exit = pick(...Array(5).fill(0).map(() => ['edge-left', 3, y, -50, y]), ['left', -50, y], ['left', -50, y], ['X', 500, pick(y, 300)], ['left', -50, pick(y, 300)], ['top', pick(20, 100, 180), pick(15, -30)], ['bottom', pick(20, 100, 180), H + 40], ['edge-left', 3, y, -50, y], ['X-title', 400, 52], ['X-near', 250, 300])
+    const s2 = pick(4, 12, 20, 80, 300), m2 = pick(3, 8, 16)
     for (let i = 1; i < exit.length; i += 2) await go(exit[i], exit[i + 1], s2, m2)
-    await wait(900)
+    await wait(800)
     const r = await page.evaluate(() => ({ open: !!document.querySelector('#navigation:not(.narrow)'), hover: !!document.querySelector('.drawer-zone:hover'), log: log.splice(0) }))
     if (r.log.some((l) => /NAV true/.test(l))) opened++
     if (r.open) {

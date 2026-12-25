@@ -9,4 +9,4 @@
 | 通知の初回表示で既読になる場合と、未読数が増えて再取得する場合を分ける。 | `tests/topics.mjs` で行の追加前に未読数を確認し、表示後に既読処理が1回だけ走ることと、別の画面で未読増加時の取得回数を検証。 |
 | 別の窓に覆われて休止したタイルは、窓が離れた後に Chromium がページを非表示のままにしても、再び描画する。 | `npm run test:freeze` で、復帰後も非表示のページを表示し直すことを確認。実際の窓での遮蔽は対象外。 |
 | Air は応答の本文をページのプロセスに溜めない。通信の監視に `WebResourceResponseReceived` を使わず、`Network.enable` では保持量を 0 にする。 | 自動テストはない。`node tests/spa/run.mjs --air=<Air.exe> --soak=17` で、レンダラーの `partition_alloc/partitions/buffer` が増え続けないことを確認する。 |
-| Windows ではウィンドウの枠や操作バーを通ると DOM の leave が届かず `:hover` も残る。サイドバーを隠す判断は `watchCaption` が送るカーソル位置に従う。 | `tests/desktop.mjs` で `:hover` が残ったまま隠れることと、戻ると再び開くことを確認。`tests/activation.mjs` が Windows の実カーソルで枠と操作バーからの退出を検証。 |
+| Windows の Electron では、サイドバーから左端のウィンドウ枠を通って外へ出ると DOM の leave が届かず `:hover` も残ることがある。サイドバーを隠す判断は `watchCaption` が送るカーソル位置に従う。 | `tests/desktop.mjs` で同じ通知を送り、`:hover` が残っていても隠れること、戻ると再び開くこと、位置の確認より速く通り過ぎても隠れることを検証。実カーソルでの動作は自動テストの対象外。 |

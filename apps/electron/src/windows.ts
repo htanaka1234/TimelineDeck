@@ -387,7 +387,7 @@ export function watchCaption(
   const input = captionInput(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
   let previous = 'leave'
   let overEdge = false
-  let overSidebar = false
+  let overSidebar: boolean | undefined
   function send(value: string, edge = false) {
     if (edge !== overEdge) {
       overEdge = edge
@@ -407,7 +407,8 @@ export function watchCaption(
     const bar = height()
     if (!bar || moving.has(win) || !win.isVisible() || win.isMinimized()) {
       send('leave')
-      return trackSidebar(false)
+      if (overSidebar) trackSidebar(false)
+      return
     }
     // A guest can lose the key-up event while parked or replaced during refresh.
     if (showingNumbers() && !input.controlDown()) clearNumbers()

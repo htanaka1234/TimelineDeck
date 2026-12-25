@@ -277,6 +277,7 @@ try {
   await page.waitForSelector('#navigation', { state: 'detached' })
   assert.ok(await page.locator('.drawer-zone').evaluate((zone) => zone.matches(':hover')))
   // Coming back to the same element sends no pointerenter, only a move.
+  await signal('sidebar', 'enter')
   await page.mouse.move(edgePoint.x + 8, edgePoint.y + 100)
   await page.waitForSelector('#navigation')
   // A brief exit does not close it.
@@ -284,8 +285,16 @@ try {
   await signal('sidebar', 'enter')
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 420)))
   await page.locator('#navigation').waitFor()
-  await page.mouse.move(660, 350)
+  await signal('sidebar', 'leave')
   await page.waitForSelector('#navigation', { state: 'detached' })
+  // A pass too quick for the window to notice opens it, then hides it again.
+  await page.mouse.move(edgePoint.x + 9, edgePoint.y + 120)
+  await page.waitForSelector('#navigation')
+  await page.waitForSelector('#navigation', { state: 'detached' })
+  assert.ok(await page.locator('.drawer-zone').evaluate((zone) => zone.matches(':hover')))
+  await page.mouse.move(660, 350)
+  // The hidden test window reports nothing by itself. Let the DOM decide again.
+  await signal('sidebar', 'enter')
   await page.locator('.drawer-edge').hover()
   await click('サイドバーを固定')
   await page.mouse.move(660, 350)
