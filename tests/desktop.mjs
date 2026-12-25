@@ -261,6 +261,31 @@ try {
   await page.mouse.move(660, 350)
   await page.waitForSelector('#navigation', { state: 'detached' })
   assert.ok(await page.evaluate(() => performance.now() - window.leftSidebar >= 250))
+  // On Windows the frame and the title bar swallow the DOM leave. Keep the
+  // pointer still, so :hover stays stale, and send what the window reports.
+  const signal = (type, value) =>
+    app.evaluate(
+      (_, [type, value]) => globalThis.testDeck.webContents.send('signal', { type, key: '', value }),
+      [type, value],
+    )
+  await page.locator('.drawer-edge').hover()
+  await page.waitForSelector('#navigation')
+  const edgePoint = await page.locator('.drawer-edge').boundingBox()
+  await signal('drawer-edge', 'enter')
+  await signal('sidebar', 'leave')
+  await signal('drawer-edge', 'leave')
+  await page.waitForSelector('#navigation', { state: 'detached' })
+  assert.ok(await page.locator('.drawer-zone').evaluate((zone) => zone.matches(':hover')))
+  // Coming back to the same element sends no pointerenter, only a move.
+  await page.mouse.move(edgePoint.x + 8, edgePoint.y + 100)
+  await page.waitForSelector('#navigation')
+  // A brief exit does not close it.
+  await signal('sidebar', 'leave')
+  await signal('sidebar', 'enter')
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 420)))
+  await page.locator('#navigation').waitFor()
+  await page.mouse.move(660, 350)
+  await page.waitForSelector('#navigation', { state: 'detached' })
   await page.locator('.drawer-edge').hover()
   await click('サイドバーを固定')
   await page.mouse.move(660, 350)
@@ -959,7 +984,10 @@ try {
       .evaluate((el) => getComputedStyle(el).fontSize),
     '18px',
   )
-  await again.page.locator('.deck-head-up[aria-label="Newer timeline start"]').first().waitFor({ state: 'attached' })
+  await again.page
+    .locator('.deck-head-up[aria-label="Newer timeline start"]')
+    .first()
+    .waitFor({ state: 'attached' })
   assert.equal(await again.page.getByRole('button', { name: 'Auto-hide toolbar' }).isVisible(), true)
   await again.page.waitForSelector('#navigation.narrow')
   assert.equal(await again.page.locator('.column').last().locator('.demo-page-header').isVisible(), false)

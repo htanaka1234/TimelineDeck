@@ -331,6 +331,8 @@ function App({ boot }: { boot: Boot }) {
   const [preview, setPreview] = useState(false)
   const drawerTimer = useRef(0)
   const overDrawerEdge = useRef(false)
+  // Set when the window saw the pointer leave. Cleared by the next real move inside.
+  const drawerLeft = useRef(false)
   function keepDrawer() {
     window.clearTimeout(drawerTimer.current)
   }
@@ -1157,6 +1159,17 @@ function App({ boot }: { boot: Boot }) {
         keepDrawer()
         if ((!sidebar || narrow) && !grab && !drag && !scrollX.current?.dragging) setPreview(true)
       } else if (!grab?.fromRail && !document.querySelector('.drawer-zone:hover')) hideDrawerLater()
+      return
+    }
+    if (type === 'sidebar') {
+      // :hover and pointerleave can be stale here. The window reports the real position.
+      if (value === 'enter') {
+        keepDrawer()
+        return
+      }
+      drawerLeft.current = true
+      overDrawerEdge.current = false
+      if (!grab?.fromRail) hideDrawerLater()
       return
     }
     if (type === 'caption') {
@@ -2348,7 +2361,16 @@ function App({ boot }: { boot: Boot }) {
         )}
         <div
           className="drawer-zone"
+          onPointerMoveCapture={(e) => {
+            // After an exit the DOM missed, coming back sends no pointerenter.
+            if (!drawerLeft.current) return
+            drawerLeft.current = false
+            keepDrawer()
+            const edge = (e.target as Element).closest('.drawer-edge')
+            if ((narrow || edge) && e.pointerType !== 'touch' && !e.buttons && !drag) setPreview(true)
+          }}
           onPointerEnter={(e) => {
+            drawerLeft.current = false
             keepDrawer()
             if (narrow && e.pointerType !== 'touch' && !e.buttons && !drag) setPreview(true)
           }}
