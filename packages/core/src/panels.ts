@@ -2,12 +2,33 @@ import type { Profile } from './model'
 import type { Post } from './sample-posts'
 import type { WordList } from './words'
 
+// The numbers are stable: hosts and tests open pages by number. The order on screen is separate.
+export const settingsPages = {
+  general: 0,
+  appearance: 1,
+  accounts: 2,
+  decks: 3,
+  extensions: 4,
+  data: 5,
+  about: 6,
+  tiles: 7,
+  shortcuts: 8,
+  refresh: 9,
+  filters: 10,
+  links: 11,
+} as const
+
 export type SettingsPage = {
-  page: number
+  // Without a page, an open Settings window keeps its current page.
+  page?: number
   section?: 'refresh'
   edit?: Profile
   newDeckProfile?: string
+  renameDeck?: string
   addWord?: WordList
+  // The word to start with, and the tile whose settings or menu asked for it.
+  word?: string
+  tile?: string
 }
 
 export type Panel =

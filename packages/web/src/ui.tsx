@@ -60,6 +60,7 @@ import {
   xUrl,
   type Boot,
   type Column,
+  type Deck,
   type Snapshot,
   type Mount,
   type Signal,
@@ -80,7 +81,7 @@ import {
 } from './controls'
 import { AddColumn, AuthMethods, DemoCompose, EditColumn, Setup } from './dialogs'
 import { DemoDetail, DemoFeed, Lightbox, type Interact, type Post } from './demo'
-import { Settings, shortcutsPage } from './settings'
+import { Settings } from './settings'
 import {
   ariaShortcuts,
   browserCommand,
@@ -95,7 +96,8 @@ import { StorageForm } from './storage-form'
 import { overlayScrollbar } from '@timelinedeck/dom/scrollbar'
 import { nearHeadButton } from '@timelinedeck/core/timeline-heads'
 import { timelineHeads } from '@timelinedeck/dom/timeline-heads'
-import { keyOf, type Panel } from '@timelinedeck/core/panels'
+import { menuGroups, menuText, type DeckMenuAction, type MenuItem } from '@timelinedeck/core/menus'
+import { keyOf, settingsPages, type Panel } from '@timelinedeck/core/panels'
 import {
   applyChange,
   deckOptions,
@@ -181,11 +183,12 @@ function useWebViews(
     scrolling: boolean
     insertion: Drop | null
     numbers: boolean
+    message: boolean
   },
   rail: React.RefObject<HTMLElement | null>,
   surface: React.RefObject<HTMLDivElement | null>,
 ) {
-  const { preview, titlesVisible, drag, scrolling, insertion, numbers } = overlays
+  const { preview, titlesVisible, drag, scrolling, insertion, numbers, message } = overlays
   useLayoutEffect(() => {
     if (panel && !['login', 'setup', 'search', 'compose', 'detail'].includes(panel.mode)) {
       // An inline panel replaces the deck in the same native window.
@@ -214,6 +217,13 @@ function useWebViews(
       }
       if (clip && results && !expanded)
         clip.width = Math.min(clip.width, Math.round(node.getBoundingClientRect().right) - clip.x)
+      // Native views cover the renderer. Let a message show above the tiles it overlaps.
+      const notice = clip && document.querySelector('.app > .toast')
+      if (clip && notice) {
+        const shown = bounds(notice)
+        const overlaps = shown.x < clip.x + clip.width && shown.x + shown.width > clip.x
+        if (overlaps && shown.y < clip.y + clip.height) clip.height = Math.max(0, shown.y - 6 - clip.y)
+      }
       return box.width && box.height ? { ...box, clip } : null
     }
     function sync() {
@@ -314,7 +324,21 @@ function useWebViews(
       window.removeEventListener('resize', sync)
       observer.disconnect()
     }
-  }, [state, sources, panel, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion, numbers])
+  }, [
+    state,
+    sources,
+    panel,
+    en,
+    expanded,
+    results,
+    preview,
+    titlesVisible,
+    drag,
+    scrolling,
+    insertion,
+    numbers,
+    message,
+  ])
 }
 function App({ boot }: { boot: Boot }) {
   const [limits, setLimits] = useState(boot.limits)
@@ -410,6 +434,14 @@ function App({ boot }: { boot: Boot }) {
     window.deck.capabilities.closePanel?.()
     if (!boot.panel) show(undefined)
   }
+  const unsaved = useRef<(() => boolean) | undefined>(undefined)
+  // A field saves when it loses the focus. Let that finish before asking about unsaved changes.
+  function dismissPanel() {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    window.setTimeout(() => {
+      if (!unsaved.current?.()) closePanel()
+    })
+  }
   function setSidebar(pinSidebar: boolean) {
     void change({ type: 'window', patch: { pinSidebar } })
   }
@@ -458,7 +490,7 @@ function App({ boot }: { boot: Boot }) {
     fromRail: boolean
   } | null>(null)
   const dragged = useRef(false)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<{ text: string; undo?: () => void }>()
   const composeButton = useRef<HTMLButtonElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const composing = useRef(false)
@@ -582,11 +614,30 @@ function App({ boot }: { boot: Boot }) {
       return p?.list?.id === id ? p.list.name : (savedListNames()[id] ?? t('リスト ', 'List ') + id)
     return titleOf(c, en)
   }
-  const notify = useCallback((message: string) => {
-    setToast(message)
+  const notify = useCallback((text: string, undo?: () => void) => {
+    setToast({ text, undo })
     clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(''), 3200)
+    toastTimer.current = window.setTimeout(() => setToast(undefined), undo ? 8000 : 3200)
   }, [])
+  // A tile can be closed here, in its settings window or from a menu. Offer to undo all of them in the deck.
+  const shownDeck = useRef(deck)
+  useEffect(() => {
+    const before = shownDeck.current
+    shownDeck.current = deck
+    if (panel || before.id !== deck.id || before.columns === deck.columns) return
+    const kept = new Set(state.decks.flatMap((d) => d.columns.map((c) => c.id)))
+    const closed = before.columns.filter((c) => !kept.has(c.id))
+    const [tile] = closed
+    // Removing an account also removes its tiles, and those cannot come back.
+    if (
+      closed.length !== 1 ||
+      (state.profiles.length > 0 && tile.kind !== 'web' && !state.profiles.some((p) => p.id === tile.profile))
+    )
+      return
+    notify(t(`「${title(tile)}」を閉じました`, `Closed “${title(tile)}”`), () => {
+      void change({ type: 'restore-column', id: tile.id, before: before.columns })
+    })
+  }, [deck, state, panel])
   const setPage = (key: string, change: Page) =>
     setPages((prev) => ({ ...prev, [key]: { ...prev[key], ...change } }))
   const page = (key: string) => pages[key] || empty
@@ -618,7 +669,7 @@ function App({ boot }: { boot: Boot }) {
     en,
     expanded,
     results,
-    { preview, titlesVisible, drag, scrolling, insertion, numbers },
+    { preview, titlesVisible, drag, scrolling, insertion, numbers, message: !!toast },
     rail,
     surface,
   )
@@ -772,6 +823,140 @@ function App({ boot }: { boot: Boot }) {
     const from = columns.findIndex((c) => c.id === key)
     if (to < 0 || to >= columns.length || from < 0 || to === from) return
     void change({ type: 'move-column', id: key, to })
+  }
+  function openTileSettings(c: Column) {
+    setPanel({ mode: 'edit', column: c.id, current: page(c.id).location, ...dimensions(c) })
+  }
+  // The interval that a stopped tile starts with.
+  function resumeSeconds(c: Column) {
+    const owner = state.profiles.find((p) => p.id === c.profile)
+    return tileDefaults(prefs.defaults, owner).refreshSeconds || defaults.refreshSeconds
+  }
+  // Opens a new tile next to the one that a menu belongs to.
+  async function addNear(column: Column, after: string) {
+    const near = columns.some((c) => c.id === after) ? after : undefined
+    if (await change({ type: 'add-column', column, after: near })) setPending(column.id)
+  }
+  function deckMenuAction(action: DeckMenuAction, source: string, who?: string) {
+    const tile = columns.find((c) => c.id === source)
+    const owner = account(state, who || tile?.profile || profile.id)
+    if (action.type === 'block-word')
+      setPanel({
+        mode: 'settings',
+        page: settingsPages.filters,
+        addWord: 'blockedWords',
+        word: action.text,
+        tile: tile && tile.kind !== 'web' ? tile.id : undefined,
+      })
+    else if (action.type === 'search-tile')
+      void addNear(makeColumn(owner, 'search', prefs.defaults, queryUrl(action.query, true)), source)
+    else if (isHandle(action.handle))
+      void addNear(makeColumn(owner, 'profile', prefs.defaults, 'https://x.com/' + action.handle), source)
+  }
+  async function showMenu(e: React.MouseEvent, ...groups: MenuItem<() => void>[][]) {
+    const { menu } = window.deck.capabilities
+    if (!menu || (e.target as Element).closest('input, textarea')) return
+    e.preventDefault()
+    e.stopPropagation()
+    const runs: (() => void)[] = []
+    const number = (items: MenuItem<() => void>[]): MenuItem<number>[] =>
+      items.map(({ action, items, ...item }) => ({
+        ...item,
+        ...(items && { items: number(items) }),
+        ...(action && { action: runs.push(action) }),
+      }))
+    const chosen = await menu.menu(number(menuGroups(...groups))).catch(() => null)
+    if (chosen) runs[chosen - 1]?.()
+  }
+  function tileMenu(e: React.MouseEvent, c: Column) {
+    const web = c.kind === 'web'
+    const refreshes = !offline && c.kind !== 'notifications'
+    const others = state.decks.filter((d) => d.id !== state.active)
+    void showMenu(
+      e,
+      [
+        ...(supported(c) ? [{ label: t('再読み込み', 'Reload'), action: () => reload(c.id) }] : []),
+        ...(refreshes
+          ? [
+              c.refreshSeconds
+                ? {
+                    label: t('自動更新を停止', 'Stop auto refresh'),
+                    action: () => void change({ type: 'edit-column', id: c.id, patch: { refreshSeconds: 0 } }),
+                  }
+                : {
+                    label: t(
+                      `自動更新を開始（${resumeSeconds(c)} 秒ごと）`,
+                      `Auto refresh every ${resumeSeconds(c)} s`,
+                    ),
+                    action: () =>
+                      void change({ type: 'edit-column', id: c.id, patch: { refreshSeconds: resumeSeconds(c) } }),
+                  },
+            ]
+          : []),
+      ],
+      [
+        { label: t('タイル設定…', 'Tile settings…'), action: () => openTileSettings(c) },
+        {
+          label: t('タイルを複製', 'Duplicate tile'),
+          action: () => void addNear({ ...c, id: id(), wordIds: c.wordIds ?? (web ? undefined : []) }, c.id),
+        },
+        ...(others.length
+          ? [
+              {
+                label: t('別のデッキへ移動', 'Move to deck'),
+                items: others.map((d) => ({
+                  label: menuText(d.title || t('メインデッキ', 'Main deck')),
+                  action: () => void change({ type: 'move-to-deck', id: c.id, to: d.id }),
+                })),
+              },
+            ]
+          : []),
+      ],
+      [
+        {
+          label: t('タイルを閉じる', 'Close tile'),
+          action: () => void change({ type: 'remove-column', id: c.id }),
+        },
+      ],
+    )
+  }
+  function deckMenu(e: React.MouseEvent, d: Deck) {
+    const windows = !!(window.deck.capabilities.desktop || window.deck.capabilities.openDeck)
+    const active = d.id === state.active
+    void showMenu(
+      e,
+      [
+        ...(windows && !active
+          ? [
+              {
+                label: open.includes(d.id)
+                  ? t('前面に表示', 'Bring to front')
+                  : t('別ウィンドウで開く', 'Open in a new window'),
+                action: () => void navigate(d.id, true),
+              },
+            ]
+          : []),
+        ...(windows && active
+          ? [
+              {
+                label: t('常に手前に表示', 'Always on top'),
+                checked: alwaysOnTop,
+                action: () => void change({ type: 'window', patch: { alwaysOnTop: !alwaysOnTop } }),
+              },
+            ]
+          : []),
+      ],
+      [
+        {
+          label: t('名前を変更…', 'Rename…'),
+          action: () => setPanel({ mode: 'settings', page: settingsPages.decks, renameDeck: d.id }),
+        },
+        {
+          label: t('デッキの管理…', 'Manage decks…'),
+          action: () => setPanel({ mode: 'settings', page: settingsPages.decks }),
+        },
+      ],
+    )
   }
   function dimensions(c: Column) {
     const height = (tile: Column) => getElement(tile.id)?.getBoundingClientRect().height ?? 0
@@ -1040,7 +1225,7 @@ function App({ boot }: { boot: Boot }) {
         stopDrag()
         return
       }
-      if (panel) closePanel()
+      if (panel) dismissPanel()
       else if (document.activeElement === searchInput.current) {
         searchInput.current?.blur()
         setResults(null)
@@ -1077,7 +1262,7 @@ function App({ boot }: { boot: Boot }) {
       return
     }
     if (action === 'help') {
-      setPanel({ mode: 'settings', page: shortcutsPage })
+      setPanel({ mode: 'settings', page: settingsPages.shortcuts })
       return
     }
     if (action === 'search' || (action === 'find' && !selected[key])) {
@@ -1229,7 +1414,16 @@ function App({ boot }: { boot: Boot }) {
     } else if (type === 'close' && target?.mode === 'compose' && target.profile === who) {
       // A draft can outlive a deck switch or an explicit account change.
       void change({ type: 'posted', deck: target.deck, primary: target.primary, profile: who }).then(closePanel)
-    } else if (type === 'drop') addLink(value, account(state, who!))
+    } else if (type === 'menu') deckMenuAction(JSON.parse(value), key, who)
+    else if (type === 'image')
+      notify(
+        value === 'copy-image ok'
+          ? t('画像をコピーしました', 'Image copied')
+          : value.startsWith('copy-image')
+            ? t('画像をコピーできませんでした', 'Could not copy the image')
+            : t('画像を保存できませんでした', 'Could not save the image'),
+      )
+    else if (type === 'drop') addLink(value, account(state, who!))
     else if (type === 'post-search') search(value, false, queryUrl(value, true), who)
     else if (type === 'prior') search('', true, value, who)
     else if (type === 'listName') {
@@ -1257,6 +1451,15 @@ function App({ boot }: { boot: Boot }) {
   const signals = useRef(signal)
   signals.current = signal
   useLayoutEffect(() => window.deck.onSignal((e) => signals.current(e)), [])
+  useEffect(() => {
+    // WebView2 would offer its browser menu, such as Reload, on the app's own controls.
+    const listener = (e: MouseEvent) => {
+      const editing = e.target instanceof Element && e.target.closest('input, textarea')
+      if (!editing && !window.getSelection()?.toString()) e.preventDefault()
+    }
+    window.addEventListener('contextmenu', listener)
+    return () => window.removeEventListener('contextmenu', listener)
+  }, [])
   function onKey(e: KeyboardEvent, panel?: Panel) {
     const target = e.target as HTMLElement | null
     const edit = !!(target?.isContentEditable || target?.closest?.('input,textarea,select'))
@@ -1328,7 +1531,7 @@ function App({ boot }: { boot: Boot }) {
     const close = closePanel
     async function create(profile: string, next: ProfileDestination) {
       if (next === 'column') await window.deck.panel({ mode: 'add', profile })
-      else await window.deck.panel({ mode: 'settings', page: 3, newDeckProfile: profile })
+      else await window.deck.panel({ mode: 'settings', page: settingsPages.decks, newDeckProfile: profile })
       if (panel.mode === 'settings' && next === 'deck') return
       if (boot.panel || window.deck.capabilities.desktop) close()
     }
@@ -1354,10 +1557,11 @@ function App({ boot }: { boot: Boot }) {
             defaults={prefs.defaults}
             words={prefs.blockedWords}
             allowed={prefs.allowedWords}
-            addWord={(addWord) => setPanel({ mode: 'settings', page: 1, addWord })}
+            addWord={(addWord) => setPanel({ mode: 'settings', page: settingsPages.filters, addWord, tile: c.id })}
             profiles={state.profiles}
             current={c.kind === 'web' ? undefined : panel.current}
             close={close}
+            guard={unsaved}
             pixels={panel.pixels}
             share={panel.share}
             others={groupOf(c.id).filter((t) => t !== c && !fixed(t)).length}
@@ -1688,11 +1892,7 @@ function App({ boot }: { boot: Boot }) {
                 : away
                   ? 'away'
                   : reported
-    const enableSeconds =
-      tileDefaults(
-        prefs.defaults,
-        state.profiles.find((p) => p.id === c.profile),
-      ).refreshSeconds || defaults.refreshSeconds
+    const enableSeconds = resumeSeconds(c)
     const interval = timer?.interval ?? base
     const timed = !web && !offline && !enlarged && interval > 0 && !p.error
     const paused = status !== 'running' || !!timer?.paused
@@ -1841,7 +2041,7 @@ function App({ boot }: { boot: Boot }) {
           icon={SlidersHorizontal}
           size={17}
           label={t('タイル設定', 'Tile settings')}
-          onClick={() => setPanel({ mode: 'edit', column: c.id, current: p.location, ...dimensions(c) })}
+          onClick={() => openTileSettings(c)}
         />
       </div>
     )
@@ -2021,6 +2221,7 @@ function App({ boot }: { boot: Boot }) {
             if (!offline) command(c.id, 'header-leave')
           }}
           {...dragHandlers(c)}
+          onContextMenu={(e) => tileMenu(e, c)}
           onClick={() => go(c.id)}
           onDoubleClick={(e) => {
             if (!(e.target as Element).closest('button')) reload(c.id)
@@ -2155,10 +2356,28 @@ function App({ boot }: { boot: Boot }) {
   const addPanel = () => setPanel({ mode: 'add', profile: profile.id })
   const message = toast && (
     <div className="toast" role="status">
-      {toast}
+      <span>{toast.text}</span>
+      {toast.undo && (
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            clearTimeout(toastTimer.current)
+            setToast(undefined)
+            toast.undo?.()
+          }}
+        >
+          {t('元に戻す', 'Undo')}
+        </button>
+      )}
     </div>
   )
-  const ui = { en, avatars, browsers, manageAccounts: () => setPanel({ mode: 'settings', page: 2 }) }
+  const ui = {
+    en,
+    avatars,
+    browsers,
+    manageAccounts: () => setPanel({ mode: 'settings', page: settingsPages.accounts }),
+  }
   if (panel)
     return (
       <UiContext.Provider value={ui}>
@@ -2406,15 +2625,6 @@ function App({ boot }: { boot: Boot }) {
                 {!narrow && (
                   <>
                     {fullscreenButton}
-                    {(window.deck.capabilities.desktop || window.deck.capabilities.openDeck) && (
-                      <IconButton
-                        icon={PictureInPicture2}
-                        size={16}
-                        aria-pressed={alwaysOnTop}
-                        label={t('常に手前に表示', 'Always on top')}
-                        onClick={() => change({ type: 'window', patch: { alwaysOnTop: !alwaysOnTop } })}
-                      />
-                    )}
                     <span className="drawer-divider" aria-hidden="true" />
                     <IconButton
                       icon={Pin}
@@ -2460,6 +2670,7 @@ function App({ boot }: { boot: Boot }) {
                     aria-expanded={navigation === 'decks'}
                     aria-label={deckTitle}
                     title={t('デッキを切り替え', 'Switch deck')}
+                    onContextMenu={(e) => deckMenu(e, deck)}
                     onClick={() => {
                       if (narrow) setPreview(true)
                       setNavigation(navigation === 'decks' ? 'columns' : 'decks')
@@ -2516,7 +2727,7 @@ function App({ boot }: { boot: Boot }) {
                     const active = d.id === state.active
                     const opened = open.includes(d.id)
                     return (
-                      <div className="deck-row" key={d.id}>
+                      <div className="deck-row" key={d.id} onContextMenu={(e) => deckMenu(e, d)}>
                         <button aria-current={active ? 'page' : undefined} onClick={() => navigate(d.id)}>
                           <span>{title}</span>
                           {active && <Check size={16} />}
@@ -2535,10 +2746,21 @@ function App({ boot }: { boot: Boot }) {
                       </div>
                     )
                   })}
+                  {(window.deck.capabilities.desktop || window.deck.capabilities.openDeck) && (
+                    <button
+                      className="deck-on-top"
+                      aria-pressed={alwaysOnTop}
+                      onClick={() => change({ type: 'window', patch: { alwaysOnTop: !alwaysOnTop } })}
+                    >
+                      <PictureInPicture2 size={16} />
+                      <span>{t('常に手前に表示', 'Always on top')}</span>
+                      {alwaysOnTop && <Check size={16} />}
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       setNavigation('columns')
-                      setPanel({ mode: 'settings', page: 3 })
+                      setPanel({ mode: 'settings', page: settingsPages.decks })
                     }}
                   >
                     <SettingsIcon size={16} />
@@ -2593,6 +2815,7 @@ function App({ boot }: { boot: Boot }) {
                         data-moving={drag === c.id || undefined}
                         data-insert={railMarker(c)}
                         {...dragHandlers(c, true)}
+                        onContextMenu={(e) => tileMenu(e, c)}
                         onDoubleClick={(e) => {
                           if (!(e.target as Element).closest('.icon')) reload(c.id)
                         }}
@@ -2678,7 +2901,7 @@ function App({ boot }: { boot: Boot }) {
                   drawer={{
                     narrow,
                     expand: () => setPreview(true),
-                    edit: (account) => setPanel({ mode: 'settings', page: 2, edit: account }),
+                    edit: (account) => setPanel({ mode: 'settings', page: settingsPages.accounts, edit: account }),
                   }}
                 />
               )}
@@ -2689,14 +2912,16 @@ function App({ boot }: { boot: Boot }) {
                   profile={profile}
                   narrow={narrow}
                   reservePercent={prefs.rateReservePercent}
-                  openSettings={() => setPanel({ mode: 'settings', page: 0, section: 'refresh' })}
+                  openSettings={() =>
+                    setPanel({ mode: 'settings', page: settingsPages.refresh, section: 'refresh' })
+                  }
                 />
               )}
               <div className="drawer-tools">
                 <button
                   title={settingsTitle}
                   aria-label={settingsTitle}
-                  onClick={() => setPanel({ mode: 'settings', page: 0 })}
+                  onClick={() => setPanel({ mode: 'settings' })}
                 >
                   <SettingsIcon size={17} />
                   {!narrow && settingsTitle}

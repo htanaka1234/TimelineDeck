@@ -3,6 +3,7 @@ import { guestConfig, isXPage, watchesUnread, type ViewLayout } from '@timelined
 import {
   BrowserWindow,
   clipboard,
+  ClipboardItem,
   ipcMain,
   Menu,
   powerMonitor,
@@ -10,7 +11,7 @@ import {
   View,
   webContents,
   WebContentsView,
-  type MenuItemConstructorOptions,
+  nativeImage,
   type Session,
   type WebContents,
 } from 'electron'
@@ -20,9 +21,7 @@ import {
   atBase,
   columnUrl,
   followsTimeline,
-  isHandle,
   kindOf,
-  postUrl,
   type PostMenuTarget,
   listId,
   validId,
@@ -35,6 +34,10 @@ import {
   type Topic,
 } from '@timelinedeck/core/model'
 import type { LinkDestination } from '@timelinedeck/core/workspace'
+import { postMenu, type MenuAction, type MenuItem } from '@timelinedeck/core/menus'
+import { maxMediaBytes } from '@timelinedeck/core/media'
+import { fetchBytes } from '@timelinedeck/platform/archive'
+import { menuTemplate, trackEditMenu } from './menus'
 import { filtersBy, showsRegions } from '@timelinedeck/core/filters'
 import {
   defaultOperation,
@@ -370,15 +373,16 @@ export class Views {
     this.web = new WebTiles(
       win,
       open,
-      async (target, key) => {
+      async (target, key, point) => {
         const tab = this.web.contents(key)
         if (!tab || tab.isDestroyed()) return
         const url = tab.getURL()
         const translation =
           tab.session.extensions.getExtension(linguistId) && webUrl(url) ? await translationFor(tab) : undefined
         if (!tab.isDestroyed() && tab.getURL() === url && this.web.contents(key) === tab)
-          this.postMenu(target, undefined, key, translation)
+          this.showPostMenu(target, undefined, key, translation, point)
       },
+      () => !!this.layout?.en,
       (event, input) => this.fullscreenKey(event, input),
     )
     this.sessions.windows.add(this)
@@ -560,7 +564,7 @@ export class Views {
     switch (signal.type) {
       case 'post-menu':
         if (pane.spec.box && pane.host.getVisible() && (column || pane.spec.mode === 'search'))
-          this.postMenu(signal.value, pane)
+          this.showPostMenu(signal.value, pane)
         return
       case 'wheel-focus':
         // Automatic timeline pulls also use trusted wheel events.
@@ -760,77 +764,22 @@ export class Views {
   private openFromPane(pane: Pane, url: string) {
     void this.open(url, pane.spec.profile, { type: 'preferred', shift: pane.shift(), tile: pane.spec.key })
   }
-  postMenu(target: PostMenuTarget, pane?: Pane, source = pane?.spec.key, translation?: Translation) {
+  showPostMenu(
+    target: PostMenuTarget,
+    pane?: Pane,
+    source = pane?.spec.key,
+    translation?: Translation,
+    point?: Electron.Point,
+  ) {
     if (this.paused) return
-    const en = this.layout?.en
-    const { text, body, author } = target
-    const search = (value: string) => {
-      if (!this.win.isDestroyed())
-        this.win.webContents.send('signal', {
-          key: source || '',
-          profile: pane?.spec.profile,
-          type: 'post-search',
-          value,
-        } satisfies Signal)
-    }
-    const items: MenuItemConstructorOptions[] = []
-    const hasText = typeof text === 'string' && text.length <= 65536 && !!text.trim()
-    if (hasText && text !== body)
-      items.push({ label: en ? 'Copy' : 'コピー', click: () => clipboard.writeText(text) })
-    if (typeof body === 'string' && body.length <= 65536 && body.trim())
-      items.push({ label: en ? 'Copy post text' : '本文をコピー', click: () => clipboard.writeText(body) })
-    if (hasText) items.push({ label: en ? 'Search X' : 'Xで検索', click: () => search(text) })
-    if (typeof author === 'string' && isHandle(author))
-      items.push({
-        label: en ? 'Search @' + author : '@' + author + ' を検索',
-        click: () => search('@' + author),
-      })
-
-    const { prefs, decks } = this.state()
-    const deckId = this.deckId()
-    const otherDecks = decks.filter((deck) => deck.id !== deckId)
-    const web = prefs.preferredBrowser === 'web'
-    const opening: MenuItemConstructorOptions[] = []
-    const elsewhere: MenuItemConstructorOptions[] = []
-    const openItem = (raw: unknown, label: string, whereLabel: string) => {
-      const url = typeof raw === 'string' && webUrl(raw)
-      if (!url) return
-      const destinationItem = (label: string, destination: LinkDestination): MenuItemConstructorOptions => ({
-        label,
-        click: () => {
-          this.clearMenuGuard?.()
-          void this.open(url.href, pane?.spec.profile, destination)
-        },
-      })
-      const browserTile: LinkDestination = { type: 'web', tile: source }
-      opening.push(destinationItem(label, web ? browserTile : { type: 'preferred' }))
-      const submenu = [
-        web
-          ? destinationItem(en ? 'External browser' : '外部ブラウザ', { type: 'external' })
-          : destinationItem(en ? 'Browser tile' : 'ブラウザタイル', browserTile),
-        destinationItem(en ? 'New tile' : '新しいタイル', { type: 'adjacent', tile: source }),
-      ]
-      if (otherDecks.length) submenu.push({ type: 'separator' })
-      for (const deck of otherDecks) {
-        const name = (deck.title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&')
-        submenu.push(destinationItem(name, { type: 'deck', id: deck.id, tile: source }))
-      }
-      elsewhere.push({ label: whereLabel, submenu })
-    }
-    if (hasText) {
-      const url = new URL('https://www.google.com/search')
-      url.searchParams.set('q', text)
-      openItem(url.href, en ? 'Search the web' : 'Webで検索', en ? 'Search the web in' : 'Web検索を開く場所')
-    }
-    if (typeof target.post === 'string' && target.post.length <= 8192)
-      openItem(postUrl(target.post), en ? 'Open post' : 'ポストを開く', en ? 'Open post in' : 'ポストを開く場所')
-    if (target.link && target.link.length <= 8192)
-      openItem(target.link, en ? 'Open link' : 'リンクを開く', en ? 'Open link in' : 'リンクを開く場所')
-    if (target.image && target.image.length <= 8192)
-      openItem(target.image, en ? 'Open image' : '画像を開く', en ? 'Open image in' : '画像を開く場所')
-    if (items.length && opening.length) items.push({ type: 'separator' })
-    items.push(...opening)
-    if (elsewhere.length) items.push({ type: 'separator' }, ...elsewhere)
+    const en = !!this.layout?.en
+    const wc = pane?.view.webContents ?? (source ? this.web.contents(source) : undefined)
+    const page =
+      !pane && wc && !wc.isDestroyed() ? { url: wc.getURL(), back: wc.navigationHistory.canGoBack() } : undefined
+    const items = menuTemplate(postMenu(this.state(), this.deckId(), source, target, en, page), (action) => {
+      this.clearMenuGuard?.()
+      this.runMenu(action, wc, pane, source, point)
+    })
     if (translation) {
       if (items.length) items.push({ type: 'separator' })
       items.push({
@@ -841,23 +790,72 @@ export class Views {
           : en
             ? 'Translate to Japanese'
             : '日本語に翻訳',
-        click: translation.toggle,
+        click: () => {
+          this.clearMenuGuard?.()
+          translation.toggle()
+        },
       })
     }
     if (!items.length) return
-    const menu = Menu.buildFromTemplate(
-      items.map((item) => {
-        const click = item.click
-        if (!click) return item
-        return {
-          ...item,
-          click: (...args) => {
-            this.clearMenuGuard?.()
-            click(...args)
-          },
-        }
-      }),
-    )
+    this.popup(Menu.buildFromTemplate(items), pane)
+  }
+  private runMenu(action: MenuAction, wc?: WebContents, pane?: Pane, source = '', point?: Electron.Point) {
+    if (this.win.isDestroyed()) return
+    const signal = (type: string, value: string) =>
+      this.win.webContents.send('signal', {
+        key: source,
+        profile: pane?.spec.profile,
+        type,
+        value,
+      } satisfies Signal)
+    switch (action.type) {
+      case 'copy':
+        return void clipboard.writeText(action.text)
+      case 'search':
+        return signal('post-search', action.query)
+      case 'deck':
+        return signal('menu', JSON.stringify(action.action))
+      case 'open':
+        return void this.open(action.url, pane?.spec.profile, action.destination)
+      case 'page':
+        return void this.web.command(source, action.command)
+      case 'copy-image':
+      case 'save-image': {
+        if (!wc || wc.isDestroyed()) return
+        if (!pane && action.type === 'copy-image') return point && wc.copyImageAt(point.x, point.y)
+        // A page keeps its own sign-in and referrer, which another request would lack.
+        if (!pane && action.type === 'save-image') return wc.downloadURL(action.url)
+        const { url } = action
+        const work = action.type === 'save-image' ? this.saveMedia('image', url) : this.copyImage(url)
+        void work.then((result) => {
+          if (result === 'cancel' || this.win.isDestroyed()) return
+          if (result === 'error' || action.type === 'copy-image') signal('image', action.type + ' ' + result)
+        })
+      }
+    }
+  }
+  private async copyImage(url: string) {
+    try {
+      const image = nativeImage.createFromBuffer(await fetchBytes(url, maxMediaBytes, 'error'))
+      if (image.isEmpty()) return 'error'
+      const png = new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' })
+      await clipboard.write([new ClipboardItem({ 'image/png': png })])
+      return 'ok'
+    } catch {
+      return 'error'
+    }
+  }
+  // Runs a menu that the deck asked for. Resolves to the chosen number.
+  deckMenu(items: MenuItem<number>[]) {
+    return new Promise<number | null>((resolve) => {
+      let chosen: number | null = null
+      const menu = Menu.buildFromTemplate(menuTemplate(items, (id) => (chosen = id)))
+      // Some platforms report the click after the menu has closed.
+      menu.once('menu-will-close', () => setTimeout(() => resolve(chosen), 50))
+      this.popup(menu)
+    })
+  }
+  private popup(menu: Menu, pane?: Pane) {
     const owner = this.win
     menu.once('menu-will-show', () => this.guardMenuDismissal(menu, owner))
     // The native popup takes pointer events away from the title bar and the column.
@@ -1003,6 +1001,11 @@ export class Views {
     this.win.contentView.addChildView(host)
     view.setBackgroundColor('#10151c')
     const wc = view.webContents
+    trackEditMenu(
+      wc,
+      () => pane.owner?.win ?? this.win,
+      () => !!this.layout?.en,
+    )
     if (spec.sharedTimeline) wc.setAudioMuted(true)
     const pane: Pane = {
       shared: spec.sharedTimeline ? { reads: new Set(), reloading: false } : undefined,

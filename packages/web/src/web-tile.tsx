@@ -151,7 +151,7 @@ export function WebTile({
           icon={ExternalLink}
           size={16}
           disabled={!navigation?.url && !url}
-          label={t('外部ブラウザーで開く', 'Open in external browser')}
+          label={t('外部ブラウザで開く', 'Open in external browser')}
           onClick={() => window.deck.command(id, 'web-external')}
         />
       </form>

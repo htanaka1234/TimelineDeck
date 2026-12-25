@@ -229,15 +229,15 @@ sealed partial class Program
             const text=document.querySelector('#repost [data-testid=tweetText]')
             text.innerHTML='repost <span id="selected">A &amp; B</span>'
             """);
-        foreach (var choice in new[] { 1, 2, 4, 3 })
+        foreach (var choice in new[] { 1, 3, 2 })
         {
             fixtureMenuChoice = choice;
             fixtureMenuResult = null;
             await page.ExecuteScriptAsync("getSelection().selectAllChildren(document.querySelector('#selected'))");
             await Point("#selected", true, "right");
-            if (choice == 3) break;
+            if (choice == 2) break;
             var expected = choice switch {
-                1 => "A & B", 2 => "repost A & B", _ => "https://www.google.com/search?q=A+%26+B"
+                1 => "A & B", _ => "https://www.google.com/search?q=A+%26+B"
             };
             await Until("menu " + choice, () => Task.FromResult(fixtureMenuResult != null));
             if (fixtureMenuResult != expected) throw new Exception($"Menu {choice}: {fixtureMenuResult}");
@@ -278,8 +278,9 @@ sealed partial class Program
         await Shell.ExecuteScriptAsync($"deck.panel({{mode:'settings',page:2,edit:{state["profiles"]![0]!.ToJsonString()}}})");
         var settings = await WaitPanel("settings");
         await Until("account defaults", async () => await settings.Shell.ExecuteScriptAsync("!!document.querySelector('.remove-account')") == "true");
-        if (await settings.Shell.ExecuteScriptAsync("!!document.querySelector('.apply-account-defaults:enabled')") != "true")
-            throw new Exception("Missing account defaults action");
+        await settings.Shell.ExecuteScriptAsync("document.querySelectorAll('.account-sections [role=tab]')[1].click()");
+        await Until("account defaults action", async () => await settings.Shell.ExecuteScriptAsync(
+            "!!document.querySelector('.apply-account-defaults:enabled')") == "true");
         await settings.Shell.ExecuteScriptAsync("document.querySelector('.apply-account-defaults').click()");
         await Until("applied filter", async () => await settings.Shell.ExecuteScriptAsync("document.querySelector('.apply-account-defaults')?.disabled") == "true");
         await settings.Shell.ExecuteScriptAsync("document.querySelector('.modal-head button:last-child').click()");

@@ -65,6 +65,28 @@ export function removeTiles(tiles: Tile[], remove: (t: Tile) => boolean) {
   )
 }
 
+// Other tiles may have changed since the tile was closed, so only their order
+// and, in an otherwise unchanged stack, their heights come from `before`.
+export function restoreTile(tiles: Tile[], before: Tile[], id: string): Tile[] {
+  const group = stacks(before).find((g) => g.some((t) => t.id === id))
+  const tile = group?.find((t) => t.id === id)
+  if (!group || !tile || tiles.some((t) => t.id === id)) return tiles
+  const old = new Map(group.map((t) => [t.id, t]))
+  const groups = stacks(tiles)
+  const home = groups.find((g) => g.some((t) => old.has(t.id)))
+  if (home) {
+    const above = group.slice(0, group.indexOf(tile)).findLast((t) => home.some((h) => h.id === t.id))
+    const index = above ? home.findIndex((t) => t.id === above.id) + 1 : home.findIndex((t) => old.has(t.id))
+    const next = home.toSpliced(index, 0, { ...tile, width: home[0].width })
+    const same = next.length === group.length && next.every((t) => old.has(t.id))
+    const stack = normalize(same ? next.map((t) => ({ ...t, height: old.get(t.id)!.height })) : next)
+    return groups.flatMap((g) => (g === home ? stack : g))
+  }
+  const earlier = before.slice(0, before.indexOf(group[0])).findLast((b) => tiles.some((t) => t.id === b.id))
+  const at = earlier ? groups.findIndex((g) => g.some((t) => t.id === earlier.id)) + 1 : 0
+  return groups.toSpliced(at, 0, normalize([tile])).flat()
+}
+
 export function equalize(tiles: Tile[]) {
   return stacks(tiles).flatMap((group) => normalize(group, true))
 }

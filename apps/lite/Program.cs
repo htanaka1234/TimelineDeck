@@ -560,7 +560,7 @@ sealed partial class Program
                         Publish();
                         if ((string?)p["change"]?["type"] == "add-column" && p["change"]?["column"]?["kind"]?.ToString() == "web")
                             DeckHosts.FirstOrDefault(h => h.deck == deck)?.PrepareWeb((string)p["change"]!["column"]!["id"]!);
-                        if (p["change"]?["type"]?.ToString() is "remove-deck" or "remove-column") SaveWindows();
+                        if (p["change"]?["type"]?.ToString() is "remove-deck" or "remove-column" or "move-to-deck") SaveWindows();
                         result = Snapshot();
                     }
                     finally { changes.Release(); }
@@ -585,6 +585,9 @@ sealed partial class Program
                         }
                     }
                     finally { changes.Release(); }
+                    break;
+                case "menu" when p["items"] is JsonArray items:
+                    result = await DeckMenu(items);
                     break;
                 case "dropTile" when panel == null:
                     await changes.WaitAsync();

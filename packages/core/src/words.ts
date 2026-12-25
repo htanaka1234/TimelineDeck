@@ -2,12 +2,14 @@ import { RE2JS } from 're2js'
 
 // `scope: 'post'` also searches names, repost labels and link cards.
 // `priority` lets an allowed word win over blocked words.
+// `everywhere` also enables the word in tiles added later.
 export type WordRule = {
   id: string
   pattern: string
   ignoreCase: boolean
   scope?: 'post'
   priority?: boolean
+  everywhere?: boolean
 }
 
 // Plain words are stored as escaped patterns, so rules from older versions and
@@ -42,7 +44,8 @@ export function validWord(word: WordRule) {
     !word.pattern.trim() ||
     typeof word.ignoreCase !== 'boolean' ||
     (word.scope !== undefined && word.scope !== 'post') ||
-    (word.priority !== undefined && typeof word.priority !== 'boolean')
+    (word.priority !== undefined && typeof word.priority !== 'boolean') ||
+    (word.everywhere !== undefined && typeof word.everywhere !== 'boolean')
   )
     return false
   try {

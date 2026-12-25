@@ -1,8 +1,8 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SettingsPage } from '@timelinedeck/core/panels'
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { compileWord, plainPattern, plainText, type WordList, type WordRule } from '@timelinedeck/core/words'
-import { IconButton, useText } from './controls'
+import { IconButton, titleOf, UiContext, useText } from './controls'
 import { id, type State } from '@timelinedeck/core/model'
 import type { Change } from '@timelinedeck/core/workspace'
 
@@ -13,18 +13,37 @@ type Draft = {
   ignoreCase: boolean
   whole: boolean
   priority: boolean
+  sample: string
+  everywhere: boolean
+  // The chosen tiles while the word does not apply everywhere.
+  tiles: string[]
 }
-const blank = (): Draft => ({ id: id(), text: '', regex: false, ignoreCase: false, whole: false, priority: false })
+export type WordDrafts = Partial<Record<WordList, Draft>>
+const blank = (text = '', tile?: string): Draft => ({
+  id: id(),
+  text,
+  regex: false,
+  ignoreCase: false,
+  whole: false,
+  priority: false,
+  sample: '',
+  everywhere: !tile,
+  tiles: tile ? [tile] : [],
+})
 
 export function WordSettings({
   list,
   request,
+  drafts,
+  setDrafts,
   state,
   change,
   notify,
 }: {
   list: WordList
   request?: SettingsPage
+  drafts: WordDrafts
+  setDrafts: (update: (drafts: WordDrafts) => WordDrafts) => void
   state: State
   change: (action: Change) => Promise<boolean>
   notify: (message: string) => void
@@ -32,11 +51,16 @@ export function WordSettings({
   const t = useText()
   const allowed = list === 'allowedWords'
   const title = allowed ? t('許可ワード', 'Allowed words') : t('禁止ワード', 'Blocked words')
-  const [draft, edit] = useState<Draft>()
-  const [sample, setSample] = useState('')
+  const { en } = useContext(UiContext)
+  const draft = drafts[list]
+  const sample = draft?.sample
+  const edit = (next?: Draft) => setDrafts((all) => ({ ...all, [list]: next }))
   const [deleting, confirm] = useState('')
   const words = state.prefs[list] ?? []
-  const columns = state.decks.flatMap((deck) => deck.columns).filter((c) => c.kind !== 'web')
+  const decks = state.decks
+    .map((deck) => ({ ...deck, columns: deck.columns.filter((c) => c.kind !== 'web') }))
+    .filter((deck) => deck.columns.length)
+  const columns = decks.flatMap((deck) => deck.columns)
   const editing = words.some((word) => word.id === draft?.id)
   const word = useMemo((): WordRule | undefined => {
     if (!draft?.text.trim()) return
@@ -46,6 +70,7 @@ export function WordSettings({
       ignoreCase: draft.ignoreCase,
       ...(draft.whole ? { scope: 'post' } : {}),
       ...(draft.priority ? { priority: true } : {}),
+      ...(draft.everywhere ? { everywhere: true } : {}),
     }
   }, [draft])
   const compiled = useMemo(() => {
@@ -68,10 +93,9 @@ export function WordSettings({
   const match = compiled && sample ? compiled.matcher(sample) : null
   function open(next?: Draft) {
     confirm('')
-    setSample('')
     edit(next)
   }
-  function openWord({ id, pattern, ignoreCase, scope, priority }: WordRule) {
+  function openWord({ id, pattern, ignoreCase, scope, priority, everywhere }: WordRule) {
     const text = plainText(pattern)
     open({
       id,
@@ -80,13 +104,16 @@ export function WordSettings({
       ignoreCase,
       whole: scope === 'post',
       priority: !!priority,
+      sample: '',
+      everywhere: !!everywhere,
+      tiles: columns.filter((c) => c.wordIds?.includes(id)).map((c) => c.id),
     })
   }
   const section = useRef<HTMLElement>(null)
-  // The same Settings window may already have an unfinished pattern.
   useLayoutEffect(() => {
     if (!request) return
-    if (!draft) open(blank())
+    // Keep an unfinished word. A word chosen in the menu replaces an empty one.
+    if (!draft?.text.trim()) open(blank(request.word, request.tile))
     const frame = requestAnimationFrame(() => {
       section.current?.scrollIntoView({ block: 'start' })
       section.current?.querySelector('input')?.focus({ preventScroll: true })
@@ -111,8 +138,8 @@ export function WordSettings({
               'Matching posts bypass the ad, repost, region and language filters.',
             )
           : t(
-              'タイル設定で選ぶと、一致したポストを非表示にします。',
-              'Enable a word in tile settings to hide matching posts.',
+              '一致したポストを、適用したタイルで非表示にします。',
+              'Hides matching posts in the tiles you choose.',
             )}
       </small>
       {draft && (
@@ -120,7 +147,9 @@ export function WordSettings({
           className="word-editor"
           onSubmit={async (event) => {
             event.preventDefault()
-            if (word && compiled && !duplicate && (await change({ type: 'save-word', list, word }))) open()
+            if (!word || !compiled || duplicate) return
+            const tiles = draft.everywhere ? undefined : draft.tiles
+            if (await change({ type: 'save-word', list, word, tiles })) open()
           }}
         >
           <label className="field">
@@ -221,13 +250,57 @@ export function WordSettings({
               {t('正規表現を使う', 'Use a regular expression')}
             </label>
           </details>
+          <fieldset className="word-tiles">
+            <legend>{t('適用するタイル', 'Apply to')}</legend>
+            <label className="row">
+              <input
+                type="radio"
+                name={list + '-tiles'}
+                checked={draft.everywhere}
+                onChange={() => edit({ ...draft, everywhere: true })}
+              />
+              {t('全てのタイル（今後追加するタイルも含む）', 'All tiles, including tiles added later')}
+            </label>
+            <label className="row">
+              <input
+                type="radio"
+                name={list + '-tiles'}
+                checked={!draft.everywhere}
+                onChange={() => edit({ ...draft, everywhere: false })}
+              />
+              {t('選んだタイルだけ', 'Only the tiles you choose')}
+            </label>
+            {!draft.everywhere &&
+              decks.map((deck) => (
+                <div key={deck.id} role="group" aria-label={deck.title || t('メインデッキ', 'Main deck')}>
+                  {decks.length > 1 && <small>{deck.title || t('メインデッキ', 'Main deck')}</small>}
+                  {deck.columns.map((c) => (
+                    <label className="row" key={c.id}>
+                      <input
+                        type="checkbox"
+                        checked={draft.tiles.includes(c.id)}
+                        onChange={(e) =>
+                          edit({
+                            ...draft,
+                            tiles: e.target.checked
+                              ? [...draft.tiles, c.id]
+                              : draft.tiles.filter((tile) => tile !== c.id),
+                          })
+                        }
+                      />
+                      {titleOf(c, en)}
+                    </label>
+                  ))}
+                </div>
+              ))}
+          </fieldset>
           <label className="field">
             {t('サンプル文字列', 'Sample text')}
             <textarea
               value={sample}
               rows={3}
               spellCheck={false}
-              onChange={(e) => setSample(e.target.value)}
+              onChange={(e) => edit({ ...draft, sample: e.target.value })}
               placeholder={t('ここにポストの文章を入力して確認', 'Enter post text to check for a match')}
             />
           </label>
@@ -254,7 +327,7 @@ export function WordSettings({
       )}
       {words.map((word) => {
         const count = columns.filter((c) => c.wordIds?.includes(word.id)).length
-        const all = count > 0 && count === columns.length
+        const all = !!word.everywhere && count === columns.length
         return (
           <div key={word.id} className="line word-entry">
             <span className="grow">
@@ -284,7 +357,7 @@ export function WordSettings({
               <>
                 <button
                   className="chip"
-                  disabled={!columns.length || !!draft}
+                  disabled={!!draft}
                   onClick={async () => {
                     if (await change({ type: 'apply-word', id: word.id, enabled: !all }))
                       notify(

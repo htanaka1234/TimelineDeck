@@ -1,5 +1,6 @@
 import type { Panel } from './panels'
 import type { Change } from './workspace'
+import type { MenuItem } from './menus'
 import type { Drop } from './tiles'
 import type { Post, Action } from './sample-posts'
 import type {
@@ -69,6 +70,10 @@ export interface DeckCapabilities {
   web?: {
     webAddress(tile: string, url: string, shift?: boolean): Promise<boolean>
   }
+  // Shows a native menu at the pointer. Resolves to the chosen number.
+  menu?: {
+    menu(items: MenuItem<number>[]): Promise<number | null>
+  }
   extensions?: {
     extensionPopup(tile: string, key: string, anchor: Box): Promise<void>
     extensions(cmd: AddonCommand): Promise<Addon[]>
@@ -123,7 +128,7 @@ export function createDeckClient(host: DeckHost): DeckClient {
   }
   const snapshots = latest<Snapshot>((receive) => host.onSnapshot(receive), newer)
   const panels = latest<Panel>((receive) => host.onPanel(receive))
-  const { test, tileDrag, demo, storage, downloads, browser, postMenu, web, extensions, desktop } =
+  const { test, tileDrag, demo, storage, downloads, browser, postMenu, menu, web, extensions, desktop } =
     host.capabilities
   const posts = demo && latest<Post[]>((receive) => demo.onPosts(receive))
 
@@ -164,6 +169,9 @@ export function createDeckClient(host: DeckHost): DeckClient {
       },
       postMenu: postMenu && {
         postMenu: (selection, body, author, tile) => postMenu.postMenu(selection, body, author, tile),
+      },
+      menu: menu && {
+        menu: (items) => menu.menu(items),
       },
       web: web && {
         webAddress: (...args) => web.webAddress(...args),

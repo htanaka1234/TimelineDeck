@@ -2001,54 +2001,57 @@ footer .profile-trigger[aria-expanded='true'] .lucide-chevron-down {
   border: none;
   overflow: hidden;
 }
-.override-heading,
-.override-all {
+.override-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin-top: 20px;
+}
+.override-heading h3 {
+  margin: 0;
+}
+.override-state {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.override-heading {
-  margin-top: 20px;
-}
-.settings-body .override-heading h2 {
-  margin: 0;
-}
-.override-all {
-  margin-left: auto;
-  -webkit-app-region: no-drag;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 13px;
-}
-[data-setting] .override-heading {
-  justify-content: space-between;
-}
-[data-setting] .override-heading h3 {
-  margin: 0;
-}
-[data-setting] > fieldset {
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-}
-[data-setting] > fieldset:disabled {
-  opacity: 0.7;
-}
-[data-setting] > fieldset:disabled input {
-  cursor: default;
-}
-.individual-toggle {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  min-height: 34px;
   font-size: 12px;
   color: var(--muted);
-  padding: 8px 0;
-  cursor: pointer;
 }
-.individual-toggle:has(:checked) {
+.override-state[data-changed] > span {
   color: var(--accent);
+  font-weight: 600;
+}
+.override-state .link {
+  font-size: 12px;
+}
+.number-field {
+  display: grid;
+  justify-items: end;
+  flex: none;
+  max-width: 60%;
+}
+.number-field .row {
+  gap: 4px;
+}
+.number-field .icon {
+  width: 28px;
+  height: 28px;
+}
+/* A value is checked when it is saved, not while it is typed. */
+.number-field input:invalid {
+  border-color: var(--line);
+}
+.number-field input[aria-invalid] {
+  border-color: var(--error);
+}
+.number-field .error {
+  text-align: right;
+}
+input[type='number'].column-width {
+  width: 112px;
 }
 :where(#root) > dialog[open] > .modal-body {
   flex: 1;
@@ -2279,10 +2282,6 @@ footer > span {
 }
 .settings-body h3 {
   scroll-margin-top: 16px;
-}
-.settings-body > .line > input[type='number'],
-.settings-body #refresh-seconds {
-  flex: none;
 }
 .settings-body p {
   margin: 12px 0;
@@ -2564,20 +2563,124 @@ footer > span {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.account-actions {
-  flex-wrap: wrap;
-  padding-inline: 24px;
+.account-heading {
+  position: sticky;
+  top: -23px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -23px -24px 0;
+  padding: 14px 24px 10px;
+  background: var(--panel);
 }
-.account-actions .badge {
+.account-heading .badge {
   width: 28px;
   height: 28px;
 }
-.account-actions .grow {
-  min-width: 5em;
-  color: var(--sub);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.settings-body .account-heading h2 {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-heading small {
+  color: var(--muted);
+}
+.account-sections {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.account-sections button {
+  height: auto;
+  padding: 9px 12px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  font-size: 13px;
+}
+.account-sections [aria-selected='true'] {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+.account-actions {
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.settings-search {
+  margin-bottom: 6px;
+}
+.settings-search label {
+  position: relative;
+  display: block;
+}
+.settings-search svg {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--muted);
+  pointer-events: none;
+}
+.settings-search input {
+  width: 100%;
+  padding-left: 32px;
+  font-size: 13px;
+  background: var(--panel);
+}
+.settings-results {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.settings-results > small {
+  padding: 6px 10px;
+  color: var(--muted);
+}
+.settings nav .settings-results button {
+  height: auto;
+  padding: 7px 10px;
+  text-align: left;
+  white-space: normal;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.settings-results button small {
+  color: var(--muted);
+}
+.settings-body .found {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+.reset-page {
+  margin-top: 20px;
+}
+.extension-store {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.extension-store > .row {
+  width: 100%;
+}
+.word-tiles {
+  border: 0;
+  padding: 0;
+  margin: 14px 0 8px;
+  min-width: 0;
+}
+.word-tiles legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+.word-tiles .row {
+  min-height: 28px;
+}
+.word-tiles [role='group'] {
+  padding-left: 24px;
 }
 .remove-account {
   margin-top: 24px;
@@ -2713,6 +2816,20 @@ textarea {
   border-radius: 9px;
   box-shadow: 0 5px 30px #0004;
   font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+.toast > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.toast .link {
+  flex: none;
+  color: white;
+  text-decoration: underline;
 }
 @media (max-width: 1440px) {
   :root {
