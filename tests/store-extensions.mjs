@@ -124,7 +124,12 @@ try {
     await test(name, async (t) => {
       await unpackStore(key, path.join(dir, 'extensions', key), chrome)
       const toggle = (value) =>
-        page.evaluate((cmd) => window.deck.capabilities.extensions.extensions(cmd), { action: 'toggle', key, profile: 'web', value })
+        page.evaluate((cmd) => window.deck.capabilities.extensions.extensions(cmd), {
+          action: 'toggle',
+          key,
+          profile: 'web',
+          value,
+        })
       const item = (await toggle(true)).find((i) => i.key === key)
       t.after(() => toggle(false))
       t.diagnostic(item.name + ' ' + item.version)
@@ -188,7 +193,7 @@ try {
         assert.deepEqual(await menu('原文を表示'), ['原文を表示'])
         await until(async () => (await content()) === original, 'Original text not restored')
         await toggle(false)
-        assert.deepEqual(await menu(), ['リンクを開く'])
+        assert.deepEqual(await menu(), ['リンクを開く', '', 'リンクを開く場所'])
         return
       }
       if (name === 'Vimium') {
