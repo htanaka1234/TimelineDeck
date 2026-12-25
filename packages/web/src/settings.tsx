@@ -1208,8 +1208,8 @@ export function Settings({
             </p>
             <p>
               {t(
-                '正規表現で指定する禁止・許可ワードと、投稿者の国・地域、ポストの言語を組み合わせて、タイルごとに表示を絞り込めます。Xのレート制限に合わせて更新間隔を自動調整し、手動操作用に残す割合も指定できます。',
-                'Filter each tile by author region, post language, and regular expressions that hide or allow posts. TimelineDeck adjusts refresh intervals to match X’s rate limits. You can reserve a percentage of each limit for manual use.',
+                '禁止・許可ワードと、投稿者の国・地域、ポストの言語を組み合わせて、タイルごとに表示を絞り込めます。Xのレート制限に合わせて更新間隔を自動調整し、手動操作用に残す割合も指定できます。',
+                'Filter each tile by author region, post language, and words that hide or allow posts. TimelineDeck adjusts refresh intervals to match X’s rate limits. You can reserve a percentage of each limit for manual use.',
               )}
             </p>
             <p className="hint">
