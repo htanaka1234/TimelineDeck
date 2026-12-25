@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { SettingsPage } from '@timelinedeck/core/panels'
 import { WordSettings } from './word-settings'
+import { ShortcutSettings } from './shortcut-settings'
 import { displayOptions, overridesOf, type Overrides, type Values } from '@timelinedeck/core/inheritance'
 import type { Change } from '@timelinedeck/core/workspace'
 import {
   UserRound,
   Globe,
+  Keyboard,
   PanelsTopLeft,
   Columns2,
   Layers,
@@ -60,6 +62,8 @@ import {
 } from '@timelinedeck/core/model'
 import { WebAddonControls, useAddons } from './web-addons'
 import type { DownloadAction, DownloadSettings } from '@timelinedeck/core/deck'
+
+export const shortcutsPage = 8
 
 function Downloads({ air }: { air: boolean }) {
   const t = useText()
@@ -696,6 +700,7 @@ export function Settings({
     [7, Columns2, t('タイルの既定値', 'Tile defaults')],
     [2, UserRound, t('アカウント', 'Accounts')],
     [3, Layers, t('デッキの管理', 'Manage decks')],
+    [shortcutsPage, Keyboard, t('ショートカットキー', 'Shortcuts')],
     [4, Puzzle, t('拡張機能', 'Extensions')],
     [5, Database, t('データ管理', 'Data')],
     [6, InfoIcon, t('バージョン情報', 'About')],
@@ -1148,6 +1153,9 @@ export function Settings({
             navigate={navigate}
             open={open}
           />
+        )}
+        {page === shortcutsPage && (
+          <ShortcutSettings shortcuts={p.shortcuts} save={(shortcuts) => pref({ shortcuts })} />
         )}
         {page === 4 && window.deck.capabilities.extensions && (
           <Addons profiles={state.profiles} openStore={(shift) => tool('chrome-store', shift)} air={info.runtime.name === 'WebView2'} />

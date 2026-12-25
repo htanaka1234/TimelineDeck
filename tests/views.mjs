@@ -1141,6 +1141,29 @@ try {
     () => guest('home', 'document.querySelector("[data-testid=like]").textContent==="Liked"'),
     'Like not triggered',
   )
+  const setShortcuts = (shortcuts) =>
+    page.evaluate(async (shortcuts) => {
+      const { state } = await window.deck.boot()
+      return window.deck.change(state.active, { type: 'preferences', patch: { shortcuts } })
+    }, shortcuts)
+  const pressInTile = (keyCode) =>
+    app.evaluate(
+      ({ webContents }, { id, keyCode }) => {
+        const wc = webContents.fromId(id)
+        wc.focus()
+        for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers: ['control'] })
+      },
+      { id: incoming, keyCode },
+    )
+  await setShortcuts({ like: ['Ctrl+J'] })
+  await guest('home', 'void (document.querySelector("[data-testid=like]").textContent="")')
+  await pressInTile('L')
+  await pressInTile('J')
+  await until(
+    () => guest('home', 'document.querySelector("[data-testid=like]").textContent==="Liked"'),
+    'A tile did not follow the changed shortcut',
+  )
+  await setShortcuts({})
   await click('アカウント')
   const accountMenu = page.getByRole('menu')
   const chooseAccount = (handle) => accountMenu.getByRole('menuitemradio').filter({ hasText: handle }).click()

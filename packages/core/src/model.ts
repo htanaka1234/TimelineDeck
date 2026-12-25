@@ -2,6 +2,7 @@ import { overridesOf, resolveDisplay, type Overrides, type Values } from './inhe
 import { removeTiles, validStacks, type TileHeight } from './tiles.ts'
 import { filtersBy, validFilter, type TimelineFilter } from './filters.ts'
 import { validWord, type WordRule } from './words.ts'
+import { validShortcuts, type Shortcuts } from './shortcuts.ts'
 import { defaultRateReservePercent, type RateReading } from './refresh.ts'
 
 export type Theme = 'dark' | 'light' | 'system'
@@ -118,6 +119,7 @@ export interface Preferences {
   // Unset means on. The host reads it once, before its browser starts.
   hardwareAcceleration?: boolean
   pinToolbar?: boolean
+  shortcuts?: Shortcuts
   activateOnScroll: boolean
   widePostText: boolean
   hideAds: boolean
@@ -497,6 +499,7 @@ export function validState(s: State) {
       (pref.sharedTimeline === undefined || typeof pref.sharedTimeline === 'boolean') &&
       (pref.hardwareAcceleration === undefined || typeof pref.hardwareAcceleration === 'boolean') &&
       (pref.pinToolbar === undefined || typeof pref.pinToolbar === 'boolean') &&
+      (pref.shortcuts === undefined || validShortcuts(pref.shortcuts)) &&
       deckOptionKeys.every((key) => !Object.hasOwn(pref, key)) &&
       (pref.fontSize === undefined ||
         (Number.isInteger(pref.fontSize) && pref.fontSize >= 12 && pref.fontSize <= 24)) &&
@@ -692,50 +695,5 @@ export function atBase(current: string, base: string) {
     a.origin === b.origin &&
     a.pathname === b.pathname &&
     (a.pathname !== '/search' || ['q', 'f'].every((k) => a.searchParams.get(k) === b.searchParams.get(k)))
-  )
-}
-export type KeyInput = {
-  key: string
-  ctrlKey: boolean
-  metaKey: boolean
-  shiftKey: boolean
-  altKey: boolean
-  isComposing: boolean
-}
-export function keyAction(e: KeyInput, editing: boolean) {
-  if (e.isComposing || e.altKey) return ''
-  const key = e.key.toLowerCase()
-  if (key === 'escape') return 'escape'
-  if (key === 'f9') return 'sidebar'
-  if (key === 'f10') return 'toolbar'
-  if (key === 'f3') return 'search'
-  if (e.ctrlKey || e.metaKey) {
-    if (key === 'q') return 'quit'
-    if (key === 'n') return 'compose'
-    if (key === 'k') return 'search'
-    if (key === 'p') return e.shiftKey ? 'previousProfile' : 'nextProfile'
-    if (key === 'enter') return 'submit'
-    if (editing) return ''
-    if (key === 'home') return 'firstTile'
-    if (key === 'end') return 'lastTile'
-    if (/^[1-9]$/.test(key)) return key
-    if (key === 'arrowright') return e.shiftKey ? 'moveRight' : 'right'
-    if (key === 'arrowleft') return e.shiftKey ? 'moveLeft' : 'left'
-    if (e.shiftKey && key === 'arrowup') return 'newerHead'
-    if (e.shiftKey && key === 'arrowdown') return 'olderHead'
-    return (
-      (
-        { arrowdown: 'next', arrowup: 'previous', r: 'repost', f: 'find', l: 'like', b: 'bookmark' } as Record<
-          string,
-          string
-        >
-      )[key] || ''
-    )
-  }
-  if (editing) return ''
-  return (
-    ({ home: 'top', end: 'bottom', f5: 'reload', backspace: 'back', '?': 'help' } as Record<string, string>)[
-      key
-    ] || ''
   )
 }

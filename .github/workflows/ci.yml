@@ -73,6 +73,8 @@ jobs:
         run: node tests/topics.mjs --packaged
       - name: Test the hardware acceleration setting
         run: node tests/hardware.mjs --packaged
+      - name: Test changing keyboard shortcuts
+        run: node tests/shortcuts.mjs --packaged
       - name: Test account region and post language filters
         run: node tests/filters.mjs --packaged
 

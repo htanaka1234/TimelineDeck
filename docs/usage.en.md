@@ -403,8 +403,18 @@ When the automatic allowance runs out, refresh pauses until reset and then resum
 
 ### Keyboard shortcuts
 
-Click the keyboard icon at the top right of the expanded sidebar to open the shortcut list.
-Use the fullscreen button beside it or press **F11** to toggle fullscreen for the current deck.
+Open **Settings → Shortcuts** for the full list, or press **?**.
+
+- Click an assigned key, then press a new one to change it. Press **Esc** to cancel.
+- Use **+** to assign up to eight keys to an action. Remove them all with **×** to turn the shortcut off.
+- If another action already uses the key, the app asks before moving it.
+- Reset one action with the arrow button beside it, or everything with **Reset all**.
+
+Changes apply to every deck immediately and are saved in the settings file. Ctrl, Ctrl + 1–9, Shift + wheel and Esc are fixed. Alt combinations and editing keys such as Ctrl + C and Ctrl + V cannot be assigned. While you are typing, only shortcuts that combine Ctrl with a key such as a letter, or use F1–F24, work.
+
+Use the fullscreen button at the top of the sidebar or press **F11** to toggle fullscreen for the current deck.
+
+The defaults are:
 
 | Keys | Action |
 | --- | --- |
@@ -425,7 +435,20 @@ Use the fullscreen button beside it or press **F11** to toggle fullscreen for th
 | Ctrl + Shift + ↑ / ↓ | Jump to the next newer / older timeline start |
 | Ctrl + R, Ctrl + B, Ctrl + L | Repost, bookmark, like |
 | Ctrl + F | Like the selected post, or search if no post is selected |
-| ?, Esc | Open help, close |
+| ?, Esc | Open shortcut settings, close |
+
+These combinations are also assigned by default:
+
+| Action | Additional keys |
+| --- | --- |
+| Open Compose, send a post, quit | Ctrl + Shift + N, Ctrl + Shift + Enter, Ctrl + Shift + Q |
+| Focus the top search box | Ctrl + Shift + K, Ctrl / Shift / Ctrl + Shift + F3 |
+| Toggle the sidebar | Ctrl / Shift / Ctrl + Shift + F9 |
+| Reveal the toolbar | Ctrl / Shift / Ctrl + Shift + F10 |
+| Select the first / last tile | Ctrl + Shift + Home / End |
+| Go to top / bottom, reload, go back | Shift + Home / End, Shift + F5, Shift + Backspace |
+| Repost, bookmark, like | Ctrl + Shift + R, Ctrl + Shift + B, Ctrl + Shift + L |
+| Like the selected post, or search if no post is selected | Ctrl + Shift + F |
 
 ### Posting, media and extensions
 

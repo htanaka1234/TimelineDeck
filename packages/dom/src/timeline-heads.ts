@@ -1,4 +1,5 @@
 import { headButton, nearbyHeads, updateHeads, type Head } from '@timelinedeck/core/timeline-heads'
+import { ariaShortcuts, shortcutHint, type Shortcuts } from '@timelinedeck/core/shortcuts'
 
 type Jump = 'newerHead' | 'olderHead' | 'top'
 
@@ -30,6 +31,7 @@ type Options = {
   feed?: HTMLElement
   enabled: () => boolean
   en: () => boolean
+  shortcuts?: () => Shortcuts | undefined
   zoom?: () => number
   anchoredTop?: () => number
   save?: (heads: Head[]) => void
@@ -57,7 +59,6 @@ export function timelineHeads(options: Options) {
     const el = document.createElement('button')
     el.className = up ? 'deck-head-up' : 'deck-head-down'
     el.type = 'button'
-    el.setAttribute('aria-keyshortcuts', 'Control+Shift+' + (up ? 'ArrowUp' : 'ArrowDown'))
     el.style.cssText =
       'display:none;position:' +
       (feed ? 'absolute' : 'fixed') +
@@ -164,13 +165,19 @@ export function timelineHeads(options: Options) {
     const zoom = options.zoom?.() ?? 1
     up.style.top = headButton(true, zoom).inset + 'px'
     down.style.bottom = headButton(false, zoom).inset + 'px'
-    for (const [el, label, key] of [
-      [up, en ? 'Newer timeline start' : '次の先頭へ', '↑'],
-      [down, en ? 'Older timeline start' : '前の先頭へ', '↓'],
+    const shortcuts = options.shortcuts?.()
+    for (const [el, label, action] of [
+      [up, en ? 'Newer timeline start' : '次の先頭へ', 'newerHead'],
+      [down, en ? 'Older timeline start' : '前の先頭へ', 'olderHead'],
     ] as const) {
-      if (el.getAttribute('aria-label') !== label) {
+      const hint = shortcutHint(action, shortcuts)
+      const title = label + (hint && ` (${hint})`)
+      if (el.title !== title) {
         el.setAttribute('aria-label', label)
-        el.title = label + ' (Ctrl+Shift+' + key + ')'
+        el.title = title
+        const keys = ariaShortcuts(action, shortcuts)
+        if (keys) el.setAttribute('aria-keyshortcuts', keys)
+        else el.removeAttribute('aria-keyshortcuts')
       }
     }
     const root =

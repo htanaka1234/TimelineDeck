@@ -13,7 +13,6 @@ import {
   Columns3,
   ExternalLink,
   Feather,
-  Keyboard,
   Maximize2,
   Layers,
   AppWindow,
@@ -49,7 +48,6 @@ import {
   hasPageHeader,
   id,
   isHandle,
-  keyAction,
   listId,
   makeColumn,
   makeWebTile,
@@ -72,7 +70,6 @@ import {
   AccountMenu,
   Badge,
   UiContext,
-  Help,
   IconButton,
   kinds,
   Modal,
@@ -83,7 +80,16 @@ import {
 } from './controls'
 import { AddColumn, AuthMethods, DemoCompose, EditColumn, Setup } from './dialogs'
 import { DemoDetail, DemoFeed, Lightbox, type Interact, type Post } from './demo'
-import { Settings } from './settings'
+import { Settings, shortcutsPage } from './settings'
+import {
+  ariaShortcuts,
+  browserCommand,
+  comboLabel,
+  keyAction,
+  shortcutHint,
+  shortcutKeys,
+  type Shortcuts,
+} from '@timelinedeck/core/shortcuts'
 import { siteFontFamily } from '@timelinedeck/dom/site-font'
 import { StorageForm } from './storage-form'
 import { overlayScrollbar } from '@timelinedeck/dom/scrollbar'
@@ -119,12 +125,19 @@ type Insertion = Drop & { edge?: 'left' | 'right' }
 const empty: Page = {}
 const account = (s: State, key: string) => s.profiles.find((p) => p.id === key) || s.profiles[0] || demo
 const pagePath = (url?: string) => (url ? new URL(url).pathname.replace(/\/$/, '') : '')
+// Only the tooltips of the demo's jump buttons read this.
+let demoShortcuts: Shortcuts | undefined
 const demoHeads = new WeakMap<HTMLElement, ReturnType<typeof timelineHeads>>()
 function feedScrollbar(el: HTMLDivElement | null) {
   if (!el) return
   const scrollbar = overlayScrollbar(el)
   if (!el.classList.contains('feed')) return scrollbar.dispose
-  const nav = timelineHeads({ feed: el, enabled: () => true, en: () => document.documentElement.lang === 'en' })
+  const nav = timelineHeads({
+    feed: el,
+    enabled: () => true,
+    en: () => document.documentElement.lang === 'en',
+    shortcuts: () => demoShortcuts,
+  })
   demoHeads.set(el, nav)
   const observer = new MutationObserver(nav.refresh)
   observer.observe(el, { childList: true, subtree: true })
@@ -494,6 +507,7 @@ function App({ boot }: { boot: Boot }) {
   const current = columns[index]
   const offline = !state.profiles.length
   const { prefs } = state
+  demoShortcuts = prefs.shortcuts
   const [originals, setOriginals] = useState(new Set<string>())
   const sources = React.useMemo(
     () => (!panel ? timelineSources(state, columns, originals) : new Map<string, TimelineSource>()),
@@ -1073,7 +1087,7 @@ function App({ boot }: { boot: Boot }) {
       return
     }
     if (action === 'help') {
-      setPanel({ mode: 'help' })
+      setPanel({ mode: 'settings', page: shortcutsPage })
       return
     }
     if (action === 'search' || (action === 'find' && !selected[key])) {
@@ -1268,7 +1282,8 @@ function App({ boot }: { boot: Boot }) {
   function onKey(e: KeyboardEvent, panel?: Panel) {
     const target = e.target as HTMLElement | null
     const edit = !!(target?.isContentEditable || target?.closest?.('input,textarea,select'))
-    const key = keyAction(e, edit)
+    const key = keyAction(e, edit, prefs.shortcuts)
+    if (!key && !edit && browserCommand(e)) e.preventDefault()
     if (
       !key ||
       (key === 'quit' && !windowAction) ||
@@ -1407,8 +1422,6 @@ function App({ boot }: { boot: Boot }) {
             notify={notify}
           />
         )
-      case 'help':
-        return <Help close={close} />
       case 'picture':
         return <Lightbox src={panel.src} download={prefs.download} close={close} />
       case 'detail':
@@ -2151,11 +2164,12 @@ function App({ boot }: { boot: Boot }) {
   const fullscreenButton = windowAction && (
     <IconButton
       icon={fullscreen ? Minimize2 : Maximize2}
-      aria-keyshortcuts="F11"
+      aria-keyshortcuts={ariaShortcuts('fullscreen', prefs.shortcuts)}
       label={fullscreen ? t('全画面表示を終了', 'Exit fullscreen') : t('全画面表示', 'Enter fullscreen')}
       onClick={() => windowAction('fullscreen')}
     />
   )
+  const [searchKey] = shortcutKeys('search', prefs.shortcuts)
   const addTitle = t('タイルを追加', 'Add tile')
   const deckTitle = deck.title || t('メインデッキ', 'Main deck')
   const settingsTitle = t('設定', 'Settings')
@@ -2282,7 +2296,7 @@ function App({ boot }: { boot: Boot }) {
                 composing.current = false
               }}
             />
-            {!quickText && <kbd>Ctrl K</kbd>}
+            {!quickText && searchKey && <kbd>{comboLabel(searchKey, ' ')}</kbd>}
             <IconButton
               icon={SlidersHorizontal}
               size={16}
@@ -2300,7 +2314,9 @@ function App({ boot }: { boot: Boot }) {
                 type="button"
                 className="primary write"
                 onClick={() => compose()}
-                title={t('新規ポスト', 'Compose') + ' · Ctrl+N'}
+                title={[t('新規ポスト', 'Compose'), shortcutHint('compose', prefs.shortcuts)]
+                  .filter(Boolean)
+                  .join(' · ')}
               >
                 <Feather size={16} />
                 {t('ポスト', 'Compose')}
@@ -2400,7 +2416,7 @@ function App({ boot }: { boot: Boot }) {
             <button
               className="drawer-edge"
               aria-label={t('サイドバーを開く', 'Open sidebar')}
-              aria-keyshortcuts="F9"
+              aria-keyshortcuts={ariaShortcuts('sidebar', prefs.shortcuts)}
               aria-expanded={drawer}
               aria-controls="navigation"
               onPointerOver={(e) => {
@@ -2420,11 +2436,6 @@ function App({ boot }: { boot: Boot }) {
                 <img src="mark-64.png" width={24} height={24} alt="TimelineDeck" draggable={false} />
                 {!narrow && (
                   <>
-                    <IconButton
-                      icon={Keyboard}
-                      label={t('ショートカット', 'Shortcuts')}
-                      onClick={() => setPanel({ mode: 'help' })}
-                    />
                     {fullscreenButton}
                     {(window.deck.capabilities.desktop || window.deck.capabilities.openDeck) && (
                       <IconButton
@@ -2439,7 +2450,7 @@ function App({ boot }: { boot: Boot }) {
                     <IconButton
                       icon={Pin}
                       aria-pressed={pinned}
-                      aria-keyshortcuts="F9"
+                      aria-keyshortcuts={ariaShortcuts('sidebar', prefs.shortcuts)}
                       size={16}
                       label={
                         pinned

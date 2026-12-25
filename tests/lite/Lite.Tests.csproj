@@ -12,6 +12,7 @@
     <Compile Include="../../apps/lite/Panels.cs" />
     <Compile Include="../../apps/lite/Positions.cs" />
     <Compile Include="../../apps/lite/MediaTransfer.cs" />
+    <Compile Include="../../apps/lite/Shortcuts.cs" />
     <Compile Include="../../apps/lite/Storage.cs" />
     <Compile Include="../../apps/lite/Update.cs" />
     <Compile Include="../../apps/lite/Links.cs" />

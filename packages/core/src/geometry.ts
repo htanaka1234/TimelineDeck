@@ -162,7 +162,6 @@ export function switchPlacement(current: Position, minimum: number, area: Box, s
 const sizes: Record<string, [number, number]> = {
   settings: [800, 680],
   storage: [660, 700],
-  help: [540, 560],
   add: [570, 630],
   edit: [555, 680],
   login: [660, 786],

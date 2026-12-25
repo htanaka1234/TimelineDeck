@@ -315,7 +315,7 @@ export class Desktop {
     // Decks share a renderer. Chromium gives every deck after the first an opaque
     // base color unless the color is set again before the page loads.
     if (isWindows) win.setBackgroundColor('#00000000')
-    const surface = { win, deck, placement: rememberWindow(win), raised: ++this.raiseOrder }
+    const surface = { win, deck, placement: rememberWindow(win, () => this.state.prefs.shortcuts), raised: ++this.raiseOrder }
     this.waitForLayout(surface)
     this.decks.set(deck, surface)
     win.on('focus', () => this.markFront(surface))
