@@ -179,6 +179,11 @@ sealed partial class Program
             return;
         }
 
+        if (args.Contains("--web-store"))
+        {
+            await VerifyStoreExtensions(red);
+            return;
+        }
         await VerifyDownloads(red);
         var blue = await Open(1, "BLUE");
         await VerifyExtensions(red, blue);

@@ -2,9 +2,9 @@
 param([Parameter(Mandatory)][string]$Lite)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$run = [guid]::NewGuid().ToString()
+$run = [guid]::NewGuid().ToString("N")
 $root = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
-$folder = Join-Path $root "TimelineDeck-Accounts-$run"
+$folder = Join-Path $root "TD-$run"
 $target = Join-Path $folder 'saved.png'
 $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath $Lite).Path, '--verify-accounts --media --system-picker')
 $start.UseShellExecute = $false
@@ -89,7 +89,7 @@ try {
 } finally {
     if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
     $output.Result
-    if ((Resolve-Path -LiteralPath $folder).Path -eq (Join-Path $root "TimelineDeck-Accounts-$run")) {
+    if ((Resolve-Path -LiteralPath $folder).Path -eq (Join-Path $root "TD-$run")) {
         for ($i = 0; $i -lt 20; $i++) {
             Start-Sleep -Milliseconds 300
             Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue

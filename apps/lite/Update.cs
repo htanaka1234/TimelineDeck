@@ -234,7 +234,7 @@ static class Update
         var data = Metadata(File.ReadAllText(path));
         if (Text(data, "version") != candidate.Version || Text(data, "arch") != candidate.Arch)
             throw new InvalidDataException("Wrong ZIP metadata");
-        foreach (var file in new[] { "dist/guest.js", "dist/guest-light.js", "dist/timeline.js", "dist/words.js", "dist/ui/ui.js" })
+        foreach (var file in new[] { "dist/guest.js", "dist/guest-light.js", "dist/timeline.js", "dist/words.js", "dist/extension-tab.js", "dist/extension-page.js", "dist/ui/ui.js" })
             if (!File.Exists(Path.Combine(stage, file)) || new FileInfo(Path.Combine(stage, file)).Length == 0)
                 throw new InvalidDataException("Missing Air script: " + file);
         using var exe = File.OpenRead(Path.Combine(stage, "Air.exe"));

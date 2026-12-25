@@ -1,27 +1,35 @@
 name: macOS preview
 
+# Pull requests start this through macos-pr.yml.
+run-name: macOS preview (${{ inputs.runner }})
+
 on:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
     inputs:
       runner:
         description: Apple silicon runner
         type: choice
         options: [macos-15, macos-26]
-        default: macos-15
+        default: macos-26
+      sha:
+        description: Commit to test (empty for the selected branch)
+        type: string
+      base_sha:
+        description: Base commit of the pull request
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   macos:
-    name: macOS arm64
-    runs-on: ${{ inputs.runner || 'macos-15' }}
+    name: macOS arm64 (${{ inputs.runner }})
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ inputs.sha }}
           persist-credentials: false
           fetch-depth: 2
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -32,10 +40,10 @@ jobs:
       - run: npm test
       - name: Native partial occlusion (Quartz, no focus emulation)
         timeout-minutes: 3
-        run: npm run test:mac:occlusion -- ${{ github.event_name == 'workflow_dispatch' && '--check-paused-scans' || '' }}
+        run: npm run test:mac:occlusion -- ${{ !inputs.base_sha && '--check-paused-scans' || '' }}
       - run: npm run package:mac
         env:
-          SPEC_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SPEC_BASE_SHA: ${{ inputs.base_sha }}
       - name: Verify ZIP checksum, signature, metadata, files and links after extraction
         id: bundle
         run: node tests/mac-archive.mjs

@@ -84,12 +84,17 @@ sealed partial class Program
         {
             if (found != null) await found.RemoveAsync();
             ids.Remove(profile);
+            (entry["tabs"] as JsonObject)?.Remove(profile);
             return;
         }
-        if (found == null && enabled)
+        // Reload extensions installed by older versions of Air to add the tab helper.
+        var tabs = (entry["tabs"] ??= new JsonObject()).AsObject();
+        if (enabled && (found == null || tabs[profile] == null))
         {
+            ExtensionPackage.AddTabHelper(AddonPath(entry), await TabHelper());
             found = await native.AddBrowserExtensionAsync(AddonPath(entry));
             ids[profile] = found.Id;
+            tabs[profile] = true;
         }
         if (found != null && found.IsEnabled != enabled) await found.EnableAsync(enabled);
     }
@@ -114,7 +119,7 @@ sealed partial class Program
                     try { Addons.Put(key, next); }
                     catch
                     {
-                        await ApplyAddon(next, profile, native, false, true);
+                        if (current["ids"]?[profile] == null) await ApplyAddon(next, profile, native, false, true);
                         throw;
                     }
                     changed = true;
@@ -213,7 +218,9 @@ sealed partial class Program
                     }
                     if (!Addons.Enabled(key, profile) || entry["ids"]?[profile] is not JsonValue id ||
                         entry[action] is not JsonValue page) throw new InvalidOperationException();
-                    await ShowExtension(profile, (string)id!, (string)page!, tile, request["anchor"] as JsonObject);
+                    var manifest = JsonNode.Parse(Storage.Read(Path.Combine(AddonPath(entry), "manifest.json")))!.AsObject();
+                    await ShowExtension(profile, new((string)id!, manifest, (string?)entry["storeId"]), (string)page!, tile,
+                        request["anchor"] as JsonObject);
                     return ListAddons();
                 case "remove":
                     if (ConfirmAddon((English ? "Remove " : "削除しますか？\n") + (string)entry["name"]!))

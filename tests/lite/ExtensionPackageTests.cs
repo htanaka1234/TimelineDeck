@@ -105,4 +105,30 @@ public class ExtensionPackageTests : IDisposable
         Assert.Equal(Convert.ToBase64String(key), manifest["key"]!.GetValue<string>());
         Assert.False(Directory.Exists(Path.Combine(root, "_metadata")));
     }
+
+    [Theory]
+    [InlineData("classic", "importScripts(\"/timelinedeck-tab.js\", \"/js/my%20worker.js\")\n")]
+    [InlineData("module", "import \"/timelinedeck-tab.js\"\nimport \"/js/my%20worker.js\"\n")]
+    public void TabHelperLoadsBeforeTheOriginalWorker(string type, string expected)
+    {
+        var manifest = Path.Combine(folder.FullName, "manifest.json");
+        Directory.CreateDirectory(Path.Combine(folder.FullName, "js"));
+        File.WriteAllText(manifest,
+            $$$"""{"permissions":["activeTab"],"background":{"service_worker":"./js/my worker.js","type":"{{{type}}}"}}""");
+        ExtensionPackage.AddTabHelper(folder.FullName, "old");
+        ExtensionPackage.AddTabHelper(folder.FullName, "new");
+
+        Assert.Equal("new", File.ReadAllText(Path.Combine(folder.FullName, "timelinedeck-tab.js")));
+        Assert.Equal(expected, File.ReadAllText(Path.Combine(folder.FullName, "js", "timelinedeck-worker.js")));
+        var updated = JsonNode.Parse(File.ReadAllText(manifest))!;
+        Assert.Equal("js/timelinedeck-worker.js", (string?)updated["background"]!["service_worker"]);
+        Assert.Equal("[\"activeTab\"]", updated["permissions"]!.ToJsonString());
+    }
+
+    [Fact]
+    public void TabHelperRejectsAWorkerOutsideTheExtension()
+    {
+        File.WriteAllText(Path.Combine(folder.FullName, "manifest.json"), """{"background":{"service_worker":"../worker.js"}}""");
+        Assert.Throws<InvalidDataException>(() => ExtensionPackage.AddTabHelper(folder.FullName, ""));
+    }
 }

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
-import { installActiveTab } from './active-tab'
+import { installActiveTab } from '@timelinedeck/core/active-tab'
 import { linguistId } from './linguist'
 
 type SendToTab = (id: number, message: object) => Promise<{ isTranslated: boolean } | undefined>

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
-import { installActiveTab, type ActiveTab } from './active-tab'
+import { installActiveTab, type ActiveTab } from '@timelinedeck/core/active-tab'
 
 type CaptureOptions = { format?: string; quality?: number }
 type Tabs = {

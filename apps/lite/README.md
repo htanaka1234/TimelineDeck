@@ -1,6 +1,6 @@
 # TimelineDeck Air
 
-TimelineDeck Air（開発名 Lite）は WebView2 を使う Windows 版です。α9.0.1 では x64 用のインストーラーと ZIP を配布します。
+TimelineDeck Air（開発名 Lite）は WebView2 を使う Windows 版です。α9.1 では x64 用のインストーラーと ZIP を配布します。
 
 ## 開発中の性能比較
 
@@ -21,9 +21,9 @@ X の公式 Web クライアントを読み込んで比べる手順は[公式 SP
 
 ## Windows へのインストール / Install on Windows
 
-`TimelineDeck-Air-Setup-1.0.0-alpha.9.0.1-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
+`TimelineDeck-Air-Setup-1.0.0-alpha.9.1-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
 
-Run `TimelineDeck-Air-Setup-1.0.0-alpha.9.0.1-x64.exe` to add TimelineDeck Air to your Start menu. To uninstall it, open Installed apps in Windows Settings.
+Run `TimelineDeck-Air-Setup-1.0.0-alpha.9.1-x64.exe` to add TimelineDeck Air to your Start menu. To uninstall it, open Installed apps in Windows Settings.
 
 ## Windows ZIP 版 / Windows ZIP
 
@@ -330,7 +330,7 @@ node tests/lite/perf/report.mjs --l06 electron24.jsonl lite24.jsonl
 
 4 列は `--columns=4` に変更して別名で保存する。`report.mjs` の `windows` には表示確定から 60 秒の取得数、最初の 2.5 秒の取得数、定常 60 秒の取得数が並ぶ。区間は重なるため合算しない。`--l06` は 24 列中 2 列表示専用で、分離した場合は各列 12 回を 5 周とも満たすかも調べる。
 
-手動操作を含む試験は毎回 `$env:LITE_ACCOUNT_RUN = [guid]::NewGuid().ToString()` を設定して実行する。データは一時フォルダーの `TimelineDeck-Accounts-<GUID>` に残る。
+手動操作を含む試験は毎回 `$env:LITE_ACCOUNT_RUN = [guid]::NewGuid().ToString()` を設定して実行する。データは一時フォルダーの `TD-<ハイフンなしの GUID>` に残る。
 
 - `& $lite --verify-accounts --windows --verify-shortcut=1` では `press-win-down` が出たら対象の試験窓で Win + ↓ を押す。新しい GUID で `--verify-shortcut=2` も試す。指定した窓数でボタンとキー操作の両方に `minimize-restored` が出ることを確認する。
 - `& $lite --verify-accounts --verify-snap` は単画面用。各 `drag` の座標から指定の端や隅までドラッグし、`restore` は中央に戻す。コンソールに `done` を入力し、`drop` の外枠を [DECK-09](../../docs/specs/manual.md#deck-09) と照合する。

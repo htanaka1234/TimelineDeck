@@ -55,7 +55,8 @@ sealed partial class Program
             {
                 if (fixtures || !Guid.TryParse(Environment.GetEnvironmentVariable("LITE_ACCOUNT_RUN"), out var run))
                     throw new ArgumentException("Set LITE_ACCOUNT_RUN to a unique GUID");
-                folder = Path.Combine(Path.GetTempPath(), "TimelineDeck-Accounts-" + run);
+                // Extension databases add a long path. Keep it below the 260-character limit.
+                folder = Path.Combine(Path.GetTempPath(), "TD-" + run.ToString("N"));
             }
             if (args.Contains("--verify-storage") || args.Contains("--storage-perf") || args.Contains("--start-perf"))
             {

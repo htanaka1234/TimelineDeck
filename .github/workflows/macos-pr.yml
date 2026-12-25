@@ -1,0 +1,47 @@
+name: macOS
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Waits on Linux while the macOS preview is queued on several images.
+  tests:
+    name: macOS tests
+    # A fork's token cannot start another workflow.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    outputs:
+      result: ${{ steps.run.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: run
+        # exec lets a cancelled job stop the script, which then stops the macOS runs.
+        run: exec node .github/scripts/macos-runner.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          TEST_SHA: ${{ github.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+
+  # Shown as "skipped" when the tests ran.
+  untested:
+    name: macOS NOT tested (no runner)
+    needs: tests
+    if: ${{ needs.tests.outputs.result == 'unavailable' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: echo "::warning::No macOS runner was available for 45 minutes. This change was not tested on macOS."
