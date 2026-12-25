@@ -1369,6 +1369,29 @@ kbd {
 .reload-progress::-webkit-progress-value {
   background: color-mix(in srgb, var(--accent) var(--fill), var(--panel));
 }
+/* Fetching and drawing new posts takes an unknown time: sweep a segment across. */
+.reload-progress:indeterminate {
+  --fill: 52%;
+  overflow: hidden;
+}
+.reload-progress:indeterminate::-webkit-progress-value {
+  width: 35% !important;
+  animation: reload-sweep 1.2s steps(36) infinite;
+}
+@keyframes reload-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(286%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reload-progress:indeterminate::-webkit-progress-value {
+    width: 100% !important;
+    animation: none;
+  }
+}
 .column.active .col-head :is(.kind-icon, .col-title, .icon, .auto-status) {
   color: var(--accent);
 }

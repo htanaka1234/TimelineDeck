@@ -359,7 +359,7 @@ Other tiles use a full reload for automatic refresh. Double-click a tile title o
 
 For a full reload, the existing page stays visible while another page opens in the background using the same account. TimelineDeck waits for the download and for posts or an empty list to render. It defers the switch while the pointer is over the tile. If a pending request inserts posts above the one you are reading, scroll compensation keeps that post at the same height. You can still scroll manually. If loading fails or the page is not ready within 45 seconds, the original stays in place.
 
-A 3 px bar at the top of each tile and an underline in the sidebar show time remaining. The bar moves to the bottom edge of the tile title when visible. A faint line stays at zero during refresh. The next countdown starts after the new view appears.
+A 3 px bar at the top of each tile and an underline in the sidebar show time remaining. The bar moves to the bottom edge of the tile title when visible. While an automatic refresh fetches and draws new posts, or a page is loading, a short segment sweeps from left to right. The next countdown starts after the new view appears. If your system is set to reduce motion, a solid line appears instead. A faint line stays at zero while a refresh is pending but has not started.
 
 ### X rate limits and refresh intervals
 
