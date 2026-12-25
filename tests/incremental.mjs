@@ -186,7 +186,8 @@ try {
     )
   const checkRefreshing = async (col) => {
     assert.equal(await bar(col).evaluate((el) => el.value), 0)
-    assert.match(await bar(col).getAttribute('title'), /更新中.*0:00/)
+    assert.equal(await bar(col).getAttribute('title'), '更新中')
+    assert.ok(await bar(col).evaluate((el) => el.matches(':indeterminate')), 'No activity bar during refresh')
   }
   const revealAtTop = async (col) => {
     await until(() => guest(col, '!!window.layingOut'), 'No incoming batch on ' + col.url)
@@ -215,7 +216,10 @@ try {
   const beforeRefresh = await Promise.all([list, live].map((col) => native(col)))
   const originalText = await textPixels(live)
   assert.equal(
-    await guest(list, 'getSelection().selectAllChildren(document.querySelector("article time"));getSelection().toString()'),
+    await guest(
+      list,
+      'getSelection().selectAllChildren(document.querySelector("article time"));getSelection().toString()',
+    ),
     'Start',
   )
   await Promise.all(
@@ -631,7 +635,7 @@ try {
   assert.equal((await page.evaluate(() => window.deck.boot())).state.prefs.idleMinutes, 0)
   console.log('Idle timeout, system-wide input, overlapping pauses and disabling the timer passed')
 
-  // A staged reload keeps the displayed clock at zero even after the
+  // A staged reload keeps the activity bar moving even after the
   // network response arrives, until the reader lets the new page appear.
   const saved = make('https://x.com/i/bookmarks', 5)
   state.decks[0].columns = [saved]
@@ -652,6 +656,11 @@ try {
   await until(() => bar(saved).evaluate((el) => el.value === 0), 'Missing refresh status during staged reload')
   const rail = page.locator('.rail-column .reload-progress')
   await checkRefreshing(saved)
+  const frames = new Set()
+  await until(async () => {
+    frames.add((await bar(saved).screenshot({ animations: 'allow' })).toString('base64'))
+    return frames.size > 2
+  }, 'The activity bar did not move during refresh')
   const point = (event) =>
     app.evaluate(
       ({ webContents }, [id, event]) =>
@@ -674,6 +683,11 @@ try {
     'No visible handoff after hover',
   )
   await until(() => bar(saved).evaluate((el) => el.value > 0), 'Clock did not restart after reload')
+  assert.equal(
+    await bar(saved).evaluate((el) => el.matches(':indeterminate')),
+    false,
+    'Activity bar outlasted refresh',
+  )
   assert.ok(await rail.evaluate((el) => el.value > 0))
   assert.equal(compose.isClosed(), false)
   console.log('A complete reload during composition restarted both clocks only after the visible handoff')
