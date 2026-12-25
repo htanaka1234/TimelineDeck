@@ -64,7 +64,7 @@ sealed partial class Program
                     throw new ArgumentException("Set LITE_STORAGE_RUN to a unique GUID");
                 folder = Path.Combine(Path.GetTempPath(), "TimelineDeck-Storage-" + storageRun);
             }
-            new Program(args, perf, fixtures, folder, !args.Contains("--software")).Launch(options);
+            new Program(args, perf, fixtures, folder, true).Launch(options);
         });
         loop.DispatcherQueue.RunEventLoop();
         loop.ShutdownQueue();
@@ -217,7 +217,7 @@ sealed partial class Program
             }
             ReadStorage();
             SelectInitialWindow();
-            if (!args.Contains("--hardware") && !UsesHardware(startup)) hardware = false;
+            hardware = UsesHardware(startup);
             if (!fixtures) await WaitForOldBrowser();
             Mark("read");
             var environment = options == null ? null : CreateEnvironment(await options, paths.profile);

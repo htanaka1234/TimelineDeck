@@ -39,8 +39,8 @@ sealed partial class Program
         return path;
     }
 
-    // Settings are not validated yet when the browser starts. Unset means on.
-    static bool UsesHardware(JsonObject? settings) =>
+    // The switches override the setting. It is not validated yet when the browser starts. Unset means on.
+    bool UsesHardware(JsonObject? settings) => args.Contains("--hardware") || !args.Contains("--software") &&
         !(settings?["prefs"] is JsonObject prefs && prefs["hardwareAcceleration"]?.ToString() == "false");
 
     // WebView2 refuses a controller while a browser with other arguments still uses the
@@ -292,7 +292,7 @@ sealed partial class Program
             }
             SaveAccounts(updated, next, token != null);
             // A running browser cannot take different arguments.
-            reuseBrowser = next == paths && (UsesHardware(updated) || args.Contains("--hardware")) == hardware;
+            reuseBrowser = next == paths && UsesHardware(updated) == hardware;
             storage.Reset();
             return true;
         }
