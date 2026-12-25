@@ -298,8 +298,12 @@ try {
     })
     const popup = (shift) =>
       app.evaluate(
-        ({ webContents }, { url, shift }) => {
+        async ({ webContents }, { url, shift }) => {
           const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          // Chromium drops clicks until a page has painted, which can be after it finishes loading.
+          await wc.executeJavaScript(
+            'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))',
+          )
           wc.focus()
           for (const type of ['mouseDown', 'mouseUp']) {
             wc.sendInputEvent({
