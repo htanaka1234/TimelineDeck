@@ -175,7 +175,7 @@ sealed partial class Program
                 };
             }
             await browser.CallDevToolsProtocolMethodAsync(counter == null ? "Network.disable" : "Network.enable",
-                "{\"maxPostDataSize\":0}");
+                counter == null ? "{}" : WatchNetwork);
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { tile.Counter = null; }
     }

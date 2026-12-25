@@ -8,3 +8,4 @@
 | Windows の非表示テストは実機の画面電源に依存させず、画面オフで取得を止め、オンで再開する動作を確認する。 | `watchVisibility` は通常起動時だけ電源通知を購読。`tests/views.mjs` がテスト窓に `WM_POWERBROADCAST` を送って取得結果を検証。 |
 | 通知の初回表示で既読になる場合と、未読数が増えて再取得する場合を分ける。 | `tests/topics.mjs` で行の追加前に未読数を確認し、表示後に既読処理が1回だけ走ることと、別の画面で未読増加時の取得回数を検証。 |
 | 別の窓に覆われて休止したタイルは、窓が離れた後に Chromium がページを非表示のままにしても、再び描画する。 | `npm run test:freeze` で、復帰後も非表示のページを表示し直すことを確認。実際の窓での遮蔽は対象外。 |
+| Air は応答の本文をページのプロセスに溜めない。通信の監視に `WebResourceResponseReceived` を使わず、`Network.enable` では保持量を 0 にする。 | 自動テストはない。`node tests/spa/run.mjs --air=<Air.exe> --soak=17` で、レンダラーの `partition_alloc/partitions/buffer` が増え続けないことを確認する。 |

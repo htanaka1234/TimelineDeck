@@ -482,14 +482,12 @@ sealed partial class Program
                     ["path"] = uri.GetLeftPart(UriPartial.Path), ["method"] = e.Request.Method
                 });
             };
-            browser.WebResourceResponseReceived += (_, e) =>
-            {
-                if (!Current() || (string?)t.Config["mode"] != "column") return;
-                try { t.Owner.ObserveResponse(t, e); }
-                catch (COMException) { /* A cancelled request may no longer have response headers. */ }
-            };
+            // The first column starts before its settings arrive.
+            var watching = first != null || (string?)t.Config["mode"] == "column"
+                ? WatchResponses(t, Current) : Task.CompletedTask;
             if (t.Timeline != null)
             {
+                await watching;
                 await AttachTimeline(id, t, Current);
                 return;
             }
@@ -682,6 +680,7 @@ sealed partial class Program
             if (StartTest || earlyLayout != null) WatchFrame(browser, index, t);
             MarkTile(index, "Hooked");
             await installed;
+            await watching;
             MarkTile(index, "Installed");
             if (navigateAfter != null) await navigateAfter;
             if (first != null && !await first.Validated.Task) return;

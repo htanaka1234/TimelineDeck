@@ -272,7 +272,8 @@ export function memory({ traceEvents }, types) {
       return [...(children.get(name) ?? [])].reduce((sum, child) => sum + size(child), 0)
     }
     for (const name of children.get('') ?? []) if (name !== 'global') row.mib[name] = mib(size(name))
-    for (const name of children.get('v8') ?? []) row.mib[name] = mib(size(name))
+    for (const parent of ['v8', 'partition_alloc/partitions'])
+      for (const name of children.get(parent) ?? []) row.mib[name] = mib(size(name))
     for (const [name, { attrs }] of Object.entries(allocators))
       if (/^blink_objects\/\w+$/.test(name) && attrs?.object_count)
         row.objects[name.slice(14)] = parseInt(attrs.object_count.value, 16)

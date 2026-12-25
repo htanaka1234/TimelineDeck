@@ -1,6 +1,7 @@
 using Microsoft.Web.WebView2.Core;
 using Microsoft.UI.Dispatching;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Windows.Storage.Streams;
 
@@ -113,20 +114,38 @@ sealed partial class Program
         catch (Exception ex) { if (!closed && !restarting) Fail(ex); }
     }
 
-    void ObserveResponse(Tile t, CoreWebView2WebResourceResponseReceivedEventArgs e)
+    // WebResourceResponseReceived would make WebView2 keep the body of every response
+    // in the page's process, even with a handler that never reads it.
+    static async Task WatchResponses(Tile t, Func<bool> current)
     {
-        if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+        var received = t.Browser.GetDevToolsProtocolEventReceiver("Network.responseReceived");
+        received.DevToolsProtocolEventReceived += (_, e) =>
+        {
+            if (current()) t.Owner.ObserveResponse(t, e.ParameterObjectAsJson);
+        };
+        await t.Browser.CallDevToolsProtocolMethodAsync("Network.enable", WatchNetwork);
+    }
+
+    void ObserveResponse(Tile t, string parameters)
+    {
+        using var data = JsonDocument.Parse(parameters);
+        // Timelines are read by scripts. This also leaves out CORS preflights.
+        if (!data.RootElement.TryGetProperty("type", out var type) || type.GetString() is not ("Fetch" or "XHR")) return;
+        var response = data.RootElement.GetProperty("response");
+        if (!Uri.TryCreate(response.GetProperty("url").GetString(), UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
             !uri.IsDefaultPort || !(uri.Host is "x.com" or "twitter.com" ||
             uri.Host.EndsWith(".x.com", StringComparison.Ordinal) || uri.Host.EndsWith(".twitter.com", StringComparison.Ordinal))) return;
-        var status = e.Response.StatusCode;
+        var status = response.GetProperty("status").GetInt32();
         if (status != 429 && (status < 200 || status >= 300)) return;
         var headers = new JsonObject();
-        foreach (string key in new[] { "x-rate-limit-limit", "x-rate-limit-remaining", "x-rate-limit-reset" })
-            if (e.Response.Headers.Contains(key)) headers[key] = new JsonArray(e.Response.Headers.GetHeader(key));
+        foreach (var header in response.GetProperty("headers").EnumerateObject())
+            if (header.Name.ToLowerInvariant() is "x-rate-limit-limit" or "x-rate-limit-remaining" or "x-rate-limit-reset")
+                headers[header.Name.ToLowerInvariant()] = new JsonArray(header.Value.GetString());
         if (headers.Count == 0 && status != 429) return;
         RecordTraffic(t, "response", new JsonObject
         {
-            ["path"] = uri.GetLeftPart(UriPartial.Path), ["method"] = e.Request.Method,
+            // The event does not name the method. Script requests to a timeline only read it.
+            ["path"] = uri.GetLeftPart(UriPartial.Path), ["method"] = "GET",
             ["headers"] = headers, ["status"] = status
         });
     }

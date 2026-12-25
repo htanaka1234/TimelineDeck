@@ -7,7 +7,12 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    // WebResourceResponseReceived only guarantees headers. Pair the exact request
+    // Chromium keeps up to 100 MB of response bodies for every page whose network
+    // is watched, in case a debugger asks for one. Air reads only the headers.
+    const string WatchNetwork =
+        "{\"maxTotalBufferSize\":0,\"maxResourceBufferSize\":0,\"maxPostDataSize\":0}";
+
+    // Pair the exact request
     // with loadingFinished/loadingFailed, including responses with a slow body.
     sealed class NetworkWait(Program owner, Tile tile, Action? changed = null)
     {
@@ -28,7 +33,7 @@ sealed partial class Program
             requests.DevToolsProtocolEventReceived += OnRequest;
             finished.DevToolsProtocolEventReceived += OnEnd;
             failed.DevToolsProtocolEventReceived += OnEnd;
-            await browser.CallDevToolsProtocolMethodAsync("Network.enable", "{\"maxPostDataSize\":0}");
+            await browser.CallDevToolsProtocolMethodAsync("Network.enable", WatchNetwork);
         }
 
         async void OnRequest(CoreWebView2 sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs args)
@@ -92,7 +97,6 @@ sealed partial class Program
             if (failed != null) failed.DevToolsProtocolEventReceived -= OnEnd;
             started.TrySetCanceled();
             foreach (var end in pending.Values) end.TrySetResult();
-            _ = tile.Browser.CallDevToolsProtocolMethodAsync("Network.disable", "{}");
         }
     }
 }
