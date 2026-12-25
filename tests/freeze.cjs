@@ -33,7 +33,9 @@ async function run() {
   const tile = () => webContents.getAllWebContents().find((w) => w.getURL() === columns[0].url && !w.isLoading())
   await until(tile, 'Tile did not load')
   const deck = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('index.html'))
+  // Pages in a window that is not shown never become visible.
   if (process.platform === 'linux') deck.show()
+  else deck.showInactive()
   deck.setSize(580, 650)
   const wc = tile()
   const events = []
