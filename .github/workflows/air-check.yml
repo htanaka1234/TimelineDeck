@@ -1,0 +1,32 @@
+name: Air check (temporary)
+on:
+  push:
+    branches: [claude/project-thread-0jr0jo]
+permissions:
+  contents: read
+jobs:
+  air:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+          cache: npm
+      - run: npm ci
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: node apps/lite/build.mjs
+      - run: dotnet build apps/lite/Lite.csproj -c Debug -p:WindowsAppSDKSelfContained=true -o apps/lite/air-out
+      - if: ${{ !cancelled() }}
+        run: node tests/lite/accounts.mjs apps/lite/air-out/Air.exe --reading
+      - if: ${{ !cancelled() }}
+        run: node tests/lite/accounts.mjs apps/lite/air-out/Air.exe
+      - if: ${{ !cancelled() }}
+        run: node tests/lite/accounts.mjs apps/lite/air-out/Air.exe --windows
+      - if: ${{ !cancelled() }}
+        run: node tests/lite/accounts.mjs apps/lite/air-out/Air.exe --shared
