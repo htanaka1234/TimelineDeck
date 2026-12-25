@@ -1,0 +1,31 @@
+name: Sidebar pointer fuzz (temporary)
+on:
+  push:
+    branches: [claude/project-thread-tyjxi9]
+permissions:
+  contents: read
+jobs:
+  fuzz:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+        seed: [11, 222]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+          cache: npm
+      - if: matrix.version == 'before'
+        shell: bash
+        run: git checkout 025e92c -- apps packages
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm run build
+      - run: node tests/sidebar-fuzz.mjs --seconds=240 --seed=${{ matrix.seed }}
