@@ -51,9 +51,15 @@ sealed partial class Program
                 if (actions.Count > 0 && opening.Count > 0) AppendMenu(menu, separator, 0, "");
                 foreach (var item in opening)
                 {
+                    actions.Add((item!, model["preferred"]!.AsObject()));
+                    AppendMenu(menu, 0, (nuint)actions.Count, (string)item!["label"]!);
+                }
+                if (opening.Count > 0) AppendMenu(menu, separator, 0, "");
+                foreach (var item in opening)
+                {
                     var child = CreatePopupMenu();
                     if (child == 0) return;
-                    if (!AppendMenu(menu, popup, (nuint)child, (string)item!["label"]!))
+                    if (!AppendMenu(menu, popup, (nuint)child, (string)item!["where"]!))
                     {
                         DestroyMenu(child);
                         return;

@@ -346,10 +346,10 @@ try {
               labels = this.items.map((i) =>
                 i.submenu ? [i.label, ...i.submenu.items.map((j) => j.label)] : i.label,
               )
-              this.items
-                .find((i) => i.label === 'リンクを開く')
-                .submenu.items.find((i) => i.label === destination)
-                .click()
+              const items = destination
+                ? this.items.find((i) => i.label === 'リンクを開く場所').submenu.items
+                : this.items
+              items.find((i) => i.label === (destination || 'リンクを開く')).click()
               this.emit('menu-will-close')
             }
             wc.emit('context-menu', {}, { linkURL })
@@ -360,8 +360,8 @@ try {
         },
         [base + '/manual', base + path, destination],
       )
-    const linkItems = [['リンクを開く', '外部ブラウザ', 'ブラウザタイル（既定）', '新しいタイル']]
-    assert.deepEqual(await linkMenu('/from-menu', 'ブラウザタイル（既定）'), linkItems)
+    const linkItems = ['リンクを開く', '', ['リンクを開く場所', '外部ブラウザ', '新しいタイル']]
+    assert.deepEqual(await linkMenu('/from-menu'), linkItems)
     await until(
       async () => (await tile.first().getByLabel('アドレス').inputValue()) === base + '/from-menu',
       'Browser tile menu did not reuse the first tile',
@@ -526,7 +526,12 @@ try {
     await until(() => !!detected(), 'Tile-specific popup was ignored')
     await detected().close()
     await page.evaluate(() =>
-      window.deck.capabilities.extensions.extensions({ action: 'toggle', key: 'web-test', profile: 'web', value: false }),
+      window.deck.capabilities.extensions.extensions({
+        action: 'toggle',
+        key: 'web-test',
+        profile: 'web',
+        value: false,
+      }),
     )
     await icons.first().waitFor({ state: 'detached' })
     const blockers = ['alpha', 'beta']
@@ -555,7 +560,8 @@ try {
         }))}).then(()=>chrome.action.setBadgeText({text:'0'}))`,
       )
       await page.evaluate(
-        (key) => window.deck.capabilities.extensions.extensions({ action: 'toggle', key, profile: 'web', value: true }),
+        (key) =>
+          window.deck.capabilities.extensions.extensions({ action: 'toggle', key, profile: 'web', value: true }),
         key,
       )
     }
@@ -586,7 +592,8 @@ try {
     assert.deepEqual(await badges(1), ['0', '0'])
     for (const key of blockers)
       await page.evaluate(
-        (key) => window.deck.capabilities.extensions.extensions({ action: 'toggle', key, profile: 'web', value: false }),
+        (key) =>
+          window.deck.capabilities.extensions.extensions({ action: 'toggle', key, profile: 'web', value: false }),
         key,
       )
     const store = 'https://chromewebstore.google.com/detail/example/' + 'a'.repeat(32)
@@ -615,7 +622,9 @@ try {
     await install.click()
     await page.locator('.store-install [role=alert]').waitFor()
     assert.deepEqual(
-      await page.evaluate(async () => (await window.deck.capabilities.extensions.extensions({ action: 'list' })).map((i) => i.key)),
+      await page.evaluate(async () =>
+        (await window.deck.capabilities.extensions.extensions({ action: 'list' })).map((i) => i.key),
+      ),
       [...blockers, 'web-test'],
     )
     await page.evaluate((url) => window.deck.link(url), base + '/ordinary')
@@ -648,7 +657,13 @@ try {
     assert.equal(viewers.get('/viewer/child'), 'viewer=A')
     assert.equal(await tile.count(), 3)
     await page.evaluate(
-      (profile) => window.deck.capabilities.extensions.extensions({ action: 'toggle', key: 'web-test', profile, value: false }),
+      (profile) =>
+        window.deck.capabilities.extensions.extensions({
+          action: 'toggle',
+          key: 'web-test',
+          profile,
+          value: false,
+        }),
       b.id,
     )
     await until(async () => (await icons.count()) === 2, 'Expected extension buttons only for account A')

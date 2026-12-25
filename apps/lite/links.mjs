@@ -19,23 +19,41 @@ export function postMenu(state, deck, tile, target, en) {
   if (text) {
     const url = new URL('https://www.google.com/search')
     url.searchParams.set('q', text)
-    opening.push({ label: en ? 'Search the web' : 'Webで検索', url: url.href })
+    opening.push({
+      label: en ? 'Search the web' : 'Webで検索',
+      where: en ? 'Search the web in' : 'Web検索を開く場所',
+      url: url.href,
+    })
   }
-  if (post) opening.push({ label: en ? 'Open post' : 'ポストを開く', url: post })
+  if (post)
+    opening.push({
+      label: en ? 'Open post' : 'ポストを開く',
+      where: en ? 'Open post in' : 'ポストを開く場所',
+      url: post,
+    })
   const link = webUrl(read(target.link) ?? '')
   const image = webUrl(read(target.image) ?? '')
-  if (link) opening.push({ label: en ? 'Open link' : 'リンクを開く', url: link.href })
-  if (image) opening.push({ label: en ? 'Open image' : '画像を開く', url: image.href })
+  if (link)
+    opening.push({
+      label: en ? 'Open link' : 'リンクを開く',
+      where: en ? 'Open link in' : 'リンクを開く場所',
+      url: link.href,
+    })
+  if (image)
+    opening.push({
+      label: en ? 'Open image' : '画像を開く',
+      where: en ? 'Open image in' : '画像を開く場所',
+      url: image.href,
+    })
   if (!items.length && !opening.length) return null
 
   const web = state.prefs.preferredBrowser === 'web'
-  const suffix = en ? ' (default)' : '（既定）'
+  const browserTile = { type: 'web', tile }
+  const preferred = web ? browserTile : { type: 'preferred' }
   const destinations = [
-    {
-      label: (en ? 'External browser' : '外部ブラウザ') + (web ? '' : suffix),
-      destination: { type: web ? 'external' : 'preferred' },
-    },
-    { label: (en ? 'Browser tile' : 'ブラウザタイル') + (web ? suffix : ''), destination: { type: 'web', tile } },
+    web
+      ? { label: en ? 'External browser' : '外部ブラウザ', destination: { type: 'external' } }
+      : { label: en ? 'Browser tile' : 'ブラウザタイル', destination: browserTile },
     { label: en ? 'New tile' : '新しいタイル', destination: { type: 'adjacent', tile } },
   ]
   for (const { id, title } of state.decks) {
@@ -43,5 +61,5 @@ export function postMenu(state, deck, tile, target, en) {
     const label = (title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&')
     destinations.push({ label, destination: { type: 'deck', id, tile } })
   }
-  return { items, opening, destinations }
+  return { items, opening, preferred, destinations }
 }
