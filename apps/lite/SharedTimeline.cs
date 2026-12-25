@@ -48,7 +48,6 @@ sealed partial class Program
         browser.IsMuted = true;
         browser.Settings.AreHostObjectsAllowed = false;
         browser.NewWindowRequested += (_, e) => e.Handled = true;
-        browser.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
         if (AccountTest || StorageTest) ServeAccountFixture(browser);
         var timeline = tile.Timeline!;
         int revision = 0;

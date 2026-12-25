@@ -2,6 +2,7 @@ import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { setFuses } from './fuses.mjs'
 
 if (process.platform !== 'linux' || process.arch !== 'x64' || (process.argv[2] && process.argv[2] !== 'x64'))
   throw Error('The Linux package requires Linux x64 and x64 Node.js')
@@ -21,6 +22,7 @@ const [bundle] = await packager({
   electronVersion: electron,
   // A previous Windows or macOS build can leave its manifest and icons in dist.
   ignore: /\.(ico|icns|dll|node)$/i,
+  afterExtract: [setFuses],
   afterCopy: [({ buildPath }) => writeFile(path.join(buildPath, 'package.json'), manifest)],
   asar: true,
   prune: false,

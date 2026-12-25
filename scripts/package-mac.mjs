@@ -1,6 +1,7 @@
 import { packager } from '@electron/packager'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { setFuses } from './fuses.mjs'
 import { buildMacWindow } from './mac-window.mjs'
 
 const arch = process.arch
@@ -42,6 +43,7 @@ const dirs = await packager({
   appVersion: core,
   buildVersion: core,
   beforeAsar: [({ buildPath }) => copyFile('dist/package.json', path.join(buildPath, 'package.json'))],
+  afterExtract: [setFuses],
   // Only the native preview build is ad-hoc signed; no distribution identity.
   ...(process.platform === 'darwin'
     ? {

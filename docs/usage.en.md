@@ -485,7 +485,7 @@ Directly accessible images and MP4s can be saved as files. Where the browser sup
 
 Daily updates are optional for store and GitHub installs. Permission changes require confirmation. Choose the release manually if GitHub offers multiple packages. Popups act on the tile whose toolbar button you selected. GoFullPage captures and Image Downloader saves follow your download folder and confirmation settings. Air cannot show Chrome's prompts for additional permissions, so [some extension features are limited](store-extensions.md#lite-の対応範囲) (Japanese). Independent web tiles can show browser-reported block counts when enabled with one blocker.
 
-**Electron** — In **Settings → Extensions**, open the extensions folder and place a separate folder for each extension directly inside it. The app loads them at the next start. You can also choose a ZIP or CRX from a public GitHub release, extract it, review permissions and add it. You can enable extensions per account, check for updates, replace them or remove them.
+**Electron** — In **Settings → Extensions**, open the extensions folder and place a separate folder for each extension directly inside it. The app loads them at the next start. You can also choose a ZIP or CRX from a public GitHub release, extract it, review permissions and add it. It starts turned off for every account, with automatic updates off, so turn it on for the accounts that need it. You can enable extensions per account, check for updates, replace them or remove them.
 
 Only install extensions from trusted sources. They can access X pages and your signed-in session. [Electron limits the available extension APIs](https://www.electronjs.org/docs/latest/api/extensions).
 

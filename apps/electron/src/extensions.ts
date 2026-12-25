@@ -103,7 +103,7 @@ export class Extensions {
     this.file = path.join(root, 'settings.json')
     if (fs.existsSync(this.file)) Object.assign(this.config, JSON.parse(fs.readFileSync(this.file, 'utf8')))
     for (const state of Object.values(this.config)) {
-      if (state.storeId || state.repo) state.autoUpdate ??= true
+      if (state.storeId) state.autoUpdate ??= true
     }
   }
   private folders() {
@@ -418,13 +418,14 @@ export class Extensions {
         if (update) for (const profile of this.sessions.keys()) await this.apply(key, profile)
         throw e
       }
-      if (storeId && !update) {
+      if (!update) {
         state.defaultOn = false
         state.profiles = { [webExtensionProfile]: enableWeb }
       }
       Object.assign(state, source)
       if (!update) {
-        state.autoUpdate = true
+        // Nobody but the repository's owner vouches for a GitHub release.
+        state.autoUpdate = !!storeId
         state.nextCheck = Date.now() + 24 * 60 * 60 * 1000
       }
       state.tag = tag

@@ -464,6 +464,7 @@ sealed partial class Program
                 return;
             }
             browser.DownloadStarting += (_, e) => e.Cancel = true;
+            browser.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
             MarkTile(index, "Install");
             if (t.Original != null) t.View.StageBehind(t.Original.View);
             browser.ProcessFailed += (_, _) => { if (t.Original != null) t.Failed = true; };

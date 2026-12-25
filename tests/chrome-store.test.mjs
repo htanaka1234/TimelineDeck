@@ -28,6 +28,9 @@ test('feedback survives reordered grants but not changes to permission types or 
     { optional_host_permissions: [] },
     { content_scripts: [{ ...script, exclude_matches: [] }] },
     { content_scripts: [{ ...script, all_frames: true }] },
+    { content_scripts: [{ ...script, world: 'MAIN' }] },
+    { externally_connectable: { matches: ['https://example.com/*'] } },
+    { externally_connectable: { ids: ['*'], matches: ['https://example.com/*'] } },
   ])
     assert.notEqual(permissionChanges(installed, { ...installed, ...change }, false), '')
 })

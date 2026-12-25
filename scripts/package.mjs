@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { setFuses } from './fuses.mjs'
 import { buildWindowHelper } from './windows.mjs'
 const arch = process.argv[2] ?? process.arch
 if (!['x64', 'arm64'].includes(arch)) throw Error('Expected x64 or arm64')
@@ -71,6 +72,7 @@ const dirs = await packager({
   appVersion: core + '.' + revision,
   // Packager copies appVersion into the staged manifest. Electron needs the original version there.
   beforeAsar: [({ buildPath }) => copyFile('dist/package.json', path.join(buildPath, 'package.json'))],
+  afterExtract: [setFuses],
   icon: 'dist/app.ico',
   platform: 'win32',
   arch,

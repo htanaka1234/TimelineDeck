@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('x64', 'arm64')] [string] $Arch = 'x64',
-    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-alpha\.[0-9]+(?:\.[0-9]+){0,2})?$')] [string] $Version = '1.0.0-alpha.9.2',
+    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-alpha\.[0-9]+(?:\.[0-9]+){0,2})?$')] [string] $Version = '1.0.0-alpha.9.2.1',
     [string] $OutputDir = 'out/lite',
     [switch] $EnableFeed,
     [switch] $PrepareUpdate,
