@@ -99,7 +99,16 @@ export async function testTimelineHeads(app, page) {
     await guest("document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))")
     await page.keyboard.press('Home')
     await until(() => guest('scrollY===0'), 'Could not return to the live start')
-    for (let n = 4; n <= 8; n++) {
+    // A list header can be taller than a short tile.
+    await guest(
+      `document.querySelector('main').insertAdjacentHTML('beforebegin','<div id="header" style="height:150vh"></div>')`,
+    )
+    await until(async () => (await current())[0].y > height, 'Missing header offset')
+    await guest('render(4)')
+    await head(4)
+    await guest('document.querySelector("#header").remove()')
+    await until(async () => (await current())[0].y === 0, 'Header offset not removed')
+    for (let n = 5; n <= 8; n++) {
       await guest('render(' + n + ')')
       await head(n)
     }
@@ -125,6 +134,35 @@ export async function testTimelineHeads(app, page) {
     // A delayed media layout changes all older starts without advancing history.
     await guest('document.querySelector("article").style.height="234px"')
     await jump(down, 234)
+    await jump('Home', 0)
+    // X can scroll by itself while it measures the rows around the landing.
+    await guest(`
+      document.addEventListener('scroll', () => {
+        document.querySelector('article').style.height = '434px'
+        window.scrollBy({ top: 100, behavior: 'instant' })
+      }, { once: true })
+    `)
+    await page.keyboard.press(down)
+    await until(async () => (await guest('scrollY')) === 434, 'Gave up the landing after X scrolled')
+    await jump('Home', 0)
+    // X keeps the middle rows mounted for a few frames after a jump to the top.
+    const saved = (await current()).map((h) => h.id)
+    await guest(`
+      document.querySelector('main').innerHTML = '<div style="height:3000px"></div>' +
+        Array.from({ length: 5 }, (_, i) =>
+          '<article data-testid="tweet"><a href="/a/status/' + (50 - i) + '"><time>post</time></a></article>').join('')
+      window.scrollTo({ top: 3000, behavior: 'instant' })
+    `)
+    await until(() => guest('stops.at(-1) > 1000'), 'Manual scroll not delivered')
+    await jump('Home', 0)
+    await page.waitForTimeout(400)
+    assert.deepEqual(
+      (await current()).map((h) => h.id),
+      saved,
+      'Saved a middle row as a timeline start',
+    )
+    await guest('render(8)')
+    await jump(down, 160)
     await jump('Home', 0)
     // A staged F5 replaces the entire Chromium view and retains the last three.
     await page.keyboard.press('F5')

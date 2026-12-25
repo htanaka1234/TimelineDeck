@@ -929,6 +929,7 @@ function scrollFromCover(delta: number) {
     refreshOrigin.wheel = (refreshOrigin.wheel ?? 0) + delta
     return
   }
+  heads?.cancel()
   clearShift()
   if (delta > 0) readOlder()
   window.scrollBy({ top: delta / ((config.prefs.pageZoom ?? 100) / 100), behavior: 'instant' })
@@ -1119,6 +1120,7 @@ function activateTimeline(key: string) {
   button.click()
 }
 function navigate(step: number) {
+  heads?.cancel()
   stopFollowing()
   const posts = [...document.querySelectorAll<HTMLElement>('article[data-testid=tweet]')].filter(
     (el) => !el.closest('[data-deck-filter]'),
@@ -1288,6 +1290,7 @@ function action(key: string) {
       rememberPost()
     } else heads?.jump(key)
   } else if (key === 'bottom') {
+    heads?.cancel()
     readOlder()
     selected?.removeAttribute('data-deck-active')
     selected = undefined
