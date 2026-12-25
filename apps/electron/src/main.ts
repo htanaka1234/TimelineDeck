@@ -79,7 +79,9 @@ const test = process.argv.includes('--test-deck')
 // Only the performance harness can restore the pre-optimization settings.
 const benchmark = test ? process.argv.find((arg) => arg.startsWith('--variant='))?.slice(10) : undefined
 const legacy = benchmark === 'baseline' || benchmark === 'limit'
-if (!legacy && benchmark !== 'spinner') app.disableHardwareAcceleration()
+// Air accepts the same switch. It is for measurements, not a setting.
+const hardware = process.argv.includes('--hardware')
+if (!legacy && benchmark !== 'spinner' && !hardware) app.disableHardwareAcceleration()
 // Tiles of one account share a renderer. Each would otherwise keep its own copy
 // of X's scripts and heap. Accounts and sites still stay in separate processes.
 // Chromium reads --renderer-process-limit before this script runs, so it cannot be used here.

@@ -10,7 +10,8 @@ import { parseArgs } from 'node:util'
 import { browserSwitches, launch, writeProfile } from './apps.mjs'
 import { browser, connect, targets, until } from './devtools.mjs'
 import { diagnose } from './diagnose.mjs'
-import { median, Usage } from './processes.mjs'
+import { deviceMs, gpuMemory, kernelPools } from './gpu.mjs'
+import { median, snapshot, Usage } from './processes.mjs'
 import { buildState, presets, rows } from './scenarios.mjs'
 import { startServer } from './server.mjs'
 import { readSnapshot, snapshotDir } from './snapshot.mjs'
@@ -35,6 +36,8 @@ const { values: options } = parseArgs({
     refresh: { type: 'string' },
     diagnose: { type: 'string', default: '0' },
     'electron-switches': { type: 'string', default: '' },
+    hardware: { type: 'boolean', default: false },
+    soak: { type: 'string', default: '0' },
     keep: { type: 'boolean', default: false },
     verbose: { type: 'boolean', default: false },
   },
@@ -94,7 +97,10 @@ try {
     await writeProfile(app, join(work, app), state, boxes)
   }
   if (options.keep) await keep(names[0])
-  else {
+  else if (number('soak')) {
+    for (const app of names) await soak(app)
+    console.log(output)
+  } else {
     // The first start fills the browser caches and is reported apart.
     for (const app of names) await measure(app, 0)
     for (let round = 1; round <= rounds; round++) {
@@ -123,7 +129,8 @@ async function start(app) {
   server.restart()
   const launched = Date.now()
   const extra = app === 'electron' ? options['electron-switches'].split(' ').filter(Boolean) : []
-  running = launch(app, apps[app], join(work, app), [...browserSwitches(server, debugPort), ...extra])
+  const executable = options.hardware ? { ...apps[app], args: [...apps[app].args, '--hardware'] } : apps[app]
+  running = launch(app, executable, join(work, app), [...browserSwitches(server, debugPort), ...extra])
   return { process: running, debugPort, launched }
 }
 
@@ -191,6 +198,38 @@ async function measure(app, round) {
     `${app} ${round || 'warm-up'}: ${JSON.stringify({ ...row.startup, steady: row.steady, scroll: row.scroll })}`,
   )
   return row
+}
+
+// Keeps one app running and scrolling, and records what grows: its own processes,
+// its graphics memory, or the kernel memory that drivers use.
+async function soak(app) {
+  const deviceBefore = deviceMs()
+  const { process: child, debugPort, launched } = await start(app)
+  await until(() => contents().length, `${app} did not show any posts`, 120000)
+  const end = Date.now() + number('soak') * 60000
+  for (let sample = 0; Date.now() < end; sample++) {
+    const next = wait(60000)
+    if (child.exited()) throw Error(`${app} exited early\n${child.output()}`)
+    const scrolled = await scroll(child, debugPort)
+    const processes = [...snapshot(child.pid)].map(([id, value]) => ({ pid: Number(id.split('@')[0]), ...value }))
+    const row = {
+      type: 'soak',
+      app,
+      hardware: options.hardware,
+      minutes: (Date.now() - launched) / 60000,
+      scroll: scrolled && { cpuPercent: scrolled.cpuPercent, fps: scrolled.fps, frameP95Ms: scrolled.frameP95Ms },
+      roles: await roles(child.pid, debugPort, processes),
+      gpu: await gpuMemory(new Set(processes.map(({ pid }) => pid))),
+      ...kernelPools(),
+      // Rarely, because every new device could itself add to a driver leak.
+      deviceMs: sample % 10 ? undefined : sample ? deviceMs() : deviceBefore,
+    }
+    await record(row)
+    console.log(JSON.stringify(row))
+    await next
+  }
+  await stop(child)
+  await record({ type: 'soak-end', app, hardware: options.hardware, ...kernelPools(), deviceMs: deviceMs() })
 }
 
 async function sampled(child, ms, alive) {
