@@ -119,6 +119,12 @@ try {
   }
   const rows = page.locator('.rail-column')
   const ids = async () => (await saved()).decks[0].columns.map((c) => c.id)
+  // The sidebar follows the saved tiles a moment later, so a click before that can reach another tile.
+  const tiles = (check, message) =>
+    until(async () => {
+      const list = await ids()
+      return check(list) && (await rows.count()) === list.length
+    }, message)
   const second = (...labels) => menu(() => rows.nth(1).click({ button: 'right' }), ...labels)
   const before = await ids()
   const names = await second()
@@ -126,14 +132,14 @@ try {
     assert.ok(names.includes(label), 'Missing ' + label)
 
   await second('タイルを閉じる')
-  await until(async () => (await ids()).length === before.length - 1, 'The tile was not closed')
+  await tiles((list) => list.length === before.length - 1, 'The tile was not closed')
   const toast = page.locator('.toast')
   assert.match(await toast.innerText(), /を閉じました/)
   await button(toast, '元に戻す').click()
-  await until(async () => (await ids()).join() === before.join(), 'The tile did not return to its place')
+  await tiles((list) => list.join() === before.join(), 'The tile did not return to its place')
 
   await second('タイルを複製')
-  await until(async () => (await ids()).length === before.length + 1, 'The tile was not duplicated')
+  await tiles((list) => list.length === before.length + 1, 'The tile was not duplicated')
   const copy = (await ids())[2]
   assert.ok(!before.includes(copy), 'The copy is not beside its original')
   await menu(() => rows.nth(2).click({ button: 'right' }), '別のデッキへ移動', '仕事')
