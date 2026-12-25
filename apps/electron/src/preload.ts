@@ -52,6 +52,9 @@ const api = createDeckClient({
     postMenu: {
       postMenu: (selection, body, author, tile) => ipcRenderer.send('post-menu', selection, body, author, tile),
     },
+    menu: {
+      menu: (items) => ipcRenderer.invoke('menu', items),
+    },
     web: {
       webAddress: (...args) => ipcRenderer.invoke('web-address', ...args),
     },

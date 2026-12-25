@@ -1,4 +1,3 @@
-import { override } from './windows.mjs'
 import { executablePath } from './executable.mjs'
 import { _electron } from 'playwright-core'
 import { mkdtemp } from 'node:fs/promises'
@@ -119,12 +118,17 @@ try {
   await settings.getByText('高度な設定', { exact: true }).click()
   await useRegex.check()
   await pattern.fill('🌸\\n桜')
+  // From a tile's settings, a new word is meant for that tile. From Settings, it is meant for all.
+  const everywhere = settings.getByRole('radio', { name: /全てのタイル/ })
+  assert.ok(await everywhere.isChecked())
+  await settings.getByRole('radio', { name: '選んだタイルだけ' }).check()
+  assert.equal(await settings.locator('.word-tiles input[type=checkbox]:checked').count(), 0)
   await button(settings, '登録').click()
   const rules = settings.locator('.word-entry')
   await rules.nth(1).waitFor()
-  await expect(all, all)
+  await expect('forYou:bcd', all)
   assert.equal(await edit.getByRole('combobox', { name: 'ホームのタイムライン' }).inputValue(), 'following')
-  await edit.locator('.column-words input').first().check()
+  assert.ok(await edit.locator('.column-words input').first().isChecked())
   await closePanel(app, '適用', 'edit')
   await expect('following:bcd', all)
   assert.deepEqual(await read('document.querySelector("nav").checkVisibility()'), [false, false])
@@ -287,7 +291,6 @@ try {
     return [photo.offsetWidth,photo.offsetHeight,blurred(photo.lastChild),blurred(document.getElementById('movie'))].join()
   })()`)
   const media = await editor()
-  await override(media, 'images').check()
   await media.getByRole('switch', { name: '画像を縮小' }).check()
   await media.getByRole('switch', { name: '画像をぼかす' }).check()
   await closePanel(app, '適用', 'edit')

@@ -1,0 +1,177 @@
+import { executablePath } from './executable.mjs'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
+import path from 'node:path'
+import { _electron } from 'playwright-core'
+import { id, initialState } from '@timelinedeck/core/model'
+import { closePanel, closingWindow, paintHiddenWindow, panelWindow, setNumber, until } from './windows.mjs'
+
+const dir = await mkdtemp(path.resolve('.test-settings-'))
+const state = initialState()
+state.prefs = { ...state.prefs, pinSidebar: true, pinToolbar: true }
+state.decks.push({ id: id(), title: '仕事', primary: '', columns: [] })
+await writeFile(path.join(dir, 'deck.json'), JSON.stringify(state))
+const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
+const app = await _electron.launch({
+  executablePath,
+  args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir],
+  env,
+})
+const button = (p, name) => p.getByRole('button', { name, exact: true })
+try {
+  const page = await app.firstWindow()
+  await paintHiddenWindow(app, page)
+  const saved = () => page.evaluate(async () => (await window.deck.boot()).state)
+  await button(page, '設定').first().click()
+  const settings = await panelWindow(app, 'settings')
+
+  // Every searchable setting leads to its own item.
+  const source = await readFile('packages/web/src/settings-search.tsx', 'utf8')
+  const labels = Array.from(source.matchAll(/\[\s*pages\.\w+,\s*'([^']+)'/g), (match) => match[1])
+  assert.ok(labels.length > 30)
+  const query = settings.getByRole('searchbox', { name: '設定を検索' })
+  const results = settings.getByRole('group', { name: '検索結果' }).getByRole('button')
+  const headings = (el) => el.firstChild.firstChild.data
+  for (const label of labels) {
+    await query.fill(label)
+    const index = (await results.evaluateAll((all, read) => all.map(eval(read)), String(headings))).indexOf(label)
+    assert.ok(index >= 0, 'Not found: ' + label)
+    await results.nth(index).click()
+    await until(
+      async () =>
+        (await settings.locator('.settings-body .found').allTextContents()).some((t) => t.includes(label)),
+      'The search did not reveal ' + label,
+      3000,
+    )
+  }
+  await query.fill('該当なし')
+  await settings.getByText('該当する設定はありません').waitFor()
+  await query.press('Escape')
+  assert.equal(await query.inputValue(), '')
+  assert.equal(settings.isClosed(), false)
+  console.log('Search found and revealed all', labels.length, 'settings')
+
+  // Numbers are checked when they are saved, not while they are typed.
+  await button(settings, '更新と通信').click()
+  const reserve = settings.locator('#rate-reserve')
+  const reserved = async () => (await saved()).prefs.rateReservePercent
+  await reserve.fill('')
+  assert.equal(await settings.getByRole('alert').count(), 0)
+  await reserve.blur()
+  assert.equal(await reserve.inputValue(), '50')
+  await reserve.fill('500')
+  assert.equal(await settings.getByRole('alert').count(), 0)
+  await reserve.press('Enter')
+  assert.match(await settings.getByRole('alert').innerText(), /0〜100/)
+  assert.equal(await reserve.inputValue(), '50')
+  assert.equal(await reserved(), 50)
+  await setNumber(reserve, 20)
+  await until(async () => (await reserved()) === 20, 'The number was not saved')
+  await button(settings, 'このページの設定を既定に戻す').click()
+  await until(async () => (await reserved()) === 50, 'The page did not return to its defaults')
+  await settings.locator('.toast').getByRole('button', { name: '元に戻す' }).click()
+  await until(async () => (await reserved()) === 20, 'The reset was not undone')
+  console.log('Number fields and the page reset passed')
+
+  // An unfinished word survives other pages, and the gear does not leave the current one.
+  await button(settings, 'フィルター').click()
+  await button(settings, '禁止ワードを追加').click()
+  const word = settings.getByRole('textbox', { name: 'ワード', exact: true })
+  await word.fill('書きかけ')
+  await button(settings, '表示').click()
+  await button(settings, 'フィルター').click()
+  assert.equal(await word.inputValue(), '書きかけ')
+  await button(page, '設定').first().click()
+  await page.waitForTimeout(300)
+  assert.equal(await word.inputValue(), '書きかけ')
+  await button(settings, '登録').click()
+  await until(
+    async () => (await saved()).decks[0].columns.every((c) => c.wordIds?.length === 1),
+    'A word for all tiles was not enabled everywhere',
+  )
+  await closePanel(app, '閉じる', 'settings')
+  console.log('Settings kept the page and the unfinished word')
+
+  // Choose an item from a native menu by its labels.
+  await app.evaluate(({ Menu }) => {
+    Menu.prototype.popup = function () {
+      globalThis.shown = this
+    }
+  })
+  const menu = async (open, ...labels) => {
+    await app.evaluate(() => {
+      globalThis.shown = undefined
+    })
+    await open()
+    await until(() => app.evaluate(() => !!globalThis.shown), 'No menu')
+    return app.evaluate((_, labels) => {
+      const root = globalThis.shown
+      let items = root.items
+      const names = items.map((item) => item.label)
+      for (const label of labels) {
+        const item = items.find((i) => i.label === label)
+        if (item?.submenu) items = item.submenu.items
+        else item?.click()
+      }
+      root.emit('menu-will-close')
+      return names
+    }, labels)
+  }
+  const rows = page.locator('.rail-column')
+  const ids = async () => (await saved()).decks[0].columns.map((c) => c.id)
+  const second = (...labels) => menu(() => rows.nth(1).click({ button: 'right' }), ...labels)
+  const before = await ids()
+  const names = await second()
+  for (const label of ['タイル設定…', 'タイルを複製', '別のデッキへ移動', 'タイルを閉じる'])
+    assert.ok(names.includes(label), 'Missing ' + label)
+
+  await second('タイルを閉じる')
+  await until(async () => (await ids()).length === before.length - 1, 'The tile was not closed')
+  const toast = page.locator('.toast')
+  assert.match(await toast.innerText(), /を閉じました/)
+  await button(toast, '元に戻す').click()
+  await until(async () => (await ids()).join() === before.join(), 'The tile did not return to its place')
+
+  await second('タイルを複製')
+  await until(async () => (await ids()).length === before.length + 1, 'The tile was not duplicated')
+  const copy = (await ids())[2]
+  assert.ok(!before.includes(copy), 'The copy is not beside its original')
+  await menu(() => rows.nth(2).click({ button: 'right' }), '別のデッキへ移動', '仕事')
+  await until(async () => (await saved()).decks[1].columns[0]?.id === copy, 'The tile did not move')
+  assert.deepEqual(await ids(), before)
+  assert.equal(await toast.filter({ hasText: 'を閉じました' }).count(), 0)
+  console.log('Tile menu, undo, duplicate and move passed')
+
+  // Closing the tile settings asks only when something changed.
+  await second('タイル設定…')
+  let edit = await panelWindow(app, 'edit')
+  await closingWindow(edit, edit.keyboard.press('Escape'))
+  await until(() => edit.isClosed(), 'Unchanged settings did not close')
+  await second('タイル設定…')
+  edit = await panelWindow(app, 'edit')
+  const title = edit.getByRole('textbox', { name: 'タイル名', exact: true })
+  const original = await title.inputValue()
+  const fields = await menu(() => title.click({ button: 'right' }))
+  assert.deepEqual(fields, ['切り取り', 'コピー', '貼り付け', '', 'すべて選択'])
+  await title.fill('変更中')
+  await edit.keyboard.press('Escape')
+  await edit.getByText('変更を破棄しますか？').waitFor()
+  await button(edit, '編集を続ける').click()
+  assert.equal(await title.inputValue(), '変更中')
+  await button(edit, '閉じる').click()
+  await closePanel(app, '破棄', 'edit')
+  assert.notEqual((await saved()).decks[0].columns[1].title, '変更中')
+  console.log('Tile settings asked before discarding a change to', original)
+
+  await page.locator('.deck-select').click()
+  const deckRows = page.locator('.deck-row')
+  assert.ok((await menu(() => deckRows.first().click({ button: 'right' }))).includes('常に手前に表示'))
+  await menu(() => deckRows.nth(1).click({ button: 'right' }), '名前を変更…')
+  const decks = await panelWindow(app, 'settings')
+  const name = decks.locator('.manage-deck').getByRole('textbox', { name: 'デッキ名' })
+  assert.equal(await name.inputValue(), '仕事')
+  await closePanel(app, '閉じる', 'settings')
+  console.log('Deck menu passed')
+} finally {
+  await app.close()
+}

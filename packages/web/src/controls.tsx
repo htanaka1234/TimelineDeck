@@ -1,14 +1,13 @@
 import {
-  displayOptions,
+  clearOverride,
   overridesOf,
   resolveDisplay,
-  toggleOverride,
-  toggleAll,
+  setOverrides,
   type Overrides,
   type Values,
   type Setting,
 } from '@timelinedeck/core/inheritance'
-import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   AtSign,
   Bell,
@@ -27,6 +26,7 @@ import {
   List,
   Mail,
   Plus,
+  RotateCcw,
   Settings,
   Search,
   Users,
@@ -36,6 +36,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import {
+  defaults as initialDisplay,
   demo,
   hasPageHeader,
   originalImages,
@@ -51,6 +52,8 @@ import {
 import {
   allPosts,
   filterNames,
+  filtersBy,
+  showsRegions,
   updateFilter,
   type FilterField,
   type FilterScope,
@@ -323,7 +326,7 @@ export function AccountOption({
         {profile.handle && profile.name !== '@' + profile.handle && <small>@{profile.handle}</small>}
       </span>
       {checked && <Check size={16} />}
-      {defaultLabel}
+      {checked && defaultLabel}
     </button>
   )
 }
@@ -537,96 +540,204 @@ export function Switch({
     </label>
   )
 }
-export type LocalSettings = { values: Overrides; save: (values: Overrides) => void }
-export function updateLocal(local: LocalSettings, patch: Values) {
-  const { active, paused } = local.values
-  local.save({ active: { ...active, ...patch }, paused })
+// Keeps what is being typed. Enter or leaving the field saves it. An empty field returns to the saved value.
+function useDraft(saved: string, commit: (text: string) => void) {
+  const [draft, setDraft] = useState<string>()
+  // Enter saves and then the field also loses the focus, so the draft must not be read twice.
+  const pending = useRef<string>(undefined)
+  function type(text: string | undefined) {
+    pending.current = text
+    setDraft(text)
+  }
+  function finish() {
+    const text = pending.current?.trim()
+    if (pending.current === undefined) return
+    type(undefined)
+    if (text && text !== saved) commit(text)
+  }
+  return {
+    value: draft ?? saved,
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => type(e.target.value),
+    onBlur: finish,
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+      e.preventDefault()
+      finish()
+    },
+  }
 }
 
-export function OverrideSwitch({
-  local,
-  display,
-  topics,
-  kind,
-  notifications,
-}: {
-  local: LocalSettings
-  display: Display
-  topics?: Topic[]
-  kind?: Kind
-  notifications?: boolean
+export function TextField({
+  value,
+  change,
+  ...rest
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value'> & {
+  value: string
+  change: (text: string) => void
+}) {
+  return <input {...rest} {...useDraft(value, change)} />
+}
+
+export function NumberField({
+  value,
+  min,
+  max,
+  step = 1,
+  change,
+  initial,
+  ...rest
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'min' | 'max' | 'step'> & {
+  // Undefined shows an empty field.
+  value?: number
+  min: number
+  max?: number
+  step?: number
+  change: (value: number) => void
+  // The default. A button returns to it while the value differs.
+  initial?: number
 }) {
   const t = useText()
-  const enabled = Object.keys(local.values.active).length > 0
-  function toggle() {
-    const inherited: Values = { display: displayOptions(display) }
-    if (!notifications) inherited.refreshSeconds = display.refreshSeconds
-    if (kind !== 'web') {
-      inherited.images = display.images ?? originalImages
-      inherited.filter = display.filter ?? allPosts
-      if (topics) inherited.snoozedTopics = topics
-    }
-    local.save(toggleAll(local.values, inherited))
-  }
+  const [failed, setFailed] = useState(false)
+  const input = useDraft(value === undefined ? '' : String(value), (text) => {
+    const number = Number(text)
+    const valid =
+      Number.isFinite(number) &&
+      number >= min &&
+      (max === undefined || number <= max) &&
+      (!Number.isInteger(step) || Number.isSafeInteger(number))
+    setFailed(!valid)
+    if (valid) change(number)
+  })
+  const range =
+    max === undefined
+      ? t(`${min} 以上の数で指定してください`, `Enter ${min} or more`)
+      : t(`${min}〜${max} の範囲で指定してください`, `Enter a value from ${min} to ${max}`)
   return (
-    <label
-      className="override-all"
-      title={
-        enabled
-          ? t(
-              'すべての個別設定をオフにして上位の設定を使います',
-              'Turn off all overrides and use inherited values',
-            )
-          : t('個別設定を有効にします', 'Enable overrides')
-      }
-    >
-      {t('個別設定', 'Overrides')}
-      <input
-        type="checkbox"
-        role="switch"
-        aria-label={t('個別設定をまとめて切り替え', 'Toggle all overrides')}
-        checked={enabled}
-        onChange={toggle}
-      />
-    </label>
+    <span className="number-field">
+      <span className="row">
+        {initial !== undefined && value !== initial && (
+          <IconButton
+            icon={RotateCcw}
+            size={15}
+            label={t(`既定値（${initial}）に戻す`, `Reset to ${initial}`)}
+            onClick={() => {
+              setFailed(false)
+              change(initial)
+            }}
+          />
+        )}
+        <input
+          {...rest}
+          type="number"
+          min={min}
+          max={max}
+          step={step}
+          aria-invalid={failed || undefined}
+          {...input}
+          onChange={(e) => {
+            setFailed(false)
+            input.onChange(e)
+          }}
+        />
+      </span>
+      {failed && (
+        <small role="alert" className="error">
+          {range}
+          {t('。元の値に戻しました。', '. The previous value was kept.')}
+        </small>
+      )}
+    </span>
   )
 }
 
-function OverrideSection<K extends Setting>({
+// The picker reports every color under the pointer. Save only the one it closes with.
+function ColorField({ value, change }: { value: string; change: (color: string) => void }) {
+  const [draft, setDraft] = useState<string>()
+  const input = useRef<HTMLInputElement>(null)
+  const save = useRef(change)
+  save.current = change
+  useEffect(() => {
+    const element = input.current!
+    const finish = () => {
+      setDraft(undefined)
+      save.current(element.value)
+    }
+    element.addEventListener('change', finish)
+    return () => element.removeEventListener('change', finish)
+  }, [])
+  return <input ref={input} type="color" value={draft ?? value} onChange={(e) => setDraft(e.target.value)} />
+}
+
+export type LocalSettings = {
+  values: Overrides
+  save: (values: Overrides) => void
+  level: 'account' | 'tile'
+  // What the tile's account changes. The rest comes from the global defaults.
+  account?: Values
+}
+export function updateLocal(local: LocalSettings, patch: Values) {
+  local.save(setOverrides(local.values, patch))
+}
+
+function OverrideSection({
   className,
   local,
   field,
   label,
-  value,
   children,
 }: {
   local?: LocalSettings
   className?: string
-  field: K
+  field: Setting
   label: string
-  value: NonNullable<Values[K]>
   children: React.ReactNode
 }) {
   const t = useText()
-  const enabled = local?.values.active[field] !== undefined
+  const changed = local?.values.active[field] !== undefined
+  const [previous, setPrevious] = useState<Values>()
   return (
     <section className={className} data-setting={field} aria-label={label}>
       <div className="override-heading">
         <h3>{label}</h3>
         {local && (
-          <label className="individual-toggle">
-            {t('個別設定', 'Override')}
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label={label + t('の個別設定', ' override')}
-              checked={enabled}
-              onChange={() => local.save(toggleOverride(local.values, field, value))}
-            />
-          </label>
+          <div className="override-state" data-changed={changed || undefined}>
+            <span>
+              {changed
+                ? local.level === 'tile'
+                  ? t('このタイルで変更済み', 'Changed for this tile')
+                  : t('このアカウントで変更済み', 'Changed for this account')
+                : local.account?.[field] !== undefined
+                  ? t('アカウントの既定値を使用中', 'Using account defaults')
+                  : t('全体の既定値を使用中', 'Using global defaults')}
+            </span>
+            {changed ? (
+              <button
+                type="button"
+                className="link"
+                aria-label={label + t('を既定に戻す', ': reset to default')}
+                onClick={() => {
+                  setPrevious({ [field]: local.values.active[field] })
+                  local.save(clearOverride(local.values, field))
+                }}
+              >
+                {t('既定に戻す', 'Reset')}
+              </button>
+            ) : (
+              previous && (
+                <button
+                  type="button"
+                  className="link"
+                  aria-label={label + t('を元に戻す', ': undo reset')}
+                  onClick={() => updateLocal(local, previous)}
+                >
+                  {t('元に戻す', 'Undo')}
+                </button>
+              )
+            )}
+          </div>
         )}
       </div>
-      <fieldset disabled={local?.values.paused[field] !== undefined}>{children}</fieldset>
+      {children}
     </section>
   )
 }
@@ -646,11 +757,12 @@ export function DisplayFields({
   defaults?: boolean
 }) {
   const t = useText()
+  const widthId = useId()
   return (
     <>
-      <OverrideSection local={local} field="display" label={t('表示', 'Display')} value={displayOptions(v)}>
-        <label className="line">
-          {t('カラム幅（px）', 'Column width (px)')}
+      <OverrideSection local={local} field="display" label={t('表示', 'Display')}>
+        <div className="line">
+          <label htmlFor={widthId}>{t('カラム幅（px）', 'Column width (px)')}</label>
           <div className="row">
             <button
               type="button"
@@ -659,16 +771,17 @@ export function DisplayFields({
             >
               {t('自動', 'Auto')}
             </button>
-            <input
-              type="number"
+            <NumberField
+              id={widthId}
+              className="column-width"
               min={300}
               max={1600}
               placeholder="300–1600"
-              value={v.width || ''}
-              onChange={(e) => set({ ...v, width: +e.target.value })}
+              value={v.width || undefined}
+              change={(width) => set({ ...v, width })}
             />
           </div>
-        </label>
+        </div>
         {kind !== 'web' && (
           <>
             {(['sidebar', 'composer', 'header'] as const).map((field) => {
@@ -723,46 +836,57 @@ export function RefreshInterval({
   web?: boolean
 }) {
   const t = useText()
-  const pageDetail = web
-    ? t(
-        '5〜86400 秒、0 で無効。表示中のページを再読み込みします。タイルの非表示時や離席時は一時停止します。',
-        '5–86400 seconds, 0 to disable. Reloads the current page and pauses when the tile is hidden or the app is idle.',
-      )
-    : t(
-        '5〜86400 秒、0 で無効。閲覧中・入力中は一時停止',
-        '5–86400 seconds, 0 to disable. Pauses while reading or typing.',
-      )
+  // Turning refresh back on continues with the last interval.
+  const last = useRef(value || initialDisplay.refreshSeconds)
+  if (value) last.current = value
   return (
     <OverrideSection
       local={notifications ? undefined : local}
       field="refreshSeconds"
       label={t('自動更新', 'Auto refresh')}
-      value={value}
     >
-      <label className="line">
-        <span>
-          {t('自動更新間隔（秒）', 'Auto refresh interval (seconds)')}
-          <small>
-            {notifications
-              ? t(
-                  '通知は未読数が増えると自動取得します',
-                  'Notifications refresh automatically when the unread count increases.',
-                )
-              : defaults
-                ? t('5〜86400 秒、0 で無効', '5–86400 seconds, 0 to disable.')
-                : pageDetail}
-          </small>
-        </span>
-        <input
-          type="number"
-          id="refresh-seconds"
-          disabled={notifications}
-          min={0}
-          max={86400}
-          value={notifications ? '' : value}
-          onChange={(e) => change(+e.target.value)}
-        />
-      </label>{' '}
+      {notifications ? (
+        <p className="hint">
+          {t(
+            '通知は未読数が増えると自動取得します',
+            'Notifications refresh automatically when the unread count increases.',
+          )}
+        </p>
+      ) : (
+        <>
+          <Switch
+            label={t('自動更新する', 'Refresh automatically')}
+            detail={
+              defaults
+                ? undefined
+                : web
+                  ? t(
+                      '表示中のページを再読み込みします。タイルの非表示時や離席時は一時停止します。',
+                      'Reloads the current page. Pauses when the tile is hidden or the app is idle.',
+                    )
+                  : t('閲覧中・入力中は一時停止します', 'Pauses while you read or type')
+            }
+            checked={value > 0}
+            change={(on) => change(on ? last.current : 0)}
+          />
+          {value > 0 && (
+            <div className="line">
+              <label htmlFor="refresh-seconds">
+                {t('更新間隔（秒）', 'Refresh interval (seconds)')}
+                <small>5〜86400</small>
+              </label>
+              <NumberField
+                id="refresh-seconds"
+                min={5}
+                max={86400}
+                value={value}
+                change={change}
+                initial={defaults && !local ? initialDisplay.refreshSeconds : undefined}
+              />
+            </div>
+          )}
+        </>
+      )}
     </OverrideSection>
   )
 }
@@ -874,7 +998,7 @@ export function ImageFields({
   const title =
     level === 'column' ? t('添付画像', 'Attached images') : t('添付画像の既定値', 'Default attached images')
   return (
-    <OverrideSection local={local} className="image-settings" field="images" label={title} value={value}>
+    <OverrideSection local={local} className="image-settings" field="images" label={title}>
       <Switch
         label={t('画像を縮小', 'Shrink images')}
         detail={t(
@@ -917,8 +1041,7 @@ export function FilterFields({
       ? t('国・地域と言語', 'Regions and languages')
       : t('国・地域と言語の既定値', 'Default regions and languages')
   return (
-    <OverrideSection local={local} className="timeline-filter" field="filter" label={title} value={value}>
-      {' '}
+    <OverrideSection local={local} className="timeline-filter" field="filter" label={title}>
       <div className="filter-scopes" role="group" aria-label={t('絞り込みの対象', 'Filter by post type')}>
         {(['timeline', 'quotes', 'replies'] as const).map((key, i) => (
           <button key={key} type="button" aria-pressed={scope === key} onClick={() => setScope(key)}>
@@ -926,32 +1049,32 @@ export function FilterFields({
           </button>
         ))}
       </div>
-      {general && (
-        <p className="hint">
-          {t(
-            'タイムライン全体での国・地域の表示や絞り込みは推奨しません。通信量が増え、X の利用制限を受ける可能性があります。国・地域の表示に時間がかかり、絞り込み時はポストの表示も遅れることがあります。',
-            'We don’t recommend showing or filtering by region across the entire timeline. This increases data usage and may trigger X’s rate limits. Region labels may appear late, and filtering can also delay posts.',
-          )}
-        </p>
-      )}
       <Switch
         label={t('投稿者の国・地域を表示', 'Show author country or region')}
         checked={selected?.showRegion ?? value.showRegion}
         change={(showRegion) => saveFilter(updateFilter(value, scope, { showRegion }))}
       />
+      {(showsRegions(value) || filtersBy(value, 'regions')) && (
+        <p className="hint" role="note">
+          {t(
+            '国・地域の確認には X の追加の読み込みが必要です。表示が遅れ、対象が多いほど X の利用制限を受けやすくなります。確認できない場合は「不明」になります。',
+            'Checking regions needs extra requests to X. Posts can appear late, and a wide scope makes X’s rate limits more likely. Unavailable values count as Unknown.',
+          )}
+        </p>
+      )}
       <p className="hint">
         {general
           ? t(
-              '国・地域と言語はそれぞれ、未指定ならすべてが対象です。選択すると、引用とリプライもその範囲に絞られます。',
-              'Each list allows all values when empty. Selections also limit the choices for quotes and replies.',
+              '未指定ならすべて表示します。選択は引用とリプライにも適用します。',
+              'Empty lists show everything. Selections also apply to quotes and replies.',
             )
           : scope === 'quotes'
             ? t(
-                '引用ポストを書いた人の国・地域と本文の言語で絞り込みます。未指定の項目はタイムライン全体の設定に従います。',
+                '引用した人の国・地域と本文の言語で絞り込みます。未指定ならタイムライン全体と同じです。',
                 'Filter by the quoting author and their text. Empty lists use the timeline settings.',
               )
             : t(
-                '返信した人の国・地域と返信の言語で絞り込みます。未指定の項目はタイムライン全体の設定に従います。',
+                '返信した人の国・地域と返信の言語で絞り込みます。未指定ならタイムライン全体と同じです。',
                 'Filter by the replying author and their text. Empty lists use the timeline settings.',
               )}
       </p>
@@ -965,12 +1088,6 @@ export function FilterFields({
           set={(codes) => saveFilter(updateFilter(value, scope, { [field]: codes }))}
         />
       ))}
-      <small className="hint">
-        {t(
-          '国・地域を表示または指定すると、X の「このアカウントについて」を追加で読み込みます。確認できない場合は「不明」として扱います。',
-          'Showing or filtering by region loads X’s About this account pages. Unavailable values count as Unknown.',
-        )}
-      </small>
     </OverrideSection>
   )
 }
@@ -989,7 +1106,6 @@ export function SnoozeTopics({
       local={local}
       label={t('スヌーズするトピックの既定値', 'Default snoozed topics')}
       field="snoozedTopics"
-      value={value}
       className="snooze"
     >
       <p className="hint">
@@ -1031,7 +1147,7 @@ export function BrowserSelect({
   const { browsers } = useContext(UiContext)
   const [failed, setFailed] = useState(false)
   const selected = browsers?.find((b) => b.id === value)
-  const name = t('ブラウザー', 'Browser')
+  const name = t('外部ブラウザの種類', 'External browser app')
   const browse = async () => {
     setFailed(false)
     try {
@@ -1056,7 +1172,7 @@ export function BrowserSelect({
               change(e.target.value)
             }}
           >
-            {inherit && <option value="inherit">{t('既定（全般の設定）', 'Default (General)')}</option>}
+            {inherit && <option value="inherit">{t('既定（リンクの設定）', 'Default (Links settings)')}</option>}
             <option value="">{t('システム既定', 'System default')}</option>
             {value && !selected && (
               <option value={value} disabled>
@@ -1074,7 +1190,7 @@ export function BrowserSelect({
               type="button"
               className="secondary"
               onClick={browse}
-              title={t('ブラウザーの実行ファイルを選択', 'Choose a browser executable')}
+              title={t('ブラウザの実行ファイルを選択', 'Choose a browser executable')}
             >
               {t('参照…', 'Browse…')}
             </button>
@@ -1082,7 +1198,7 @@ export function BrowserSelect({
         </div>
         {failed && (
           <small role="alert">
-            {t('ブラウザーの実行ファイルを登録できませんでした。', 'Could not register this browser executable.')}
+            {t('ブラウザの実行ファイルを登録できませんでした。', 'Could not register this browser executable.')}
           </small>
         )}
       </div>
@@ -1122,10 +1238,12 @@ export function ProfileActions({
         <Plus size={16} />
         {setup ? t('設定を完了してタイルを追加', 'Finish and add a tile') : t('タイルを追加', 'Add a tile')}
       </button>
-      <button className="primary" disabled={saving || !valid} onClick={() => finish()}>
-        <Check size={16} />
-        {setup ? t('設定を完了', 'Finish setup') : t('保存', 'Save')}
-      </button>
+      {setup && (
+        <button className="primary" disabled={saving || !valid} onClick={() => finish()}>
+          <Check size={16} />
+          {t('設定を完了', 'Finish setup')}
+        </button>
+      )}
     </>
   )
 }
@@ -1140,28 +1258,27 @@ export function ProfileFields({
   setup?: { defaults: Display; topics: Topic[] }
 }) {
   const t = useText()
-  const local: LocalSettings = { values: overridesOf(p), save: (overrides) => set({ ...p, overrides }) }
+  const local: LocalSettings = {
+    level: 'account',
+    values: overridesOf(p),
+    save: (overrides) => set({ ...p, overrides }),
+  }
   const effective = setup && resolveDisplay(setup.defaults, local.values.active)
   return (
     <>
       <label className="field">
         {t('表示名', 'Display name')}
-        <input maxLength={48} value={p.name} onChange={(e) => set({ ...p, name: e.target.value })} />
+        <TextField maxLength={48} value={p.name} change={(name) => set({ ...p, name })} />
       </label>
       <div className="line">
         <Badge profile={p} />
         <label className="row">
           {t('バッジ', 'Badge')}
-          <input
-            maxLength={3}
-            className="short"
-            value={p.badge}
-            onChange={(e) => set({ ...p, badge: e.target.value })}
-          />
+          <TextField maxLength={3} className="short" value={p.badge} change={(badge) => set({ ...p, badge })} />
         </label>
         <label className="row">
           {t('色', 'Color')}
-          <input type="color" value={p.color} onChange={(e) => set({ ...p, color: e.target.value })} />
+          <ColorField value={p.color} change={(color) => set({ ...p, color })} />
         </label>
       </div>
       <BrowserSelect inherit value={p.edge} change={(v) => set({ ...p, edge: v === 'inherit' ? undefined : v })} />

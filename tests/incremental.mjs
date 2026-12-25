@@ -2,7 +2,7 @@ import { executablePath } from './executable.mjs'
 // The real Electron views run against two local timelines in an isolated account.
 import assert from 'node:assert/strict'
 import { _electron } from 'playwright-core'
-import { closePanel, paintHiddenWindow, panelWindow, setIdleSeconds, until } from './windows.mjs'
+import { closePanel, paintHiddenWindow, panelWindow, setIdleSeconds, setNumber, until } from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -616,16 +616,17 @@ try {
   await page.keyboard.press('F9')
   await page.getByRole('button', { name: '設定', exact: true }).first().click()
   const settings = await panelWindow(app, 'settings')
+  await settings.getByRole('button', { name: '更新と通信', exact: true }).click()
   const idleField = settings.locator('#idle-minutes')
   assert.equal(await idleField.inputValue(), '60')
-  await idleField.fill('1')
+  await setNumber(idleField, 1)
   await setIdleSeconds(app, 60)
   await checkAll(true)
   await setIdleSeconds(app, 0)
   await checkAll(false)
   await setIdleSeconds(app, 120)
   await checkAll(true)
-  await idleField.fill('0')
+  await setNumber(idleField, 0)
   await checkAll(false)
   await wait(1300)
   assert.equal(await read(), 'New post')

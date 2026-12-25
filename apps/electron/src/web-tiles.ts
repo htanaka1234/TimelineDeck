@@ -13,6 +13,7 @@ import type { ViewLayout } from '@timelinedeck/core/layout'
 import type { LinkDestination } from '@timelinedeck/core/workspace'
 import { clipView } from './view-bounds'
 import { installToolbar, trackToolbar } from './toolbar'
+import { trackEditMenu } from './menus'
 import { handleDownload, trackDownloads } from './downloads'
 
 type WebTile = {
@@ -57,7 +58,8 @@ export class WebTiles {
   constructor(
     private win: BrowserWindow,
     private open: (url: string, profile?: string, destination?: LinkDestination) => Promise<boolean>,
-    private menu: (target: PostMenuTarget, key: string) => void,
+    private menu: (target: PostMenuTarget, key: string, point: Electron.Point) => void,
+    private english: () => boolean,
     private readonly fullscreenKey: (event: Electron.Event, input: Electron.Input) => void,
   ) {}
 
@@ -144,11 +146,18 @@ export class WebTiles {
         tile.owner.report(key, tile)
       }
     })
-    wc.on('context-menu', (_event, { linkURL, selectionText, mediaType, srcURL }) =>
+    wc.on('context-menu', (_event, { linkURL, selectionText, mediaType, srcURL, isEditable, x, y }) => {
+      if (isEditable) return
       tile.owner.menu(
         { link: linkURL, text: selectionText, image: mediaType === 'image' ? srcURL : undefined },
         key,
-      ),
+        { x, y },
+      )
+    })
+    trackEditMenu(
+      wc,
+      () => tile.owner.win,
+      () => tile.owner.english(),
     )
     const navigated = () => {
       tile.failedUrl = undefined

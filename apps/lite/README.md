@@ -8,10 +8,10 @@ Windows x64 でローカルの試験ページを表示し、表示列ごとに�
 
 | 表示列 / 全列 | CPU 時間 ms/分（Electron → Air） | Private Bytes MiB（Electron → Air） |
 | --- | ---: | ---: |
-| 4 / 4 | 749.84 → 203.12 | 326.20 → 208.20 |
-| 2 / 4 | 265.57 → 140.59 | 325.45 → 207.59 |
-| 24 / 24 | 3,484.24 → 2,202.70 | 1,191.39 → 319.31 |
-| 2 / 24 | 765.53 → 390.62 | 1,181.03 → 314.96 |
+| 4 / 4 |                  749.84 → 203.12 |                     326.20 → 208.20 |
+| 2 / 4 |                  265.57 → 140.59 |                     325.45 → 207.59 |
+| 24 / 24 |              3,484.24 → 2,202.70 |                   1,191.39 → 319.31 |
+| 2 / 24 |                  765.53 → 390.62 |                   1,181.03 → 314.96 |
 
 [起動試験](../../docs/lite-start-caption.md)では、保存済みの配置で再起動すると、操作バーが入力を受け付けるまでの中央値は Electron 535 ms、Air 141 ms でした。一方、4列すべての本文が見えるまでには Electron 657 ms、Air 767 ms かかりました（各21回）。
 
@@ -59,15 +59,15 @@ With **Activate on timeline scroll** enabled, scrolling vertically selects the t
 
 ## Web タイル / Web tiles
 
-「設定」→「全般」→「優先するブラウザ」の「参照…」で、一覧にないブラウザーの `.exe` を登録できます。アカウントごとに別のブラウザーも選べます。「ダウンロード」では Web タイルの保存先と、毎回保存場所を確認するかを指定します。直接保存するとき、同名ファイルには連番を付けます。操作を確認できないダウンロードや実行ファイルは、保存前に確認します。ブラウザーの登録先とダウンロード設定はこの端末に保存し、設定のエクスポートには含めません。
+「設定」→「リンクとダウンロード」→「外部ブラウザの種類」の「参照…」で、一覧にないブラウザーの `.exe` を登録できます。アカウントごとに別のブラウザーも選べます。「ダウンロード」では Web タイルの保存先と、毎回保存場所を確認するかを指定します。直接保存するとき、同名ファイルには連番を付けます。操作を確認できないダウンロードや実行ファイルは、保存前に確認します。ブラウザーの登録先とダウンロード設定はこの端末に保存し、設定のエクスポートには含めません。
 
-Under **Settings → General → Preferred browser**, choose **Browse…** to register a browser executable. You can override the selection per account. Under **Downloads**, choose a folder or ask where to save each file. Direct downloads use numbered names to avoid overwriting files. Air asks before saving executables or downloads without a confirmed user action. Registered paths and download settings stay on this device.
+Under **Settings → Links and downloads → External browser app**, choose **Browse…** to register a browser executable. You can override the selection per account. Under **Downloads**, choose a folder or ask where to save each file. Direct downloads use numbered names to avoid overwriting files. Air asks before saving executables or downloads without a confirmed user action. Registered paths and download settings stay on this device.
 
-「設定」→「全般」→「優先するブラウザ」で「Webブラウジングタイル」を選ぶと、X から外部リンクを開くときに、同じアカウントの全デッキ用（緑）、このデッキ用（青）の順にタイルを探します。指定がなければこのデッキ用のタイルを作ります。Shift を押しながら開くと、隣に新しいタイルを作ります。
+「設定」→「リンクとダウンロード」→「リンクを開く場所」で「ブラウザタイル」を選ぶと、X から外部リンクを開くときに、同じアカウントの全デッキ用（緑）、このデッキ用（青）の順にタイルを探します。指定がなければこのデッキ用のタイルを作ります。Shift を押しながら開くと、隣に新しいタイルを作ります。
 
-ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果を優先するブラウザですぐに開けます。ほかの開き先は「ポストを開く場所」などから選びます。投稿者の ID が分かる場合は「@投稿者 を検索」も使えます。
+ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果をすぐに開けます。ほかの開き先は「別の場所で開く」から選びます。リンク、本文、画像のコピー、画像の保存、投稿者のポストの検索、サイドバーのタイルとデッキのメニューも Electron 版と同じです。
 
-Choose **Web browsing tile** as the preferred browser to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to open it, a link, an image, or web search results in the preferred browser, or use **Open post in** and similar submenus to choose another place.
+Choose **Browser tile** under **Open links in** to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to open it, a link, an image, or web search results, or use **Open in** to choose another place. Copying links, text and images, saving images, searching the author and the tile and deck menus work as in the Electron version.
 
 「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。サイトからの権限要求は拒否します。
 
@@ -107,13 +107,13 @@ When you close one of several decks and reopen it before the next refresh, each 
 
 ## 閲覧と投稿 / Reading and posting
 
-「設定」→「表示」→「ポスト」で[タイムラインの軽量表示](../../docs/usage.md#タイムラインの軽量表示を試すelectron-版air-版)をオンにすると、同じデッキ内でアカウント、URL、ホームのタブ、更新間隔が一致する列は X のページを共有します。ホーム、検索、ブックマークが対象です。列ごとに本文を絞り込めます。返信や画像の表示には「X 表示に戻す」を使います。
+「設定」→「更新と通信」で[タイムラインの軽量表示](../../docs/usage.md#タイムラインの軽量表示を試すelectron-版air-版)をオンにすると、同じデッキ内でアカウント、URL、ホームのタブ、更新間隔が一致する列は X のページを共有します。ホーム、検索、ブックマークが対象です。列ごとに本文を絞り込めます。返信や画像の表示には「X 表示に戻す」を使います。
 
-Enable **Settings → Appearance → Posts → Lightweight timelines (experimental)** to share one X page across matching home, search or bookmark columns. Text filters remain independent. Switch back to X to reply or view media.
+Enable **Settings → Refresh and network → Lightweight timelines (experimental)** to share one X page across matching home, search or bookmark columns. Text filters remain independent. Switch back to X to reply or view media.
 
 `node tests/lite/accounts.mjs $lite --shared` で、2 列の共有、列別の絞り込み、通信中の更新の抑止、通常表示への切り替えを検証します。
 
-「設定」→「全般」で「投稿画面を事前に読み込む」をオンにすると、開いているデッキごとに投稿画面を準備します。オフに戻しても入力中の画面は閉じません。「設定」→「表示」で言語とテーマに「システム」を選ぶと、起動時の Windows 表示言語とアプリの配色を使います。表示言語が日本語以外の場合は英語になります。配色は起動後の変更にも追従します。
+「設定」→「全般」で「投稿画面を事前に読み込む」をオンにすると、開いているデッキごとに投稿画面を準備します。オフに戻しても入力中の画面は閉じません。「設定」→「全般」の言語と「表示」のテーマで「システム」を選ぶと、起動時の Windows 表示言語とアプリの配色を使います。表示言語が日本語以外の場合は英語になります。配色は起動後の変更にも追従します。
 
 In Settings → General, turn on **Preload composer** to prepare a composer for each open deck. Turning it off keeps open drafts. In Settings → Display, **System** uses Japanese if the Windows display language is Japanese at launch and English otherwise. The theme follows changes to the Windows app theme.
 
@@ -334,4 +334,4 @@ node tests/lite/perf/report.mjs --l06 electron24.jsonl lite24.jsonl
 
 - `& $lite --verify-accounts --windows --verify-shortcut=1` では `press-win-down` が出たら対象の試験窓で Win + ↓ を押す。新しい GUID で `--verify-shortcut=2` も試す。指定した窓数でボタンとキー操作の両方に `minimize-restored` が出ることを確認する。
 - `& $lite --verify-accounts --verify-snap` は単画面用。各 `drag` の座標から指定の端や隅までドラッグし、`restore` は中央に戻す。コンソールに `done` を入力し、`drop` の外枠を [DECK-09](../../docs/specs/manual.md#deck-09) と照合する。
-- `& $lite --verify-accounts --reading --system-menu` は表示されたメニューでコピー、本文コピー、ウェブ検索、X 検索を順に選択する。クリップボードと外部検索先は試験用に置き換える。
+- `& $lite --verify-accounts --reading --system-menu` は表示されたメニューでコピー、ウェブ検索、X 検索を順に選択する。クリップボードと外部検索先は試験用に置き換える。

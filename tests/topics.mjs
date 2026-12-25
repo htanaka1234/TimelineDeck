@@ -1,4 +1,4 @@
-import { override, master } from './windows.mjs'
+import { changedHere, resetSection } from './windows.mjs'
 import { executablePath } from './executable.mjs'
 // The real Electron views run against a local snooze menu and notifications in an isolated account.
 import { closePanel, paintHiddenWindow, panelWindow, panelClick, setIdleSeconds, until } from './windows.mjs'
@@ -176,8 +176,8 @@ try {
   const inherit = async (index) => {
     await panelClick(app, 'アカウント', 'settings')
     await settings.getByRole('button', { name: '編集', exact: true }).nth(index).click()
-    await master(settings).uncheck()
-    await panelClick(app, '保存', 'settings')
+    await settings.getByRole('tab', { name: 'タイルの既定値' }).click()
+    await resetSection(settings, 'snoozedTopics')
     await panelClick(app, 'タイルの既定値', 'settings')
   }
   assert.equal(await settings.locator('.topics input').count(), 9)
@@ -215,10 +215,10 @@ try {
   await until(finished, 'Renewal view not released')
   await panelClick(app, 'アカウント', 'settings')
   await settings.getByRole('button', { name: '編集', exact: true }).first().click()
+  await settings.getByRole('tab', { name: 'タイルの既定値' }).click()
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
-  assert.equal(await override(settings, 'snoozedTopics').isChecked(), true)
+  await until(() => changedHere(settings, 'snoozedTopics'), 'The account did not keep its own topics')
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
-  await panelClick(app, '保存', 'settings')
   await until(async () => (await selections())[0][0], 'Per-account selections did not save')
   assert.deepEqual(await selections(), [
     [true, ''],

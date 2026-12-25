@@ -127,12 +127,13 @@ sealed partial class Program
             var image = target.Kind == CoreWebView2ContextMenuTargetKind.Image ? target.SourceUri : null;
             if (!target.HasSelection && !Bridge.WebUrl(target.LinkUri) && !Bridge.WebUrl(image))
             {
+                PageItems(t, e);
                 if (t.Owner.Linguist(t) is string id) t.Owner.TranslationMenu(t, e, id);
                 return;
             }
             e.Handled = true;
             t.Owner.PostMenu(key, t, new JsonObject
-                { ["text"] = target.SelectionText, ["link"] = target.LinkUri, ["image"] = image });
+                { ["text"] = target.SelectionText, ["link"] = target.LinkUri, ["image"] = image }, e);
         };
         browser.HistoryChanged += (_, _) => { if (current()) t.Owner.ReportWeb(key, t); };
         browser.NavigationCompleted += (_, e) =>

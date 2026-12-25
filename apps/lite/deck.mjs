@@ -178,6 +178,8 @@ const connected = connectDeck(port).then(({ client, close, request, on }) => {
       port.send(JSON.stringify({ v: 1, kind: 'event', name: 'postMenu', tile, target }))
     },
   }
+  // A menu stays open for as long as the user needs.
+  client.capabilities.menu = { menu: (items) => request('menu', { items }, 3600000) }
   client.capabilities.detachSearch = (profile, url) =>
     port.send(JSON.stringify({ v: 1, kind: 'event', name: 'detachSearch', profile, url }))
   client.capabilities.closePanel = () => port.send(JSON.stringify({ v: 1, kind: 'event', name: 'closePanel' }))

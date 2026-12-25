@@ -290,7 +290,7 @@ sealed partial class Program
             {
                 var owner = DeckHosts.FirstOrDefault(h => !h.parked) ??
                     DeckHosts.FirstOrDefault(h => group.Contains(h.deck)) ?? this;
-                await owner.OpenPanel(new() { ["mode"] = "settings", ["page"] = 0 });
+                await owner.OpenPanel(new() { ["mode"] = "settings" });
             }
         }
         catch (Exception ex) { if (!closed) Fail(ex); }

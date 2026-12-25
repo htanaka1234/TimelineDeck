@@ -44,6 +44,7 @@ import {
   type Position,
 } from '@timelinedeck/core/geometry'
 import { WindowPositions } from '@timelinedeck/platform/positions'
+import { trackEditMenu } from './menus'
 import { Views, ViewSessions } from './views'
 import { Extensions } from './extensions'
 import { browsingSession } from './web-tiles'
@@ -172,7 +173,7 @@ export class Desktop {
           () => {
             const settings = this.panels.get('settings')
             if (settings) this.raise(settings.win)
-            else void this.panel(this.current(), { mode: 'settings', page: 0 })
+            else void this.panel(this.current(), { mode: 'settings' })
           },
           () => this.activate(true),
         )
@@ -234,6 +235,11 @@ export class Desktop {
         surface.placement?.toggleFullscreen,
       )
     }
+    trackEditMenu(
+      wc,
+      () => win,
+      () => this.english(),
+    )
     wc.on('render-process-gone', () => {
       this.clearTilePreview(surface)
       surface.views?.clear()
@@ -315,7 +321,12 @@ export class Desktop {
     // Decks share a renderer. Chromium gives every deck after the first an opaque
     // base color unless the color is set again before the page loads.
     if (isWindows) win.setBackgroundColor('#00000000')
-    const surface = { win, deck, placement: rememberWindow(win, () => this.state.prefs.shortcuts), raised: ++this.raiseOrder }
+    const surface = {
+      win,
+      deck,
+      placement: rememberWindow(win, () => this.state.prefs.shortcuts),
+      raised: ++this.raiseOrder,
+    }
     this.waitForLayout(surface)
     this.decks.set(deck, surface)
     win.on('focus', () => this.markFront(surface))
@@ -570,6 +581,10 @@ export class Desktop {
       }
     }
   }
+  private english() {
+    const { language } = this.state.prefs
+    return language === 'en' || (language === 'system' && !app.getLocale().startsWith('ja'))
+  }
   async sync(sender: Surface, layout: Layout) {
     if (!sender.views || sender.deck !== layout.deck) return
     sender.menu = layout.menu
@@ -786,7 +801,7 @@ export class Desktop {
     if (this.quitting || sender.deck !== deck || (sender.panel && change.type === 'window')) return false
     const before = this.state
     const next = applyChange(before, deck, change)
-    this.save(next, { closeEmpty: change.type === 'remove-column' })
+    this.save(next, { closeEmpty: change.type === 'remove-column' || change.type === 'move-to-deck' })
     this.publish()
     if (next.decks.length < before.decks.length) this.record()
     this.warmComposer()

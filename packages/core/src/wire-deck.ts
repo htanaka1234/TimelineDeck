@@ -20,7 +20,7 @@ function panel(value: unknown): value is Panel {
     case 'storage':
       return true
     case 'settings':
-      return Number.isInteger(value.page)
+      return value.page === undefined || Number.isInteger(value.page)
     case 'login':
     case 'setup':
       return record(value.profile) && typeof value.profile.id === 'string'
@@ -88,6 +88,8 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
     case 'reloadFailed':
     case 'clearFailed':
     case 'post-search':
+    case 'menu':
+    case 'image':
     case 'prior':
     case 'drop':
       return true

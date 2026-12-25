@@ -1,4 +1,4 @@
-import { displayOptions, overridesOf, type Values } from './inheritance.ts'
+import { displayOptions, overridesOf, setOverrides, type Values } from './inheritance.ts'
 import {
   editTile,
   equalize,
@@ -6,6 +6,7 @@ import {
   matchPair,
   placeTile,
   removeTiles,
+  restoreTile,
   stacks,
   validHeight,
   type Drop,
@@ -55,7 +56,7 @@ export type Change =
   | { type: 'remove-profile' | 'default-profile' | 'primary'; id: string }
   | { type: 'profile'; id: string; patch: Partial<Omit<Profile, 'id' | 'searches'>> }
   | { type: 'apply-account-defaults'; id: string }
-  | { type: 'save-word'; word: WordRule; list: WordList }
+  | { type: 'save-word'; word: WordRule; list: WordList; tiles?: string[] }
   | { type: 'remove-word'; id: string }
   | { type: 'apply-word'; id: string; enabled: boolean }
   | { type: 'posted'; deck: string; primary: string; profile: string }
@@ -68,11 +69,14 @@ export type Change =
   | { type: 'edit-column'; id: string; patch: Partial<Omit<Column, 'id' | 'linkPriority'>> }
   | { type: 'link-priority'; id: string; level: LinkPriority }
   | { type: 'place-tile'; id: string; drop: Drop }
+  | { type: 'move-to-deck'; id: string; to: string }
   | { type: 'reset-widths' }
   | { type: 'equalize'; lower?: string }
   | { type: 'resize-tiles'; sizes: { id: string; height: TileHeight }[] }
   | { type: 'move-column'; id: string; to: number }
   | { type: 'remove-column'; id: string }
+  // Puts a closed tile back. `before` is the deck's tiles just before it was closed.
+  | { type: 'restore-column'; id: string; before: Column[] }
 
 function editSearch(state: State, profile: string, url?: string, previous?: string): State {
   const list = searchesFor(state, profile)
@@ -97,6 +101,22 @@ function removeColumn(state: State, deck: Deck, id: string): State {
   const columns = removeTiles(deck.columns, (c) => c.id === id)
   if (!columns.length && state.decks.length > 1) return removeDeck(state, deck.id)
   return { ...state, decks: state.decks.map((d) => (d.id === deck.id ? { ...d, columns } : d)) }
+}
+
+function enableWord(state: State, id: string, enabled: (tile: Column) => boolean): State {
+  return {
+    ...state,
+    decks: state.decks.map((d) => ({
+      ...d,
+      columns: d.columns.map((c) => {
+        if (c.kind === 'web') return c
+        const ids = c.wordIds ?? []
+        const enable = enabled(c)
+        if (ids.includes(id) === enable) return c
+        return { ...c, wordIds: enable ? [...ids, id] : ids.filter((key) => key !== id) }
+      }),
+    })),
+  }
 }
 
 export function transferTile(
@@ -168,23 +188,16 @@ function syncLayouts(state: State): State {
 }
 
 function setLocal(tile: Column, patch: Partial<Column>) {
-  const { active, paused } = overridesOf(tile)
-  const next: Values = { ...active }
-  const saved = { ...paused }
-  if (patch.refreshSeconds !== undefined) {
-    next.refreshSeconds = patch.refreshSeconds
-    delete saved.refreshSeconds
-  }
+  const next: Values = {}
+  if (patch.refreshSeconds !== undefined) next.refreshSeconds = patch.refreshSeconds
   if (
     patch.width !== undefined ||
     patch.sidebar !== undefined ||
     patch.composer !== undefined ||
     patch.header !== undefined
-  ) {
+  )
     next.display = displayOptions({ ...tile, ...patch })
-    delete saved.display
-  }
-  return { active: next, paused: saved }
+  return setOverrides(overridesOf(tile), next)
 }
 
 // Apply each command to the latest committed state, never to a renderer's copy.
@@ -236,13 +249,9 @@ export function applyChange(state: State, target: string, change: Change): State
           ...deck,
           columns: deck.columns.map((tile) => {
             if (tile.profile !== change.id || tile.kind === 'web') return tile
-            const overrides = overridesOf(tile)
-            const { images = tile.images, filter = tile.filter, ...active } = overrides.active
+            const { images = tile.images, filter = tile.filter, ...active } = overridesOf(tile).active
             if (!images && !filter) return tile
-            const paused = { ...overrides.paused }
-            if (images) paused.images = images
-            if (filter) paused.filter = filter
-            return { ...tile, images: undefined, filter: undefined, overrides: { ...overrides, active, paused } }
+            return { ...tile, images: undefined, filter: undefined, overrides: { active, paused: {} } }
           }),
         })),
       }
@@ -251,7 +260,10 @@ export function applyChange(state: State, target: string, change: Change): State
       const next = words.some((w) => w.id === change.word.id)
         ? words.map((w) => (w.id === change.word.id ? change.word : w))
         : [...words, change.word]
-      return { ...state, prefs: { ...state.prefs, [change.list]: next } }
+      const saved = { ...state, prefs: { ...state.prefs, [change.list]: next } }
+      const { tiles } = change
+      if (!tiles && !change.word.everywhere) return saved
+      return enableWord(saved, change.word.id, (c) => !!change.word.everywhere || !!tiles?.includes(c.id))
     }
     case 'remove-word':
     case 'apply-word': {
@@ -260,22 +272,15 @@ export function applyChange(state: State, target: string, change: Change): State
       const words = state.prefs[list]
       if (!words?.some((w) => w.id === id)) return state
       const enable = change.type === 'apply-word' && change.enabled
-      return {
-        ...state,
-        prefs:
-          change.type === 'remove-word'
-            ? { ...state.prefs, [list]: words.filter((w) => w.id !== id) }
-            : state.prefs,
-        decks: state.decks.map((d) => ({
-          ...d,
-          columns: d.columns.map((c) => {
-            if (c.kind === 'web') return c
-            const ids = c.wordIds ?? []
-            if (ids.includes(id) === enable) return c
-            return { ...c, wordIds: enable ? [...ids, id] : ids.filter((key) => key !== id) }
-          }),
-        })),
-      }
+      const next =
+        change.type === 'remove-word'
+          ? words.filter((w) => w.id !== id)
+          : words.map((w) => {
+              if (w.id !== id || !!w.everywhere === enable) return w
+              const { everywhere: _, ...word } = w
+              return enable ? { ...word, everywhere: true } : word
+            })
+      return enableWord({ ...state, prefs: { ...state.prefs, [list]: next } }, id, () => enable)
     }
     case 'saved-search':
       return editSearch(state, change.profile, change.url, change.previous)
@@ -309,7 +314,11 @@ export function applyChange(state: State, target: string, change: Change): State
       return removeDeck(state, change.id)
     case 'add-column': {
       const { linkPriority, ...column } = change.column
-      const tile = { ...column, stack: undefined, height: undefined }
+      const words = [...(state.prefs.blockedWords ?? []), ...(state.prefs.allowedWords ?? [])]
+      const everywhere = words.filter((w) => w.everywhere).map((w) => w.id)
+      // A duplicated tile keeps its own choice of words.
+      const wordIds = column.wordIds ?? (column.kind !== 'web' && everywhere.length ? everywhere : undefined)
+      const tile = { ...column, ...(wordIds && { wordIds }), stack: undefined, height: undefined }
       const appended = [...columns, tile]
       const drop: Drop | undefined = change.below
         ? { target: change.below, side: 'below' }
@@ -350,6 +359,11 @@ export function applyChange(state: State, target: string, change: Change): State
       return setLinkPriority(state, target, change.id, change.level)
     case 'place-tile':
       return edit({ columns: placeTile(columns, change.id, change.drop) })
+    case 'move-to-deck': {
+      const next = transferTile(state, target, change.id, { type: 'deck', id: change.to })
+      // Moving the last tile removes its deck. Otherwise stay in the current one.
+      return next.decks.some((d) => d.id === state.active) ? { ...next, active: state.active } : next
+    }
     case 'reset-widths':
       return edit({
         columns: columns.map((column) => ({ ...column, width: 0, overrides: setLocal(column, { width: 0 }) })),
@@ -382,6 +396,16 @@ export function applyChange(state: State, target: string, change: Change): State
     }
     case 'remove-column':
       return removeColumn(state, deck, change.id)
+    case 'restore-column': {
+      const tile = change.before.find((c) => c.id === change.id)
+      if (!tile || state.decks.some((d) => d.columns.some((c) => c.id === tile.id))) return state
+      const known = !tile.profile || tile.profile === demo.id || state.profiles.some((p) => p.id === tile.profile)
+      if (!known) return state
+      const { linkPriority, ...rest } = tile
+      const before = change.before.map((c) => (c === tile ? rest : c))
+      const next = edit({ columns: restoreTile(columns, before, tile.id) })
+      return syncLayouts(linkPriority ? setLinkPriority(next, target, tile.id, linkPriority) : next)
+    }
     default:
       throw Error('Unknown change')
   }

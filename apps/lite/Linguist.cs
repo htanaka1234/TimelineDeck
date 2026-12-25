@@ -19,6 +19,28 @@ sealed partial class Program
         return null;
     }
 
+    // WebView2's own page menu already goes back and reloads.
+    void PageItems(Tile tile, CoreWebView2ContextMenuRequestedEventArgs request)
+    {
+        var page = tile.Browser.Source;
+        if (!Bridge.WebUrl(page)) return;
+        void Add(int index, string label, Action run)
+        {
+            var item = sessions.CreateContextMenuItem(label, null, CoreWebView2ContextMenuItemKind.Command);
+            item.CustomItemSelected += (_, _) => run();
+            request.MenuItems.Insert(index, item);
+        }
+        Add(0, English ? "Copy page link" : "ページのリンクをコピー", () =>
+        {
+            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            data.SetText(page);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+        });
+        Add(1, English ? "Open in external browser" : "外部ブラウザで開く", () =>
+            _ = OpenLink(page, null, new System.Text.Json.Nodes.JsonObject { ["type"] = "external" }));
+        request.MenuItems.Insert(2, sessions.CreateContextMenuItem("", null, CoreWebView2ContextMenuItemKind.Separator));
+    }
+
     async void TranslationMenu(Tile tile, CoreWebView2ContextMenuRequestedEventArgs request, string id)
     {
         var deferral = request.GetDeferral();

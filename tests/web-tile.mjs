@@ -1,4 +1,4 @@
-import { override } from './windows.mjs'
+import { changedHere, setNumber } from './windows.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -236,22 +236,23 @@ try {
       await tile.getByRole('button', { name: 'タイル設定' }).click()
       return panelWindow(app, 'edit')
     }
-    const refreshInterval = (panel) => panel.getByRole('spinbutton', { name: /自動更新間隔/ })
+    const refreshInterval = (panel) => panel.locator('#refresh-seconds')
     const webEditor = await openTileSettings()
     const refresh = refreshInterval(webEditor)
     assert.equal(await refresh.inputValue(), '60')
     assert.ok(await refresh.isEnabled())
-    assert.equal(await override(webEditor, 'refreshSeconds').isChecked(), false)
+    assert.equal(await changedHere(webEditor, 'refreshSeconds'), false)
     const beforeReload = secondPageLoads
-    await refresh.fill('5')
-    assert.ok(await override(webEditor, 'refreshSeconds').isChecked())
-    assert.equal(await override(webEditor, 'display').isChecked(), false)
+    await setNumber(refresh, 5)
+    assert.ok(await changedHere(webEditor, 'refreshSeconds'))
+    assert.equal(await changedHere(webEditor, 'display'), false)
     await closePanel(app, '適用', 'edit')
     await until(() => secondPageLoads > beforeReload, 'Auto refresh did not reload the current page')
     await at(base + '/second')
-    const refreshAgain = refreshInterval(await openTileSettings())
+    const again = await openTileSettings()
+    const refreshAgain = refreshInterval(again)
     assert.equal(await refreshAgain.inputValue(), '5')
-    await refreshAgain.fill('0')
+    await again.getByRole('switch', { name: '自動更新する' }).uncheck()
     await closePanel(app, '適用', 'edit')
     const beforeDisabled = secondPageLoads
     await wait(7000)
@@ -347,7 +348,7 @@ try {
                 i.submenu ? [i.label, ...i.submenu.items.map((j) => j.label)] : i.label,
               )
               const items = destination
-                ? this.items.find((i) => i.label === 'リンクを開く場所').submenu.items
+                ? this.items.find((i) => i.label === '別の場所で開く').submenu.items
                 : this.items
               items.find((i) => i.label === (destination || 'リンクを開く')).click()
               this.emit('menu-will-close')
@@ -360,7 +361,7 @@ try {
         },
         [base + '/manual', base + path, destination],
       )
-    const linkItems = ['リンクを開く', '', ['リンクを開く場所', '外部ブラウザ', '新しいタイル']]
+    const linkItems = ['リンクを開く', ['別の場所で開く', '外部ブラウザ', '新しいタイル'], '', 'リンクをコピー']
     assert.deepEqual(await linkMenu('/from-menu'), linkItems)
     await until(
       async () => (await tile.first().getByLabel('アドレス').inputValue()) === base + '/from-menu',
@@ -370,7 +371,7 @@ try {
     assert.equal(await app.evaluate(() => globalThis.opened), undefined)
     assert.deepEqual(await linkMenu('/new-from-menu', '新しいタイル'), linkItems)
     await checkNewTile('/new-from-menu')
-    await tile.nth(1).getByRole('button', { name: '外部ブラウザーで開く' }).click()
+    await tile.nth(1).getByRole('button', { name: '外部ブラウザで開く' }).click()
     await until(
       () => app.evaluate((_, url) => globalThis.opened === url, base + '/manual'),
       'Toolbar external button did not use the external browser',

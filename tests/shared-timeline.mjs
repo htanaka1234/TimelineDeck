@@ -89,7 +89,7 @@ async function verify() {
     async function toggle(on) {
       await page.getByRole('button', { name: '設定', exact: true }).click()
       const settings = await panelWindow(app, 'settings')
-      await settings.getByRole('button', { name: '表示', exact: true }).click()
+      await settings.getByRole('button', { name: '更新と通信', exact: true }).click()
       const input = settings.locator('#shared-timeline')
       assert.equal(await input.isChecked(), !on)
       await input.setChecked(on)

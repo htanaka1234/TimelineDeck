@@ -1,4 +1,4 @@
-import { override, master } from './windows.mjs'
+import { changedHere, resetSection, setNumber } from './windows.mjs'
 import { executablePath } from './executable.mjs'
 import { _electron } from 'playwright-core'
 import { mkdtemp } from 'node:fs/promises'
@@ -185,9 +185,9 @@ try {
   assert.deepEqual(columnDisplay(await saved(), (await saved()).decks[1].columns[0]).filter, defaultsAfter)
   assert.equal(await editor.getByRole('textbox', { name: 'タイル名', exact: true }).inputValue(), 'テスト')
   const local = await choices(editor, 0)
-  assert.equal(await override(editor, 'filter').isChecked(), false)
+  assert.equal(await changedHere(editor, 'filter'), false)
   await local.getByRole('checkbox', { name: '日本', exact: true }).uncheck()
-  assert.equal(await override(editor, 'filter').isChecked(), true)
+  assert.equal(await changedHere(editor, 'filter'), true)
   await check(local, 'アメリカ合衆国')
   await closePanel(app, '適用', 'edit')
   await expectPosts(left, 'p2:アメリカ合衆国')
@@ -202,8 +202,8 @@ try {
 
   const width = settings.getByPlaceholder('300–1600')
   const interval = settings.locator('#refresh-seconds')
-  await width.fill('401')
-  await interval.fill('90')
+  await setNumber(width, 401)
+  await setNumber(interval, 90)
   const tiles = async () => (await saved()).decks.flatMap((d) => d.columns)
   await until(
     async () => (await tiles()).every((c) => c.width === 401 && c.refreshSeconds === 90),
@@ -212,14 +212,16 @@ try {
   await row.hover()
   await button(row, 'タイル設定').click()
   const edited = await panelWindow(app, 'edit')
-  await master(edited).uncheck()
-  assert.equal(await override(edited, 'filter').isChecked(), false)
-  const region = edited.getByRole('switch', { name: '投稿者の国・地域を表示' })
-  assert.equal(await region.isDisabled(), true)
+  assert.equal(await changedHere(edited, 'filter'), true)
+  await resetSection(edited, 'filter')
+  assert.equal(await changedHere(edited, 'filter'), false)
+  // A reset can be taken back until the panel closes.
+  await button(edited, '国・地域と言語を元に戻す').click()
+  assert.equal(await changedHere(edited, 'filter'), true)
+  await resetSection(edited, 'filter')
   const tileWidth = edited.getByPlaceholder('300–1600')
-  await tileWidth.fill('406')
-  assert.equal(await override(edited, 'display').isChecked(), true)
-  assert.equal(await region.isDisabled(), true)
+  await setNumber(tileWidth, 406)
+  assert.equal(await changedHere(edited, 'display'), true)
   await closePanel(app, '適用', 'edit')
   await expectPosts(left, all)
   await row.hover()
@@ -227,19 +229,20 @@ try {
   const reopened = await panelWindow(app, 'edit')
   const savedWidth = reopened.getByPlaceholder('300–1600')
   assert.equal(await savedWidth.inputValue(), '406')
-  assert.equal(await reopened.getByRole('switch', { name: '投稿者の国・地域を表示' }).isDisabled(), true)
-  await override(reopened, 'display').uncheck()
-  assert.equal(await savedWidth.isDisabled(), true)
+  assert.equal(await changedHere(reopened, 'filter'), false)
+  await resetSection(reopened, 'display')
+  assert.equal(await changedHere(reopened, 'display'), false)
   await closePanel(app, '適用', 'edit')
   await button(settings, 'アカウント').click()
   await button(settings, '編集').first().click()
-  assert.equal(await width.isDisabled(), false)
-  assert.equal(await settings.locator('.individual-toggle').count(), 5)
-  await width.fill('416')
-  assert.equal(await override(settings, 'display').isChecked(), true)
-  assert.equal(await override(settings, 'refreshSeconds').isChecked(), false)
-  await interval.fill('95')
-  assert.equal(await override(settings, 'refreshSeconds').isChecked(), true)
+  const tileTab = settings.getByRole('tab', { name: 'タイルの既定値' })
+  await tileTab.click()
+  assert.equal(await settings.locator('.override-state').count(), 5)
+  await setNumber(width, 416)
+  assert.equal(await changedHere(settings, 'display'), true)
+  assert.equal(await changedHere(settings, 'refreshSeconds'), false)
+  await setNumber(interval, 95)
+  assert.equal(await changedHere(settings, 'refreshSeconds'), true)
   await until(
     async () =>
       (await tiles()).every((c) =>
@@ -250,37 +253,36 @@ try {
     'Account defaults did not propagate',
   )
   await settings.getByRole('switch', { name: '画像をぼかす' }).check()
-  assert.equal(await override(settings, 'images').isChecked(), true)
-  await override(settings, 'refreshSeconds').uncheck()
-  await master(settings).uncheck()
+  await until(() => changedHere(settings, 'images'), 'Image setting was not saved for the account')
+  for (const key of ['refreshSeconds', 'display', 'images']) {
+    await resetSection(settings, key)
+    await until(async () => !(await changedHere(settings, key)), key + ' did not return to the default')
+  }
   assert.equal(await width.inputValue(), '401')
-  assert.equal(await width.isDisabled(), true)
-  await master(settings).check()
-  assert.equal(await width.inputValue(), '416')
   assert.equal(await interval.inputValue(), '90')
-  assert.equal(await interval.isDisabled(), true)
-  assert.equal(await settings.getByRole('switch', { name: '画像をぼかす' }).isChecked(), true)
-  await master(settings).uncheck()
-  await button(settings, '保存').click()
+  assert.equal(await settings.getByRole('switch', { name: '画像をぼかす' }).isChecked(), false)
   await button(settings, 'タイルの既定値').click()
-  await interval.fill('0')
+  await settings.getByRole('switch', { name: '自動更新する' }).uncheck()
   await until(
     async () => (await tiles()).every((c) => c.width === 401 && c.refreshSeconds === 0),
-    'Master switch did not restore inheritance',
+    'Resetting a section did not restore inheritance',
   )
-  console.log('Section overrides follow global and account settings and restore the previous selection')
+  console.log('Changed sections stay local, and resetting them follows the global and account settings')
   await page.evaluate(
-    ([deck, id]) => window.deck.change(deck, {
-      type: 'edit-column', id, patch: { filter: { regions: ['US'], languages: ['ja'], showRegion: true } },
-    }),
+    ([deck, id]) =>
+      window.deck.change(deck, {
+        type: 'edit-column',
+        id,
+        patch: { filter: { regions: ['US'], languages: ['ja'], showRegion: true } },
+      }),
     [deck.id, left.id],
   )
   await expectPosts(left, 'p2:アメリカ合衆国')
   await button(settings, 'アカウント').click()
   await button(settings, '編集').first().click()
+  await tileTab.click()
   await button(settings, 'このアカウントの全タイルに画像と絞り込みを適用').click({ timeout: 3000 })
   await expectPosts(left, all)
-  await button(settings, '保存').click()
   console.log('Applied account defaults to an individually filtered tile')
   await closePanel(app, '閉じる', 'settings')
   // The embedded post has the opposite country/language to the writer.
@@ -305,13 +307,11 @@ try {
   await row.hover()
   await button(row, 'タイル設定').click()
   const rules = await panelWindow(app, 'edit')
-  await override(rules, 'filter').check()
   const countries = await choices(rules, 0)
-  assert.ok(await countries.getByRole('checkbox', { name: 'アメリカ合衆国', exact: true }).isChecked())
+  assert.equal(await countries.locator('input:checked').count(), 0)
+  await check(countries, 'アメリカ合衆国')
   await button(countries, '指定を解除').click()
-  await rules.getByRole('switch', { name: '投稿者の国・地域を表示' }).uncheck()
   const languages = await choices(rules, 1)
-  await button(languages, '指定を解除').click()
   await check(countries, '日本')
   await check(countries, 'アメリカ合衆国')
   await button(rules, '引用').click()

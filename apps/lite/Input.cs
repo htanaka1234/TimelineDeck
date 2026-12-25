@@ -1,4 +1,5 @@
 using Microsoft.UI.Dispatching;
+using Microsoft.Web.WebView2.Core;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Windows.ApplicationModel.DataTransfer;
@@ -17,7 +18,64 @@ sealed partial class Program
 
     bool menuOpen;
 
-    void PostMenu(string key, Tile? tile, JsonObject target)
+    // An item without a label is a separator. Chosen actions are numbered from 1.
+    static void FillMenu(nint menu, JsonArray items, List<JsonNode?> actions)
+    {
+        const uint separator = 0x800, popup = 0x10, grayed = 1, ticked = 8;
+        foreach (var item in items.OfType<JsonObject>())
+        {
+            if ((string?)item["label"] is not string label)
+            {
+                AppendMenu(menu, separator, 0, "");
+                continue;
+            }
+            if (item["items"] is JsonArray children)
+            {
+                var child = CreatePopupMenu();
+                if (child == 0) continue;
+                FillMenu(child, children, actions);
+                // The parent owns the submenu once it is attached.
+                if (!AppendMenu(menu, popup, (nuint)child, label)) DestroyMenu(child);
+                continue;
+            }
+            actions.Add(item["action"]);
+            var flags = ((bool?)item["enabled"] == false ? grayed : 0) | ((bool?)item["checked"] == true ? ticked : 0);
+            AppendMenu(menu, flags, (nuint)actions.Count, label);
+        }
+    }
+
+    // The deck builds these items and carries out the chosen one.
+    Task<int?> DeckMenu(JsonArray items)
+    {
+        var done = new TaskCompletionSource<int?>();
+        if (menuOpen || panel != null || !GetCursorPos(out var point)) return Task.FromResult<int?>(null);
+        menuOpen = true;
+        DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
+        {
+            var menu = CreatePopupMenu();
+            int? chosen = null;
+            try
+            {
+                if (menu == 0 || closed) return;
+                var actions = new List<JsonNode?>();
+                FillMenu(menu, items, actions);
+                Emit("signal", new Signal("", "post-menu", "1"));
+                var choice = LocalReading ? fixtureMenuChoice : TrackPopupMenu(menu, 0x102, point.X, point.Y, 0, Handle, 0);
+                if (choice > 0 && choice <= actions.Count) chosen = (int?)actions[choice - 1];
+            }
+            finally
+            {
+                menuOpen = false;
+                if (menu != 0) DestroyMenu(menu);
+                if (!closed) Emit("signal", new Signal("", "post-menu", "0"));
+                done.TrySetResult(chosen);
+            }
+        });
+        return done.Task;
+    }
+
+    // `browser` is the request that a browser tile postponed. It can run WebView2's own image commands.
+    void PostMenu(string key, Tile? tile, JsonObject target, CoreWebView2ContextMenuRequestedEventArgs? browser = null)
     {
         if (menuOpen || (tile is { Web: false } && !LocalReading && !tile.View.HasPointer())) return;
         var source = deck;
@@ -29,6 +87,7 @@ sealed partial class Program
                 tile.Exposed && tile.View.Controller!.IsVisible && !tile.Covered));
         if (!Current() || !GetCursorPos(out var point)) return;
         menuOpen = true;
+        var deferral = browser?.GetDeferral();
         // A native menu runs a nested message loop. Leave the WebView2 callback first.
         DispatcherQueue.GetForCurrentThread().TryEnqueue(async () =>
         {
@@ -37,46 +96,13 @@ sealed partial class Program
             try
             {
                 if (menu == 0 || !Current()) return;
+                var page = tile is { Web: true }
+                    ? new JsonObject { ["url"] = tile.Browser.Source, ["back"] = tile.Browser.CanGoBack }.ToJsonString() : "null";
                 var json = await Shell.ExecuteScriptAsync(
-                    $"litePostMenu({state.ToJsonString()},{LiteJson.Encode(deck)},{LiteJson.Encode(key)},{target.ToJsonString()},{(English ? "true" : "false")})");
-                if (!Current() || JsonNode.Parse(json) is not JsonObject model) return;
-                var actions = new List<(JsonNode Item, JsonObject? Destination)>();
-                foreach (var item in model["items"]!.AsArray())
-                {
-                    actions.Add((item!, null));
-                    AppendMenu(menu, 0, (nuint)actions.Count, (string)item!["label"]!);
-                }
-                const uint separator = 0x800, popup = 0x10;
-                var opening = model["opening"]!.AsArray();
-                if (actions.Count > 0 && opening.Count > 0) AppendMenu(menu, separator, 0, "");
-                foreach (var item in opening)
-                {
-                    actions.Add((item!, model["preferred"]!.AsObject()));
-                    AppendMenu(menu, 0, (nuint)actions.Count, (string)item!["label"]!);
-                }
-                if (opening.Count > 0) AppendMenu(menu, separator, 0, "");
-                foreach (var item in opening)
-                {
-                    var child = CreatePopupMenu();
-                    if (child == 0) return;
-                    if (!AppendMenu(menu, popup, (nuint)child, (string)item!["where"]!))
-                    {
-                        DestroyMenu(child);
-                        return;
-                    }
-                    bool otherDecks = false;
-                    foreach (var option in model["destinations"]!.AsArray())
-                    {
-                        var destination = option!["destination"]!.AsObject();
-                        if (!otherDecks && (string?)destination["type"] == "deck")
-                        {
-                            AppendMenu(child, separator, 0, "");
-                            otherDecks = true;
-                        }
-                        actions.Add((item!, destination));
-                        AppendMenu(child, 0, (nuint)actions.Count, (string)option["label"]!);
-                    }
-                }
+                    $"litePostMenu({state.ToJsonString()},{LiteJson.Encode(deck)},{LiteJson.Encode(key)},{target.ToJsonString()},{(English ? "true" : "false")},{page})");
+                if (!Current() || JsonNode.Parse(json) is not JsonArray model) return;
+                var actions = new List<JsonNode?>();
+                FillMenu(menu, model, actions);
                 opened = true;
                 Emit("signal", new Signal("", "post-menu", "1"));
                 if (tile is { Web: false }) tile.Notify("command", "menu-open");
@@ -87,26 +113,45 @@ sealed partial class Program
                 var choice = LocalReading && !nativeTest ? fixtureMenuChoice : TrackPopupMenu(menu, 0x102, point.X, point.Y, 0, owner, 0);
                 if (nativeTest) Log("chosen", ("choice", choice));
                 if (!Current() || choice <= 0 || choice > actions.Count) return;
-                var (selected, route) = actions[choice - 1];
-                if ((string?)selected["copy"] is string copy)
+                if (actions[choice - 1] is not JsonObject action) return;
+                switch ((string?)action["type"])
                 {
-                    if (LocalReading) { fixtureMenuResult = copy; return; }
-                    var data = new DataPackage();
-                    data.SetText(copy);
-                    Clipboard.SetContent(data);
-                }
-                else if ((string?)selected["search"] is string query)
-                    Emit("signal", new Signal(key, "post-search", query, profile));
-                else if (route != null && (string?)selected["url"] is string url)
-                {
-                    if (LocalReading) fixtureMenuResult = url;
-                    else _ = OpenLink(url, profile, route, tile);
+                    case "copy" when (string?)action["text"] is string copy:
+                        if (LocalReading) { fixtureMenuResult = copy; return; }
+                        var data = new DataPackage();
+                        data.SetText(copy);
+                        Clipboard.SetContent(data);
+                        break;
+                    case "search":
+                        Emit("signal", new Signal(key, "post-search", (string?)action["query"], profile));
+                        break;
+                    case "deck" when action["action"] is JsonObject work:
+                        if (LocalReading) fixtureMenuResult = work.ToJsonString();
+                        else Emit("signal", new Signal(key, "menu", work.ToJsonString(), profile));
+                        break;
+                    case "open" when (string?)action["url"] is string url && action["destination"] is JsonObject route:
+                        if (LocalReading) fixtureMenuResult = url;
+                        else _ = OpenLink(url, profile, (JsonObject)route.DeepClone(), tile);
+                        break;
+                    case "page" when tile is { Web: true }:
+                        WebCommand(tile, (string?)action["command"]);
+                        break;
+                    case "copy-image" or "save-image" when browser != null:
+                        var name = (string?)action["type"] == "copy-image" ? "copyImage" : "saveImageAs";
+                        var item = browser.MenuItems.FirstOrDefault(i => i.Name == name);
+                        if (item != null) browser.SelectedCommandId = item.CommandId;
+                        break;
+                    case "copy-image" or "save-image" when tile != null && (string?)action["url"] is string image:
+                        _ = MenuImage(key, tile, (string)action["type"]!, image);
+                        break;
                 }
             }
             catch (COMException ex) { Console.Error.WriteLine(ex.Message); }
             finally
             {
                 menuOpen = false;
+                try { deferral?.Complete(); }
+                catch (COMException) { } // The WebView may have closed while the menu was open.
                 if (menu != 0) DestroyMenu(menu);
                 if (opened && !closed) Emit("signal", new Signal("", "post-menu", "0"));
                 if (opened && tile is { Web: false } && Current()) tile.Notify("command", "menu-close");

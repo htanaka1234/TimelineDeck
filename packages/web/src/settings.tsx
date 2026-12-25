@@ -1,12 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { SettingsPage } from '@timelinedeck/core/panels'
-import { WordSettings } from './word-settings'
+import { settingsPages as pages, type SettingsPage } from '@timelinedeck/core/panels'
+import { SettingsSearch, revealSetting } from './settings-search'
+import { WordSettings, type WordDrafts } from './word-settings'
 import { ShortcutSettings } from './shortcut-settings'
-import { displayOptions, overridesOf, type Overrides, type Values } from '@timelinedeck/core/inheritance'
+import { displayOptions, overridesOf, type Values } from '@timelinedeck/core/inheritance'
 import type { Change } from '@timelinedeck/core/workspace'
 import {
   UserRound,
-  Globe,
+  ArrowLeft,
+  Filter,
+  Link2,
+  RefreshCw,
+  Settings2,
   Keyboard,
   PanelsTopLeft,
   Columns2,
@@ -29,7 +34,7 @@ import {
   Badge,
   BrowserSelect,
   DisplayFields,
-  OverrideSwitch,
+  NumberField,
   FilterFields,
   ImageFields,
   IconButton,
@@ -42,12 +47,13 @@ import {
   SnoozeTopics,
   Switch,
   updateLocal,
+  type LocalSettings,
   useText,
 } from './controls'
 import {
+  initialPrefs,
   siteFonts,
   tileDefaults,
-  validDisplay,
   searchesFor,
   queryUrl,
   id,
@@ -62,8 +68,6 @@ import {
 } from '@timelinedeck/core/model'
 import { WebAddonControls, useAddons } from './web-addons'
 import type { DownloadAction, DownloadSettings } from '@timelinedeck/core/deck'
-
-export const shortcutsPage = 8
 
 function Downloads({ air }: { air: boolean }) {
   const t = useText()
@@ -95,7 +99,10 @@ function Downloads({ air }: { air: boolean }) {
               'ブラウザタイルと、GoFullPage・Image Downloader で共通の保存先です。',
               'Browser tiles, GoFullPage and Image Downloader share this location.',
             )
-          : t('Web タイルからダウンロードしたファイルの保存先です。', 'Files downloaded from web tiles are saved here.')}
+          : t(
+              'Web タイルからダウンロードしたファイルの保存先です。',
+              'Files downloaded from web tiles are saved here.',
+            )}
       </p>
       {settings && (
         <>
@@ -129,7 +136,15 @@ function Downloads({ air }: { air: boolean }) {
   )
 }
 
-function Addons({ profiles, openStore, air }: { profiles: Profile[]; openStore: (shift: boolean) => void; air: boolean }) {
+function Addons({
+  profiles,
+  openStore,
+  air,
+}: {
+  profiles: Profile[]
+  openStore: (shift: boolean) => void
+  air: boolean
+}) {
   const t = useText()
   const [url, setUrl] = useState('')
   const [store, setStore] = useState('')
@@ -152,27 +167,29 @@ function Addons({ profiles, openStore, air }: { profiles: Profile[]; openStore: 
         {air ? t('フォルダーから追加', 'Add from folder') : t('拡張機能フォルダー', 'Extensions folder')}
       </button>
       <h3>{t('Chrome ウェブストアから追加', 'Install from Chrome Web Store')}</h3>
-      <button
-        hidden={!window.deck.capabilities.desktop}
-        className="secondary"
-        onClick={(event) => openStore(event.shiftKey)}
-      >
-        {t('Chromeウェブストアを開く', 'Open Chrome Web Store')}
-      </button>
-      <div className="row">
-        <input
-          aria-label={t('ストアの拡張機能 URL', 'Store extension URL')}
-          placeholder="https://chromewebstore.google.com/detail/…"
-          value={store}
-          onChange={(e) => setStore(e.target.value)}
-        />
+      <div className="extension-store">
         <button
-          className="primary"
-          disabled={!chromeStoreId(store) || busy}
-          onClick={() => run({ action: 'install', key: store.trim() })}
+          hidden={!window.deck.capabilities.desktop}
+          className="secondary"
+          onClick={(event) => openStore(event.shiftKey)}
         >
-          {t('追加', 'Add')}
+          {t('Chromeウェブストアを開く', 'Open Chrome Web Store')}
         </button>
+        <div className="row">
+          <input
+            aria-label={t('ストアの拡張機能 URL', 'Store extension URL')}
+            placeholder="https://chromewebstore.google.com/detail/…"
+            value={store}
+            onChange={(e) => setStore(e.target.value)}
+          />
+          <button
+            className="primary"
+            disabled={!chromeStoreId(store) || busy}
+            onClick={() => run({ action: 'install', key: store.trim() })}
+          >
+            {t('追加', 'Add')}
+          </button>
+        </div>
       </div>
       <p className="hint">
         {store.trim() && !chromeStoreId(store)
@@ -213,7 +230,7 @@ function Addons({ profiles, openStore, air }: { profiles: Profile[]; openStore: 
               <Switch
                 label={p.name}
                 checked={i.profiles[p.id] ?? i.defaultOn}
-                  disabled={busy}
+                disabled={busy}
                 change={(value) => run({ action: 'toggle', profile: p.id, value, key: i.key })}
               />
               {i.options && (
@@ -302,7 +319,7 @@ interface SettingsProps {
   create: (profile: string, next: ProfileDestination) => Promise<void>
   storage: () => void
   first: SettingsPage
-  notify: (m: string) => void
+  notify: (m: string, undo?: () => void) => void
 }
 
 function Decks({
@@ -312,10 +329,12 @@ function Decks({
   navigate,
   open,
   newDeckProfile,
+  renameDeck,
 }: Pick<SettingsProps, 'state' | 'change' | 'navigate' | 'open' | 'frontDeck'> &
-  Pick<SettingsPage, 'newDeckProfile'>) {
-  const [title, setTitle] = useState('')
-  const [edit, setEdit] = useState('')
+  Pick<SettingsPage, 'newDeckProfile' | 'renameDeck'>) {
+  const renaming = state.decks.find((d) => d.id === renameDeck)
+  const [title, setTitle] = useState(renaming?.title ?? '')
+  const [edit, setEdit] = useState(renaming?.id ?? '')
   const [confirm, setConfirm] = useState('')
   const [profile, setProfile] = useState(newDeckProfile)
   const primary = state.profiles.some((p) => p.id === profile) ? profile : undefined
@@ -556,23 +575,39 @@ function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' |
 function TileDefaults({
   state,
   change,
+  notify,
   profile,
-}: Pick<SettingsProps, 'state' | 'change'> & { profile?: Profile }) {
+}: Pick<SettingsProps, 'state' | 'change' | 'notify'> & { profile?: Profile }) {
   const t = useText()
-  const [width, setWidth] = useState<number>()
-  const [interval, setIntervalSeconds] = useState<number>()
   const defaults = tileDefaults(state.prefs.defaults, profile)
   const level = profile ? 'account' : 'default'
-  const local = profile
-    ? {
-        values: overridesOf(profile),
-        save: (overrides: Overrides) => {
-          if (overrides.active.display === undefined) setWidth(undefined)
-          if (overrides.active.refreshSeconds === undefined) setIntervalSeconds(undefined)
-          void change({ type: 'profile', id: profile.id, patch: { overrides } })
-        },
+  const local: LocalSettings | undefined = profile && {
+    level: 'account',
+    values: overridesOf(profile),
+    save: (overrides) => void change({ type: 'profile', id: profile.id, patch: { overrides } }),
+  }
+  const changedTiles = state.decks.flatMap((deck) =>
+    deck.columns.flatMap((tile) => {
+      if (!profile || tile.profile !== profile.id || tile.kind === 'web') return []
+      const overrides = overridesOf(tile)
+      const { images = tile.images, filter = tile.filter } = overrides.active
+      return images || filter ? [{ deck: deck.id, tile }] : []
+    }),
+  )
+  async function applyToTiles() {
+    const before = changedTiles
+    if (!(await change({ type: 'apply-account-defaults', id: profile!.id }))) return
+    notify(t('このアカウントの全タイルに適用しました', 'Applied to all tiles for this account'), () => {
+      for (const { deck, tile } of before) {
+        const { images, filter } = tile
+        void window.deck.change(deck, {
+          type: 'edit-column',
+          id: tile.id,
+          patch: { images, filter, overrides: overridesOf(tile) },
+        })
       }
-    : undefined
+    })
+  }
   function save(patch: Values) {
     if (local) updateLocal(local, patch)
     else {
@@ -580,72 +615,44 @@ function TileDefaults({
       void change({ type: 'preferences', patch: { defaults: { ...defaults, ...display, ...rest } } })
     }
   }
-  const display = { ...defaults, width: width ?? defaults.width }
   return (
     <>
-      {local && (
-        <div className="override-heading">
-          <h2>{t('タイルの既定値', 'Tile defaults')}</h2>
-          <OverrideSwitch local={local} display={defaults} topics={state.prefs.defaultSnoozedTopics} />
-        </div>
-      )}
       <p className="hint">
         {profile
           ? t(
-              '個別設定がオフのセクションは、全体の既定値に従います。変更はすぐに保存されます。',
-              'Sections with Override off follow global defaults. Changes save immediately.',
+              '変更していない項目は全体の既定値に従います。変更はすぐに保存されます。',
+              'Sections you have not changed follow the global defaults. Changes save immediately.',
             )
           : t(
-              '個別設定がオフのアカウントとタイルには、変更がすぐに反映されます。',
-              'Changes apply immediately to accounts and tiles with Override off.',
+              'アカウントやタイルで変更していない項目に、すぐに反映されます。',
+              'Changes apply immediately wherever an account or tile has no setting of its own.',
             )}
       </p>
       <DisplayFields
         defaults
         local={local}
-        value={display}
-        set={(next) => {
-          const valid = validDisplay(next)
-          setWidth(valid ? undefined : next.width)
-          if (valid) save({ display: displayOptions(next) })
-        }}
+        value={defaults}
+        set={(next) => save({ display: displayOptions(next) })}
       />
-      {width !== undefined && (
-        <small className="error">
-          {t('幅は自動または 300〜1600 px で指定してください。', 'Use auto or 300–1600 px for width.')}
-        </small>
-      )}
       <RefreshInterval
         defaults
         local={local}
-        value={interval ?? defaults.refreshSeconds}
-        change={(refreshSeconds) => {
-          const valid = validDisplay({ ...defaults, refreshSeconds })
-          setIntervalSeconds(valid ? undefined : refreshSeconds)
-          if (valid) save({ refreshSeconds })
-        }}
+        value={defaults.refreshSeconds}
+        change={(refreshSeconds) => save({ refreshSeconds })}
       />
-      {interval !== undefined && (
-        <small className="error">
-          {t('間隔は 0 または 5〜86400 秒で指定してください。', 'Use 0 or 5–86400 seconds for the interval.')}
-        </small>
-      )}
       <ImageFields level={level} local={local} value={defaults.images} set={(images) => save({ images })} />
       <FilterFields level={level} local={local} value={defaults.filter} set={(filter) => save({ filter })} />
       {profile && (
         <button
           type="button"
           className="secondary wide apply-account-defaults"
-          disabled={!state.decks.some((deck) =>
-            deck.columns.some((tile) => {
-              if (tile.profile !== profile.id || tile.kind === 'web') return false
-              const { active } = overridesOf(tile)
-              return !!(tile.images || tile.filter || active.images || active.filter)
-            }),
-          )}
-          onClick={() => void change({ type: 'apply-account-defaults', id: profile.id })}
+          disabled={!changedTiles.length}
+          onClick={() => void applyToTiles()}
         >
-          {t('このアカウントの全タイルに画像と絞り込みを適用', 'Apply images and filters to all tiles for this account')}
+          {t(
+            'このアカウントの全タイルに画像と絞り込みを適用',
+            'Apply images and filters to all tiles for this account',
+          )}
         </button>
       )}
       <SnoozeTopics
@@ -656,6 +663,14 @@ function TileDefaults({
     </>
   )
 }
+
+const standard = initialPrefs
+const accountSections = [
+  ['profile', 'プロフィール', 'Profile'],
+  ['tiles', 'タイルの既定値', 'Tile defaults'],
+  ['searches', '保存済み検索', 'Saved searches'],
+] as const
+type AccountSection = (typeof accountSections)[number][0]
 
 export function Settings({
   state,
@@ -673,19 +688,22 @@ export function Settings({
 }: SettingsProps) {
   const t = useText()
   const [target, setPage] = useState(first)
-  const { page, newDeckProfile } = target
-  const [edit, setEdit] = useState(first.edit)
+  const { page = pages.general, newDeckProfile, find } = target as SettingsPage & { find?: string }
+  const [edit, setEdit] = useState(first.edit?.id)
+  const [section, setSection] = useState<AccountSection>('profile')
   const [deleting, setDeleting] = useState(false)
+  // Unfinished words survive a visit to another page.
+  const [drafts, setDrafts] = useState<WordDrafts>({})
+  const editing = page === pages.accounts ? state.profiles.find((p) => p.id === edit) : undefined
+  const body = useRef<HTMLDivElement>(null)
   const refreshHeading = useRef<HTMLHeadingElement>(null)
-  const [idleMinutes, setIdleMinutes] = useState(String(state.prefs.idleMinutes))
-  const [reserve, setReserve] = useState<string>()
   const [update, setUpdate] = useState('')
   const p = state.prefs
   const [families, setFamilies] = useState<string[]>()
   const kind = p.siteFont
   const chosen = kind && p.siteFontFamilies?.[kind]
   useEffect(() => {
-    if (page !== 1 || !kind || families) return
+    if (page !== pages.appearance || !kind || families) return
     const local = window as Window & { queryLocalFonts?: () => Promise<{ family: string }[]> }
     if (!local.queryLocalFonts) return setFamilies([])
     local.queryLocalFonts().then(
@@ -695,15 +713,18 @@ export function Settings({
   }, [page, kind, families])
   const pref = (patch: Partial<Preferences>) => change({ type: 'preferences', patch })
   const tabs = [
-    [0, Globe, t('全般', 'General')],
-    [1, PanelsTopLeft, t('表示', 'Appearance')],
-    [7, Columns2, t('タイルの既定値', 'Tile defaults')],
-    [2, UserRound, t('アカウント', 'Accounts')],
-    [3, Layers, t('デッキの管理', 'Manage decks')],
-    [shortcutsPage, Keyboard, t('ショートカットキー', 'Shortcuts')],
-    [4, Puzzle, t('拡張機能', 'Extensions')],
-    [5, Database, t('データ管理', 'Data')],
-    [6, InfoIcon, t('バージョン情報', 'About')],
+    [pages.general, Settings2, t('全般', 'General')],
+    [pages.appearance, PanelsTopLeft, t('表示', 'Appearance')],
+    [pages.refresh, RefreshCw, t('更新と通信', 'Refresh and network')],
+    [pages.filters, Filter, t('フィルター', 'Filters')],
+    [pages.links, Link2, t('リンクとダウンロード', 'Links and downloads')],
+    [pages.tiles, Columns2, t('タイルの既定値', 'Tile defaults')],
+    [pages.accounts, UserRound, t('アカウント', 'Accounts')],
+    [pages.decks, Layers, t('デッキの管理', 'Manage decks')],
+    [pages.shortcuts, Keyboard, t('ショートカットキー', 'Shortcuts')],
+    [pages.extensions, Puzzle, t('拡張機能', 'Extensions')],
+    [pages.data, Database, t('データ管理', 'Data')],
+    [pages.about, InfoIcon, t('バージョン情報', 'About')],
   ] as const
   useEffect(
     () =>
@@ -712,6 +733,34 @@ export function Settings({
       }),
     [],
   )
+  const shown = tabs.filter(
+    ([id]) =>
+      (id !== pages.extensions || window.deck.capabilities.extensions) &&
+      (id !== pages.data || (window.deck.capabilities.storage && info.storage)),
+  )
+  function visit(next: SettingsPage & { find?: string }) {
+    setPage(next)
+    setEdit(undefined)
+    setDeleting(false)
+  }
+  function resetButton(keys: (keyof Preferences)[]) {
+    const changed = keys.filter((key) => key in p && JSON.stringify(p[key]) !== JSON.stringify(standard[key]))
+    const patch = (from: Preferences) => Object.fromEntries(changed.map((key) => [key, from[key]]))
+    return (
+      <button
+        type="button"
+        className="link reset-page"
+        disabled={!changed.length}
+        onClick={async () => {
+          const before = patch(p)
+          if (await pref(patch(standard)))
+            notify(t('既定に戻しました', 'Reset to defaults'), () => void pref(before))
+        }}
+      >
+        {t('このページの設定を既定に戻す', 'Reset this page to defaults')}
+      </button>
+    )
+  }
   const { help, desktop } = window.deck.capabilities
   async function tool(k: string, shift = false) {
     try {
@@ -731,8 +780,11 @@ export function Settings({
     }
   }
   useEffect(() => {
+    // The gear names no page. It only brings this window forward.
+    if (first.page === undefined) return
     setPage(first)
-    setEdit((draft) => (draft?.id === first.edit?.id ? draft : first.edit))
+    setEdit(first.edit?.id)
+    setSection('profile')
     setDeleting(false)
   }, [first])
   useLayoutEffect(() => {
@@ -740,34 +792,54 @@ export function Settings({
     refreshHeading.current?.focus({ preventScroll: true })
     refreshHeading.current?.scrollIntoView({ block: 'start' })
   }, [target])
+  useEffect(() => {
+    if (find) return revealSetting(body.current!, find)
+  }, [target])
   return (
     <Modal title={t('設定', 'Settings')} close={close} className="settings">
       <nav>
-        {tabs
-          .filter(
-            ([id]) =>
-              (id !== 4 || window.deck.capabilities.extensions) &&
-              (id !== 5 || (window.deck.capabilities.storage && info.storage)),
-          )
-          .map(([id, Icon, title]) => (
-            <button
-              key={id}
-              className={page === id ? 'on' : ''}
+        <SettingsSearch available={shown.map(([id]) => id)} titles={tabs} info={info} visit={visit} />
+        {shown.map(([id, Icon, title]) => (
+          <button key={id} className={page === id ? 'on' : ''} onClick={() => visit({ page: id })}>
+            <Icon size={17} />
+            {title}
+          </button>
+        ))}
+      </nav>
+      <div
+        className="settings-body"
+        ref={body}
+        key={page + '/' + (editing ? editing.id + '/' + section : '') + '/' + deleting}
+      >
+        {editing ? (
+          <div className="account-heading">
+            <IconButton
+              icon={ArrowLeft}
+              label={t('アカウントの一覧に戻る', 'Back to accounts')}
               onClick={() => {
-                setPage({ page: id })
                 setEdit(undefined)
                 setDeleting(false)
               }}
-            >
-              <Icon size={17} />
-              {title}
-            </button>
-          ))}
-      </nav>
-      <div className="settings-body" key={page + '/' + (edit?.id ?? '') + '/' + deleting}>
-        <h2>{tabs.find(([id]) => id === page)?.[2]}</h2>
-        {page === 0 && (
+            />
+            <Badge profile={editing} />
+            <h2>
+              {editing.name}
+              {editing.handle && editing.name !== '@' + editing.handle && <small>@{editing.handle}</small>}
+            </h2>
+          </div>
+        ) : (
+          <h2>{tabs.find(([id]) => id === page)?.[2]}</h2>
+        )}
+        {page === pages.general && (
           <>
+            <label className="line">
+              {t('言語', 'Language')}
+              <select value={p.language} onChange={(e) => pref({ language: e.target.value as Language })}>
+                <option value="ja">日本語</option>
+                <option value="en">English</option>
+                <option value="system">{t('システム', 'System')}</option>
+              </select>
+            </label>
             <Switch
               label={t('タイムラインのスクロールでアクティブにする', 'Activate on timeline scroll')}
               detail={t(
@@ -777,67 +849,6 @@ export function Settings({
               checked={p.activateOnScroll}
               change={(activateOnScroll) => pref({ activateOnScroll })}
             />
-            <h3 ref={refreshHeading} tabIndex={-1}>
-              {t('タイムラインの自動更新', 'Timeline auto refresh')}
-            </h3>
-            <label className="line">
-              <span>
-                {t(
-                  '無操作で自動更新を一時停止するまでの時間（分）',
-                  'Pause automatic refresh after inactivity (minutes)',
-                )}
-                <small>
-                  {t(
-                    '0 分で無効。PC でマウスやキーボードを操作すると再開します。',
-                    'Set to 0 to disable. Move the mouse or press a key anywhere on this PC to resume.',
-                  )}
-                </small>
-              </span>
-              <input
-                id="idle-minutes"
-                type="number"
-                min={0}
-                step={1}
-                value={idleMinutes}
-                onChange={(e) => {
-                  const { value, valueAsNumber, validity } = e.currentTarget
-                  setIdleMinutes(value)
-                  if (validity.valid && Number.isSafeInteger(valueAsNumber)) pref({ idleMinutes: valueAsNumber })
-                }}
-                onBlur={() => setIdleMinutes(String(p.idleMinutes))}
-              />
-            </label>
-            <label className="line">
-              <span>
-                {t('レート制限で残す割合（%）', 'Rate limit reserve (%)')}
-                <small>
-                  {info.rateMonitoring && info.rateMonitoring !== 'native'
-                    ? t(
-                        '残数を取得できないときは、設定した間隔で更新します。手動操作用の枠は保証できません。',
-                        'When the remaining limit is unknown, refresh uses your interval. Capacity for manual use cannot be guaranteed.',
-                      )
-                    : t(
-                        'X の上限のうち手動操作用に残す割合です。0% で全枠を使い、100% で自動更新を停止します。',
-                        'Keep this share of each X limit for manual use. 0% reserves nothing. 100% pauses automatic refresh.',
-                      )}
-                </small>
-              </span>
-              <input
-                id="rate-reserve"
-                type="number"
-                min={0}
-                max={100}
-                step={1}
-                value={reserve ?? p.rateReservePercent}
-                onChange={(e) => {
-                  const { value, valueAsNumber, validity } = e.currentTarget
-                  setReserve(value)
-                  if (validity.valid && Number.isInteger(valueAsNumber))
-                    pref({ rateReservePercent: valueAsNumber })
-                }}
-                onBlur={() => setReserve(undefined)}
-              />
-            </label>
             <h3>{t('投稿', 'Posting')}</h3>
             <Switch
               label={t('投稿画面を事前に読み込む', 'Preload composer')}
@@ -852,27 +863,6 @@ export function Settings({
               checked={p.reset}
               change={(reset) => pref({ reset })}
             />
-            <h3>{t('外部ブラウザー', 'External browser')}</h3>
-            <label className="line">
-              {t('優先するブラウザ', 'Preferred browser')}
-              <select
-                value={p.preferredBrowser ?? 'default'}
-                onChange={(e) => pref({ preferredBrowser: e.target.value === 'web' ? 'web' : 'default' })}
-              >
-                <option value="default">{t('既定のブラウザ', 'Default browser')}</option>
-                <option disabled={!window.deck.capabilities.web} value="web">
-                  {t('Webブラウジングタイル', 'Web browsing tile')}
-                </option>
-              </select>
-            </label>
-            <BrowserSelect value={p.edge} change={(edge) => pref({ edge })} />
-            <p className="hint">
-              {t(
-                '外部で開くと、ブラウザー側のログインアカウントが使われます。',
-                'External pages use the account signed in to your browser.',
-              )}
-            </p>
-            {window.deck.capabilities.downloads && <Downloads air={info.runtime.name === 'WebView2'} />}
             <h3>{t('描画', 'Rendering')}</h3>
             <Switch
               label={t('ハードウェアアクセラレーションを使用する', 'Use hardware acceleration')}
@@ -883,23 +873,16 @@ export function Settings({
               checked={p.hardwareAcceleration ?? true}
               change={(hardwareAcceleration) => pref({ hardwareAcceleration })}
             />
+            {resetButton(['language', 'activateOnScroll', 'warm', 'reset', 'hardwareAcceleration'])}
           </>
         )}
-        {page === 1 && (
+        {page === pages.appearance && (
           <>
             <label className="line">
               {t('テーマ', 'Theme')}
               <select value={p.theme} onChange={(e) => pref({ theme: e.target.value as Theme })}>
                 <option value="dark">{t('ダーク', 'Dark')}</option>
                 <option value="light">{t('ライト', 'Light')}</option>
-                <option value="system">{t('システム', 'System')}</option>
-              </select>
-            </label>
-            <label className="line">
-              {t('言語', 'Language')}
-              <select value={p.language} onChange={(e) => pref({ language: e.target.value as Language })}>
-                <option value="ja">日本語</option>
-                <option value="en">English</option>
                 <option value="system">{t('システム', 'System')}</option>
               </select>
             </label>
@@ -1000,18 +983,6 @@ export function Settings({
               </label>
             )}
             <h3>{t('ポスト', 'Posts')}</h3>
-            {(info.runtime.name === 'Electron' || info.runtime.name === 'WebView2') && (
-              <Switch
-                id="shared-timeline"
-                label={t('タイムラインの軽量表示（試験版）', 'Lightweight timelines (experimental)')}
-                detail={t(
-                  '同じ条件のタイルで X が表示した投稿を共有します。指定した間隔で共有元のページを再読み込みします。0 秒で自動更新を停止します。',
-                  'Matching tiles share posts displayed by X. The shared page reloads at the selected interval. Set it to 0 to stop automatic reloads.',
-                )}
-                checked={p.sharedTimeline === true}
-                change={(sharedTimeline) => pref({ sharedTimeline })}
-              />
-            )}
             <Switch
               label={t('ポスト本文を広く表示', 'Widen post text')}
               detail={t(
@@ -1020,15 +991,6 @@ export function Settings({
               )}
               checked={p.widePostText}
               change={(widePostText) => pref({ widePostText })}
-            />
-            <Switch
-              label={t('タイムラインと返信欄の広告を非表示', 'Hide ads in timelines and replies')}
-              detail={t(
-                'X の広告表示を識別できたポストを隠します。X の画面構成や表示言語によっては残ることがあります。',
-                'Hide posts that X labels as ads. Some ads may remain depending on X’s layout and language.',
-              )}
-              checked={p.hideAds}
-              change={(hideAds) => pref({ hideAds })}
             />
             <Switch
               label={t('画像と動画の拡大', 'Enlarge photos and videos')}
@@ -1051,26 +1013,144 @@ export function Settings({
               checked={p.prior}
               change={(prior) => pref({ prior })}
             />
+            {resetButton([
+              'theme',
+              'pageZoom',
+              'fontSize',
+              'siteFont',
+              'siteFontFamilies',
+              'widePostText',
+              'mediaViewer',
+              'download',
+              'prior',
+            ])}
+          </>
+        )}
+        {page === pages.refresh && (
+          <>
+            <h3 ref={refreshHeading} tabIndex={-1}>
+              {t('タイムラインの自動更新', 'Timeline auto refresh')}
+            </h3>
+            <div className="line">
+              <label htmlFor="idle-minutes">
+                {t(
+                  '無操作で自動更新を一時停止するまでの時間（分）',
+                  'Pause automatic refresh after inactivity (minutes)',
+                )}
+                <small>
+                  {t(
+                    '0 分で無効。PC でマウスやキーボードを操作すると再開します。',
+                    'Set to 0 to disable. Move the mouse or press a key anywhere on this PC to resume.',
+                  )}
+                </small>
+              </label>
+              <NumberField
+                id="idle-minutes"
+                min={0}
+                value={p.idleMinutes}
+                change={(idleMinutes) => pref({ idleMinutes })}
+                initial={standard.idleMinutes}
+              />
+            </div>
+            <div className="line">
+              <label htmlFor="rate-reserve">
+                {t('レート制限で残す割合（%）', 'Rate limit reserve (%)')}
+                <small>
+                  {info.rateMonitoring && info.rateMonitoring !== 'native'
+                    ? t(
+                        '残数を取得できないときは、設定した間隔で更新します。手動操作用の枠は保証できません。',
+                        'When the remaining limit is unknown, refresh uses your interval. Capacity for manual use cannot be guaranteed.',
+                      )
+                    : t(
+                        'X の上限のうち手動操作用に残す割合です。0% で全枠を使い、100% で自動更新を停止します。',
+                        'Keep this share of each X limit for manual use. 0% reserves nothing. 100% pauses automatic refresh.',
+                      )}
+                </small>
+              </label>
+              <NumberField
+                id="rate-reserve"
+                min={0}
+                max={100}
+                value={p.rateReservePercent}
+                change={(rateReservePercent) => pref({ rateReservePercent })}
+                initial={standard.rateReservePercent}
+              />
+            </div>
+            {(info.runtime.name === 'Electron' || info.runtime.name === 'WebView2') && (
+              <Switch
+                id="shared-timeline"
+                label={t('タイムラインの軽量表示（試験版）', 'Lightweight timelines (experimental)')}
+                detail={t(
+                  '同じ条件のタイルで X が表示した投稿を共有します。指定した間隔で共有元のページを再読み込みします。自動更新をオフにしたタイルでは再読み込みしません。',
+                  'Matching tiles share posts displayed by X. The shared page reloads at the selected interval. Tiles with auto refresh off are not reloaded.',
+                )}
+                checked={p.sharedTimeline === true}
+                change={(sharedTimeline) => pref({ sharedTimeline })}
+              />
+            )}
+            {resetButton(['idleMinutes', 'rateReservePercent', 'sharedTimeline'])}
+          </>
+        )}
+        {page === pages.filters && (
+          <>
             {(['blockedWords', 'allowedWords'] as const).map((list) => (
               <WordSettings
                 key={list}
                 list={list}
+                drafts={drafts}
+                setDrafts={setDrafts}
                 request={target.addWord === list ? target : undefined}
                 state={state}
                 change={change}
                 notify={notify}
               />
             ))}
+            <h3>{t('広告', 'Ads')}</h3>
+            <Switch
+              label={t('タイムラインと返信欄の広告を非表示', 'Hide ads in timelines and replies')}
+              detail={t(
+                'X の広告表示を識別できたポストを隠します。X の画面構成や表示言語によっては残ることがあります。',
+                'Hide posts that X labels as ads. Some ads may remain depending on X’s layout and language.',
+              )}
+              checked={p.hideAds}
+              change={(hideAds) => pref({ hideAds })}
+            />
           </>
         )}
-        {page === 7 && <TileDefaults state={state} change={change} />}
-        {page === 2 &&
-          (edit ? (
+        {page === pages.links && (
+          <>
+            <h3>{t('リンク', 'Links')}</h3>
+            <label className="line">
+              {t('リンクを開く場所', 'Open links in')}
+              <select
+                value={p.preferredBrowser ?? 'default'}
+                onChange={(e) => pref({ preferredBrowser: e.target.value === 'web' ? 'web' : 'default' })}
+              >
+                <option value="default">{t('外部ブラウザ', 'External browser')}</option>
+                <option disabled={!window.deck.capabilities.web} value="web">
+                  {t('ブラウザタイル', 'Browser tile')}
+                </option>
+              </select>
+            </label>
+            <BrowserSelect value={p.edge} change={(edge) => pref({ edge })} />
+            <p className="hint">
+              {t(
+                '外部ブラウザで開くと、ブラウザ側のログインアカウントが使われます。',
+                'External pages use the account signed in to your browser.',
+              )}
+            </p>
+            {window.deck.capabilities.downloads && <Downloads air={info.runtime.name === 'WebView2'} />}
+            {resetButton(['preferredBrowser', 'edge'])}
+          </>
+        )}
+        {page === pages.tiles && <TileDefaults state={state} change={change} notify={notify} />}
+        {page === pages.accounts &&
+          (editing ? (
             <>
               {deleting ? (
                 <>
                   <h3>
-                    {edit.name}
+                    {editing.name}
                     {t(' を削除しますか？', ' — Remove account?')}
                   </h3>
                   <p>
@@ -1086,7 +1166,7 @@ export function Settings({
                     <button
                       className="danger"
                       onClick={() => {
-                        void change({ type: 'remove-profile', id: edit.id })
+                        void change({ type: 'remove-profile', id: editing.id })
                         setEdit(undefined)
                         setDeleting(false)
                       }}
@@ -1097,16 +1177,44 @@ export function Settings({
                 </>
               ) : (
                 <>
-                  <ProfileFields value={edit} set={setEdit} />
-                  <TileDefaults
-                    state={state}
-                    change={change}
-                    profile={state.profiles.find((p) => p.id === edit.id) ?? edit}
-                  />
-                  <SavedSearches key={edit.id} state={state} profile={edit.id} change={change} />
-                  <button className="link danger-text remove-account" onClick={() => setDeleting(true)}>
-                    {t('アカウントを削除', 'Remove account')}
-                  </button>
+                  <div
+                    className="account-sections"
+                    role="tablist"
+                    aria-label={t('アカウントの設定', 'Account settings')}
+                  >
+                    {accountSections.map(([key, ja, english]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={section === key}
+                        onClick={() => setSection(key)}
+                      >
+                        {t(ja, english)}
+                      </button>
+                    ))}
+                  </div>
+                  {section === 'profile' ? (
+                    <>
+                      <ProfileFields
+                        value={editing}
+                        set={({ name, badge, color, edge }) =>
+                          void change({ type: 'profile', id: editing.id, patch: { name, badge, color, edge } })
+                        }
+                      />
+                      <p className="hint">{t('変更はすぐに保存されます。', 'Changes save immediately.')}</p>
+                      <div className="row account-actions">
+                        <ProfileActions valid save={(next) => create(editing.id, next!)} />
+                      </div>
+                      <button className="link danger-text remove-account" onClick={() => setDeleting(true)}>
+                        {t('アカウントを削除', 'Remove account')}
+                      </button>
+                    </>
+                  ) : section === 'tiles' ? (
+                    <TileDefaults state={state} change={change} notify={notify} profile={editing} />
+                  ) : (
+                    <SavedSearches state={state} profile={editing.id} change={change} />
+                  )}
                 </>
               )}
             </>
@@ -1127,7 +1235,14 @@ export function Settings({
                     select={(id) => change({ type: 'default-profile', id })}
                     defaultLabel={t('既定', 'Default')}
                   />
-                  <IconButton label={t('編集', 'Edit')} icon={Pencil} onClick={() => setEdit(profile)} />
+                  <IconButton
+                    label={t('編集', 'Edit')}
+                    icon={Pencil}
+                    onClick={() => {
+                      setEdit(profile.id)
+                      setSection('profile')
+                    }}
+                  />
                 </div>
               ))}
               <button className="secondary wide" onClick={login}>
@@ -1143,10 +1258,11 @@ export function Settings({
               {!state.profiles.length && <SavedSearches state={state} profile={demo.id} change={change} />}
             </>
           ))}
-        {page === 3 && (
+        {page === pages.decks && (
           <Decks
-            key={newDeckProfile}
+            key={newDeckProfile + '/' + target.renameDeck}
             newDeckProfile={newDeckProfile}
+            renameDeck={target.renameDeck}
             frontDeck={frontDeck}
             state={state}
             change={change}
@@ -1154,13 +1270,17 @@ export function Settings({
             open={open}
           />
         )}
-        {page === shortcutsPage && (
+        {page === pages.shortcuts && (
           <ShortcutSettings shortcuts={p.shortcuts} save={(shortcuts) => pref({ shortcuts })} />
         )}
-        {page === 4 && window.deck.capabilities.extensions && (
-          <Addons profiles={state.profiles} openStore={(shift) => tool('chrome-store', shift)} air={info.runtime.name === 'WebView2'} />
+        {page === pages.extensions && window.deck.capabilities.extensions && (
+          <Addons
+            profiles={state.profiles}
+            openStore={(shift) => tool('chrome-store', shift)}
+            air={info.runtime.name === 'WebView2'}
+          />
         )}
-        {page === 5 && window.deck.capabilities.storage && info.storage && (
+        {page === pages.data && window.deck.capabilities.storage && info.storage && (
           <>
             <h3>{t('設定ファイル', 'Settings')}</h3>
             <p className="hint path">{info.settingsFile}</p>
@@ -1195,7 +1315,7 @@ export function Settings({
             </div>
           </>
         )}
-        {page === 6 && (
+        {page === pages.about && (
           <>
             <div className="row about">
               <img src="mark-64.png" alt="" width={48} />
@@ -1249,10 +1369,15 @@ export function Settings({
                             ? t('確認中…', 'Checking…')
                             : t('更新を確認', 'Check updates')}
               </button>
-            ) : !info.packageManager && (
-              <small>
-                {t('ローカルビルド • 自動更新の配布先は未設定です。', 'Local build • no update feed configured.')}
-              </small>
+            ) : (
+              !info.packageManager && (
+                <small>
+                  {t(
+                    'ローカルビルド • 自動更新の配布先は未設定です。',
+                    'Local build • no update feed configured.',
+                  )}
+                </small>
+              )
             )}
             {info.packageManager && (
               <button
@@ -1303,22 +1428,6 @@ export function Settings({
           </>
         )}
       </div>
-      {page === 2 && edit && !deleting && (
-        <footer className="account-actions">
-          <Badge profile={edit} />
-          <span className="grow">@{edit.handle}</span>
-          <ProfileActions
-            valid={!!edit.name.trim()}
-            save={async (next) => {
-              const { name, badge, color, edge } = edit
-              const saved = await change({ type: 'profile', id: edit.id, patch: { name, badge, color, edge } })
-              if (!saved) return
-              if (next) await create(edit.id, next)
-              else setEdit(undefined)
-            }}
-          />
-        </footer>
-      )}
     </Modal>
   )
 }

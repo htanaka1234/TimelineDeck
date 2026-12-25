@@ -131,7 +131,7 @@ sealed partial class Program
             const string name = "Test Browser.exe";
             var file = Path.Combine(folder, name);
             File.WriteAllText(file, "fixture");
-            await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:0})");
+            await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:11})");
             var settings = await WaitPanel("settings");
             const string browse = "document.querySelector('.browser-choice button')";
             await Until("browser picker", async () => await settings.Shell.ExecuteScriptAsync("!!" + browse) == "true");

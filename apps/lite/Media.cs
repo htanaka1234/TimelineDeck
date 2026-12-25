@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json.Nodes;
 using Microsoft.Windows.Storage.Pickers;
 
@@ -17,11 +18,12 @@ sealed partial class Program
         Emit("signal", new Signal(key, "expand", open ? "1" : "0", t.Profile));
     }
 
-    bool CanSave(Tile t) => !closed && !restarting && t.Owner == this && t.Ready &&
+    // The preference shows the buttons on the page. The right-click menu is always available.
+    bool CanSave(Tile t, bool menu = false) => !closed && !restarting && t.Owner == this && t.Ready &&
         t.Original == null && t.Exposed &&
         (tiles.ContainsValue(t) || searches.ContainsKey(t)) && Registered(t.Profile) &&
         (string?)t.Config["mode"] is "column" or "search" &&
-        (bool?)state["prefs"]?["download"] == true && IsGuestUrl(t.Browser.Source);
+        (menu || (bool?)state["prefs"]?["download"] == true) && IsGuestUrl(t.Browser.Source);
 
     // Only called from CoreWebView2.WebMessageReceived (top document), after
     // matching both the WebView and its current X URL. Ignore guest file names.
@@ -63,9 +65,50 @@ sealed partial class Program
     // Do not forward browser cookies or follow a redirect off the validated CDN.
     static readonly HttpClient mediaClient = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
-    async Task<string> DownloadMedia(Tile t, Uri uri, string format, CancellationToken token)
+    async Task MenuImage(string key, Tile t, string action, string url)
     {
-        if (fixtures || StorageTest || !CanSave(t)) return "error";
+        var result = "error";
+        try
+        {
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.IsDefaultPort &&
+                uri.UserInfo.Length == 0 && uri.Host == "pbs.twimg.com")
+                result = action == "save-image"
+                    ? await DownloadMedia(t, uri, "image", CancellationToken.None, menu: true) : await CopyImage(t, uri);
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex.Message); }
+        if (!closed && result != "cancel" && (result == "error" || action == "copy-image"))
+            Emit("signal", new Signal(key, "image", action + " " + result, t.Profile));
+    }
+
+    async Task<string> CopyImage(Tile t, Uri uri)
+    {
+        if (fixtures || StorageTest || AccountTest || !CanSave(t, menu: true)) return "error";
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var response = await mediaClient.GetAsync(uri, timeout.Token);
+        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength is 0 or > MediaTransfer.MaxBytes) return "error";
+        var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        await stream.WriteAsync((await response.Content.ReadAsByteArrayAsync(timeout.Token)).AsBuffer());
+        stream.Seek(0);
+        // Other apps expect a bitmap, not the downloaded file.
+        var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+        using var bitmap = await decoder.GetSoftwareBitmapAsync();
+        var png = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(
+            Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, png);
+        encoder.SetSoftwareBitmap(bitmap);
+        await encoder.FlushAsync();
+        png.Seek(0);
+        if (closed) return "error";
+        var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        data.SetBitmap(Windows.Storage.Streams.RandomAccessStreamReference.CreateFromStream(png));
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+        Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+        return "ok";
+    }
+
+    async Task<string> DownloadMedia(Tile t, Uri uri, string format, CancellationToken token, bool menu = false)
+    {
+        if (fixtures || StorageTest || !CanSave(t, menu)) return "error";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
         bool liveTest = CheckCdn && uri.AbsoluteUri is PublicImage or PublicVideo;
@@ -90,14 +133,14 @@ sealed partial class Program
                 }
                 if (output.Position == 0) return "error";
             }
-            return await SaveMedia(t, path, format, token);
+            return await SaveMedia(t, path, format, token, menu);
         }
         finally { File.Delete(path); }
     }
 
-    async Task<string> SaveMedia(Tile t, string path, string format, CancellationToken token)
+    async Task<string> SaveMedia(Tile t, string path, string format, CancellationToken token, bool menu = false)
     {
-        if (picking || t.View.Controller?.IsVisible != true || !CanSave(t) || token.IsCancellationRequested || fixtures || StorageTest) return "error";
+        if (picking || t.View.Controller?.IsVisible != true || !CanSave(t, menu) || token.IsCancellationRequested || fixtures || StorageTest) return "error";
         picking = true;
         try
         {
@@ -132,7 +175,7 @@ sealed partial class Program
                 if (nativePicker && (destination != mediaTarget ||
                     (File.Exists(destination) && new FileInfo(destination).Length != 0))) return "error";
             }
-            if (token.IsCancellationRequested || !CanSave(t) ||
+            if (token.IsCancellationRequested || !CanSave(t, menu) ||
                 !Path.GetExtension(destination).Equals("." + format, StringComparison.OrdinalIgnoreCase)) return "error";
             await Task.Run(() =>
             {

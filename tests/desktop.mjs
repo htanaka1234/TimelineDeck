@@ -1,4 +1,3 @@
-import { override, master } from './windows.mjs'
 import { executablePath } from './executable.mjs'
 import assert from 'node:assert/strict'
 import path from 'node:path'
@@ -557,16 +556,12 @@ try {
   await until(() => app.evaluate(() => !!globalThis.postItems), 'Post menu did not open')
   assert.deepEqual(await app.evaluate(() => globalThis.postItems), [
     '本文をコピー',
-    'Xで検索',
-    author + ' を検索',
     '',
-    'Webで検索',
-    '',
-    ['Web検索を開く場所', 'ブラウザタイル', '新しいタイル', '', '仕事'],
+    author + ' のポストを検索',
+    author + ' をタイルで開く',
   ])
   for (const on of [true, false]) {
     await edit(home)
-    if (on) await master(await panelWindow(app, 'edit')).check()
     await toggle('X のサイドバー', on)
     await toggle('ホームの投稿ボックス', on)
     await toggle('X のページヘッダー', !on)
@@ -578,6 +573,7 @@ try {
     assert.equal(await columns.nth(1).locator('.demo-page-header').isVisible(), true)
     if (on) await snap('visible')
   }
+  if (!(await page.locator('.deck-on-top').isVisible())) await page.locator('.deck-select').click()
   await click('常に手前に表示')
   await until(
     () => app.evaluate(() => globalThis.testDeck.isAlwaysOnTop()),
@@ -804,7 +800,6 @@ try {
   assert.equal((await titles()).at(-1), '富士山')
   await edit(columns.last())
   await snap('column')
-  await override(await panelWindow(app, 'edit'), 'display').check()
   await toggle('X のページヘッダー', false)
   await (await panelWindow(app, 'edit')).getByRole('textbox', { name: 'タイル名', exact: true }).fill('静岡')
   await closePanel(app, '適用')
@@ -823,8 +818,6 @@ try {
   )
     .getByRole('textbox', { name: 'タイル名', exact: true })
     .fill('複製した検索')
-  await override(await panelWindow(app, 'edit'), 'display').check()
-  await override(await panelWindow(app, 'edit'), 'display').check()
   await (await panelWindow(app, 'edit')).locator('input[min="300"]').fill('360')
   await toggle('X のページヘッダー', false)
   await closePanel(app, '適用')
@@ -892,7 +885,7 @@ try {
   await panelClick(app, 'タイルの既定値')
   await toggle('X のサイドバー', true)
   await toggle('X のページヘッダー', false)
-  await panelClick(app, '表示')
+  await panelClick(app, '全般')
   await settings.getByRole('combobox', { name: '言語' }).selectOption('en')
   await panelClick(app, 'Tile defaults')
   assert.deepEqual(await states(['X sidebar', 'Inline home composer', 'X page header']), [true, false, false])
@@ -968,7 +961,8 @@ assert.equal(saved.prefs.fontSize, 18)
 assert.equal(saved.prefs.siteFont, 'mincho')
 assert.deepEqual(saved.prefs.siteFontFamilies, savedFonts)
 assert.equal(saved.prefs.defaults.refreshSeconds, 47)
-assert.equal(saved.decks[0].columns[0].refreshSeconds, 60)
+// Changing the display of the first tile leaves its interval following the default.
+assert.equal(saved.decks[0].columns[0].refreshSeconds, 47)
 const again = await launch()
 try {
   assert.deepEqual(

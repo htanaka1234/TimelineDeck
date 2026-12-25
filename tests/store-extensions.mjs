@@ -188,12 +188,12 @@ try {
         await guest(`document.querySelector('main').textContent = "${original}"`)
         const content = () => guest('document.querySelector("main").innerText')
         await until(async () => (await menu()).includes('日本語に翻訳'), 'Missing translation action')
-        assert.deepEqual(await menu('日本語に翻訳'), ['日本語に翻訳'])
+        assert.equal((await menu('日本語に翻訳')).at(-1), '日本語に翻訳')
         await until(async () => /[ぁ-んァ-ン一-龯]/.test(await content()), 'No Japanese translation')
-        assert.deepEqual(await menu('原文を表示'), ['原文を表示'])
+        assert.equal((await menu('原文を表示')).at(-1), '原文を表示')
         await until(async () => (await content()) === original, 'Original text not restored')
         await toggle(false)
-        assert.deepEqual(await menu(), ['リンクを開く', '', 'リンクを開く場所'])
+        assert.deepEqual(await menu(), ['リンクを開く', '別の場所で開く', '', 'リンクをコピー'])
         return
       }
       if (name === 'Vimium') {

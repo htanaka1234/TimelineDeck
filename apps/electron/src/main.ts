@@ -313,9 +313,9 @@ async function launch() {
   handle('pick-browser', async ({ win }) => {
     if (!isWindows || !desktop) return null
     const chosen = await dialog.showOpenDialog(win, {
-      title: english() ? 'Choose a browser executable' : 'ブラウザーの実行ファイルを選択',
+      title: english() ? 'Choose a browser executable' : 'ブラウザの実行ファイルを選択',
       properties: ['openFile'],
-      filters: [{ name: english() ? 'Browser' : 'ブラウザー', extensions: Browsers.extensions }],
+      filters: [{ name: english() ? 'Browser' : 'ブラウザ', extensions: Browsers.extensions }],
     })
     if (chosen.canceled) return null
     const id = browsers.select(chosen.filePaths[0])
@@ -369,8 +369,13 @@ async function launch() {
   })
   ipcMain.on('command', (e, key, action) => local(e)?.views?.command(key, action))
   ipcMain.on('post-menu', (e, selection, body, author, tile) => {
-    local(e)?.views?.postMenu({ text: selection || body, body, author: selection ? '' : author }, undefined, tile)
+    local(e)?.views?.showPostMenu(
+      { text: selection || body, body, author: selection ? '' : author },
+      undefined,
+      tile,
+    )
   })
+  handle('menu', (sender, items) => sender.views?.deckMenu(items) ?? null)
   if (test) handle('seed', (_, next) => manager.seed(next))
   handle('change', (sender, deck, change) => manager.change(sender, deck, change))
   ipcMain.on('drag-tile', (event, deck, point) => {

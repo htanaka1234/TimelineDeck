@@ -2,6 +2,7 @@ import type { Display, Profile, Tile } from './model.ts'
 
 export type Values = Pick<Profile, 'display' | 'refreshSeconds' | 'images' | 'filter' | 'snoozedTopics'>
 export type Setting = keyof Values
+// Older versions remembered switched-off values in `paused` and `resume`. They are read but never written.
 export type Overrides = { active: Values; paused: Values; resume?: Setting[] }
 
 export function displayOptions({ width, sidebar, composer, header }: NonNullable<Profile['display']>) {
@@ -25,34 +26,13 @@ export function overridesOf(item: Profile | Tile): Overrides {
   return { active, paused: {} }
 }
 
-export function toggleOverride<K extends Setting>(
-  current: Overrides,
-  key: K,
-  inherited: NonNullable<Values[K]>,
-): Overrides {
-  const active = { ...current.active }
-  const paused = { ...current.paused }
-  if (active[key] !== undefined) {
-    paused[key] = active[key]
-    delete active[key]
-  } else {
-    active[key] = paused[key] ?? inherited
-    delete paused[key]
-  }
-  return { active, paused }
+export function setOverrides({ active }: Overrides, patch: Values): Overrides {
+  return { active: { ...active, ...patch }, paused: {} }
 }
 
-export function toggleAll(current: Overrides, inherited: Values): Overrides {
-  const keys = Object.keys(current.active) as Setting[]
-  if (keys.length) return { active: {}, paused: { ...current.paused, ...current.active }, resume: keys }
-  const active: Values = {}
-  const paused = { ...current.paused }
-  for (const key of current.resume ?? (Object.keys(inherited) as Setting[])) {
-    const value = paused[key] ?? inherited[key]
-    if (value !== undefined) Object.assign(active, { [key]: value })
-    delete paused[key]
-  }
-  return { active, paused }
+export function clearOverride({ active }: Overrides, key: Setting): Overrides {
+  const { [key]: _, ...rest } = active
+  return { active: rest, paused: {} }
 }
 
 export function resolveDisplay(base: Display, values: Values): Display {

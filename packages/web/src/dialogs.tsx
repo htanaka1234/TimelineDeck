@@ -1,6 +1,6 @@
-import { displayOptions, overridesOf, resolveDisplay, type Overrides } from '@timelinedeck/core/inheritance'
+import { displayOptions, overridesOf, resolveDisplay } from '@timelinedeck/core/inheritance'
 import { validHeight, minimumHeight, maximumHeight, type TileHeight } from '@timelinedeck/core/tiles'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,10 +22,11 @@ import {
 } from 'lucide-react'
 import {
   DisplayFields,
-  OverrideSwitch,
   FilterFields,
   ImageFields,
   IconButton,
+  NumberField,
+  type LocalSettings,
   Switch,
   kinds,
   Modal,
@@ -240,7 +241,8 @@ export function EditColumn({
   addWord,
   profiles,
   current,
-  close,
+  close: leave,
+  guard,
   save,
   duplicate,
   remove,
@@ -259,6 +261,8 @@ export function EditColumn({
   profiles: Profile[]
   current?: string
   close: () => void
+  // Lets the Escape key ask before unsaved changes are lost.
+  guard: React.RefObject<(() => boolean) | undefined>
   save: (c: Partial<Column>) => void
   duplicate: (c: Column) => void
   remove: () => void
@@ -282,18 +286,14 @@ export function EditColumn({
   const [choices, choose] = useState<Record<string, boolean>>({})
   const checked = (id: string) => choices[id] ?? !!column.wordIds?.includes(id)
   const wordIds = [...words, ...allowed].filter((w) => checked(w.id)).map((w) => w.id)
-  const [draft, setDraft] = useState<Overrides>()
-  const local = {
-    values: draft ?? overridesOf(column),
-    save: (next: Overrides) => {
-      if (!validDisplay({ ...defaults, width: next.paused.display?.width ?? 0 }))
-        next.paused.display = displayOptions(tileDefaults(defaults, owner))
-      if (!validDisplay({ ...defaults, refreshSeconds: next.paused.refreshSeconds ?? 0 }))
-        next.paused.refreshSeconds = tileDefaults(defaults, owner).refreshSeconds
-      setDraft(next)
-    },
-  }
+  const [draft, setDraft] = useState<LocalSettings['values']>()
   const owner = profiles.find((p) => p.id === v.profile)
+  const local: LocalSettings = {
+    level: 'tile',
+    values: draft ?? overridesOf(column),
+    save: setDraft,
+    account: owner && overridesOf(owner).active,
+  }
   const effective = resolveDisplay(tileDefaults(defaults, owner), local.values.active)
   const [confirm, setConfirm] = useState(false)
   const web = column.kind === 'web'
@@ -321,21 +321,45 @@ export function EditColumn({
     homeTab: !web && url && kindOf(url) === 'home' ? v.homeTab : undefined,
     wordIds: !web && wordIds.length ? wordIds : undefined,
   })
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  const dirty =
+    (!!height && !same(height, column.height)) ||
+    (!!draft && !same(draft.active, overridesOf(column).active)) ||
+    Object.entries(choices).some(([id, on]) => on !== !!column.wordIds?.includes(id)) ||
+    (Object.keys({ ...v, ...original }) as (keyof Column)[]).some((key) => !same(v[key], original[key]))
+  const [discarding, setDiscarding] = useState(false)
+  function close() {
+    if (dirty) setDiscarding(true)
+    else leave()
+  }
+  useEffect(() => {
+    guard.current = () => {
+      if (dirty) setDiscarding(true)
+      return dirty
+    }
+    return () => {
+      guard.current = undefined
+    }
+  })
   const changeUrl = (value: string) => set({ ...v, self: false, url: value })
   return (
     <Modal
       title={t('タイル設定', 'Tile settings')}
-      headingAction={
-        <OverrideSwitch
-          local={local}
-          display={effective}
-          kind={web || !url ? v.kind : kindOf(url)}
-          notifications={notifications}
-        />
-      }
       close={close}
       footer={
-        confirm ? (
+        discarding ? (
+          <>
+            <span className="grow" role="alert">
+              {t('変更を破棄しますか？', 'Discard changes?')}
+            </span>
+            <button className="secondary" autoFocus onClick={() => setDiscarding(false)}>
+              {t('編集を続ける', 'Keep editing')}
+            </button>
+            <button className="danger" onClick={leave}>
+              {t('破棄', 'Discard')}
+            </button>
+          </>
+        ) : confirm ? (
           <>
             <span className="grow">{t('タイルを削除しますか？', 'Remove tile?')}</span>
             <button className="secondary" onClick={() => setConfirm(false)}>
@@ -358,7 +382,7 @@ export function EditColumn({
               {t('タイルを複製', 'Duplicate tile')}
             </button>
             <div className="grow" />
-            <button className="secondary" onClick={close}>
+            <button className="secondary" onClick={leave}>
               {t('キャンセル', 'Cancel')}
             </button>
             <button
@@ -482,15 +506,14 @@ export function EditColumn({
           </small>
         </span>
         <div className="row">
-          <input
-            type="number"
+          <NumberField
             aria-label={t('タイルの高さ', 'Tile height')}
-            value={height ? height.value || '' : Math.round(size.value * 100) / 100}
+            value={Math.round(size.value * 100) / 100}
             min={size.unit === 'px' ? minimumHeight : 0.01}
             max={size.unit === 'px' ? maximumHeight : others ? 99.99 : 100}
             step={size.unit === 'px' ? 1 : 0.01}
             disabled={!others && size.unit === '%'}
-            onChange={(e) => setHeight({ ...size, value: +e.target.value })}
+            change={(value) => setHeight({ ...size, value })}
           />
           <select
             aria-label={t('高さの単位', 'Height unit')}
@@ -511,19 +534,6 @@ export function EditColumn({
           </select>
         </div>
       </div>
-      {!validSize && (
-        <small className="error">
-          {size.unit === 'px'
-            ? t(
-                `${minimumHeight}〜${maximumHeight} px の整数で指定してください。`,
-                `Enter a whole number from ${minimumHeight} to ${maximumHeight} px.`,
-              )
-            : t(
-                '0 より大きく 100 未満の割合を指定してください。',
-                'Enter a percentage greater than 0 and less than 100.',
-              )}
-        </small>
-      )}
       <DisplayFields
         local={local}
         value={settings}
@@ -547,8 +557,8 @@ export function EditColumn({
             checked={v.blockNewWindows ?? true}
             change={(blockNewWindows) => set({ ...v, blockNewWindows })}
             detail={t(
-              'オンでこのタイル内、オフで優先するブラウザに開きます。Shift を押しながら開くと外部ブラウザを使います。',
-              'Open in this tile when on, or in the preferred browser when off. Hold Shift to open externally.',
+              'オンでこのタイル内に、オフでは設定した「リンクを開く場所」に開きます。Shift を押しながら開くと外部ブラウザを使います。',
+              'Open in this tile when on, or where “Open links in” says when off. Hold Shift to open externally.',
             )}
           />
           {window.deck.capabilities.extensions && <WebTileAddons profile={v.profile} />}
