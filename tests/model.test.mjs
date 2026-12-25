@@ -16,7 +16,6 @@ import {
   id,
   incrementalTimeline,
   initialState,
-  keyAction,
   makeColumn,
   move,
   postUrl,
@@ -30,6 +29,7 @@ import {
   validState,
   xUrl,
 } from '@timelinedeck/core/model'
+import { keyAction } from '@timelinedeck/core/shortcuts'
 
 test('X links and Windows shortcuts are normalized without accepting deceptive origins', () => {
   assert.equal(

@@ -2167,7 +2167,7 @@ footer > span {
 }
 .settings .modal-body {
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
+  grid-template-columns: 206px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   padding: 0;
   flex: 1;
@@ -2286,6 +2286,34 @@ footer > span {
 }
 .settings-body p {
   margin: 12px 0;
+}
+.shortcut {
+  border-bottom: 1px solid var(--lightline);
+}
+.shortcut > .line {
+  border: 0;
+}
+.shortcut-keys {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  max-width: 65%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.shortcut-key {
+  display: inline-flex;
+  align-items: center;
+}
+.shortcut-keys .icon {
+  width: 26px;
+  height: 26px;
+}
+.settings-body .shortcut-note {
+  margin: 0 0 10px;
+  color: var(--accent);
+  font-size: 13px;
 }
 .settings .addon {
   margin-top: 16px;

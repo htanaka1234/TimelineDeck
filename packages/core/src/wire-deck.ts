@@ -38,8 +38,6 @@ function panel(value: unknown): value is Panel {
       return typeof value.src === 'string'
     case 'add':
       return typeof value.profile === 'string'
-    case 'help':
-      return true
     default:
       return false
   }

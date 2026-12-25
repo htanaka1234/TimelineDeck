@@ -21,8 +21,10 @@ sealed partial class Program
         var theme = (string?)prefs?["theme"];
         bool light = theme == "light" || theme == "system" && !SystemDark;
         bool pinned = startup == null || prefs?["pinToolbar"]?.ToString() == "true";
+        // The hint box fits only the default key. React draws a changed one.
+        bool searchHint = prefs?["shortcuts"]?["search"] == null;
         StartToolbar Toolbar() => new(window.ClientSize.Width, TileWindow.GetDpiForWindow(Handle),
-            english, light, demo, pinned, Maximized);
+            english, light, demo, pinned, Maximized, searchHint);
         window.Changed += (_, change) =>
         {
             if (startView != null && !closed && (change.DidSizeChange || change.DidPresenterChange) &&

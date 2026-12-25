@@ -99,6 +99,10 @@ jobs:
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6
         run: node tests/hardware.mjs --packaged
+      - name: Changing keyboard shortcuts
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node tests/shortcuts.mjs --packaged
       - name: Account region and post language filters
         if: ${{ !cancelled() && steps.bundle.outcome == 'success' && steps.work_area.outcome == 'success' }}
         timeout-minutes: 6

@@ -35,10 +35,16 @@ sealed partial class Program
     [DllImport("user32.dll")] static extern short GetKeyState(int key);
     [DllImport("user32.dll")] static extern bool ShowWindow(nint hwnd, int command);
 
+    bool Pressed(string action, CoreWebView2AcceleratorKeyPressedEventArgs e)
+    {
+        const int shift = 16, control = 17, alt = 18, leftWin = 91, rightWin = 92;
+        return GetKeyState(alt) >= 0 && GetKeyState(leftWin) >= 0 && GetKeyState(rightWin) >= 0 &&
+            Shortcuts.Uses(state["prefs"], action, Shortcuts.Combo(e.VirtualKey, GetKeyState(control) < 0, GetKeyState(shift) < 0));
+    }
+
     void TileQuitKey(CoreWebView2AcceleratorKeyPressedEventArgs e)
     {
-        const int control = 17, alt = 18;
-        if (e.VirtualKey != 'Q' || GetKeyState(control) >= 0 || GetKeyState(alt) < 0) return;
+        if (!Pressed("quit", e)) return;
         e.Handled = true;
         if (e.KeyEventKind == CoreWebView2KeyEventKind.KeyDown && e.PhysicalKeyStatus.WasKeyDown == 0)
             Caption("quit");
@@ -46,9 +52,7 @@ sealed partial class Program
 
     void FullscreenKey(CoreWebView2AcceleratorKeyPressedEventArgs e)
     {
-        const int f11 = 0x7a, shift = 16, control = 17, alt = 18, leftWin = 91, rightWin = 92;
-        if (panel != null || e.VirtualKey != f11 || GetKeyState(shift) < 0 || GetKeyState(control) < 0 ||
-            GetKeyState(alt) < 0 || GetKeyState(leftWin) < 0 || GetKeyState(rightWin) < 0) return;
+        if (panel != null || !Pressed("fullscreen", e)) return;
         e.Handled = true;
         if (e.KeyEventKind == CoreWebView2KeyEventKind.KeyDown && e.PhysicalKeyStatus.WasKeyDown == 0)
             Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() => Caption("fullscreen"));

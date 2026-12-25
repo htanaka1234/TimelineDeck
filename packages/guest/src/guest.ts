@@ -6,7 +6,6 @@ import {
   followsTimeline,
   hasPageHeader,
   isHandle,
-  keyAction,
   kindOf,
   listId,
   postUrl,
@@ -17,6 +16,7 @@ import {
   webUrl,
   type PostMenuTarget,
 } from '@timelinedeck/core/model'
+import { browserCommand, keyAction } from '@timelinedeck/core/shortcuts'
 import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos, enlargePhotos } from './media'
 import { overlayScrollbar } from '@timelinedeck/dom/scrollbar'
 import { selectedPostText } from '@timelinedeck/dom/selection'
@@ -504,6 +504,7 @@ function applyDisplay() {
         !document.fullscreenElement &&
         !get('[role=dialog]'),
       en: () => !!config?.en,
+      shortcuts: () => config?.prefs.shortcuts,
       zoom: () => (config?.prefs.pageZoom ?? 100) / 100,
       anchoredTop: () => anchoredTop,
       save: (items) => send('heads', JSON.stringify(items)),
@@ -1503,7 +1504,8 @@ export function startGuest(bridge: GuestHost, options?: { sharedRenderer?: boole
     (e) => {
       if (!e.isTrusted) return
       const editingText = editing()
-      const key = keyAction(e, editingText)
+      const key = keyAction(e, editingText, config?.prefs.shortcuts)
+      if (!key && !editingText && browserCommand(e)) e.preventDefault()
       if (key === 'escape' && preview?.close()) {
         e.preventDefault()
         e.stopImmediatePropagation()

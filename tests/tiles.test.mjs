@@ -4,12 +4,12 @@ import {
   initialState,
   validState,
   id,
-  keyAction,
   register,
   makeColumn,
   makeWebTile,
   defaults,
 } from '@timelinedeck/core/model'
+import { keyAction } from '@timelinedeck/core/shortcuts'
 import { applyChange } from '@timelinedeck/core/workspace'
 import { stacks, dragPair } from '@timelinedeck/core/tiles'
 

@@ -7,6 +7,7 @@ import {
   windowHelpers,
   windowMetrics,
 } from '@timelinedeck/platform/window'
+import { usesShortcut, type Shortcuts } from '@timelinedeck/core/shortcuts'
 import { nativeResources } from './environment'
 import { workAreaFit } from '@timelinedeck/platform/mac-window'
 import {
@@ -112,16 +113,14 @@ function restoreBounds(bounds: Electron.Rectangle, minimum: number) {
 
 const moving = new WeakSet<BrowserWindow>()
 
-export function fullscreenKey(event: Electron.Event, input: Electron.Input, toggle?: () => void) {
-  if (
-    !toggle ||
-    input.key !== 'F11' ||
-    input.alt ||
-    input.control ||
-    input.meta ||
-    input.shift ||
-    input.isComposing
-  )
+export function fullscreenKey(
+  event: Electron.Event,
+  input: Electron.Input,
+  shortcuts: Shortcuts | undefined,
+  toggle?: () => void,
+) {
+  const { key, control: ctrlKey, meta: metaKey, shift: shiftKey, alt: altKey, isComposing } = input
+  if (!toggle || !usesShortcut('fullscreen', { key, ctrlKey, metaKey, shiftKey, altKey, isComposing }, shortcuts))
     return
   event.preventDefault()
   if (input.type === 'keyDown' && !input.isAutoRepeat) toggle()
@@ -192,7 +191,7 @@ export function watchWorkArea(win: BrowserWindow, deckMinimum?: () => number, fu
   return metrics
 }
 
-export function rememberWindow(win: BrowserWindow) {
+export function rememberWindow(win: BrowserWindow, shortcuts: () => Shortcuts | undefined) {
   let fullscreen = win.isFullScreen()
   let transitioning = false
   let switched: Electron.Rectangle | undefined
@@ -337,7 +336,9 @@ export function rememberWindow(win: BrowserWindow) {
     if (isWindows && enter && maximized) restore(normal)
     win.setFullScreen(enter)
   }
-  win.webContents.on('before-input-event', (event, input) => fullscreenKey(event, input, toggleFullscreen))
+  win.webContents.on('before-input-event', (event, input) =>
+    fullscreenKey(event, input, shortcuts(), toggleFullscreen),
+  )
   return {
     position,
     drag() {

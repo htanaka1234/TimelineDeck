@@ -379,7 +379,7 @@ export class Views {
         if (!tab.isDestroyed() && tab.getURL() === url && this.web.contents(key) === tab)
           this.postMenu(target, undefined, key, translation)
       },
-      toggleFullscreen,
+      (event, input) => this.fullscreenKey(event, input),
     )
     this.sessions.windows.add(this)
     win.once('closed', () => {
@@ -704,6 +704,9 @@ export class Views {
     )
       return 'error'
     return this.saveMedia(format, data)
+  }
+  private fullscreenKey(event: Electron.Event, input: Electron.Input) {
+    fullscreenKey(event, input, this.state().prefs.shortcuts, this.toggleFullscreen)
   }
   private find(wc: WebContents) {
     return [...this.panes.values()].find((p) => p.view.webContents === wc)
@@ -1110,7 +1113,7 @@ export class Views {
       }
     })
     wc.on('before-input-event', (event, input) => {
-      fullscreenKey(event, input, pane.owner?.toggleFullscreen)
+      pane.owner?.fullscreenKey(event, input)
       if (input.key === 'Control' && !input.isAutoRepeat)
         pane.owner?.report(pane, 'tile-numbers', input.type === 'keyUp' ? '0' : '1')
     })

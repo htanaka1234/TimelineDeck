@@ -12,7 +12,7 @@ sealed class StartToolbar
     readonly StartRegion search, compose, pin, advanced, submit;
     readonly StartRegion? login;
     readonly StartRegion[] buttons;
-    readonly bool maximized;
+    readonly bool maximized, searchHint;
     public int BarHeight => Px(narrow && width / scale <= 455 ? 82 : 46);
     public StartRegion[] Regions { get; }
 
@@ -20,9 +20,10 @@ sealed class StartToolbar
     StartRegion Box(string id, double x, double y, double w, double h) =>
         new(id, Px(x), Px(y), Px(x + w) - Px(x), Px(y + h) - Px(y));
 
-    public StartToolbar(int width, uint dpi, bool english, bool light, bool demo, bool pinned, bool maximized)
+    public StartToolbar(int width, uint dpi, bool english, bool light, bool demo, bool pinned, bool maximized, bool searchHint)
     {
         this.maximized = maximized;
+        this.searchHint = searchHint;
         (this.width, this.english, this.light, this.pinned) = (width, english, light, pinned);
         scale = dpi / 96d;
         double view = width / scale;
@@ -101,7 +102,7 @@ sealed class StartToolbar
         Panel(search, 10, bg, focus ? accent : hover == search || hover == advanced || hover == submit ? muted : line);
         Icon(dc, search, 10, muted, bg);
         Label(search, english ? "Search X" : "X を検索", 14, muted, 29);
-        if (!compact && !focus)
+        if (searchHint && !compact && !focus)
         {
             var key = new StartRegion("", advanced.X - Px(46), Px(12), Px(43), Px(22));
             Panel(key, 5, over, line);
