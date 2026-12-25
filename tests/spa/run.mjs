@@ -221,8 +221,8 @@ async function soak(app) {
       roles: await roles(child.pid, debugPort, processes),
       gpu: await gpuMemory(new Set(processes.map(({ pid }) => pid))),
       ...kernelPools(),
-      // Rarely, because every new device could itself add to a driver leak.
       memory: sample % 10 === 5 ? await memoryByKind(debugPort) : undefined,
+      // Rarely, because every new device could itself add to a driver leak.
       deviceMs: sample % 10 ? undefined : sample ? deviceMs() : deviceBefore,
     }
     await record(row)
