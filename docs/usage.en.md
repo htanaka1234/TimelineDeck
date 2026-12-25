@@ -181,9 +181,9 @@ Under **Tile settings**, the default **%** unit divides the space left after loc
 | Reorder or scroll | Drag a tile’s title bar or its sidebar entry. Release at the blue insertion line or press **Esc** to cancel. Use the wheel over the title bar to scroll sideways. |
 | View a list | Opening a list displays its name in the tile and sidebar. A custom tile name takes precedence. |
 | Post | Select **Compose** to the right of search. Check the account, then use the X post button or **Ctrl + Enter**. Attach images or schedule a post in the X composer. |
-| Copy or search text | Right-click a post and choose **Copy post text** for all visible body text. Choose **Copy** for the selection. **Search X** and **Search the web** use selected text first. **Search X** uses the tile account. For **Search the web**, choose where to open the Google results. |
-| Choose what to open | Right-click anywhere in a post and choose **Open post**. Links and images also offer **Open link** and **Open image**, respectively. A linked image offers both choices. |
-| Choose where to open it | The menu marks your preferred browser as the default. **External browser** opens the page outside the app. **Browser tile** looks only at tiles for the source account. It uses the green tile, then this deck's blue tile if there is no green tile. If neither exists, it creates a tile. **New tile** adds a tile to the right of the current one. To add a tile to another deck, choose its name below the separator. |
+| Copy or search text | Right-click a post and choose **Copy post text** for all visible body text. Choose **Copy** for the selection. **Search X** and **Search the web** use selected text first. **Search X** uses the tile account. **Search the web** opens the Google results in your preferred browser. |
+| Choose what to open | Right-click anywhere in a post and choose **Open post**. Links and images also offer **Open link** and **Open image**, respectively. A linked image offers both choices. Each opens right away in your preferred browser. |
+| Open it somewhere else | Use **Open post in**, **Open link in**, **Open image in** or **Search the web in** at the bottom of the menu. The submenu lists the choice that is not your preferred browser first, then **New tile**. **External browser** opens the page outside the app. **Browser tile** looks only at tiles for the source account. It uses the green tile, then this deck's blue tile if there is no green tile. If neither exists, it creates a tile. **New tile** adds a tile to the right of the current one. To add a tile to another deck, choose its name below the separator. |
 | Use an external browser | The browser that opens from the right-click menu can be [chosen per account](#choose-a-browser-per-account). |
 | Choose the browser tile for links | Click the dot in a browser tile's title bar to cycle through three levels. An outlined dot is normal, blue opens this deck's links, and green opens links from every deck. Each account can have one blue tile per deck and one green tile across all decks. The last tile you select keeps the colour. While a green tile exists, blue tiles for the same account act and look normal. A regular click uses your preferred browser. If you prefer the Web browsing tile and neither colour is available, a link opens a new blue tile. Choosing **Browser tile** from the context menu respects tile priority even when the external browser is the default. Shift-clicking or choosing a deck by name bypasses tile priority. |
 
@@ -243,21 +243,33 @@ Older tiles keep saved settings such as width and refresh interval as overrides.
 From **Tile settings**, **Add blocked word** and **Add allowed word** take you to the corresponding field in Settings. After saving a rule, return to the open tile editor, check the rule and select **Apply**.
 
 1. Go to **Settings → Appearance → Add blocked word**.
-2. Enter `giveaway|first [0-9]+ people` under **Regular expression**, without surrounding `/` characters. Enable **Ignore case** to include capitalization variants.
-3. Enter “A gift for the first 100 people” in **Sample text**. Check that “first 100 people” is highlighted, then select **Save**. Sample text is discarded.
-4. In **Tile settings**, check the words you want and select **Apply**. A match in the post text or quoted text hides the entire post.
+2. Enter the text to hide under **Word**, such as `giveaway`. It matches posts that contain exactly that text. Symbols are treated as ordinary characters, and spaces at either end are removed. Enable **Ignore case** to include capitalization variants.
+3. Change **Search in** if needed.
+4. Enter “Our giveaway starts today” in **Sample text**. Check that “giveaway” is highlighted, then select **Save**. Sample text is discarded.
+5. In **Tile settings**, check the words you want and select **Apply**. A match with any checked word hides the entire post.
+
+| Search in | Searched text |
+| --- | --- |
+| Post text (default) | The text of the post and of quoted posts |
+| All text on the post | Also account names, @usernames, labels such as “reposted”, reply targets and link cards. Post times, action buttons and their counts, and image descriptions are excluded. |
 
 **Apply to all tiles** enables one rule in every existing tile, including closed decks. Choose it separately in tiles you add later. Duplicates inherit the original selections.
 
 Editing a rule updates every tile using it. **Disable in all tiles** keeps the rule available. **Delete blocked word** removes the rule and its selections.
 
+#### Use regular expressions
+
+To cover several words or varying numbers with one rule, open **Advanced** and enable **Use a regular expression**. For example, `giveaway|first [0-9]+ people` matches both “giveaway” and “first 100 people”. Omit surrounding `/` characters.
+
+Words saved in earlier versions keep matching as before. Those that contain regular expression syntax are labeled **Regex** in the list.
+
 Patterns use [RE2JS syntax](https://github.com/le0pard/re2js). Lookahead, lookbehind and backreferences are unsupported.
 
 ### Prioritize posts with allowed words
 
-Use **Settings → Appearance → Add allowed word** to register a regular expression and enable it per tile or with **Apply to all tiles**.
+Use **Settings → Appearance → Add allowed word** to register a word and enable it per tile or with **Apply to all tiles**.
 
-| Match in the post or quoted text | Result |
+| Match in the searched text | Result |
 | --- | --- |
 | A blocked word | Hide the post, even if an allowed word also matches. |
 | Only an allowed word | Show the post regardless of ad, repost, region and language filters. |

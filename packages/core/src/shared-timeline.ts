@@ -7,6 +7,7 @@ export type TimelinePost = {
   author: string
   text: string
   quotedTexts?: string[]
+  fullText?: string
   language: string
   quote: boolean
   reply: boolean
@@ -56,8 +57,9 @@ export function filterPosts(posts: TimelinePost[], display: Display, prefs: Pref
   const allowed = matchWords(prefs.allowedWords, display.wordIds)
   return posts.filter((post) => {
     const bodies = [post.text, ...(post.quotedTexts ?? [])]
-    if (blocked && bodies.some(blocked)) return false
-    if (allowed && bodies.some(allowed)) return true
+    const whole = () => post.fullText ?? bodies.join('\n')
+    if (blocked?.(bodies, whole)) return false
+    if (allowed?.(bodies, whole)) return true
     if ((prefs.hideAds && post.ad) || (display.showReposts === false && post.repost)) return false
     return (
       !display.filter ||
