@@ -44,6 +44,8 @@ export function timelineHeads(options: Options) {
   let scroller: Element = feed ?? document.scrollingElement!
   let heads: Head[] = []
   let height = 0
+  // The first row's offset at the top, below headers that can exceed a short tile.
+  let start: number | undefined
   // A jump to an unmounted post may cause X to measure it again.
   let landing: { id: string; y: number; until: number } | undefined
   let stopSearch: (() => void) | undefined
@@ -199,12 +201,17 @@ export function timelineHeads(options: Options) {
       const viewport = Math.min(scroller.clientHeight, window.innerHeight)
       // A wheel pull or a click on "Show posts" can leave the viewport on
       // the old author while the top of the document has already changed.
-      const atTop =
+      const top =
         y <= 1 ||
         Math.abs(rows[0].y) <= 1 ||
         (scroller === document.scrollingElement && y === options.anchoredTop?.())
+      // After a long jump to the top, X keeps the old middle rows mounted for a
+      // few frames. Do not save one of them as the live start.
+      const atTop =
+        top && (rows[0].id === heads[0]?.id || rows[0].y < viewport + (start ?? heads[0]?.y ?? Infinity))
       const next = updateHeads(heads, rows, atTop, height ? scroller.scrollHeight - height : 0, viewport)
-      if (atTop) height = scroller.scrollHeight
+      if (atTop) start = rows[0].y
+      if (top) height = scroller.scrollHeight
       if (
         next.length !== heads.length ||
         next.some((item, i) => heads[i].id !== item.id || heads[i].y !== item.y)
@@ -215,7 +222,10 @@ export function timelineHeads(options: Options) {
     }
     const pending = landing
     if (pending) {
-      if (!stopSearch && (performance.now() > pending.until || Math.abs(y - pending.y) > 1)) cancel()
+      // X scrolls by itself while it measures the new rows, so keep correcting.
+      // The guest cancels the landing on any input from the reader.
+      const moved = feed && Math.abs(y - pending.y) > 1
+      if (!stopSearch && (performance.now() > pending.until || moved)) cancel()
       else {
         const target = rows.find((row) => row.id === pending.id)
         if (target) stopSearch?.()
@@ -241,6 +251,7 @@ export function timelineHeads(options: Options) {
     restore(saved: Head[]) {
       heads = saved
       height = 0
+      start = undefined
       cancel()
       display()
     },
