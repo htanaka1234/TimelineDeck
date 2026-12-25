@@ -379,6 +379,7 @@ export function rememberWindow(win: BrowserWindow) {
 export function watchCaption(
   win: BrowserWindow,
   height: () => number,
+  sidebarRight: () => number,
   showingNumbers: () => boolean,
   clearNumbers: () => void,
 ) {
@@ -386,6 +387,7 @@ export function watchCaption(
   const input = captionInput(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
   let previous = 'leave'
   let overEdge = false
+  let overSidebar: boolean | undefined
   function send(value: string, edge = false) {
     if (edge !== overEdge) {
       overEdge = edge
@@ -395,18 +397,31 @@ export function watchCaption(
     previous = value
     win.webContents.send('signal', { type: 'caption', key: '', value })
   }
+  // The frame and the title bar swallow the DOM leave, so follow the sidebar by position.
+  function trackSidebar(over: boolean) {
+    if (over === overSidebar) return
+    overSidebar = over
+    win.webContents.send('signal', { type: 'sidebar', key: '', value: over ? 'enter' : 'leave' })
+  }
   const timer = setInterval(() => {
     const bar = height()
-    if (!bar || moving.has(win) || !win.isVisible() || win.isMinimized()) return send('leave')
+    if (!bar || moving.has(win) || !win.isVisible() || win.isMinimized()) {
+      send('leave')
+      if (overSidebar) trackSidebar(false)
+      return
+    }
     // A guest can lose the key-up event while parked or replaced during refresh.
     if (showingNumbers() && !input.controlDown()) clearNumbers()
     const cursor = screen.getCursorScreenPoint()
     const bounds = win.getContentBounds()
     const x = cursor.x - bounds.x,
       y = cursor.y - bounds.y
+    const resizeBand = 7
+    const inSidebar = x >= 0 && x < sidebarRight() && y >= bar && y < bounds.height - resizeBand
+    // Another window can cover the sidebar. That only matters when the pointer arrives.
+    trackSidebar(inSidebar && (overSidebar || !!input.contains(screen.dipToScreenPoint(cursor))))
     if (x < 0 || x >= bounds.width || y < 0) return send('leave')
     if (y >= bar) {
-      const resizeBand = 7
       const atLeft = x < resizeBand && y < bounds.height - resizeBand
       return send('leave', atLeft && !!input.contains(screen.dipToScreenPoint(cursor)))
     }
