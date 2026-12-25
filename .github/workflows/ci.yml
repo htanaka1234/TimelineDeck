@@ -71,6 +71,8 @@ jobs:
 
       - name: Test topic snoozing and notification tiles
         run: node tests/topics.mjs --packaged
+      - name: Test the hardware acceleration setting
+        run: node tests/hardware.mjs --packaged
       - name: Test account region and post language filters
         run: node tests/filters.mjs --packaged
 

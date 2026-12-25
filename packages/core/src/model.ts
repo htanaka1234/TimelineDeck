@@ -115,6 +115,8 @@ export interface Deck extends DeckOptions {
 export interface Preferences {
   theme: Theme
   sharedTimeline?: boolean
+  // Unset means on. The host reads it once, before its browser starts.
+  hardwareAcceleration?: boolean
   pinToolbar?: boolean
   activateOnScroll: boolean
   widePostText: boolean
@@ -493,6 +495,7 @@ export function validState(s: State) {
       validDisplay(pref.defaults) &&
       !pref.defaults.wordIds?.length &&
       (pref.sharedTimeline === undefined || typeof pref.sharedTimeline === 'boolean') &&
+      (pref.hardwareAcceleration === undefined || typeof pref.hardwareAcceleration === 'boolean') &&
       (pref.pinToolbar === undefined || typeof pref.pinToolbar === 'boolean') &&
       deckOptionKeys.every((key) => !Object.hasOwn(pref, key)) &&
       (pref.fontSize === undefined ||
