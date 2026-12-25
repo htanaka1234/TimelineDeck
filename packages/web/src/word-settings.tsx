@@ -6,8 +6,15 @@ import { IconButton, useText } from './controls'
 import { id, type State } from '@timelinedeck/core/model'
 import type { Change } from '@timelinedeck/core/workspace'
 
-type Draft = { id: string; text: string; regex: boolean; ignoreCase: boolean; whole: boolean }
-const blank = (): Draft => ({ id: id(), text: '', regex: false, ignoreCase: false, whole: false })
+type Draft = {
+  id: string
+  text: string
+  regex: boolean
+  ignoreCase: boolean
+  whole: boolean
+  priority: boolean
+}
+const blank = (): Draft => ({ id: id(), text: '', regex: false, ignoreCase: false, whole: false, priority: false })
 
 export function WordSettings({
   list,
@@ -38,6 +45,7 @@ export function WordSettings({
       pattern: draft.regex ? draft.text : plainPattern(draft.text.trim()),
       ignoreCase: draft.ignoreCase,
       ...(draft.whole ? { scope: 'post' } : {}),
+      ...(draft.priority ? { priority: true } : {}),
     }
   }, [draft])
   const compiled = useMemo(() => {
@@ -63,9 +71,16 @@ export function WordSettings({
     setSample('')
     edit(next)
   }
-  function openWord({ id, pattern, ignoreCase, scope }: WordRule) {
+  function openWord({ id, pattern, ignoreCase, scope, priority }: WordRule) {
     const text = plainText(pattern)
-    open({ id, text: text ?? pattern, regex: text === undefined, ignoreCase, whole: scope === 'post' })
+    open({
+      id,
+      text: text ?? pattern,
+      regex: text === undefined,
+      ignoreCase,
+      whole: scope === 'post',
+      priority: !!priority,
+    })
   }
   const section = useRef<HTMLElement>(null)
   // The same Settings window may already have an unfinished pattern.
@@ -92,8 +107,8 @@ export function WordSettings({
       <small>
         {allowed
           ? t(
-              '一致したポストを、禁止ワード以外のフィルターにかかわらず表示します。',
-              'Matching posts bypass all filters except blocked words.',
+              '一致したポストを、広告やリポスト、国・地域、言語のフィルターにかかわらず表示します。',
+              'Matching posts bypass the ad, repost, region and language filters.',
             )
           : t(
               'タイル設定で選ぶと、一致したポストを非表示にします。',
@@ -172,6 +187,29 @@ export function WordSettings({
             />
             {t('大文字と小文字を区別しない', 'Ignore case')}
           </label>
+          {allowed && (
+            <>
+              <label className="row word-case">
+                <input
+                  type="checkbox"
+                  checked={draft.priority}
+                  onChange={(e) => edit({ ...draft, priority: e.target.checked })}
+                />
+                {t('禁止ワードより優先する', 'Override blocked words')}
+              </label>
+              <small>
+                {draft.priority
+                  ? t(
+                      '一致したポストは、どのフィルターでも非表示になりません。',
+                      'No filter hides a matching post.',
+                    )
+                  : t(
+                      '禁止ワードにも一致するポストは非表示になります。',
+                      'Posts that also match a blocked word stay hidden.',
+                    )}
+              </small>
+            </>
+          )}
           <details open={draft.regex || undefined}>
             <summary>{t('高度な設定', 'Advanced')}</summary>
             <label className="row word-case">
@@ -289,6 +327,7 @@ export function WordLabel({ word }: { word: WordRule }) {
       {text ?? <code>{word.pattern}</code>}
       {text === undefined && <small>{t('正規表現', 'Regex')}</small>}
       {word.scope === 'post' && <small>{t('ポスト全体', 'All text')}</small>}
+      {word.priority && <small>{t('禁止より優先', 'Overrides blocked')}</small>}
       {word.ignoreCase && <small>{t('大小区別なし', 'Ignore case')}</small>}
     </span>
   )

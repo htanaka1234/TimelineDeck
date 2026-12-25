@@ -16,7 +16,7 @@ import { type Column, demo, priorQuery } from '@timelinedeck/core/model'
 import { selectedPostText } from '@timelinedeck/dom/selection'
 import { IconButton, Modal, useText } from './controls'
 import { matchesFilter, postRules } from '@timelinedeck/core/filters'
-import { matchWords, type WordRule } from '@timelinedeck/core/words'
+import { judgeWords, type WordRule } from '@timelinedeck/core/words'
 
 import type { Post, Action } from '@timelinedeck/core/sample-posts'
 export type { Post } from '@timelinedeck/core/sample-posts'
@@ -259,20 +259,22 @@ export function DemoFeed({
   const t = useText()
   // The built-in sample timeline is Japanese. Local drafts have no X metadata.
   const sample = (post: Post) => /^\d+$/.test(post.id)
-  const blocked = matchWords(words, column.wordIds)
-  const allow = matchWords(allowed, column.wordIds)
+  const judge = judgeWords({ blockedWords: words, allowedWords: allowed }, column.wordIds)
   const criteria = (post: Post) => column.filter && postRules(column.filter, false, !!post.isReply)
   const whole = (post: Post) => () =>
     [post.via && t(post.via + 'さんがリポスト', post.via + ' reposted'), post.name, '@' + post.handle, post.body]
       .filter(Boolean)
       .join('\n')
-  const included = (post: Post) =>
-    !blocked?.([post.body], whole(post)) &&
-    (allow?.([post.body], whole(post)) ||
-      ((column.showReposts !== false || !post.via) &&
-        !criteria(post)?.rules.some(
-          (rule) => !matchesFilter(rule, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown'),
-        )))
+  const included = (post: Post) => {
+    const verdict = judge?.([post.body], whole(post))
+    if (verdict) return verdict === 'show'
+    return (
+      (column.showReposts !== false || !post.via) &&
+      !criteria(post)?.rules.some(
+        (rule) => !matchesFilter(rule, sample(post) ? 'ja' : 'unknown', sample(post) ? 'JP' : 'unknown'),
+      )
+    )
+  }
   const region = (post: Post) =>
     criteria(post)?.showRegion ? (sample(post) ? t('日本', 'Japan') : t('不明', 'Unknown')) : undefined
   if (column.kind === 'notifications') {
@@ -310,7 +312,7 @@ export function DemoFeed({
               : kind === 'follow'
                 ? t('さんがあなたをフォローしました', ' followed you')
                 : t('さんがあなたのポストをリポストしました', ' reposted your post')
-          if (body && blocked?.([body], () => name + msg + '\n' + body)) return null
+          if (body && judge?.([body], () => name + msg + '\n' + body) === 'hide') return null
           return (
             <div className={'alert ' + kind} key={min}>
               <Icon size={22} />

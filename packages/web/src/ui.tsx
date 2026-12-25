@@ -1705,6 +1705,7 @@ function App({ boot }: { boot: Boot }) {
     const interval = timer?.interval ?? base
     const timed = !web && !offline && !enlarged && interval > 0 && !p.error
     const paused = status !== 'running' || !!timer?.paused
+    const updating = p.loading === '1' || !!timer?.refreshing
     const idleLabel = t(
       '無操作のため一時停止中。マウスやキーボードの操作で再開します。',
       'Paused due to inactivity. Move the mouse or press a key to resume.',
@@ -1713,10 +1714,10 @@ function App({ boot }: { boot: Boot }) {
       const remaining = live?.remaining ?? interval
       const seconds = live?.wait || remaining
       const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-      return status === 'reserved'
-        ? t('レート制限で残す割合が 100% のため停止中', 'Paused because 100% of the rate limit is reserved')
-        : timer?.refreshing
-          ? t('更新中・残り 0:00', 'Refreshing · 0:00')
+      return updating
+        ? t('更新中', 'Refreshing')
+        : status === 'reserved'
+          ? t('レート制限で残す割合が 100% のため停止中', 'Paused because 100% of the rate limit is reserved')
           : idle
             ? idleLabel
             : timer?.wait
@@ -1752,7 +1753,8 @@ function App({ boot }: { boot: Boot }) {
             <progress
               className="reload-progress"
               max={interval}
-              value={live?.remaining ?? interval}
+              // Without a value the bar is indeterminate and shows activity instead.
+              value={updating ? undefined : (live?.remaining ?? interval)}
               aria-label={t('次の更新までの時間', 'Time to next refresh')}
               aria-valuetext={label}
               data-paused={!!paused}
@@ -1837,7 +1839,7 @@ function App({ boot }: { boot: Boot }) {
         )}
         {supported(c) && (
           <IconButton
-            className={p.loading === '1' || timer?.refreshing ? 'spin' : ''}
+            className={updating ? 'spin' : ''}
             icon={RefreshCw}
             size={16}
             label={t('再読み込み', 'Reload')}

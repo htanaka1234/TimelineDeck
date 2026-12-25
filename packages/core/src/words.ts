@@ -1,7 +1,14 @@
 import { RE2JS } from 're2js'
 
 // `scope: 'post'` also searches names, repost labels and link cards.
-export type WordRule = { id: string; pattern: string; ignoreCase: boolean; scope?: 'post' }
+// `priority` lets an allowed word win over blocked words.
+export type WordRule = {
+  id: string
+  pattern: string
+  ignoreCase: boolean
+  scope?: 'post'
+  priority?: boolean
+}
 
 // Plain words are stored as escaped patterns, so rules from older versions and
 // new ones share one format and one matcher.
@@ -34,7 +41,8 @@ export function validWord(word: WordRule) {
     typeof word.pattern !== 'string' ||
     !word.pattern.trim() ||
     typeof word.ignoreCase !== 'boolean' ||
-    (word.scope !== undefined && word.scope !== 'post')
+    (word.scope !== undefined && word.scope !== 'post') ||
+    (word.priority !== undefined && typeof word.priority !== 'boolean')
   )
     return false
   try {
@@ -58,4 +66,23 @@ export function matchWords(words?: WordRule[], ids?: string[]) {
     )
 }
 
-export type WordMatcher = NonNullable<ReturnType<typeof matchWords>>
+// A shown post skips every other filter. Undefined leaves the post to them.
+export function judgeWords(
+  prefs: { blockedWords?: WordRule[]; allowedWords?: WordRule[] },
+  ids?: string[],
+): ((bodies: string[], whole: () => string) => 'show' | 'hide' | undefined) | undefined {
+  const first = matchWords(
+    prefs.allowedWords?.filter((w) => w.priority),
+    ids,
+  )
+  const blocked = matchWords(prefs.blockedWords, ids)
+  const allowed = matchWords(prefs.allowedWords, ids)
+  if (!blocked && !allowed) return
+  return (bodies, whole) => {
+    if (first?.(bodies, whole)) return 'show'
+    if (blocked?.(bodies, whole)) return 'hide'
+    if (allowed?.(bodies, whole)) return 'show'
+  }
+}
+
+export type WordJudge = NonNullable<ReturnType<typeof judgeWords>>

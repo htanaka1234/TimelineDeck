@@ -8,7 +8,7 @@ import {
 } from '@timelinedeck/core/filters'
 import { isHandle, postUrl, xUrl, type Display } from '@timelinedeck/core/model'
 import type { TimelinePost } from '@timelinedeck/core/shared-timeline'
-import type { WordMatcher } from '@timelinedeck/core/words'
+import type { WordJudge } from '@timelinedeck/core/words'
 
 const tweet = 'article[data-testid=tweet]'
 const quote = 'article, [data-testid=quoteTweet], [data-testid=quoteTweetContainer], div[role=link]'
@@ -209,20 +209,14 @@ export function timelinePosts(): TimelinePost[] {
 
 // X recycles rows and swaps the virtualized contents of existing cells.
 // Clear only our own stale attributes, never remove any part of the X DOM.
-export function filterTimeline(
-  display: Display | undefined,
-  hideAds: boolean,
-  en: boolean,
-  blocked?: WordMatcher,
-  allowed?: WordMatcher,
-) {
+export function filterTimeline(display: Display | undefined, hideAds: boolean, en: boolean, judge?: WordJudge) {
   const filter = display?.filter
   const hideReposts = display?.showReposts === false
   const rows = new Map<Element, string>()
   const labels = new Map<Element, string>()
   const handles = new Set<string>()
   if (
-    blocked ||
+    judge ||
     hideAds ||
     hideReposts ||
     showsRegions(filter) ||
@@ -234,15 +228,15 @@ export function filterTimeline(
       if (post.parentElement?.closest(tweet)) continue
       const row = postRow(post)
       // Match the post and its quote separately, before scheduling About lookups.
-      const bodies =
-        blocked || allowed ? Array.from(post.querySelectorAll('[data-testid=tweetText]'), tweetText) : []
       let text: string | undefined
-      const whole = () => (text ??= postText(row))
-      if (blocked?.(bodies, whole)) {
+      const verdict = judge?.(Array.from(post.querySelectorAll('[data-testid=tweetText]'), tweetText), () => {
+        return (text ??= postText(row))
+      })
+      if (verdict === 'hide') {
         rows.set(row, 'hide')
         continue
       }
-      const include = !!allowed?.(bodies, whole)
+      const include = verdict === 'show'
       if (!include && ((hideAds && isAd(post)) || (hideReposts && isRepost(post, row)))) {
         rows.set(row, 'hide')
         continue

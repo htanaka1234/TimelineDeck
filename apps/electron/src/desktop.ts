@@ -312,6 +312,9 @@ export class Desktop {
       ...(isWindows ? { backgroundColor: '#00000000' } : {}),
       alwaysOnTop: this.onTop(deck),
     })
+    // Decks share a renderer. Chromium gives every deck after the first an opaque
+    // base color unless the color is set again before the page loads.
+    if (isWindows) win.setBackgroundColor('#00000000')
     const surface = { win, deck, placement: rememberWindow(win), raised: ++this.raiseOrder }
     this.waitForLayout(surface)
     this.decks.set(deck, surface)
