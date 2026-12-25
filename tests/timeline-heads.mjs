@@ -145,6 +145,7 @@ export async function testTimelineHeads(app, page) {
     `)
     await page.keyboard.press(down)
     await until(async () => (await guest('scrollY')) === 434, 'Gave up the landing after X scrolled')
+    await until(() => guest('stops.at(-1)===434'), 'Corrected scroll not delivered')
     await jump('Home', 0)
     // X keeps the middle rows mounted for a few frames after a jump to the top.
     const saved = (await current()).map((h) => h.id)
