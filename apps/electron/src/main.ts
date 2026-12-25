@@ -157,9 +157,9 @@ async function saveMedia(win: BrowserWindow, format: string, input: unknown) {
 }
 // Air accepts the same switches. They override the setting for one run.
 function useHardware() {
-  if (benchmark) return legacy || benchmark === 'spinner'
   if (process.argv.includes('--software')) return false
-  return process.argv.includes('--hardware') || state.prefs.hardwareAcceleration !== false
+  if (process.argv.includes('--hardware')) return true
+  return benchmark ? legacy || benchmark === 'spinner' : state.prefs.hardwareAcceleration !== false
 }
 function updates() {
   if (!feed || !app.isPackaged) return

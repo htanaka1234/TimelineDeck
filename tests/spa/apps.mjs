@@ -38,7 +38,7 @@ export function launch(app, executable, dir, switches) {
   delete env.WEBVIEW2_USER_DATA_FOLDER
   let args
   if (app === 'air') {
-    args = ['--data-dir=' + dir]
+    args = [...executable.args, '--data-dir=' + dir]
     env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = switches.join(' ')
   } else {
     // A packaged app is an executable. A directory is a checkout started by the development Electron.

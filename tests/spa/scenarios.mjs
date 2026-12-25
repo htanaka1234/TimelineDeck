@@ -16,8 +16,9 @@ export function buildState(
 ) {
   let state = initialState()
   const defaults = { ...initialPrefs.defaults, ...(refreshSeconds !== undefined && { refreshSeconds }) }
-  // Published results were measured without the GPU.
-  state.prefs = { ...state.prefs, defaults, hardwareAcceleration: false }
+  // A long run without input must not put the tiles to sleep. The published
+  // results were measured without the GPU, and --hardware overrides that.
+  state.prefs = { ...state.prefs, defaults, idleMinutes: 0, hardwareAcceleration: false }
   const colors = ['#248bf8', '#f8248b', '#24b36b']
   for (let i = 0; i < decks; i++) {
     const profile = { id: uuid(1, i), name: 'Bench ' + (i + 1), handle: 'bench', badge: 'B', color: colors[i % 3] }
