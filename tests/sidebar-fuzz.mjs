@@ -30,10 +30,10 @@ if (air) {
   const { spawn, execFileSync } = await import('node:child_process')
   const { targets, connect, until } = await import('./spa/devtools.mjs')
   const port = 9333
-  const child = spawn(air, ['--fixture', '--columns=4'], { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port }, stdio: 'inherit' })
-  const list = () => targets(port).catch(() => [])
+  const child = spawn(air, ['--fixture', '--columns=4'], { env: { ...env }, stdio: 'inherit' })
+  const list = () => targets(port).catch((e) => [{ url: String(e.cause ?? e) }])
   let last = []
-  const target = await until(async () => { last = await list(); for (const t of last.filter((t) => t.type === 'page')) { const c = await connect(t.webSocketDebuggerUrl); if (await c.evaluate("!!document.querySelector('.app .drawer-zone')").catch(() => false)) return c; c.close() } }, 'No Air shell', 60000).catch((e) => { console.log(last.map((t) => t.url)); throw e })
+  const target = await until(async () => { last = await list(); for (const t of last.filter((t) => t.type === 'page')) { const c = await connect(t.webSocketDebuggerUrl); if (await c.evaluate("!!document.querySelector('.app .drawer-zone')").catch(() => false)) return c; c.close() } }, 'No Air shell', 25000).catch((e) => { console.log(last.map((t) => t.type + ' ' + t.url)); child.kill(); throw e })
   page = { evaluate: (f, a) => target.evaluate(`(${f})(${JSON.stringify(a)})`) }
   const u = koffi.load('user32.dll')
   const hwnd = BigInt(execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${child.pid}).MainWindowHandle.ToInt64()`]).toString().trim())
