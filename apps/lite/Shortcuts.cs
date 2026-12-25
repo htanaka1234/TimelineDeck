@@ -46,6 +46,6 @@ static class Shortcuts
     {
         if (combo == null) return false;
         if (prefs?["shortcuts"]?[action] is JsonArray keys) return keys.Any(key => (string?)key == combo);
-        return combo == (action == "quit" ? "Ctrl+Q" : "F11");
+        return action == "quit" ? combo is "Ctrl+Q" or "Ctrl+Shift+Q" : combo == "F11";
     }
 }

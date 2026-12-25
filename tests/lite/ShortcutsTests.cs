@@ -18,6 +18,7 @@ public class ShortcutsTests
     {
         var prefs = JsonNode.Parse("""{"shortcuts":{"quit":[],"fullscreen":["Ctrl+Shift+F","F8"]}}""");
         Assert.True(Shortcuts.Uses(null, "quit", "Ctrl+Q"));
+        Assert.True(Shortcuts.Uses(null, "quit", "Ctrl+Shift+Q"));
         Assert.True(Shortcuts.Uses(JsonNode.Parse("{}"), "fullscreen", "F11"));
         Assert.False(Shortcuts.Uses(prefs, "quit", "Ctrl+Q"));
         Assert.False(Shortcuts.Uses(prefs, "fullscreen", "F11"));

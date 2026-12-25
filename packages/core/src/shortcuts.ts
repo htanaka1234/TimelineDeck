@@ -1,30 +1,31 @@
+// Tooltips show the first key of each list.
 export const defaultShortcuts = {
-  compose: ['Ctrl+N'],
-  search: ['Ctrl+K', 'F3'],
-  sidebar: ['F9'],
-  toolbar: ['F10'],
+  compose: ['Ctrl+N', 'Ctrl+Shift+N'],
+  search: ['Ctrl+K', 'F3', 'Ctrl+Shift+K', 'Ctrl+F3', 'Shift+F3', 'Ctrl+Shift+F3'],
+  sidebar: ['F9', 'Ctrl+F9', 'Shift+F9', 'Ctrl+Shift+F9'],
+  toolbar: ['F10', 'Ctrl+F10', 'Shift+F10', 'Ctrl+Shift+F10'],
   fullscreen: ['F11'],
   help: ['?'],
-  quit: ['Ctrl+Q'],
+  quit: ['Ctrl+Q', 'Ctrl+Shift+Q'],
   left: ['Ctrl+ArrowLeft'],
   right: ['Ctrl+ArrowRight'],
-  firstTile: ['Ctrl+Home'],
-  lastTile: ['Ctrl+End'],
+  firstTile: ['Ctrl+Home', 'Ctrl+Shift+Home'],
+  lastTile: ['Ctrl+End', 'Ctrl+Shift+End'],
   moveLeft: ['Ctrl+Shift+ArrowLeft'],
   moveRight: ['Ctrl+Shift+ArrowRight'],
-  reload: ['F5'],
-  back: ['Backspace'],
-  top: ['Home'],
-  bottom: ['End'],
+  reload: ['F5', 'Shift+F5'],
+  back: ['Backspace', 'Shift+Backspace'],
+  top: ['Home', 'Shift+Home'],
+  bottom: ['End', 'Shift+End'],
   newerHead: ['Ctrl+Shift+ArrowUp'],
   olderHead: ['Ctrl+Shift+ArrowDown'],
   previous: ['Ctrl+ArrowUp'],
   next: ['Ctrl+ArrowDown'],
-  like: ['Ctrl+L'],
-  find: ['Ctrl+F'],
-  repost: ['Ctrl+R'],
-  bookmark: ['Ctrl+B'],
-  submit: ['Ctrl+Enter'],
+  like: ['Ctrl+L', 'Ctrl+Shift+L'],
+  find: ['Ctrl+F', 'Ctrl+Shift+F'],
+  repost: ['Ctrl+R', 'Ctrl+Shift+R'],
+  bookmark: ['Ctrl+B', 'Ctrl+Shift+B'],
+  submit: ['Ctrl+Enter', 'Ctrl+Shift+Enter'],
   nextProfile: ['Ctrl+P'],
   previousProfile: ['Ctrl+Shift+P'],
 } satisfies Record<string, string[]>
@@ -34,7 +35,7 @@ export type ShortcutAction = keyof typeof defaultShortcuts
 export type Shortcuts = Partial<Record<ShortcutAction, string[]>>
 
 export const shortcutActions = Object.keys(defaultShortcuts) as ShortcutAction[]
-export const maxShortcutKeys = 3
+export const maxShortcutKeys = 8
 
 // These also run while a text field has the focus.
 const whileEditing = new Set<ShortcutAction>([

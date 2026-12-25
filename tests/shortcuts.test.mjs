@@ -34,7 +34,7 @@ test('every default key is assignable, unique and runs its action', () => {
 test('a key belongs to one action, and the previous keys stop working', () => {
   assert.deepEqual(shortcutOwners('like', ['Ctrl+B']), ['bookmark'])
   let keys = assignShortcut('like', ['Ctrl+B', 'G'])
-  assert.deepEqual(keys, { like: ['Ctrl+B', 'G'], bookmark: [] })
+  assert.deepEqual(keys, { like: ['Ctrl+B', 'G'], bookmark: ['Ctrl+Shift+B'] })
   assert.equal(keyAction(ctrl('b'), false, keys), 'like')
   assert.equal(keyAction({ key: 'g' }, false, keys), 'like')
   assert.equal(keyAction({ key: 'G', shiftKey: true }, false, keys), '')
@@ -84,7 +84,7 @@ test('shortcuts survive saving, and settings with invalid ones are rejected', ()
     { like: ['Shift+?'] },
     { like: ['Ctrl+1'] },
     { like: ['F8', 'F8'] },
-    { like: ['F1', 'F2', 'F3', 'F4'] },
+    { like: Array.from({ length: 9 }, (_, i) => 'F' + (i + 1)) },
     { quit: ['Q'] },
   ])
     assert.throws(() => read(invalid), JSON.stringify(invalid))
