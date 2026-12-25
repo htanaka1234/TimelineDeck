@@ -25,7 +25,7 @@ import { timelineHeads } from '@timelinedeck/dom/timeline-heads'
 import { decodeCover, releaseCoverStyles, timelineCover } from './timeline-cover'
 import { type Head } from '@timelinedeck/core/timeline-heads'
 import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
-import { matchWords } from '@timelinedeck/core/words'
+import { judgeWords, type WordJudge } from '@timelinedeck/core/words'
 import { homeTab } from './home-tabs'
 import { layoutPostText } from './post-layout'
 import { profileCard, profileStyles } from './profile-card'
@@ -349,8 +349,7 @@ function alignNotifications() {
 
 let textFrame = 0
 let alignFirstPost = false
-let blocked: ReturnType<typeof matchWords>
-let allowed: ReturnType<typeof matchWords>
+let judge: WordJudge | undefined
 function layoutText() {
   textFrame = 0
   if (!config) return
@@ -358,8 +357,7 @@ function layoutText() {
     config.mode === 'column' ? config.display : undefined,
     config.prefs.hideAds,
     config.en,
-    blocked,
-    allowed,
+    judge,
   )
   if (config.lookupRegions) changed('region-requests', JSON.stringify(authors))
   shrinkMedia(config.mode === 'column' && !!config.display.images?.shrink, config.en)
@@ -1332,8 +1330,7 @@ function start() {
     maskNotices(mutations)
     schedule()
     if (
-      blocked ||
-      allowed ||
+      judge ||
       config?.display.images?.shrink ||
       config?.display.showReposts === false ||
       config?.prefs.hideAds ||
@@ -1453,8 +1450,7 @@ export function startGuest(bridge: GuestHost, options?: { sharedRenderer?: boole
   })
   host.on('config', (c: Config) => {
     if (!c.lookupRegions) last.delete('region-requests')
-    blocked = c.mode === 'column' ? matchWords(c.prefs.blockedWords, c.display.wordIds) : undefined
-    allowed = c.mode === 'column' ? matchWords(c.prefs.allowedWords, c.display.wordIds) : undefined
+    judge = c.mode === 'column' ? judgeWords(c.prefs, c.display.wordIds) : undefined
     if (!config) alignFirstPost = c.mode === 'column' && !c.staging && filtersPosts(c.display, c.prefs.hideAds)
     if (!atBase(location.href, c.url) || !filtersPosts(c.display, c.prefs.hideAds)) alignFirstPost = false
     const wasExpanded = config?.expanded

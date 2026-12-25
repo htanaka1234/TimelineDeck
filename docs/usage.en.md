@@ -271,11 +271,12 @@ Use **Settings → Appearance → Add allowed word** to register a word and enab
 
 | Match in the searched text | Result |
 | --- | --- |
-| A blocked word | Hide the post, even if an allowed word also matches. |
-| Only an allowed word | Show the post regardless of ad, repost, region and language filters. |
+| An allowed word with **Override blocked words** on | Show the post regardless of every filter, including blocked words. |
+| A blocked word | Hide the post, even if another allowed word also matches. |
+| Only another allowed word | Show the post regardless of ad, repost, region and language filters. |
 | Neither | Apply the usual filters. |
 
-For example, allow “service resumed” in a tile that hides reposts to keep matching transit updates visible. Rules apply to posts X has delivered.
+For example, allow “service resumed” in a tile that hides reposts to keep matching transit updates visible. To also keep posts that match a blocked word, enable **Override blocked words** when you save the allowed word. It is off by default. Rules apply to posts X has delivered.
 
 ### Filter by country, region and language
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { compileWord, matchWords, plainPattern, plainText, validWord } from '@timelinedeck/core/words'
+import { compileWord, judgeWords, matchWords, plainPattern, plainText, validWord } from '@timelinedeck/core/words'
 import { defaults, demo, id, initialState, makeColumn, validState } from '@timelinedeck/core/model'
 import { applyChange } from '@timelinedeck/core/workspace'
 
@@ -49,6 +49,24 @@ test('only words set to the whole post search beyond the text', () => {
   assert.ok(matchWords([{ ...whole, pattern: '^おはよう$' }], [whole.id])(bodies, post))
   assert.ok(validWord(whole))
   assert.equal(validWord({ ...body, scope: 'author' }), false)
+})
+
+test('an allowed word wins over blocked words only when it has priority', () => {
+  const block = word('セール')
+  const allow = word('運転再開')
+  const judge = (allowed, text, ids = [block.id, allow.id]) =>
+    judgeWords({ blockedWords: [block], allowedWords: [allowed] }, ids)?.([text], () => text)
+  const first = { ...allow, priority: true }
+  assert.equal(judge(allow, 'セール 運転再開'), 'hide')
+  assert.equal(judge(first, 'セール 運転再開'), 'show')
+  assert.equal(judge(first, 'セール'), 'hide')
+  assert.equal(judge(first, '運転再開'), 'show')
+  assert.equal(judge(first, 'おはよう'), undefined)
+  // Tiles that did not select the allowed word are unaffected.
+  assert.equal(judge(first, 'セール 運転再開', [block.id]), 'hide')
+  assert.equal(judge(first, 'セール', []), undefined)
+  assert.ok(validWord(first))
+  assert.equal(validWord({ ...allow, priority: 'yes' }), false)
 })
 
 test('edits preserve per-column selections, including disabled columns and unopened decks', () => {

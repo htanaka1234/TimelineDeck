@@ -1,6 +1,6 @@
 import { filtersBy, postRules, showsRegions } from './filters.ts'
 import { columnDisplay, webUrl, type Column, type Display, type Preferences, type State } from './model.ts'
-import { matchWords } from './words.ts'
+import { judgeWords } from './words.ts'
 
 export type TimelinePost = {
   url: string
@@ -53,13 +53,11 @@ export function timelineSources(state: State, columns: Column[], originals: Read
 }
 
 export function filterPosts(posts: TimelinePost[], display: Display, prefs: Preferences) {
-  const blocked = matchWords(prefs.blockedWords, display.wordIds)
-  const allowed = matchWords(prefs.allowedWords, display.wordIds)
+  const judge = judgeWords(prefs, display.wordIds)
   return posts.filter((post) => {
     const bodies = [post.text, ...(post.quotedTexts ?? [])]
-    const whole = () => post.fullText ?? bodies.join('\n')
-    if (blocked?.(bodies, whole)) return false
-    if (allowed?.(bodies, whole)) return true
+    const verdict = judge?.(bodies, () => post.fullText ?? bodies.join('\n'))
+    if (verdict) return verdict === 'show'
     if ((prefs.hideAds && post.ad) || (display.showReposts === false && post.repost)) return false
     return (
       !display.filter ||
