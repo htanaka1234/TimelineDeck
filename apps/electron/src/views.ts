@@ -458,6 +458,7 @@ export class Views {
     watchCaption(
       win,
       () => (this.paused ? 0 : (this.layout?.top ?? 0)),
+      () => this.layout?.left ?? 0,
       () => !!this.layout?.numbers,
       clearNumbers,
     )
