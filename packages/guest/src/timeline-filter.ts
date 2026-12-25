@@ -8,6 +8,7 @@ import {
 } from '@timelinedeck/core/filters'
 import { isHandle, postUrl, xUrl, type Display } from '@timelinedeck/core/model'
 import type { TimelinePost } from '@timelinedeck/core/shared-timeline'
+import type { WordMatcher } from '@timelinedeck/core/words'
 
 const tweet = 'article[data-testid=tweet]'
 const quote = 'article, [data-testid=quoteTweet], [data-testid=quoteTweetContainer], div[role=link]'
@@ -137,6 +138,33 @@ export function tweetText(text: Element) {
   return body
 }
 
+// Everything written on a post except its action buttons and counts, the time
+// and media, which would match ordinary words or change on every refresh.
+const unsearched =
+  'button, [role=button], [role=group], time, script, style, [data-testid=tweetPhoto], [data-testid=videoComponent], [class^=deck-]'
+function postText(row: Element) {
+  let text = ''
+  const visit = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) text += node.textContent
+    if (!(node instanceof Element) || node.matches(unsearched)) return
+    if (node instanceof HTMLImageElement) text += node.alt
+    // Keep names, handles and paragraphs apart, but never split a sentence.
+    else if (node.matches('[data-testid=tweetText], [data-testid=socialContext]'))
+      text += '\n' + tweetText(node) + '\n'
+    else {
+      const block = !node.matches('a, b, i, em, strong, span')
+      if (block) text += '\n'
+      node.childNodes.forEach(visit)
+      if (block) text += '\n'
+    }
+  }
+  visit(row)
+  return text
+    .replace(/[\u200e\u200f\u2066-\u2069]/g, '')
+    .replace(/\n+/g, '\n')
+    .trim()
+}
+
 function postRow(post: Element) {
   const cell = post.closest('[data-testid=cellInnerDiv]')
   return cell && cell.querySelectorAll(tweet).length === 1 ? cell : post
@@ -161,16 +189,18 @@ export function timelinePosts(): TimelinePost[] {
       .filter((body) => body !== text)
       .map(tweetText)
     const handle = author(post).handle
+    const row = postRow(post)
     posts.push({
       url,
       author: handle ? '@' + handle : 'X',
       time: time?.getAttribute('datetime') || time?.textContent?.trim() || '',
       text: text ? tweetText(text) : '',
       ...(quotedTexts.length ? { quotedTexts } : {}),
+      fullText: postText(row),
       language: languageOf(text),
       quote: isQuotePost(post),
       reply: isReply(post),
-      repost: isRepost(post, postRow(post)),
+      repost: isRepost(post, row),
       ad: isAd(post),
     })
   }
@@ -183,8 +213,8 @@ export function filterTimeline(
   display: Display | undefined,
   hideAds: boolean,
   en: boolean,
-  blocked?: (text: string) => boolean,
-  allowed?: (text: string) => boolean,
+  blocked?: WordMatcher,
+  allowed?: WordMatcher,
 ) {
   const filter = display?.filter
   const hideReposts = display?.showReposts === false
@@ -206,11 +236,13 @@ export function filterTimeline(
       // Match the post and its quote separately, before scheduling About lookups.
       const bodies =
         blocked || allowed ? Array.from(post.querySelectorAll('[data-testid=tweetText]'), tweetText) : []
-      if (blocked && bodies.some(blocked)) {
+      let text: string | undefined
+      const whole = () => (text ??= postText(row))
+      if (blocked?.(bodies, whole)) {
         rows.set(row, 'hide')
         continue
       }
-      const include = !!allowed && bodies.some(allowed)
+      const include = !!allowed?.(bodies, whole)
       if (!include && ((hideAds && isAd(post)) || (hideReposts && isRepost(post, row)))) {
         rows.set(row, 'hide')
         continue

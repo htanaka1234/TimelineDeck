@@ -65,9 +65,9 @@ Under **Settings → General → Preferred browser**, choose **Browse…** to re
 
 「設定」→「全般」→「優先するブラウザ」で「Webブラウジングタイル」を選ぶと、X から外部リンクを開くときに、同じアカウントの全デッキ用（緑）、このデッキ用（青）の順にタイルを探します。指定がなければこのデッキ用のタイルを作ります。Shift を押しながら開くと、隣に新しいタイルを作ります。
 
-ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果の開き先を選べます。投稿者の ID が分かる場合は「@投稿者 を検索」も使えます。
+ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果を優先するブラウザですぐに開けます。ほかの開き先は「ポストを開く場所」などから選びます。投稿者の ID が分かる場合は「@投稿者 を検索」も使えます。
 
-Choose **Web browsing tile** as the preferred browser to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to choose where to open it, a link, an image, or web search results.
+Choose **Web browsing tile** as the preferred browser to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to open it, a link, an image, or web search results in the preferred browser, or use **Open post in** and similar submenus to choose another place.
 
 「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。サイトからの権限要求は拒否します。
 

@@ -788,9 +788,9 @@ export class Views {
     const deckId = this.deckId()
     const otherDecks = decks.filter((deck) => deck.id !== deckId)
     const web = prefs.preferredBrowser === 'web'
-    const defaultSuffix = en ? ' (default)' : '（既定）'
     const opening: MenuItemConstructorOptions[] = []
-    const openItem = (raw: unknown, label: string) => {
+    const elsewhere: MenuItemConstructorOptions[] = []
+    const openItem = (raw: unknown, label: string, whereLabel: string) => {
       const url = typeof raw === 'string' && webUrl(raw)
       if (!url) return
       const destinationItem = (label: string, destination: LinkDestination): MenuItemConstructorOptions => ({
@@ -800,14 +800,12 @@ export class Views {
           void this.open(url.href, pane?.spec.profile, destination)
         },
       })
+      const browserTile: LinkDestination = { type: 'web', tile: source }
+      opening.push(destinationItem(label, web ? browserTile : { type: 'preferred' }))
       const submenu = [
-        destinationItem((en ? 'External browser' : '外部ブラウザ') + (web ? '' : defaultSuffix), {
-          type: web ? 'external' : 'preferred',
-        }),
-        destinationItem((en ? 'Browser tile' : 'ブラウザタイル') + (web ? defaultSuffix : ''), {
-          type: 'web',
-          tile: source,
-        }),
+        web
+          ? destinationItem(en ? 'External browser' : '外部ブラウザ', { type: 'external' })
+          : destinationItem(en ? 'Browser tile' : 'ブラウザタイル', browserTile),
         destinationItem(en ? 'New tile' : '新しいタイル', { type: 'adjacent', tile: source }),
       ]
       if (otherDecks.length) submenu.push({ type: 'separator' })
@@ -815,19 +813,22 @@ export class Views {
         const name = (deck.title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&')
         submenu.push(destinationItem(name, { type: 'deck', id: deck.id, tile: source }))
       }
-      opening.push({ label, submenu })
+      elsewhere.push({ label: whereLabel, submenu })
     }
     if (hasText) {
       const url = new URL('https://www.google.com/search')
       url.searchParams.set('q', text)
-      openItem(url.href, en ? 'Search the web' : 'Webで検索')
+      openItem(url.href, en ? 'Search the web' : 'Webで検索', en ? 'Search the web in' : 'Web検索を開く場所')
     }
     if (typeof target.post === 'string' && target.post.length <= 8192)
-      openItem(postUrl(target.post), en ? 'Open post' : 'ポストを開く')
-    if (target.link && target.link.length <= 8192) openItem(target.link, en ? 'Open link' : 'リンクを開く')
-    if (target.image && target.image.length <= 8192) openItem(target.image, en ? 'Open image' : '画像を開く')
+      openItem(postUrl(target.post), en ? 'Open post' : 'ポストを開く', en ? 'Open post in' : 'ポストを開く場所')
+    if (target.link && target.link.length <= 8192)
+      openItem(target.link, en ? 'Open link' : 'リンクを開く', en ? 'Open link in' : 'リンクを開く場所')
+    if (target.image && target.image.length <= 8192)
+      openItem(target.image, en ? 'Open image' : '画像を開く', en ? 'Open image in' : '画像を開く場所')
     if (items.length && opening.length) items.push({ type: 'separator' })
     items.push(...opening)
+    if (elsewhere.length) items.push({ type: 'separator' }, ...elsewhere)
     if (translation) {
       if (items.length) items.push({ type: 'separator' })
       items.push({

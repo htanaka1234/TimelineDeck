@@ -35,7 +35,17 @@ test('Air offers the selected text, canonical post, link and image at the same d
   )
   assert.deepEqual(
     menu.destinations.map((item) => item.label),
-    ['External browser (default)', 'Browser tile', 'New tile'],
+    ['Browser tile', 'New tile'],
+  )
+  assert.deepEqual(menu.preferred, { type: 'preferred' })
+  assert.deepEqual(
+    menu.opening.map((item) => [item.label, item.where]),
+    [
+      ['Search the web', 'Search the web in'],
+      ['Open post', 'Open post in'],
+      ['Open link', 'Open link in'],
+      ['Open image', 'Open image in'],
+    ],
   )
   assert.equal(
     postMenu(state, state.active, tile, {
@@ -57,7 +67,9 @@ test('Air recognises X authors without mistaking a generic permalink or a Web li
   assert.deepEqual(menu({ post: 'https://x.com/i/web/status/15' }).items, [])
   const web = menu({ link: 'https://x.com/one/status/15' })
   assert.deepEqual(web.items, [])
-  assert.deepEqual(web.opening, [{ label: 'Open link', url: 'https://x.com/one/status/15' }])
+  assert.deepEqual(web.opening, [
+    { label: 'Open link', where: 'Open link in', url: 'https://x.com/one/status/15' },
+  ])
 })
 
 test('Air menu uses the source account, deck primary and explicit destinations', () => {
@@ -75,11 +87,11 @@ test('Air menu uses the source account, deck primary and explicit destinations',
   assert.equal(menu.items.at(-1).search, '@one')
   assert.deepEqual(
     menu.destinations.map((item) => item.label),
-    ['外部ブラウザ', 'ブラウザタイル（既定）', '新しいタイル', 'A&&B'],
+    ['外部ブラウザ', '新しいタイル', 'A&&B'],
   )
-  const [browser, reuse, adjacent, moved] = menu.destinations.map(({ destination }) =>
-    planLink(state, deck, url, undefined, destination),
-  )
+  const plan = (destination) => planLink(state, deck, url, undefined, destination)
+  const reuse = plan(menu.preferred)
+  const [browser, adjacent, moved] = menu.destinations.map(({ destination }) => plan(destination))
   assert.equal(browser.profile, a.id)
   assert.equal(reuse.tile, source.tile)
   assert.equal(adjacent.change.after, source.tile)
