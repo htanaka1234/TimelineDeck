@@ -38,9 +38,11 @@ async function run() {
   const wc = tile()
   const events = []
   let shown = false
+  const log = []
   wc.on('console-message', ({ message }) => {
     if (message === 'freeze' || message === 'resume') events.push(message)
     if (message === 'shown') shown = true
+    log.push(Math.round(performance.now()) + ' ' + message)
   })
   await wc.executeJavaScript(`(async () => {
     for (const type of ['freeze', 'resume']) document.addEventListener(type, () => console.log(type))
@@ -59,6 +61,7 @@ async function run() {
     document.addEventListener('freeze', () => (state = 'frozen'))
     document.addEventListener('resume', () => setTimeout(() => (state = 'stuck'), 100))
     document.addEventListener('visibilitychange', () => {
+      console.log('visibility ' + get.call(document) + ' ' + state)
       if (state !== 'stuck' || get.call(document) !== 'visible') return
       state = ''
       console.log('shown')
@@ -116,7 +119,9 @@ async function run() {
   shell.send = send
   await scroll(0)
   await until(() => events.includes('resume'), 'Tile stayed frozen on return')
-  await until(() => shown, 'A page that stayed hidden after resuming was not shown again')
+  await until(() => shown, 'A page that stayed hidden after resuming was not shown again').catch((error) => {
+    throw Error(error.message + '\n' + log.join('\n'))
+  })
   assert.equal(await wc.executeJavaScript('scrollY'), 420)
   deck.close()
   await until(() => events.length === 3, 'Closed deck did not freeze the retained page')
