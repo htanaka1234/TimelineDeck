@@ -229,8 +229,23 @@ async function soak(app) {
     console.log(JSON.stringify({ ...row, memory: undefined }))
     await next
   }
+  const memory = await memoryByKind(debugPort, true)
+  const collected = await roles(
+    child.pid,
+    debugPort,
+    [...snapshot(child.pid)].map(([id, value]) => ({ pid: Number(id.split('@')[0]), ...value })),
+  )
   await stop(child)
-  await record({ type: 'soak-end', app, hardware: options.hardware, ...kernelPools(), deviceMs: deviceMs() })
+  await record({
+    type: 'soak-end',
+    app,
+    hardware: options.hardware,
+    memory,
+    roles: collected,
+    ...kernelPools(),
+    deviceMs: deviceMs(),
+  })
+  await record({ type: 'requests', app, launched, requests: server.requests() })
 }
 
 async function sampled(child, ms, alive) {
