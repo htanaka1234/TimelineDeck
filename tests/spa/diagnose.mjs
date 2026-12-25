@@ -72,6 +72,42 @@ export async function diagnose(port, ms, name) {
   }
 }
 
+// What fills the memory of each process, and which page's scripts hold it.
+export async function memoryByKind(port, collect = false) {
+  const session = await browser(port)
+  try {
+    // What survives a collection is held by something. The rest is only waiting.
+    if (collect)
+      for (const { webSocketDebuggerUrl } of (await targets(port)).filter(({ type }) => type === 'page')) {
+        const page = await connect(webSocketDebuggerUrl)
+        await page.send('HeapProfiler.collectGarbage').finally(page.close)
+      }
+    const dump = await trace(session, ['disabled-by-default-memory-infra'], async () => {
+      const { success } = await session.send('Tracing.requestMemoryDump', { levelOfDetail: 'detailed' })
+      if (!success) throw Error('Memory dump failed')
+    })
+    const { processInfo } = await session.send('SystemInfo.getProcessInfo')
+    const types = new Map(processInfo.map(({ id, type }) => [id, type.replace(/^.*\.mojom\./, '')]))
+    const tiles = []
+    for (const { url, webSocketDebuggerUrl } of (await targets(port)).filter(({ type }) => type === 'page')) {
+      const page = await connect(webSocketDebuggerUrl)
+      try {
+        await page.send('Performance.enable')
+        const { metrics } = await page.send('Performance.getMetrics')
+        const row = { url }
+        for (const { name, value } of metrics)
+          if (counters.includes(name) || name === 'Documents') row[name] = value
+        tiles.push(row)
+      } finally {
+        page.close()
+      }
+    }
+    return { processes: memory(dump, types), tiles }
+  } finally {
+    session.close()
+  }
+}
+
 async function trace(session, categories, during) {
   await session.send('Tracing.start', {
     transferMode: 'ReturnAsStream',
@@ -236,7 +272,8 @@ export function memory({ traceEvents }, types) {
       return [...(children.get(name) ?? [])].reduce((sum, child) => sum + size(child), 0)
     }
     for (const name of children.get('') ?? []) if (name !== 'global') row.mib[name] = mib(size(name))
-    for (const name of children.get('v8') ?? []) row.mib[name] = mib(size(name))
+    for (const parent of ['v8', 'partition_alloc/partitions'])
+      for (const name of children.get(parent) ?? []) row.mib[name] = mib(size(name))
     for (const [name, { attrs }] of Object.entries(allocators))
       if (/^blink_objects\/\w+$/.test(name) && attrs?.object_count)
         row.objects[name.slice(14)] = parseInt(attrs.object_count.value, 16)

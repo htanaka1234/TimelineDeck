@@ -8,9 +8,11 @@ export class TileLifecycle {
   private pending = false
   private retry?: NodeJS.Timeout
   private wc: WebContents
+  private resumed?: () => void
 
-  constructor(wc: WebContents) {
+  constructor(wc: WebContents, resumed?: () => void) {
     this.wc = wc
+    this.resumed = resumed
     wc.once('destroyed', () => {
       if (this.state.phase === 'waiting') clearTimeout(this.state.timer)
       clearTimeout(this.retry)
@@ -66,6 +68,7 @@ export class TileLifecycle {
     }
     if (wc.isDestroyed()) return
     if (this.target !== state) void this.apply()
+    else if (this.applied === 'active') this.resumed?.()
     else if (!this.applied) this.retry = setTimeout(() => void this.apply(), 1000)
   }
 }
