@@ -79,7 +79,6 @@ const test = process.argv.includes('--test-deck')
 // Only the performance harness can restore the pre-optimization settings.
 const benchmark = test ? process.argv.find((arg) => arg.startsWith('--variant='))?.slice(10) : undefined
 const legacy = benchmark === 'baseline' || benchmark === 'limit'
-if (!legacy && benchmark !== 'spinner') app.disableHardwareAcceleration()
 // Tiles of one account share a renderer. Each would otherwise keep its own copy
 // of X's scripts and heap. Accounts and sites still stay in separate processes.
 // Chromium reads --renderer-process-limit before this script runs, so it cannot be used here.
@@ -155,6 +154,12 @@ async function saveMedia(win: BrowserWindow, format: string, input: unknown) {
   } catch {
     return 'error'
   }
+}
+// Air accepts the same switches. They override the setting for one run.
+function useHardware() {
+  if (benchmark) return legacy || benchmark === 'spinner'
+  if (process.argv.includes('--software')) return false
+  return process.argv.includes('--hardware') || state.prefs.hardwareAcceleration !== false
 }
 function updates() {
   if (!feed || !app.isPackaged) return
@@ -495,6 +500,8 @@ if (!app.requestSingleInstanceLock()) {
     }
   }
   state = readState()
+  // Electron accepts this only before it is ready.
+  if (!useHardware()) app.disableHardwareAcceleration()
   if (!installer) {
     try {
       storage = prepareStorage(storage, installDir)

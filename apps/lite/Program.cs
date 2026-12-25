@@ -39,9 +39,8 @@ sealed partial class Program
         WinRT.ComWrappersSupport.InitializeComWrappers();
         // Only the agile options object is prepared off-thread. The environment
         // and controllers must be created on the UI thread.
-        var hardware = args.Contains("--hardware");
         var layers = args.Contains("--perf") && args.Contains("--layers");
-        var options = layers ? null : Task.Run(() => CreateOptions(hardware));
+        var options = layers ? null : Task.Run(CreateOptions);
         var loop = DispatcherQueueController.CreateOnCurrentThread();
         loop.DispatcherQueue.TryEnqueue(() =>
         {
@@ -65,7 +64,7 @@ sealed partial class Program
                     throw new ArgumentException("Set LITE_STORAGE_RUN to a unique GUID");
                 folder = Path.Combine(Path.GetTempPath(), "TimelineDeck-Storage-" + storageRun);
             }
-            new Program(args, perf, fixtures, folder, hardware).Launch(options);
+            new Program(args, perf, fixtures, folder, !args.Contains("--software")).Launch(options);
         });
         loop.DispatcherQueue.RunEventLoop();
         loop.ShutdownQueue();
@@ -103,7 +102,7 @@ sealed partial class Program
     double Height => window.ClientSize.Height / Scale;
     readonly string[] args;
     readonly bool perf, fixtures;
-    readonly bool hardware;
+    bool hardware;
     readonly string folder;
     readonly Dictionary<string, Tile> tiles = new();
     CoreWebView2Environment env = null!;
@@ -131,7 +130,6 @@ sealed partial class Program
     Program(string[] args, bool perf, bool fixtures, string folder, bool hardware)
     {
         this.args = args;
-        // Default to software for predictable frame latency and lower private bytes (docs/lite-gpu.md).
         this.hardware = hardware;
         this.perf = perf;
         this.fixtures = fixtures;
@@ -142,14 +140,16 @@ sealed partial class Program
     // A soft limit lets same-site tiles share a renderer without overriding site isolation.
     // The first column navigates before the other controllers exist, so the limit alone
     // leaves it in a renderer of its own. One process per site brings it back together.
-    static CoreWebView2EnvironmentOptions CreateOptions(bool hardware) => new()
+    static CoreWebView2EnvironmentOptions CreateOptions() => new()
     {
-        AreBrowserExtensionsEnabled = true,
-        AdditionalBrowserArguments = "--renderer-process-limit=2 --process-per-site" + (hardware ? "" : " --disable-gpu")
+        AreBrowserExtensionsEnabled = true
     };
 
-    Windows.Foundation.IAsyncOperation<CoreWebView2Environment> CreateEnvironment(CoreWebView2EnvironmentOptions options) =>
-        CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.profile), options);
+    Windows.Foundation.IAsyncOperation<CoreWebView2Environment> CreateEnvironment(CoreWebView2EnvironmentOptions options, string root)
+    {
+        options.AdditionalBrowserArguments = "--renderer-process-limit=2 --process-per-site" + (hardware ? "" : " --disable-gpu");
+        return CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(root), options);
+    }
 
     void ShowWindow()
     {
@@ -217,8 +217,10 @@ sealed partial class Program
             }
             ReadStorage();
             SelectInitialWindow();
+            if (!args.Contains("--hardware") && !UsesHardware(startup)) hardware = false;
+            if (!fixtures) await WaitForOldBrowser();
             Mark("read");
-            var environment = options == null ? null : CreateEnvironment(await options);
+            var environment = options == null ? null : CreateEnvironment(await options, paths.profile);
             var initial = !perf && fixtures ? (args.Contains("--columns=24") ? "24" : "4") : "demo";
             // Discover installed browsers and Edge profiles off the UI thread while WebView2 starts.
             var data = Task.Run(() => (ReadDeck(initial), fixtures ? null : new Links(folder)));
@@ -232,7 +234,7 @@ sealed partial class Program
                 ShowWindow();
                 await MeasureLayer("window");
             }
-            env = await (environment ?? CreateEnvironment(CreateOptions(hardware)));
+            env = await (environment ?? CreateEnvironment(CreateOptions(), paths.profile));
             if (closed) return;
             Mark("environment");
             var parent = TileWindow.Parent(Handle);
@@ -262,7 +264,7 @@ sealed partial class Program
             // The shell needs only its own environment. Prepare a separate session
             // directory while its controller starts, before any guest can attach.
             var sessionEnvironment = string.Equals(paths.session, paths.profile, StringComparison.OrdinalIgnoreCase)
-                ? null : CoreWebView2Environment.CreateWithOptionsAsync(null, BrowserFolder(paths.session), CreateOptions(hardware));
+                ? null : CreateEnvironment(CreateOptions(), paths.session);
 
             // With one data folder the tiles can open alongside the shell.
             if (sessionEnvironment == null) sessions = env;

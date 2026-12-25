@@ -868,6 +868,16 @@ export function Settings({
               )}
             </p>
             {window.deck.capabilities.downloads && <Downloads air={info.runtime.name === 'WebView2'} />}
+            <h3>{t('描画', 'Rendering')}</h3>
+            <Switch
+              label={t('ハードウェアアクセラレーションを使用する', 'Use hardware acceleration')}
+              detail={t(
+                'GPU で画面を描画します。表示が乱れるときや動作が不安定なときはオフにしてください。変更は、アプリを終了して次に起動したときに反映されます。',
+                'Draw with the GPU. Turn this off if the display is corrupted or the app is unstable. Changes apply after you quit and reopen the app.',
+              )}
+              checked={p.hardwareAcceleration ?? true}
+              change={(hardwareAcceleration) => pref({ hardwareAcceleration })}
+            />
           </>
         )}
         {page === 1 && (

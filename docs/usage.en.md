@@ -445,3 +445,7 @@ Browser tiles and Electron’s PNG downloads from GoFullPage and Image Downloade
 In **Settings → General → Downloads**, just below the external browser settings, select **Change location** or **Use system default**. Turn on **Ask where to save each file before downloading** to choose a location and filename each time. These preferences stay in the local profile and are excluded from settings exports.
 
 Browser tiles support HTTP and HTTPS downloads. When a page starts a download automatically, or for certain file types such as executables, a save dialog always opens. Check the source and filename, then select **Save** or **Cancel**.
+
+### Turn hardware acceleration on or off
+
+**Settings → General → Use hardware acceleration** controls drawing with the GPU. It is on by default. Turn it off if the display is corrupted, startup is slow or the app is unstable. Changes apply after you quit and reopen the app. Closing the windows may leave the app in the tray, so quit with **Ctrl + Q**.

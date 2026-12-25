@@ -17,6 +17,18 @@ test('sharing is opt-in and survives settings round trips', () => {
   assert.throws(read)
 })
 
+test('hardware acceleration is on unless the settings turn it off', () => {
+  const state = initialState()
+  const read = () => parseSettings(JSON.stringify(state), {}).state.prefs.hardwareAcceleration
+  assert.notEqual(read(), false)
+  for (const enabled of [false, true]) {
+    state.prefs = { ...state.prefs, hardwareAcceleration: enabled }
+    assert.equal(read(), enabled)
+  }
+  state.prefs.hardwareAcceleration = 'false'
+  assert.throws(read)
+})
+
 test('only equivalent timeline requests share a source', () => {
   const profile = { id: id(), name: 'Sample', handle: 'fixture', badge: 'F', color: '#0055ff' }
   const state = register(initialState(), profile)

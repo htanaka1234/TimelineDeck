@@ -39,6 +39,31 @@ sealed partial class Program
         return path;
     }
 
+    // Settings are not validated yet when the browser starts. Unset means on.
+    static bool UsesHardware(JsonObject? settings) =>
+        !(settings?["prefs"] is JsonObject prefs && prefs["hardwareAcceleration"]?.ToString() == "false");
+
+    // WebView2 refuses a controller while a browser with other arguments still uses the
+    // same folder. The last one can outlive its Air for a moment, so let it leave first.
+    async Task WaitForOldBrowser()
+    {
+        var record = Path.Combine(folder, "graphics.txt");
+        var mode = hardware ? "hardware" : "software";
+        try { if (File.ReadAllText(record) == mode) return; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        // Chromium deletes this file when its browser process ends.
+        var locks = new[] { paths.profile, paths.session }.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(root => Path.Combine(BrowserFolder(root), "EBWebView", "lockfile")).ToArray();
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        while (locks.Any(File.Exists))
+        {
+            if (waited.Elapsed > TimeSpan.FromSeconds(10)) return;
+            await Task.Delay(50);
+        }
+        try { File.WriteAllText(record, mode); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     StoragePaths ReadPaths(JsonNode node) =>
         new(DataPath((string)node["profile"]!), DataPath((string)node["session"]!));
 
@@ -266,7 +291,8 @@ sealed partial class Program
                     FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
             }
             SaveAccounts(updated, next, token != null);
-            reuseBrowser = next == paths;
+            // A running browser cannot take different arguments.
+            reuseBrowser = next == paths && (UsesHardware(updated) || args.Contains("--hardware")) == hardware;
             storage.Reset();
             return true;
         }
