@@ -491,10 +491,27 @@ try {
   await both.locator('.column-words input').first().check()
   await closePanel(app, '適用', 'edit')
   await expect('forYou:q', all)
+  const priority = allow.getByRole('checkbox', { name: '禁止ワードより優先する' })
+  for (const on of [true, false]) {
+    await button(allow, '編集').click()
+    assert.equal(await priority.isChecked(), !on)
+    await priority.setChecked(on)
+    await button(allow, '変更を保存').click()
+    await expect(on ? 'forYou:bq' : 'forYou:q', all)
+  }
+  assert.equal(
+    await preferences
+      .getByRole('region', { name: '禁止ワード' })
+      .getByRole('checkbox', { name: '禁止ワードより優先する' })
+      .count(),
+    0,
+  )
   await button(allow, '全てのタイルから解除').click()
   await expect('forYou:', 'forYou:abcd')
   await closePanel(app, '閉じる', 'settings')
-  console.log('Allow rules bypass ads, repost, language and region filters, but blocked words still win')
+  console.log(
+    'Allow rules bypass ads, repost, language and region filters, but blocked words win unless the allowed word has priority',
+  )
 } finally {
   await app.close()
 }
