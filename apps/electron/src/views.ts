@@ -15,6 +15,7 @@ import {
   type WebContents,
 } from 'electron'
 import path from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
 import {
   atBase,
   columnUrl,
@@ -1006,7 +1007,7 @@ export class Views {
       spec,
       host,
       view,
-      lifecycle: spec.mode === 'column' ? new TileLifecycle(wc) : undefined,
+      lifecycle: spec.mode === 'column' ? new TileLifecycle(wc, () => void pane.owner?.unhide(pane)) : undefined,
       failed: false,
       ready: false,
       composerSeen: false,
@@ -1049,6 +1050,21 @@ export class Views {
     if (spec.mode === 'column') this.sessions.loads.enqueue(pane, load)
     else void load()
     return pane
+  }
+  // After another window covered a tile, Chromium can keep its page hidden and
+  // paint nothing even though the page has resumed. Showing the view again
+  // makes Chromium read its visibility anew. It may still be catching up with
+  // the window that moved away, so look more than once.
+  private async unhide(pane: Pane) {
+    const wc = pane.view.webContents
+    for (const delay of [250, 1000, 3000]) {
+      await wait(delay)
+      if (wc.isDestroyed() || pane.owner !== this || !this.visible(pane)) return
+      const state = await wc.executeJavaScript('document.visibilityState').catch(() => undefined)
+      if (state !== 'hidden' || wc.isDestroyed() || pane.owner !== this || !this.visible(pane)) continue
+      pane.host.setVisible(false)
+      this.position(pane)
+    }
   }
   private watchInitial(pane: Pane) {
     if (pane.initial && !pane.initialTimer) pane.initialTimer = setTimeout(() => this.revealInitial(pane), 15000)

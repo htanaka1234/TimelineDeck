@@ -72,6 +72,35 @@ export async function diagnose(port, ms, name) {
   }
 }
 
+// What fills the memory of each process, and which page's scripts hold it.
+export async function memoryByKind(port) {
+  const session = await browser(port)
+  try {
+    const dump = await trace(session, ['disabled-by-default-memory-infra'], async () => {
+      const { success } = await session.send('Tracing.requestMemoryDump', { levelOfDetail: 'detailed' })
+      if (!success) throw Error('Memory dump failed')
+    })
+    const { processInfo } = await session.send('SystemInfo.getProcessInfo')
+    const types = new Map(processInfo.map(({ id, type }) => [id, type.replace(/^.*\.mojom\./, '')]))
+    const tiles = []
+    for (const { url, webSocketDebuggerUrl } of (await targets(port)).filter(({ type }) => type === 'page')) {
+      const page = await connect(webSocketDebuggerUrl)
+      try {
+        await page.send('Performance.enable')
+        const { metrics } = await page.send('Performance.getMetrics')
+        const row = { url }
+        for (const { name, value } of metrics) if (counters.includes(name)) row[name] = value
+        tiles.push(row)
+      } finally {
+        page.close()
+      }
+    }
+    return { processes: memory(dump, types), tiles }
+  } finally {
+    session.close()
+  }
+}
+
 async function trace(session, categories, during) {
   await session.send('Tracing.start', {
     transferMode: 'ReturnAsStream',

@@ -37,8 +37,10 @@ async function run() {
   deck.setSize(580, 650)
   const wc = tile()
   const events = []
+  let shown = false
   wc.on('console-message', ({ message }) => {
     if (message === 'freeze' || message === 'resume') events.push(message)
+    if (message === 'shown') shown = true
   })
   await wc.executeJavaScript(`(async () => {
     for (const type of ['freeze', 'resume']) document.addEventListener(type, () => console.log(type))
@@ -50,6 +52,18 @@ async function run() {
     setInterval(() => ctx.fillRect(0,0,10,10),100)
     await video.play()
     scrollTo(0,420)
+    // Reproduce a page that Chromium keeps hidden after it resumed. The wait
+    // skips the regular visibility change that surrounds the resume.
+    const { get } = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState')
+    let state = ''
+    document.addEventListener('freeze', () => (state = 'frozen'))
+    document.addEventListener('resume', () => setTimeout(() => (state = 'stuck'), 100))
+    document.addEventListener('visibilitychange', () => {
+      if (state !== 'stuck' || get.call(document) !== 'visible') return
+      state = ''
+      console.log('shown')
+    })
+    Object.defineProperty(document, 'visibilityState', { get: () => state ? 'hidden' : get.call(document) })
   })()`)
   const scroll = (x) => deck.webContents.executeJavaScript(`document.querySelector('.surface').scrollLeft=${x}`)
   const clocks = () =>
@@ -102,6 +116,7 @@ async function run() {
   shell.send = send
   await scroll(0)
   await until(() => events.includes('resume'), 'Tile stayed frozen on return')
+  await until(() => shown, 'A page that stayed hidden after resuming was not shown again')
   assert.equal(await wc.executeJavaScript('scrollY'), 420)
   deck.close()
   await until(() => events.length === 3, 'Closed deck did not freeze the retained page')

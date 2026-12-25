@@ -9,7 +9,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { browserSwitches, launch, writeProfile } from './apps.mjs'
 import { browser, connect, targets, until } from './devtools.mjs'
-import { diagnose } from './diagnose.mjs'
+import { diagnose, memoryByKind } from './diagnose.mjs'
 import { deviceMs, gpuMemory, kernelPools } from './gpu.mjs'
 import { median, snapshot, Usage } from './processes.mjs'
 import { buildState, presets, rows } from './scenarios.mjs'
@@ -222,10 +222,11 @@ async function soak(app) {
       gpu: await gpuMemory(new Set(processes.map(({ pid }) => pid))),
       ...kernelPools(),
       // Rarely, because every new device could itself add to a driver leak.
+      memory: sample % 10 === 5 ? await memoryByKind(debugPort) : undefined,
       deviceMs: sample % 10 ? undefined : sample ? deviceMs() : deviceBefore,
     }
     await record(row)
-    console.log(JSON.stringify(row))
+    console.log(JSON.stringify({ ...row, memory: undefined }))
     await next
   }
   await stop(child)
