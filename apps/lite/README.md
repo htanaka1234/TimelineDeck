@@ -334,4 +334,4 @@ node tests/lite/perf/report.mjs --l06 electron24.jsonl lite24.jsonl
 
 - `& $lite --verify-accounts --windows --verify-shortcut=1` では `press-win-down` が出たら対象の試験窓で Win + ↓ を押す。新しい GUID で `--verify-shortcut=2` も試す。指定した窓数でボタンとキー操作の両方に `minimize-restored` が出ることを確認する。
 - `& $lite --verify-accounts --verify-snap` は単画面用。各 `drag` の座標から指定の端や隅までドラッグし、`restore` は中央に戻す。コンソールに `done` を入力し、`drop` の外枠を [DECK-09](../../docs/specs/manual.md#deck-09) と照合する。
-- `& $lite --verify-accounts --reading --system-menu` は表示されたメニューでコピー、本文コピー、ウェブ検索、X 検索を順に選択する。クリップボードと外部検索先は試験用に置き換える。
+- `& $lite --verify-accounts --reading --system-menu` は表示されたメニューでコピー、ウェブ検索、X 検索を順に選択する。クリップボードと外部検索先は試験用に置き換える。
