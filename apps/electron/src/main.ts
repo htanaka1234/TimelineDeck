@@ -517,7 +517,11 @@ if (!app.requestSingleInstanceLock()) {
   }
   app
     .whenReady()
-    .then(launch)
+    .then(() => {
+      // Read before the GPU process starts. Without a usable GPU, Chromium turns acceleration off by itself.
+      if (test) Object.assign(globalThis, { testHardware: app.isHardwareAccelerationEnabled() })
+      return launch()
+    })
     .catch((err) => {
       console.error(err)
       app.exit(1)

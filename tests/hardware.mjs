@@ -12,29 +12,17 @@ const label = 'ハードウェアアクセラレーションを使用する'
 async function launch(expected, flags = [], change) {
   const app = await _electron.launch({
     executablePath,
-    args: [
-      ...(executablePath ? [] : ['.']),
-      '--test-deck',
-      '--user-data-dir=' + dir,
-      // Without a GPU, Chromium would report acceleration as off by itself.
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
-      '--ignore-gpu-blocklist',
-      ...flags,
-    ],
+    args: [...(executablePath ? [] : ['.']), '--test-deck', '--user-data-dir=' + dir, ...flags],
     env,
   })
-  const enabled = () => app.evaluate(({ app }) => app.isHardwareAccelerationEnabled())
   try {
     const page = await app.firstWindow()
     await paintHiddenWindow(app, page)
-    assert.equal(await enabled(), expected)
+    assert.equal(await app.evaluate(() => globalThis.testHardware), expected)
     if (change === undefined) return
     await page.getByRole('button', { name: '設定', exact: true }).first().click()
     const settings = await panelWindow(app, 'settings')
     await steadySwitch(settings, label, change)
-    // The browser is already running, so the choice waits for the next launch.
-    assert.equal(await enabled(), expected)
     await closePanel(app, '閉じる', 'settings')
   } finally {
     await app.close()
