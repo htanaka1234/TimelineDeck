@@ -16,7 +16,7 @@ powershell -c "irm https://raw.githubusercontent.com/htanaka1234/TimelineDeck/ma
 
 **You can explore the demo shown above without signing in to X.** Close the sign-in window that opens first.
 
-No administrator rights are needed. The [script](install.ps1) picks the right build for your PC (x64 or ARM64) and verifies that the download is intact. Because this is an unsigned early test build, Windows may show a warning screen if you run the installer manually. To update, quit the app completely with **Ctrl + Q** and run the command again. To uninstall, open **Installed apps** in Windows Settings.
+No administrator rights are needed. The [script](install.ps1) picks the right build for your PC (x64 or ARM64) and verifies that the download is intact. Because this is an unsigned early test build, Windows may show a warning screen if you run the installer manually. To upgrade from an alpha, quit the app completely with **Ctrl + Q** and run the command again. To uninstall, open **Installed apps** in Windows Settings.
 
 The app starts in Japanese. To switch, open **設定** (Settings) → **全般** (General) → **言語** (Language) and choose **English**. Press **F9** if the sidebar is hidden.
 

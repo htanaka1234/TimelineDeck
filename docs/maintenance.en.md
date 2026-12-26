@@ -4,7 +4,7 @@
 
 ## Installer and portable ZIP
 
-On Windows, TimelineDeck and TimelineDeck Air check [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases) at startup and every six hours. When a new version is available, they download it in the background and verify that the file is intact. Test (alpha) versions update to newer alphas and stable releases. Stable versions only update to stable releases.
+On Windows, TimelineDeck and TimelineDeck Air check [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases) at startup and every six hours. When a new version is available, they download it in the background and verify that the file is intact. Beta versions update to newer betas and stable releases. Stable versions only update to stable releases.
 
 1. When the notification appears, finish your work and select **App update** in the sidebar. You can also open **Settings → About** to check for updates or select **Retry** if a download failed.
 2. Select **Update and restart**. Your accounts, decks and settings carry over. Quitting normally does not install the update.
@@ -13,7 +13,7 @@ The installer updates the existing installation. ZIP updates keep the old folder
 
 ## Update manually
 
-If your version predates automatic updates, install a newer version manually once. Because alpha builds are unsigned, Windows may show a warning screen when you run the installer.
+If your version predates automatic updates, install a newer version manually once. Because test builds are unsigned, Windows may show a warning screen when you run the installer.
 
 1. Download the installer for the release you want: `-x64.exe` for most Windows PCs, or `-arm64.exe` for Arm PCs. Quit TimelineDeck completely with **Ctrl + Q** or **Quit TimelineDeck** in the tray menu, then run the installer.
 2. Check the destination. By default, the installer uses `%LOCALAPPDATA%\Programs\TimelineDeck` for the current Windows user and adds a Start menu entry. The desktop shortcut is optional.

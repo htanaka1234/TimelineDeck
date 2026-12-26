@@ -42,7 +42,7 @@ public class UpdateTests : IDisposable
         var draft = Release("3.0.0", [1]);
         draft["draft"] = true;
         var releases = new JsonArray(
-            draft, Release("2.0.0-beta.1", [1]), Release("2.0.0-alpha.1.2.3.4", [1]),
+            draft, Release("2.0.0-unknown.1", [1]), Release("2.0.0-alpha.1.2.3.4", [1]),
             Release("1.10.0-alpha.10.2.11", [1]), Release("1.10.0-alpha.10.2.9", [1]),
             Release("1.10.0-alpha.10.1", [1]), Release("1.10.0-alpha.9.3", [1]), Release("1.9.0", [1]));
         Update.Candidate? Check(string version) => Update.CheckReleases(releases.ToJsonString(), version, "x64", false);
@@ -50,10 +50,18 @@ public class UpdateTests : IDisposable
         Assert.Null(Check("1.10.0-alpha.10.2.11"));
         Assert.Equal("1.9.0", Check("1.8.9")!.Version);
         Assert.Null(Check("1.9.0"));
+        releases.Add(Release("1.10.0-beta.1", [1]));
+        releases.Add(Release("1.10.0-beta.10", [1]));
+        Assert.Equal("1.10.0-beta.10", Check("1.10.0-alpha.10.2.11")!.Version);
+        Assert.Equal("1.10.0-beta.10", Check("1.10.0-beta.2")!.Version);
+        Assert.Null(Check("1.9.0"));
         releases.Add(Release("1.10.0", [1]));
+        Assert.Equal("1.10.0", Check("1.10.0-beta.10")!.Version);
         Assert.Equal("1.10.0", Check("1.10.0-alpha.10.2.11")!.Version);
         Assert.Null(Check("1.10.0"));
         releases[^1]!["prerelease"] = true;
+        releases.Add(Release("2.0.0-alpha.1", [1]));
+        Assert.Null(Check("1.11.0-beta.1"));
         Assert.Null(Check("1.9.0"));
     }
 

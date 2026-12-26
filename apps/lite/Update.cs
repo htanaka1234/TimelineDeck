@@ -90,19 +90,24 @@ static class Update
         var data = Metadata(json);
         if (Text(data, "arch") != arch) throw new InvalidDataException("Wrong feed architecture");
         var candidate = new Candidate(data, Text(data, "version"), arch, Source.ManualFeed);
-        if (ReleaseVersion(candidate.Version) is not { Stable: true } next || ReleaseVersion(currentVersion) is not { } current)
+        if (ReleaseVersion(candidate.Version) is not { Channel: Channel.Stable } next || ReleaseVersion(currentVersion) is not { } current)
             throw new InvalidDataException("Invalid feed version");
         return next.CompareTo(current) > 0 ? candidate : null;
     }
 
-    static (Version Core, bool Stable, Version? Alpha)? ReleaseVersion(string version)
+    enum Channel { Alpha, Beta, Stable }
+
+    static (Version Core, Channel Channel, Version? Serial)? ReleaseVersion(string version)
     {
-        var parts = version.Split("-alpha.", 2, StringSplitOptions.None);
+        var parts = version.Split('-', 2);
         if (!Version.TryParse(parts[0], out var core) || core.Build < 0 || core.Revision >= 0 || core.ToString() != parts[0])
             return null;
-        if (parts.Length == 1) return (core, true, null);
-        var suffix = "0." + parts[1];
-        return Version.TryParse(suffix, out var alpha) && alpha.ToString() == suffix ? (core, false, alpha) : null;
+        if (parts.Length == 1) return (core, Channel.Stable, null);
+        var pre = parts[1].Split('.', 2);
+        if (pre.Length != 2 || pre[0] is not ("alpha" or "beta")) return null;
+        var channel = pre[0] == "beta" ? Channel.Beta : Channel.Alpha;
+        var suffix = "0." + pre[1];
+        return Version.TryParse(suffix, out var serial) && serial.ToString() == suffix ? (core, channel, serial) : null;
     }
 
     public static Candidate? CheckReleases(string json, string currentVersion, string arch, bool setup)
@@ -118,7 +123,7 @@ static class Update
             if (release.GetProperty("draft").GetBoolean()) continue;
             var tag = Text(release, "tag_name");
             if (!tag.StartsWith('v') || ReleaseVersion(tag[1..]) is not { } parsed ||
-                current.Stable && (!parsed.Stable || release.GetProperty("prerelease").GetBoolean()) ||
+                parsed.Channel < current.Channel || current.Channel == Channel.Stable && release.GetProperty("prerelease").GetBoolean() ||
                 parsed.CompareTo(best) <= 0) continue;
             newer = true;
             var name = FileName(tag[1..], arch, setup);

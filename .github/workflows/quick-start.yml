@@ -1,0 +1,46 @@
+name: Quick start
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [install.ps1, .github/workflows/quick-start.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # The README command uses Windows PowerShell 5.1.
+      - name: Install the newest release, open it and uninstall it
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          powershell -NoProfile -c "Get-Content -Raw install.ps1 | iex"
+          if ($LASTEXITCODE -ne 0) { throw 'The quick start failed.' }
+          Start-Sleep -Seconds 10
+          $app = @(Get-Process -Name TimelineDeck -ErrorAction SilentlyContinue)
+          if (-not $app) { throw 'TimelineDeck is not running.' }
+          $expected = Join-Path $env:LOCALAPPDATA 'Programs\TimelineDeck\TimelineDeck.exe'
+          if ($app[0].Path -ne $expected) { throw "Unexpected path: $($app[0].Path)" }
+          $title = ($app | Where-Object MainWindowTitle | Select-Object -First 1).MainWindowTitle
+          Write-Output "Version $((Get-Item $expected).VersionInfo.ProductVersion), window '$title'"
+          powershell -NoProfile -c "Get-Content -Raw install.ps1 | iex"
+          if ($LASTEXITCODE -eq 0) { throw 'A running app must stop the quick start.' }
+          $app | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $removal = Start-Process (Join-Path (Split-Path $expected) 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($removal.ExitCode -ne 0 -or (Test-Path $expected)) { throw 'Uninstall failed.' }
+          # The expected failure above left its exit code behind.
+          exit 0

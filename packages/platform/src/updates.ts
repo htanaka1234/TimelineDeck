@@ -10,16 +10,17 @@ interface Release {
 }
 
 function parts(version: string) {
-  if (!/^\d+\.\d+\.\d+(?:-alpha\.\d+(?:\.\d+){0,2})?$/.test(version)) return
-  const [core, alpha] = version.split('-alpha.')
-  const numbers = [...core.split('.'), ...(alpha ? alpha.split('.') : [])].map(Number)
-  if (numbers.every((n) => n <= 2147483647) && !/(?:^|\.)0\d/.test(version)) return numbers
+  const match = /^(\d+\.\d+\.\d+)(?:-(alpha|beta)\.(\d+(?:\.\d+){0,2}))?$/.exec(version)
+  if (!match || /(?:^|\.)0\d/.test(version)) return
+  const [, core, channel, suffix] = match
+  const rank = channel === 'alpha' ? 0 : channel === 'beta' ? 1 : 2
+  const numbers = [...core.split('.').map(Number), rank, ...(suffix ? suffix.split('.').map(Number) : [])]
+  if (numbers.every((n) => n <= 2147483647)) return numbers
 }
 
 function newer(a: number[], b: number[]) {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     if (a[i] === b[i]) continue
-    if (i === 3 && (a.length === 3 || b.length === 3)) return a.length === 3
     return (a[i] ?? -1) > (b[i] ?? -1)
   }
   return false
@@ -41,7 +42,7 @@ export function windowsAsset(
     if (draft || !tag.startsWith('v')) continue
     const version = tag.slice(1)
     const next = parts(version)
-    if (!next || (previous.length === 3 && (prerelease || next.length > 3)) || !newer(next, best)) continue
+    if (!next || next[3] < previous[3] || (previous[3] === 2 && prerelease) || !newer(next, best)) continue
     const name = installed ? `TimelineDeck-Setup-${version}-${arch}.exe` : `TimelineDeck-win32-${arch}.zip`
     const file = assets.find((asset) => asset.name === name)
     if (!file) {

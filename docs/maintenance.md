@@ -6,7 +6,7 @@
 
 ## インストーラー版と ZIP 版
 
-Windows の TimelineDeck と TimelineDeck Air は、起動時とその後 6 時間ごとに [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases) を確認します。新しい版があれば裏でダウンロードし、ファイルが壊れていないか自動で検証します。テスト版（α版）は次のテスト版と正式版、正式版は次の正式版へ更新します。
+Windows の TimelineDeck と TimelineDeck Air は、起動時とその後 6 時間ごとに [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases) を確認します。新しい版があれば裏でダウンロードし、ファイルが壊れていないか自動で検証します。β版は新しいβ版と正式版、正式版は新しい正式版だけを受け取ります。
 
 1. 通知が出たら、作業を終えてからサイドバーの **アプリの更新** を開きます。**設定** → **バージョン情報** からも更新を確認できます。取得に失敗した場合は **再試行** を押します。
 2. **更新して再起動** を押します。アカウント、デッキ、設定は引き継ぎます。通常の終了では更新を適用しません。

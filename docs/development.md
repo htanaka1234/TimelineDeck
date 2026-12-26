@@ -49,7 +49,7 @@ Web タイルの拡張機能は、ビルド後に `node tests/web-tile.mjs` で�
 
 インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup](https://jrsoftware.org/inno-setup/downloads/verify) を取得し、SHA-256 と発行元の署名を確認してから展開します。サイレントインストールは設定の復元を省略します。アプリが `/UPDATEPID` を指定したときだけ、旧プロセスの終了を待ってインストールし、新版を起動します。インストールテストは既存の登録や同名のショートカットがあると中止します。
 
-ARM64 版は `npm run package -- arm64` で作成します。標準の Windows 版は GitHub Releases の直近 20 件から、製品、CPU、配布形式が一致する最新版を選びます。タグは `v<バージョン>`、ファイル名は[配布例](releases/v1.0.0-alpha.9.2.2.md)に合わせます。GitHub の `digest` に SHA-256 が必要です。Electron ではルートの `package.json` の `repository.url`、未設定なら `homepage` を使います。`wingetId` と `updateFeed` は専用の配布経路用です。
+ARM64 版は `npm run package -- arm64` で作成します。標準の Windows 版は GitHub Releases の直近 20 件から、製品、CPU、配布形式が一致する最新版を選びます。タグは `v<バージョン>`、ファイル名は[配布例](releases/v1.0.0-beta.1.md)に合わせます。GitHub の `digest` に SHA-256 が必要です。Electron ではルートの `package.json` の `repository.url`、未設定なら `homepage` を使います。`wingetId` と `updateFeed` は専用の配布経路用です。
 
 ビルド後に `node tests/app-update.mjs` で Electron の通知、照合失敗、再試行、起動引数を確認できます。Air の手順は[配布試験](../apps/lite/README.md)を参照してください。[共通仕様](specs/README.md#拡張機能と配布版)と[実機での確認](specs/manual.md#update-02)も確認します。[CI の成果物](https://github.com/htanaka1234/TimelineDeck/actions/workflows/ci.yml) は 1 日間だけ保存されます。GitHub Releases への公開は手動です。
 

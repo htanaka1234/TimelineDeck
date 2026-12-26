@@ -65,7 +65,7 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
     case 'updates':
       return (
         !!value &&
-        /^(checking|downloading|ready|current|failed|(?:zip|ready (?:zip|installer)) \d+\.\d+\.\d+(?:-alpha\.\d+(?:\.\d+){0,2})?)$/.test(
+        /^(checking|downloading|ready|current|failed|(?:zip|ready (?:zip|installer)) \d+\.\d+\.\d+(?:-(?:alpha|beta)\.\d+(?:\.\d+){0,2})?)$/.test(
           value,
         )
       )

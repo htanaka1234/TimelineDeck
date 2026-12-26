@@ -11,3 +11,4 @@
 | Air は応答の本文をページのプロセスに溜めない。通信の監視に `WebResourceResponseReceived` を使わず、`Network.enable` では保持量を 0 にする。 | 自動テストはない。`node tests/spa/run.mjs --air=<Air.exe> --soak=17` で、レンダラーの `partition_alloc/partitions/buffer` が増え続けないことを確認する。 |
 | Windows の Electron では、サイドバーから左端のウィンドウ枠を通って外へ出ると DOM の leave が届かず `:hover` も残ることがある。サイドバーを隠す判断は `watchCaption` が送るカーソル位置に従う。 | `tests/desktop.mjs` で同じ通知を送り、`:hover` が残っていても隠れること、戻ると再び開くこと、位置の確認より速く通り過ぎても隠れることを検証。実カーソルでの動作は自動テストの対象外。 |
 | Windows の Electron 版では、2 つ目以降に開いたデッキのタイトルバーも、最大化や全画面表示をしていない間は透明にする。デッキは描画プロセスを共有するため、ウィンドウの作成後、読み込み前に背景色を設定し直す。 | `tests/multiwindow.mjs` の `clearTitle` が、開いた直後と再起動後に各デッキの余白の透明度を確認。 |
+| 設定などのウィンドウは、中身が表示された直後の Esc でも閉じる。キー入力の登録は、表示後に実行される `useEffect` ではなく `useLayoutEffect` で行う。 | `tests/settings.mjs` で、タイル設定の中身が現れた瞬間に Esc を送り、閉じることを確認。 |

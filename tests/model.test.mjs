@@ -266,7 +266,7 @@ test('Windows updates pin the release repository, version, architecture and chec
   assert.equal(pick('1.11.0'), null)
   assert.throws(() => windowsAsset('other/app', '1.9.0', 'x64', false, [release]))
   assert.throws(() => windowsAsset('owner/app', '1.9.0', 'arm64', false, [release]))
-  const alpha = (version) => {
+  const preview = (version) => {
     const exe = 'TimelineDeck-Setup-' + version + '-x64.exe'
     const link = 'https://github.com/owner/app/releases/download/v' + version + '/' + exe
     return {
@@ -276,15 +276,22 @@ test('Windows updates pin the release repository, version, architecture and chec
     }
   }
   const releases = [
-    alpha('1.10.0-alpha.9.2.3'),
-    { ...alpha('2.0.0-alpha.1'), draft: true },
-    alpha('1.10.0-alpha.10'),
+    preview('1.10.0-alpha.9.2.3'),
+    { ...preview('2.0.0-alpha.1'), draft: true },
+    preview('1.10.0-alpha.10'),
   ]
   assert.equal(pick('1.10.0-alpha.9.2.2', releases, true).tag, 'v1.10.0-alpha.10')
   releases[0].assets[0].digest = null
   assert.equal(pick('1.10.0-alpha.9.2.2', releases, true).tag, 'v1.10.0-alpha.10')
   assert.equal(pick('1.9.9', releases, true), null)
   assert.equal(pick('1.10.0-alpha.10', releases, true), null)
+  releases.push(preview('1.10.0-beta.1'), preview('1.10.0-beta.10'))
+  assert.equal(pick('1.10.0-alpha.10', releases, true).tag, 'v1.10.0-beta.10')
+  releases.push(preview('2.0.0-alpha.1'))
+  assert.equal(pick('1.10.0-beta.2', releases, true).tag, 'v1.10.0-beta.10')
+  assert.equal(pick('1.10.0-beta.10', releases, true), null)
+  assert.equal(pick('1.10.0-beta.10').url, url)
+  assert.equal(pick('1.9.9', releases, true), null)
   assert.throws(() => pick('1.9.9', [release], true))
   for (const patch of [{ digest: null }, { size: -1 }, { size: 300 * 1024 ** 2 }])
     assert.throws(() => pick('1.9.9', [{ ...release, assets: [{ ...release.assets[0], ...patch }] }]))
