@@ -1,0 +1,61 @@
+name: WinGet
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [scripts/winget.mjs, .github/workflows/winget.yml]
+  workflow_dispatch: {} # Test the newest release before submitting it
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate, install, update over the running app and uninstall
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-WinGet {
+              winget @args --disable-interactivity | Out-Host
+              if ($LASTEXITCODE -ne 0) { throw "winget $($args[0]) failed: 0x$('{0:X8}' -f $LASTEXITCODE)" }
+          }
+          Invoke-WinGet --version
+          $folder = node scripts/winget.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot create the manifests.' }
+          $version = Split-Path -Leaf $folder
+          Invoke-WinGet settings --enable LocalManifestFiles
+          Invoke-WinGet validate --manifest $folder
+          Invoke-WinGet install --manifest $folder --accept-package-agreements --accept-source-agreements
+
+          $id = '{705AEC2A-2553-42B3-90BC-E4A5933A7FB1}_is1'
+          $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$id"
+          if ($entry.DisplayVersion -ne $version) { throw "Installed $($entry.DisplayVersion), expected $version." }
+          Write-Output "Registered as '$($entry.DisplayName)' $($entry.DisplayVersion) by $($entry.Publisher)"
+          $exe = Join-Path $entry.InstallLocation 'TimelineDeck.exe'
+          Start-Process $exe
+          Start-Sleep -Seconds 10
+          if (-not (Get-Process TimelineDeck -ErrorAction SilentlyContinue)) { throw 'TimelineDeck is not running.' }
+
+          # Informational: what happens to someone who updates without quitting the app.
+          winget install --manifest $folder --force --accept-package-agreements --accept-source-agreements --disable-interactivity
+          Write-Output "Installing over the running app: 0x$('{0:X8}' -f $LASTEXITCODE)"
+          Write-Output "Still running: $([bool](Get-Process TimelineDeck -ErrorAction SilentlyContinue))"
+
+          Get-Process TimelineDeck -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          Invoke-WinGet uninstall --product-code $id
+          if (Test-Path $exe) { throw 'Uninstall left the app behind.' }
+          exit 0

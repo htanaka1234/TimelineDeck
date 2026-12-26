@@ -39,12 +39,32 @@ jobs:
               return release["prerelease"] and not release["draft"] and release["published_at"]
 
           pages = json.loads(api(f"{endpoint}?per_page=100", "--paginate", "--slurp"))
+          # WinGet downloads installers from the release page, so a version that is
+          # listed there, or waiting for review, must keep its files.
+          winget = "htanaka1234.TimelineDeck"
+          listed = subprocess.run(
+              ["gh", "api", f"repos/microsoft/winget-pkgs/contents/manifests/h/{winget.replace('.', '/')}"],
+              capture_output=True, text=True,
+          )
+          if listed.returncode and "HTTP 404" not in listed.stderr:
+              raise SystemExit(f"Cannot read the WinGet versions: {listed.stderr}")
+          versions = set() if listed.returncode else {item["name"] for item in json.loads(listed.stdout)}
+          query = f"repo:microsoft/winget-pkgs is:pr is:open in:title {winget}"
+          pending = json.loads(api("--method", "GET", "search/issues", "-f", f"q={query}", "-F", "per_page=100"))
+          if pending["incomplete_results"]:
+              raise SystemExit("GitHub returned an incomplete list of WinGet pull requests.")
+          for pull in pending["items"]:
+              versions.update(pull["title"].split())
+
           releases = {r["id"]: r for page in pages for r in page if eligible(r)}
           ordered = sorted(releases.values(), key=lambda r: (r["published_at"], r["id"]), reverse=True)
           for release in ordered[:3]:
               print("Keep", release["tag_name"])
 
           for release in ordered[3:]:
+              if release["tag_name"].removeprefix("v") in versions:
+                  print("Keep for WinGet", release["tag_name"])
+                  continue
               if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
                   print("Would delete", release["tag_name"])
                   continue
