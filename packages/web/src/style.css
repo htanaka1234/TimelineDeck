@@ -553,8 +553,10 @@ aside.narrow .rail-number {
   justify-self: center;
   margin: 0;
 }
-.rail-column:not(:hover, :has(:focus-visible)) > :is(.head-actions, .icon:not(.rail-close), .auto-status) {
-  display: none;
+.rail-column:not(:hover, :focus-within) > :is(.head-actions, .icon:not(.rail-close), .auto-status) {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
 }
 .rail-column .rail-close {
   color: var(--accent);
@@ -636,6 +638,17 @@ aside.narrow .rail-number {
 .tile-footer .add-button {
   flex: 1;
   color: var(--accent);
+  container-type: inline-size;
+}
+@container (width < 132px) {
+  .add-full {
+    display: none;
+  }
+}
+@container (width >= 132px) {
+  .add-short {
+    display: none;
+  }
 }
 .rail-nav .more-columns {
   color: var(--accent);
@@ -2359,6 +2372,32 @@ footer > span {
   position: relative;
   place-items: center;
 }
+.reload-failure {
+  display: flex;
+  max-height: 80%;
+  overflow: auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--head);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.reload-failure span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.reload-failure strong {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.reload-failure time {
+  display: block;
+  color: var(--muted);
+}
 .shared-timeline {
   position: absolute;
   inset: 0;
@@ -2655,7 +2694,8 @@ footer > span {
 .settings-results button small {
   color: var(--muted);
 }
-.settings-body .found {
+.settings-body .found:not(.shortcut-settings),
+.shortcut-settings.found > h2 {
   outline: 2px solid var(--accent);
   outline-offset: 4px;
   border-radius: 6px;
@@ -2875,8 +2915,17 @@ textarea {
   .tool-group {
     gap: 12px;
   }
-  .topbar .write,
-  .topbar .login {
+}
+@media (356px <= width <= 759px) {
+  .topbar :is(.write, .login) {
+    padding-inline: 8px;
+  }
+  .topbar :is(.write, .login) svg {
+    display: none;
+  }
+}
+@media (width < 356px) {
+  .topbar :is(.write, .login) {
     width: 32px;
     font-size: 0;
     gap: 0;
@@ -2902,6 +2951,9 @@ textarea {
   }
   .rail-nav {
     gap: 1px;
+  }
+  .rail-nav:has(.more-columns) button {
+    height: 33px;
   }
   .choice-grid button {
     padding: 9px 3px;

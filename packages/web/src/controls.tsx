@@ -761,6 +761,14 @@ export function DisplayFields({
   return (
     <>
       <OverrideSection local={local} field="display" label={t('表示', 'Display')}>
+        {local && kind !== 'web' && (
+          <small>
+            {t(
+              '幅、X のサイドバー、ホームの投稿ボックス、ページヘッダーは一緒に保存されます。どれかを変えると「表示」全体が既定値に追従しなくなります。',
+              'Changing the width, X sidebar, home composer or page header overrides the defaults for all four settings.',
+            )}
+          </small>
+        )}
         <div className="line">
           <label htmlFor={widthId}>{t('カラム幅（px）', 'Column width (px)')}</label>
           <div className="row">

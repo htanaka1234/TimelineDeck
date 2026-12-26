@@ -290,13 +290,14 @@ async function installReloadPages(app, profiles) {
         if (!['/home', '/i/bookmarks'].includes(path)) return new Response('', { status: 404 })
         const name = path === '/home' ? handle : 'stopped'
         const n = globalThis.loads[name].push(Date.now())
+        if (globalThis.failAt?.[name] === n) return Response.error()
         const rows = Array.from(
           { length: 40 },
           (_, i) =>
             `<article data-testid="tweet"><a href="/fixture/status/${i + 1}"><time>now</time></a>
             <div data-testid="tweetText">${name} v${n} #${i}</div></article>`,
         ).join('')
-        const delay = name === 'fixture' && n === 2
+        const delay = !globalThis.failAt && name === 'fixture' && n === 2
         const html = `<!doctype html><main><div role="tablist"><button role="tab" aria-selected="true">For you</button></div>
           ${delay ? '' : rows}</main><script>
           ${delay ? "fetch('/feed').then(() => document.querySelector('main').insertAdjacentHTML('beforeend'," + JSON.stringify(rows) + '))' : ''}
@@ -306,6 +307,28 @@ async function installReloadPages(app, profiles) {
       })
     }
   }, profiles)
+}
+
+async function verifyRecovery() {
+  await run(
+    [column(account), column(account), column(account, 'bookmarks')],
+    true,
+    async (app, page) => {
+      const feeds = page.locator('.shared-timeline')
+      const reload = () => page.getByRole('button', { name: '全タイルを更新' }).click()
+      await feeds.getByText('stopped v1 #0', { exact: true }).waitFor()
+      await reload()
+      await feeds.getByText('fixture v2 #0', { exact: true }).nth(1).waitFor()
+      assert.equal(await feeds.getByText('stopped v1 #0', { exact: true }).count(), 1)
+      await reload()
+      await feeds.getByText('stopped v3 #0', { exact: true }).waitFor()
+      assert.deepEqual(await app.evaluate(() => [loads.fixture.length, loads.stopped.length]), [3, 3])
+    },
+    async (app, profiles) => {
+      await installReloadPages(app, profiles)
+      await app.evaluate(() => (globalThis.failAt = { fixture: 1, stopped: 2 }))
+    },
+  )
 }
 
 async function verifyReload() {
@@ -432,6 +455,7 @@ async function benchmark(count, shared) {
 if (process.argv.includes('--bench')) {
   for (const count of [4, 24]) for (const shared of [false, true]) await benchmark(count, shared)
 } else {
+  await verifyRecovery()
   await verifyTraffic()
   await verifyReload()
   await verify()

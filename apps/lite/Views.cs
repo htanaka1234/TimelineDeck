@@ -40,6 +40,8 @@ sealed partial class Program
         public readonly int Sender = original?.Sender ?? ++nextSender;
         public Tile? Original = original, Next;
         public bool Loaded, Rendered, Failed;
+        public bool Manual { get; init; }
+        public string? Failure;
         public bool Light, LoadingWords, WordsReady;
         public bool NeedsWords => Config["prefs"] is JsonObject prefs &&
             (prefs["blockedWords"] is JsonArray { Count: > 0 } || prefs["allowedWords"] is JsonArray { Count: > 0 });
@@ -383,7 +385,7 @@ sealed partial class Program
         }
         if (!Current()) return;
         if (t.WordsReady) t.Owner.Configure(t);
-        else t.Owner.Emit("signal", new Signal((string)t.Config["key"]!, "reloadFailed", "", t.Profile));
+        else t.Owner.Emit("signal", new Signal((string)t.Config["key"]!, "reloadFailed", "words", t.Profile));
     }
 
     async Task InstallGuest(CoreWebView2 browser, Task<string> source)
@@ -505,6 +507,11 @@ sealed partial class Program
                 t.Document.Reset();
                 if (t.Viewer) t.Owner.Expand(id, t, false);
                 t.Navigation = a.NavigationId;
+                if (t.Failed && t.Original == null)
+                {
+                    t.Failed = false;
+                    t.Owner.Emit("signal", new Signal(id, "error", "", t.Profile));
+                }
                 t.LoadingWords = t.WordsReady = false;
                 t.Loaded = t.Rendered = false;
                 t.Owner.StopLookups(t);
@@ -559,14 +566,29 @@ sealed partial class Program
                 {
                     t.Loaded = a.IsSuccess && a.HttpStatusCode is >= 200 and < 400 && IsGuestUrl(browser.Source);
                     t.Failed = !t.Loaded;
+                    if (t.Failed) t.Failure = NavigationFailure(a);
+                    return;
+                }
+                if ((id == "login" || t.Config["mode"]?.ToString() == "column") && (!a.IsSuccess || a.HttpStatusCode >= 400) &&
+                    a.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                {
+                    t.Failed = true;
+                    t.Ready = false;
+                    t.View.Show(false);
+                    first?.Continue();
+                    t.Owner.Emit("signal", new Signal(id, "error", NavigationFailure(a), t.Profile));
                     return;
                 }
                 if (a.IsSuccess && !t.Owner.searches.ContainsKey(t) && IsGuestUrl(browser.Source))
+                {
                     t.Owner.Emit("signal", new Signal(id, "loading", "0"));
+                    if (t.Config["mode"]?.ToString() == "column" && a.HttpStatusCode is >= 200 and < 400)
+                        t.Owner.Emit("signal", new Signal(id, "reloadSucceeded", "", t.Profile));
+                }
             };
             browser.WebMessageReceived += async (sender, a) =>
             {
-                if (!Current() || a.Source != browser.Source || !IsGuestUrl(a.Source)) return;
+                if (!Current() || t.Failed || a.Source != browser.Source || !IsGuestUrl(a.Source)) return;
                 string text;
                 try { text = a.TryGetWebMessageAsString(); }
                 catch (Exception ex) when (ex is ArgumentException or COMException) { return; }
@@ -700,4 +722,7 @@ sealed partial class Program
             else if (Current()) Fail(ex);
         }
     }
+
+    static string NavigationFailure(CoreWebView2NavigationCompletedEventArgs e) =>
+        e.HttpStatusCode >= 400 ? "HTTP " + e.HttpStatusCode : e.WebErrorStatus.ToString();
 }

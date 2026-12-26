@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
-import { id, initialState } from '@timelinedeck/core/model'
+import { id, initialState, register, queryUrl } from '@timelinedeck/core/model'
 import { closePanel, closingWindow, paintHiddenWindow, panelWindow, setNumber, until } from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-settings-'))
@@ -22,6 +22,22 @@ try {
   const page = await app.firstWindow()
   await paintHiddenWindow(app, page)
   const saved = () => page.evaluate(async () => (await window.deck.boot()).state)
+  // Keep the pointer outside the sidebar. A row's controls must survive each focus change.
+  const rows = page.locator('.rail-column')
+  await page.mouse.move(500, 300)
+  await button(rows.first(), 'ホーム').focus()
+  const activeButton = () => page.evaluate(() => document.activeElement.getAttribute('aria-label'))
+  for (const name of ['再読み込み', 'タイル設定']) {
+    await page.keyboard.press('Tab')
+    assert.equal(await activeButton(), name)
+  }
+  await page.keyboard.press('Enter')
+  await closePanel(app, 'キャンセル', 'edit')
+  assert.equal(await activeButton(), 'タイル設定')
+  for (const name of ['再読み込み', 'ホーム']) {
+    await page.keyboard.press('Shift+Tab')
+    assert.equal(await activeButton(), name)
+  }
   await button(page, '設定').first().click()
   const settings = await panelWindow(app, 'settings')
 
@@ -31,19 +47,43 @@ try {
   assert.ok(labels.length > 30)
   const query = settings.getByRole('searchbox', { name: '設定を検索' })
   const results = settings.getByRole('group', { name: '検索結果' }).getByRole('button')
-  const headings = (el) => el.firstChild.firstChild.data
+  const headings = () => results.evaluateAll((all) => all.map((el) => el.firstChild.firstChild.data))
   for (const label of labels) {
     await query.fill(label)
-    const index = (await results.evaluateAll((all, read) => all.map(eval(read)), String(headings))).indexOf(label)
-    assert.ok(index >= 0, 'Not found: ' + label)
-    await results.nth(index).click()
+    assert.equal((await headings())[0], label)
+    await query.press('Enter')
     await until(
       async () =>
-        (await settings.locator('.settings-body .found').allTextContents()).some((t) => t.includes(label)),
+        (await settings.locator('.settings-body .found:focus-within').allTextContents()).some((t) =>
+          t.includes(label),
+        ),
       'The search did not reveal ' + label,
       3000,
     )
   }
+  await query.fill('禁止ワード')
+  await query.press('Enter')
+  await button(settings, '禁止ワードを追加').and(settings.locator(':focus')).waitFor()
+  await query.fill('削除')
+  assert.deepEqual(await headings(), ['アカウントを削除', 'デッキを削除'])
+  await query.press('Tab')
+  await settings.keyboard.press('Escape')
+  assert.equal(await query.inputValue(), '')
+  assert.ok(await query.evaluate((el) => el === document.activeElement))
+  for (const term of ['更新間隔', '自動更新間隔', '更新 間隔']) {
+    await query.fill(term)
+    await query.press('Enter')
+    await settings.locator('#refresh-seconds:focus').waitFor()
+  }
+  await button(settings, '更新と通信').click()
+  await button(settings, 'タイルの既定値で変更').click()
+  await settings.locator('#refresh-seconds:focus').waitFor()
+  const auto = settings.getByRole('switch', { name: '自動更新する' })
+  await auto.uncheck()
+  await query.fill('更新間隔')
+  await query.press('Enter')
+  await auto.and(settings.locator(':focus')).waitFor()
+  await auto.check()
   await query.fill('該当なし')
   await settings.getByText('該当する設定はありません').waitFor()
   await query.press('Escape')
@@ -117,7 +157,6 @@ try {
       return names
     }, labels)
   }
-  const rows = page.locator('.rail-column')
   const ids = async () => (await saved()).decks[0].columns.map((c) => c.id)
   // The sidebar follows the saved tiles a moment later, so a click before that can reach another tile.
   const tiles = (check, message) =>
@@ -178,6 +217,31 @@ try {
   assert.equal(await name.inputValue(), '仕事')
   await closePanel(app, '閉じる', 'settings')
   console.log('Deck menu passed')
+
+  const profile = { id: id(), handle: 'home_user', name: '個人', badge: '個', color: '#004488' }
+  const accounts = register(register(initialState(), profile), {
+    ...profile,
+    id: id(),
+    name: '仕事',
+    handle: 'work_user',
+  })
+  accounts.profiles[1].searches = [queryUrl('富士山 写真', true)]
+  assert.ok(await page.evaluate((s) => window.deck.capabilities.test.seed(s), accounts))
+  await page.reload()
+  await button(page, '設定').first().click()
+  const profiles = await panelWindow(app, 'settings')
+  const lookup = profiles.getByRole('searchbox', { name: '設定を検索' })
+  await lookup.fill('保存済み検索')
+  await lookup.press('Enter')
+  await profiles.getByRole('button', { name: /@work/ }).press('Enter')
+  await profiles.getByRole('textbox', { name: '検索条件' }).and(profiles.locator(':focus')).waitFor()
+  await profiles.getByText('富士山 写真').waitFor()
+  await lookup.fill('アカウント 削除')
+  await lookup.press('Enter')
+  await profiles.getByRole('button', { name: /@home/ }).press('Enter')
+  await button(profiles, 'アカウントを削除').and(profiles.locator(':focus')).waitFor()
+  assert.equal((await saved()).profiles.length, 2)
+  await closePanel(app, '閉じる', 'settings')
 } finally {
   await app.close()
 }

@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { settingsPages as pages, type SettingsPage } from '@timelinedeck/core/panels'
-import { SettingsSearch, revealSetting } from './settings-search'
+import { SettingsSearch, revealSetting, type SearchTarget } from './settings-search'
 import { WordSettings, type WordDrafts } from './word-settings'
 import { ShortcutSettings } from './shortcut-settings'
 import { displayOptions, overridesOf, type Values } from '@timelinedeck/core/inheritance'
-import type { Change } from '@timelinedeck/core/workspace'
+import { accountTileOverrides, type Change } from '@timelinedeck/core/workspace'
 import {
   UserRound,
   ArrowLeft,
@@ -54,6 +54,7 @@ import {
   initialPrefs,
   siteFonts,
   tileDefaults,
+  savedSearchLimit,
   searchesFor,
   queryUrl,
   id,
@@ -71,6 +72,7 @@ import type { DownloadAction, DownloadSettings } from '@timelinedeck/core/deck'
 
 function Downloads({ air }: { air: boolean }) {
   const t = useText()
+  const heading = useRef<HTMLHeadingElement>(null)
   const [settings, setSettings] = useState<DownloadSettings>()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -90,9 +92,13 @@ function Downloads({ air }: { air: boolean }) {
   useEffect(() => {
     void update('get')
   }, [])
+  useLayoutEffect(() => {
+    if (settings && document.activeElement === heading.current)
+      heading.current?.parentElement?.querySelector('button')?.focus()
+  }, [settings])
   return (
-    <>
-      <h3>{t('ダウンロード', 'Downloads')}</h3>
+    <section>
+      <h3 ref={heading}>{t('ダウンロード', 'Downloads')}</h3>
       <p className="hint">
         {!air && window.deck.capabilities.extensions
           ? t(
@@ -132,7 +138,7 @@ function Downloads({ air }: { air: boolean }) {
       {failed && (
         <p role="alert">{t('ダウンロード設定を更新できませんでした。', 'Could not update download settings.')}</p>
       )}
-    </>
+    </section>
   )
 }
 
@@ -166,31 +172,34 @@ function Addons({
         <FolderOpen size={16} />
         {air ? t('フォルダーから追加', 'Add from folder') : t('拡張機能フォルダー', 'Extensions folder')}
       </button>
-      <h3>{t('Chrome ウェブストアから追加', 'Install from Chrome Web Store')}</h3>
-      <div className="extension-store">
-        <button
-          hidden={!window.deck.capabilities.desktop}
-          className="secondary"
-          onClick={(event) => openStore(event.shiftKey)}
-        >
-          {t('Chromeウェブストアを開く', 'Open Chrome Web Store')}
-        </button>
-        <div className="row">
-          <input
-            aria-label={t('ストアの拡張機能 URL', 'Store extension URL')}
-            placeholder="https://chromewebstore.google.com/detail/…"
-            value={store}
-            onChange={(e) => setStore(e.target.value)}
-          />
+      <section>
+        <h3>{t('Chrome ウェブストアから追加', 'Install from Chrome Web Store')}</h3>
+        <div className="extension-store">
           <button
-            className="primary"
-            disabled={!chromeStoreId(store) || busy}
-            onClick={() => run({ action: 'install', key: store.trim() })}
+            hidden={!window.deck.capabilities.desktop}
+            className="secondary"
+            onClick={(event) => openStore(event.shiftKey)}
           >
-            {t('追加', 'Add')}
+            {t('Chromeウェブストアを開く', 'Open Chrome Web Store')}
           </button>
+          <div className="row">
+            <input
+              data-search-focus
+              aria-label={t('ストアの拡張機能 URL', 'Store extension URL')}
+              placeholder="https://chromewebstore.google.com/detail/…"
+              value={store}
+              onChange={(e) => setStore(e.target.value)}
+            />
+            <button
+              className="primary"
+              disabled={!chromeStoreId(store) || busy}
+              onClick={() => run({ action: 'install', key: store.trim() })}
+            >
+              {t('追加', 'Add')}
+            </button>
+          </div>
         </div>
-      </div>
+      </section>
       <p className="hint">
         {store.trim() && !chromeStoreId(store)
           ? t(
@@ -202,13 +211,19 @@ function Addons({
               'Choose accounts after installation. Some extensions may not work.',
             )}
       </p>
-      <h3>{t('GitHub リリースから追加', 'Install a GitHub release')}</h3>
-      <div className="row">
-        <input placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} />
-        <button className="primary" disabled={!url || busy} onClick={() => run({ action: 'install', key: url })}>
-          {t('追加', 'Add')}
-        </button>
-      </div>
+      <section>
+        <h3>{t('GitHub リリースから追加', 'Install a GitHub release')}</h3>
+        <div className="row">
+          <input
+            placeholder="https://github.com/owner/repo"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <button className="primary" disabled={!url || busy} onClick={() => run({ action: 'install', key: url })}>
+            {t('追加', 'Add')}
+          </button>
+        </div>
+      </section>
       {busy && <p role="status">{t('処理中…', 'Working…')}</p>}
       {error && <p className="error">{error}</p>}
       {items.map((i) => (
@@ -319,7 +334,7 @@ interface SettingsProps {
   create: (profile: string, next: ProfileDestination) => Promise<void>
   storage: () => void
   first: SettingsPage
-  notify: (m: string, undo?: () => void) => void
+  notify: (m: string, undo?: (send: SettingsProps['change']) => void) => void
 }
 
 function Decks({
@@ -362,6 +377,7 @@ function Decks({
       >
         <input
           className="grow"
+          data-search-focus
           autoFocus={!!edit || !!newDeckProfile}
           maxLength={40}
           aria-label={t('デッキ名', 'Deck name')}
@@ -501,6 +517,7 @@ function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' |
   const searches = searchesFor(state, profile)
   const current = searches.includes(previous) ? previous : ''
   const params = current ? new URL(current).searchParams : undefined
+  const full = searches.length >= savedSearchLimit
   return (
     <section className="saved-searches">
       <h3>{t('保存済み検索', 'Saved searches')}</h3>
@@ -510,6 +527,14 @@ function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' |
           'Changes to saved searches are saved immediately.',
         )}
       </small>
+      {full && (
+        <small role="status">
+          {t(
+            `保存上限の${savedSearchLimit}件に達しました。入れ替える検索条件を編集または削除してください。`,
+            `You have reached the limit of ${savedSearchLimit} saved searches. Edit or delete a search to replace it.`,
+          )}
+        </small>
+      )}
       <form
         key={current}
         className="row"
@@ -548,7 +573,9 @@ function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' |
             <option value={params.get('f')!}>{params.get('f')}</option>
           )}
         </select>
-        <button className="secondary">{current ? t('更新', 'Update') : t('追加', 'Add')}</button>
+        <button className="secondary" disabled={full && !current}>
+          {current ? t('更新', 'Update') : t('追加', 'Add')}
+        </button>
         {current && <IconButton icon={X} label={t('キャンセル', 'Cancel')} onClick={() => edit('')} />}
       </form>
       {searches.map((url) => {
@@ -586,26 +613,12 @@ function TileDefaults({
     values: overridesOf(profile),
     save: (overrides) => void change({ type: 'profile', id: profile.id, patch: { overrides } }),
   }
-  const changedTiles = state.decks.flatMap((deck) =>
-    deck.columns.flatMap((tile) => {
-      if (!profile || tile.profile !== profile.id || tile.kind === 'web') return []
-      const overrides = overridesOf(tile)
-      const { images = tile.images, filter = tile.filter } = overrides.active
-      return images || filter ? [{ deck: deck.id, tile }] : []
-    }),
-  )
+  const tiles = profile ? accountTileOverrides(state, profile.id) : []
+  const decks = new Set(tiles.map((tile) => tile.deck)).size
   async function applyToTiles() {
-    const before = changedTiles
-    if (!(await change({ type: 'apply-account-defaults', id: profile!.id }))) return
-    notify(t('このアカウントの全タイルに適用しました', 'Applied to all tiles for this account'), () => {
-      for (const { deck, tile } of before) {
-        const { images, filter } = tile
-        void window.deck.change(deck, {
-          type: 'edit-column',
-          id: tile.id,
-          patch: { images, filter, overrides: overridesOf(tile) },
-        })
-      }
+    if (!profile || !(await change({ type: 'apply-account-defaults', id: profile.id, tiles }))) return
+    notify(t('このアカウントの全タイルに適用しました', 'Applied to all tiles for this account'), (send) => {
+      void send({ type: 'restore-account-overrides', id: profile.id, tiles })
     })
   }
   function save(patch: Values) {
@@ -620,12 +633,12 @@ function TileDefaults({
       <p className="hint">
         {profile
           ? t(
-              '変更していない項目は全体の既定値に従います。変更はすぐに保存されます。',
+              '変更していないセクションは全体の既定値に従います。変更はすぐに保存されます。',
               'Sections you have not changed follow the global defaults. Changes save immediately.',
             )
           : t(
-              'アカウントやタイルで変更していない項目に、すぐに反映されます。',
-              'Changes apply immediately wherever an account or tile has no setting of its own.',
+              'アカウントやタイルで個別に変更していないセクションに、すぐに反映されます。',
+              'Changes apply immediately to sections that still use global defaults.',
             )}
       </p>
       <DisplayFields
@@ -642,11 +655,19 @@ function TileDefaults({
       />
       <ImageFields level={level} local={local} value={defaults.images} set={(images) => save({ images })} />
       <FilterFields level={level} local={local} value={defaults.filter} set={(filter) => save({ filter })} />
+      {tiles.length > 0 && (
+        <p className="hint">
+          {t(
+            `${decks} 個のデッキで、${tiles.length} 枚のタイルの画像と絞り込みをこのアカウントの既定値に戻します。`,
+            `Reset images and filters to account defaults for ${tiles.length} ${tiles.length === 1 ? 'tile' : 'tiles'} in ${decks} ${decks === 1 ? 'deck' : 'decks'}.`,
+          )}
+        </p>
+      )}
       {profile && (
         <button
           type="button"
           className="secondary wide apply-account-defaults"
-          disabled={!changedTiles.length}
+          disabled={!tiles.length}
           onClick={() => void applyToTiles()}
         >
           {t(
@@ -687,8 +708,8 @@ export function Settings({
   notify,
 }: SettingsProps) {
   const t = useText()
-  const [target, setPage] = useState(first)
-  const { page = pages.general, newDeckProfile, find } = target as SettingsPage & { find?: string }
+  const [target, setPage] = useState<SettingsPage & Partial<SearchTarget>>(first)
+  const { page = pages.general, newDeckProfile, find, guide } = target
   const [edit, setEdit] = useState(first.edit?.id)
   const [section, setSection] = useState<AccountSection>('profile')
   const [deleting, setDeleting] = useState(false)
@@ -738,7 +759,8 @@ export function Settings({
       (id !== pages.extensions || window.deck.capabilities.extensions) &&
       (id !== pages.data || (window.deck.capabilities.storage && info.storage)),
   )
-  function visit(next: SettingsPage & { find?: string }) {
+  const interval = t('更新間隔（秒）', 'Refresh interval (seconds)')
+  function visit(next: SearchTarget) {
     setPage(next)
     setEdit(undefined)
     setDeleting(false)
@@ -754,7 +776,10 @@ export function Settings({
         onClick={async () => {
           const before = patch(p)
           if (await pref(patch(standard)))
-            notify(t('既定に戻しました', 'Reset to defaults'), () => void pref(before))
+            notify(
+              t('既定に戻しました', 'Reset to defaults'),
+              (send) => void send({ type: 'preferences', patch: before }),
+            )
         }}
       >
         {t('このページの設定を既定に戻す', 'Reset this page to defaults')}
@@ -793,8 +818,11 @@ export function Settings({
     refreshHeading.current?.scrollIntoView({ block: 'start' })
   }, [target])
   useEffect(() => {
-    if (find) return revealSetting(body.current!, find)
+    if (!find) return
+    const showSwitch = find === interval && !body.current!.querySelector('#refresh-seconds')
+    return revealSetting(body.current!, showSwitch ? t('自動更新する', 'Refresh automatically') : find)
   }, [target])
+  const accountGuide = typeof guide === 'string'
   return (
     <Modal title={t('設定', 'Settings')} close={close} className="settings">
       <nav>
@@ -827,8 +855,51 @@ export function Settings({
               {editing.handle && editing.name !== '@' + editing.handle && <small>@{editing.handle}</small>}
             </h2>
           </div>
+        ) : page === pages.shortcuts ? (
+          <section className="shortcut-settings">
+            <h2>{tabs.find(([id]) => id === page)?.[2]}</h2>
+            <ShortcutSettings shortcuts={p.shortcuts} save={(shortcuts) => pref({ shortcuts })} />
+          </section>
         ) : (
           <h2>{tabs.find(([id]) => id === page)?.[2]}</h2>
+        )}
+        {guide && !editing && !(guide === 'searches' && !state.profiles.length) && (
+          <section className="search-guide">
+            <h3>{find}</h3>
+            {accountGuide ? (
+              <>
+                <p className="hint">
+                  {!state.profiles.length
+                    ? t('ログイン中のアカウントはありません。', 'No accounts are signed in.')
+                    : guide === 'profile'
+                      ? t(
+                          '対象を選び、プロフィールの下にある「アカウントを削除」を押します。',
+                          'Choose an account, then select Remove account below its profile.',
+                        )
+                      : t('設定するアカウントを選んでください。', 'Choose an account.')}
+                </p>
+                {state.profiles.map((profile) => (
+                  <button
+                    key={profile.id}
+                    className="account-option wide"
+                    onClick={() => {
+                      setEdit(profile.id)
+                      setSection(guide)
+                      setPage({ page, find: guide === 'tiles' ? interval : find })
+                    }}
+                  >
+                    <Badge profile={profile} />
+                    <span>
+                      {profile.name}
+                      {profile.handle && profile.name !== '@' + profile.handle && <small>@{profile.handle}</small>}
+                    </span>
+                  </button>
+                ))}
+              </>
+            ) : (
+              <p className="hint">{t(...guide)}</p>
+            )}
+          </section>
         )}
         {page === pages.general && (
           <>
@@ -1032,6 +1103,19 @@ export function Settings({
               {t('タイムラインの自動更新', 'Timeline auto refresh')}
             </h3>
             <div className="line">
+              <span>
+                {t('更新間隔の既定値', 'Default refresh interval')}
+                <small>
+                  {p.defaults.refreshSeconds
+                    ? p.defaults.refreshSeconds + t(' 秒', ' seconds')
+                    : t('自動更新はオフ', 'Auto refresh is off')}
+                </small>
+              </span>
+              <button className="link" onClick={() => visit({ page: pages.tiles, find: interval })}>
+                {t('タイルの既定値で変更', 'Change in tile defaults')}
+              </button>
+            </div>
+            <div className="line">
               <label htmlFor="idle-minutes">
                 {t(
                   '無操作で自動更新を一時停止するまでの時間（分）',
@@ -1218,37 +1302,39 @@ export function Settings({
                 </>
               )}
             </>
-          ) : (
+          ) : accountGuide && state.profiles.length ? null : (
             <>
-              <h3>{t('既定のアカウント', 'Default account')}</h3>
-              <p className="hint">
-                {t(
-                  '新しく作成するデッキのメインアカウントです。既存のデッキではサイドバーから変更できます。',
-                  'New decks start with this account. Use the sidebar to change the primary account of an existing deck.',
-                )}
-              </p>
-              {state.profiles.map((profile) => (
-                <div className="line" key={profile.id}>
-                  <AccountOption
-                    profile={profile}
-                    checked={state.primary === profile.id}
-                    select={(id) => change({ type: 'default-profile', id })}
-                    defaultLabel={t('既定', 'Default')}
-                  />
-                  <IconButton
-                    label={t('編集', 'Edit')}
-                    icon={Pencil}
-                    onClick={() => {
-                      setEdit(profile.id)
-                      setSection('profile')
-                    }}
-                  />
-                </div>
-              ))}
-              <button className="secondary wide" onClick={login}>
-                <Plus size={16} />
-                {t('X アカウントを追加', 'Add X account')}
-              </button>
+              <section>
+                <h3>{t('既定のアカウント', 'Default account')}</h3>
+                <p className="hint">
+                  {t(
+                    '新しく作成するデッキのメインアカウントです。既存のデッキではサイドバーから変更できます。',
+                    'New decks start with this account. Use the sidebar to change the primary account of an existing deck.',
+                  )}
+                </p>
+                {state.profiles.map((profile) => (
+                  <div className="line" key={profile.id}>
+                    <AccountOption
+                      profile={profile}
+                      checked={state.primary === profile.id}
+                      select={(id) => change({ type: 'default-profile', id })}
+                      defaultLabel={t('既定', 'Default')}
+                    />
+                    <IconButton
+                      label={t('編集', 'Edit')}
+                      icon={Pencil}
+                      onClick={() => {
+                        setEdit(profile.id)
+                        setSection('profile')
+                      }}
+                    />
+                  </div>
+                ))}
+                <button className="secondary wide" onClick={login}>
+                  <Plus size={16} />
+                  {t('X アカウントを追加', 'Add X account')}
+                </button>
+              </section>
               <p className="hint">
                 {t(
                   'アカウントごとにログイン状態を個別に保存します。',
@@ -1270,9 +1356,6 @@ export function Settings({
             open={open}
           />
         )}
-        {page === pages.shortcuts && (
-          <ShortcutSettings shortcuts={p.shortcuts} save={(shortcuts) => pref({ shortcuts })} />
-        )}
         {page === pages.extensions && window.deck.capabilities.extensions && (
           <Addons
             profiles={state.profiles}
@@ -1281,7 +1364,7 @@ export function Settings({
           />
         )}
         {page === pages.data && window.deck.capabilities.storage && info.storage && (
-          <>
+          <section>
             <h3>{t('設定ファイル', 'Settings')}</h3>
             <p className="hint path">{info.settingsFile}</p>
             <div className="row">
@@ -1313,7 +1396,7 @@ export function Settings({
                 {t('保存先と設定の復元', 'Storage and restore')}
               </button>
             </div>
-          </>
+          </section>
         )}
         {page === pages.about && (
           <>

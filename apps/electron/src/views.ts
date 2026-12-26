@@ -431,7 +431,7 @@ export class Views {
             if (Date.now() - shared.emptySince >= 45000) {
               shared.reloading = false
               this.finishClock(pane)
-              this.publishTimeline(pane, [])
+              this.report(pane, 'reloadFailed', 'empty')
             }
           } else shared.emptySince = undefined
           this.refreshTick(pane, this.sharedReady(pane) ? 'ready' : 'paused', timers)
@@ -882,6 +882,7 @@ export class Views {
     if (shared.reloading || (!pane.rendered && posts.length)) {
       shared.reloading = false
       shared.next = undefined
+      if (posts.length) this.report(pane, 'reloadSucceeded', String(Date.now()))
       if (pane.clock.refreshing) this.finishClock(pane)
       else {
         pane.clock = new RefreshClock()
@@ -997,7 +998,9 @@ export class Views {
       },
     })
     const host = new View()
-    host.setVisible(false)
+    // Size each column before hiding it. With a zero-size viewport X
+    // never mounts the first post in a replacement page.
+    if (spec.mode !== 'column') host.setVisible(false)
     host.addChildView(view)
     this.win.contentView.addChildView(host)
     view.setBackgroundColor('#10151c')
@@ -1039,11 +1042,27 @@ export class Views {
       wc.setBackgroundThrottling(false)
       this.position(pane)
     } else this.panes.set(spec.key, pane)
-    const fail = Views.observe(pane)
+    Views.observe(pane)
+    this.load(pane, current)
+    return pane
+  }
+  private load(pane: Pane, current?: Pane) {
+    const { spec } = pane
+    const wc = pane.view.webContents
     const load = async () => {
       if (wc.isDestroyed()) return
+      // Start the deadline when the request gets a slot, never while queued.
+      // A replacement also has to render before the deadline.
+      const deadline =
+        spec.mode === 'column'
+          ? setTimeout(() => {
+              if (wc.isDestroyed()) return
+              wc.stop()
+              Views.fail(pane, 'timeout')
+            }, 45000)
+          : undefined
+      if (current) pane.timeout = deadline
       try {
-        if (current) pane.timeout = setTimeout(() => this.cancelReload(spec.key, true), 45000)
         const history = current?.view.webContents.navigationHistory
         if (history && history.length() > 1)
           await wc.navigationHistory.restore({ entries: history.getAllEntries(), index: history.getActiveIndex() })
@@ -1052,12 +1071,15 @@ export class Views {
         else await wc.loadURL(spec.url)
       } catch (error) {
         const err = error as NodeJS.ErrnoException
-        if (!wc.isDestroyed() && err.code !== 'ERR_ABORTED') fail(err.code || err.message)
+        if (!wc.isDestroyed() && err.code !== 'ERR_ABORTED' && !pane.failed)
+          Views.fail(pane, err.code || 'network')
+      } finally {
+        if (!current) clearTimeout(deadline)
       }
     }
-    if (spec.mode === 'column') this.sessions.loads.enqueue(pane, load)
-    else void load()
-    return pane
+    if (spec.mode !== 'column') return void load()
+    this.sessions.loads.enqueue(pane, load)
+    if (this.sessions.loads.isWaiting(pane)) this.report(pane, 'loading', 'waiting')
   }
   // After another window covered a tile, Chromium can keep its page hidden and
   // paint nothing even though the page has resumed. Showing the view again
@@ -1077,30 +1099,30 @@ export class Views {
   private watchInitial(pane: Pane) {
     if (pane.initial && !pane.initialTimer) pane.initialTimer = setTimeout(() => this.revealInitial(pane), 15000)
   }
+  private static fail(pane: Pane, msg: string) {
+    const { owner, spec } = pane
+    // Stopping an in-flight navigation can reject it after the retry is queued.
+    if (owner?.sessions.loads.isWaiting(pane)) return
+    pane.failed = true
+    if (!owner) return
+    if (owner.pending.get(spec.key) === pane) return owner.cancelReload(spec.key, msg)
+    if (owner.panes.get(spec.key) !== pane) return
+    if (pane.shared?.reloading) {
+      pane.shared.reloading = false
+      owner.finishClock(pane)
+    }
+    pane.refresher.uncover()
+    pane.editing = undefined
+    pane.host.setVisible(false)
+    owner.report(pane, pane.shared && pane.rendered ? 'reloadFailed' : 'error', msg)
+    owner.configure()
+  }
   // Register once for the life of the WebContents. All events follow its
   // current owner, never the BrowserWindow that first loaded the page.
   private static observe(pane: Pane) {
     const { spec, host } = pane
     const wc = pane.view.webContents
-    const fail = (msg: string) => {
-      const owner = pane.owner
-      if (!owner) {
-        pane.failed = true
-        return
-      }
-      if (owner.pending.get(spec.key) === pane) return owner.cancelReload(spec.key, true)
-      if (owner.panes.get(spec.key) !== pane) return
-      pane.failed = true
-      if (pane.shared?.reloading) {
-        pane.shared.reloading = false
-        owner.finishClock(pane)
-      }
-      pane.refresher.uncover()
-      pane.editing = undefined
-      host.setVisible(false)
-      owner.report(pane, 'error', msg)
-      owner.configure()
-    }
+    const fail = (msg: string) => Views.fail(pane, msg)
     wc.setWindowOpenHandler(({ url }) => {
       if (!spec.sharedTimeline && webUrl(url)) pane.owner?.openFromPane(pane, url)
       return { action: 'deny' }
@@ -1162,6 +1184,10 @@ export class Views {
       })
     }
     wc.on('did-start-loading', () => pane.owner?.report(pane, 'loading', '1'))
+    wc.on('did-finish-load', () => {
+      if (spec.mode === 'column' && !pane.shared && pane.ready && !pane.failed)
+        pane.owner?.report(pane, 'reloadSucceeded', String(Date.now()))
+    })
     wc.on('did-stop-loading', () => {
       pane.owner?.report(pane, 'loading', '0')
       if (pane.shared) pane.owner?.flushTimeline(pane)
@@ -1174,15 +1200,15 @@ export class Views {
         else pane.refresher.uncover()
       }
       if (main && !inPlace) {
+        pane.failed = false
         pane.owner?.sessions.previews.cancel(wc)
         pane.headButtons = ''
         if (pane.viewer) pane.owner?.report(pane, 'expand', '0')
         pane.viewer = false
-        pane.rendered = false
         if (pane.shared) {
           pane.shared.reads.clear()
           pane.shared.next = undefined
-        }
+        } else pane.rendered = false
         pane.ready = false
         pane.editing = undefined
         pane.owner?.configure()
@@ -1210,7 +1236,8 @@ export class Views {
       pane.owner?.configure()
     }
     wc.on('did-navigate', (_e, _url, status) => {
-      if (pane.owner?.pending.get(spec.key) === pane && status >= 400) return fail('HTTP ' + status)
+      if ((spec.mode === 'column' || spec.mode === 'login') && status >= 400) return fail('HTTP ' + status)
+      if (pane.shared && wc.getURL().startsWith('https://x.com/i/flow/login')) return fail('login')
       location()
     })
     wc.on('did-navigate-in-page', (_e, _u, main) => {
@@ -1218,9 +1245,8 @@ export class Views {
     })
     wc.on('dom-ready', () => {
       if (pane.owner && spec.mode === 'column') activateOnFirstClick(pane.owner.win)
-      if (!isXPage(wc.getURL())) return
+      if (pane.failed || !isXPage(wc.getURL())) return
       pane.ready = true
-      pane.failed = false
       if (spec.sharedTimeline) {
         const tab = kindOf(spec.url) === 'home' ? (spec.display.homeTab ?? 'forYou') : undefined
         wc.send('read-timeline', spec.url, tab)
@@ -1242,7 +1268,6 @@ export class Views {
       fullscreen = false
       if (!pane.viewer) pane.owner?.report(pane, 'expand', '0')
     })
-    return fail
   }
   private visible(p: Pane) {
     return !this.paused && p.host.getVisible() && !!p.clips?.some(this.exposed)
@@ -1418,10 +1443,11 @@ export class Views {
     this.dispose(old)
     this.report(next, 'location', next.view.webContents.getURL())
     this.report(next, 'loading', '0')
+    this.report(next, 'reloadSucceeded', String(Date.now()))
     this.configure()
     if (focused && next.host.getVisible()) next.view.webContents.focus()
   }
-  private cancelReload(key: string, failed = false) {
+  private cancelReload(key: string, failed?: string) {
     const next = this.pending.get(key)
     if (!next) return
     this.pending.delete(key)
@@ -1432,7 +1458,7 @@ export class Views {
         current.unreadPending = next.unreadPending ?? (failed ? undefined : current.unreadPending)
       this.finishClock(current)
     }
-    if (failed && current) this.report(current, 'reloadFailed')
+    if (failed && current) this.report(current, 'reloadFailed', failed)
     this.configure()
   }
   private busy() {
@@ -1531,7 +1557,8 @@ export class Views {
       width: b.width,
       height: b.height,
     })
-    p.host.setVisible(this.panes.get(p.spec.key) === p)
+    // Leave the shell's waiting and loading messages visible until the document arrives.
+    p.host.setVisible(this.panes.get(p.spec.key) === p && (p.spec.mode !== 'column' || p.ready))
   }
   *timelinePanes() {
     for (const spec of this.layout?.mounts ?? []) {
@@ -1781,13 +1808,19 @@ export class Views {
     if (!pane) return
     const wc = pane.view.webContents
     if (pane.shared) {
-      if (action !== 'reload' || !pane.ready || !this.sharedReady(pane) || !atBase(wc.getURL(), pane.spec.url))
+      if (
+        action !== 'reload' ||
+        this.sessions.loads.isWaiting(pane) ||
+        pane.shared.reloading ||
+        (!pane.failed && (pane.shared.reads.size || wc.isLoading()))
+      )
         return
       if (this.sessions.limits.blocked(pane.spec.profile + '/' + pane.operation, Date.now())) return
-      pane.shared.reloading = true
+      // Only wait for replacement rows when there's a snapshot to preserve.
+      pane.shared.reloading = !!pane.rendered
       pane.shared.emptySince = undefined
       pane.ready = false
-      wc.reload()
+      this.load(pane)
       return
     }
     if (action === 'still-ready') return pane.refresher.stillReady()
@@ -1796,12 +1829,11 @@ export class Views {
     if (action === 'reload' || action === 'base') {
       if (pane.viewer || pane.spec.expanded || this.sessions.loads.isWaiting(pane)) return
       this.report(pane, 'error', '')
-      if (pane.failed || action === 'base') {
+      if (pane.failed || action === 'base' || (pane.spec.mode === 'column' && !pane.ready && !wc.getURL())) {
         this.cancelReload(key)
+        if (wc.isLoading()) wc.stop()
         pane.failed = false
-        const load = () => wc.loadURL(pane.spec.url).catch(() => {})
-        if (pane.spec.mode === 'column') this.sessions.loads.enqueue(pane, load)
-        else void load()
+        this.load(pane)
       } else if (pane.spec.mode === 'column' && pane.ready && isXPage(wc.getURL())) {
         if (this.pending.has(key)) return
         this.create(pane.spec, pane)

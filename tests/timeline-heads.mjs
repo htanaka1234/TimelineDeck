@@ -45,8 +45,11 @@ export async function testTimelineHeads(app, page) {
     const current = () => app.evaluate(() => globalThis.marks)
     const guest = (script, url = timeline.url) =>
       app.evaluate(
-        ({ webContents }, [url, script]) => {
-          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+        (_, [url, script]) => {
+          const host = globalThis.testDeck.contentView.children.find(
+            (h) => h.getVisible() && h.children[0]?.webContents?.getURL() === url,
+          )
+          const wc = host?.children[0].webContents
           if (!wc || wc.isLoading()) return null
           return wc.executeJavaScript(script)
         },

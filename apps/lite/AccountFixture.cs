@@ -8,6 +8,7 @@ sealed partial class Program
 {
     static int fixtureLogins;
     bool filterFixture;
+    bool failNextFixturePage;
     readonly List<string> fixturePosts = new();
 
     void ServeAccountFixture(CoreWebView2 browser, bool auxiliary = false)
@@ -38,6 +39,12 @@ sealed partial class Program
             if (request.Request.Method == "POST") fixturePosts.Add(uri.AbsoluteUri);
             var page = request.ResourceContext == CoreWebView2WebResourceContext.Document &&
                 uri.Scheme == "https" && uri.Host == "x.com" && uri.IsDefaultPort;
+            if (page && failNextFixturePage)
+            {
+                failNextFixturePage = false;
+                request.Response = sessions.CreateWebResourceResponse(null, 503, "Service Unavailable", "Cache-Control: no-store");
+                return;
+            }
             var html = "";
             if (page)
             {

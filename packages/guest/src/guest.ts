@@ -1295,11 +1295,7 @@ function action(key: string) {
     selected = undefined
     window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' })
   } else if (key === 'next' || key === 'previous') navigate(key === 'next' ? 1 : -1)
-  else if (['find', 'like', 'repost', 'bookmark'].includes(key)) {
-    if (!selected?.isConnected && key === 'find') {
-      send('key', 'search')
-      return true
-    }
+  else if (['like', 'repost', 'bookmark'].includes(key)) {
     if (!selected?.isConnected) navigate(1)
     const query =
       key === 'repost' ? 'retweet unretweet' : key === 'bookmark' ? 'bookmark removeBookmark' : 'like unlike'

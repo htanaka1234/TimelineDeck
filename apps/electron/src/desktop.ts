@@ -450,6 +450,7 @@ export class Desktop {
     const active = surface.deck
     return {
       state: { ...this.state, active },
+      topmost: surface.panel || surface.win.isFullScreen() ? undefined : surface.win.isAlwaysOnTop(),
       open: [...this.decks.keys()],
       frontDeck: surface.panel?.mode === 'settings' ? this.frontDeck() : undefined,
       revision: ++this.revision,
@@ -541,6 +542,7 @@ export class Desktop {
         existing === sender ||
         existing.warm ||
         (panel.mode === 'add' && sender?.panel) ||
+        (panel.mode === 'edit' && panel.confirmRemove) ||
         ['settings', 'detail', 'picture', 'search'].includes(panel.mode)
       ) {
         existing.panel = panel

@@ -34,9 +34,9 @@ sealed partial class Program
 
     bool Available(Tile t) => !t.Pointed && Active(t);
 
-    bool Active(Tile t) => !closed && !restarting && !hidden && t.Ready && t.Exposed && !t.Covered &&
+    bool Active(Tile t, bool manual = false) => !closed && !restarting && !hidden && t.Ready && t.Exposed && !t.Covered &&
         !t.Viewer && !t.Editing && !Idle() && (bool?)t.Config["expanded"] != true &&
-        (bool?)t.Config["busy"] != true && tiles.ContainsValue(t);
+        (manual || (bool?)t.Config["busy"] != true) && tiles.ContainsValue(t);
 
     // The shared guest renderer sends its one-second ticks together. Keep their
     // order in the root shell, including when a pause or response arrives next.
@@ -153,7 +153,7 @@ sealed partial class Program
     async void Tick(string key, Tile t, string status)
     {
         if (parked || t.Deciding || t.Refreshing || t.Network != null || status is not ("ready" or "notice" or "pending" or "paused" or "manual")) return;
-        if (t.Timeline != null && (!t.Ready || !t.Rendered || t.Timeline.Monitor?.Busy == true)) return;
+        if (t.Timeline != null && (!t.Ready || (!t.Rendered && status != "manual") || t.Timeline.Monitor?.Busy == true)) return;
         t.Deciding = true;
         var version = t.Version;
         try
@@ -167,7 +167,7 @@ sealed partial class Program
                     ["refreshSeconds"] = (int)display["refreshSeconds"]!,
                     ["homeTab"] = (string?)display["homeTab"]
                 },
-                ["location"] = t.Browser.Source, ["available"] = Available(t),
+                ["location"] = t.Failed ? t.Url : t.Browser.Source, ["available"] = Available(t),
                 ["reserve"] = state["prefs"]!["rateReservePercent"]!.DeepClone(),
                 ["unreadPending"] = t.Unread
             });
@@ -184,7 +184,11 @@ sealed partial class Program
             {
                 t.Unread = 0;
                 t.Refreshing = true;
-                if (t.Timeline != null) t.Browser.Reload();
+                if (t.Timeline != null)
+                {
+                    if (t.Failed) t.Browser.Navigate(t.Url);
+                    else t.Browser.Reload();
+                }
                 else Replace(key, t);
                 return;
             }

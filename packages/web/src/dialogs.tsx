@@ -40,6 +40,8 @@ import {
 } from './controls'
 import {
   queryUrl,
+  searchesFor,
+  savedSearchLimit,
   xUrl,
   isHandle,
   kindOf,
@@ -113,6 +115,7 @@ export function AuthMethods({ methods, choose }: { methods: string[]; choose: (m
 }
 
 export function AddColumn({
+  initialKind,
   state,
   close,
   add,
@@ -120,6 +123,7 @@ export function AddColumn({
   selected,
   setProfile,
 }: {
+  initialKind?: 'search'
   state: State
   close: () => void
   add: (c: Column, below?: string) => void
@@ -129,7 +133,7 @@ export function AddColumn({
 }) {
   const t = useText()
   const [below, setBelow] = useState('')
-  const [kind, setKind] = useState<Kind>()
+  const [kind, setKind] = useState<Kind | undefined>(initialKind)
   const [input, setInput] = useState('')
   const [latest, setLatest] = useState(true)
   const [error, setError] = useState('')
@@ -221,6 +225,14 @@ export function AddColumn({
               {t('最新順で表示', 'Latest first')}
             </label>
           )}
+          {kind === 'search' && searchesFor(state, selected.id).length >= savedSearchLimit && (
+            <small role="status">
+              {t(
+                `保存済み検索は${savedSearchLimit}件までです。タイルを追加しても検索条件は保存されません。`,
+                `You have ${savedSearchLimit} saved searches. Adding a tile will not save this search.`,
+              )}
+            </small>
+          )}
           {error && <p className="error">{error}</p>}
         </form>
       )}
@@ -246,11 +258,13 @@ export function EditColumn({
   save,
   duplicate,
   remove,
-  shift,
+  confirm,
+  setConfirm,
+  lastDeckTitle,
   pixels,
   share,
   others,
-  position,
+  position: currentPosition,
   count,
 }: {
   column: Column
@@ -263,10 +277,12 @@ export function EditColumn({
   close: () => void
   // Lets the Escape key ask before unsaved changes are lost.
   guard: React.RefObject<(() => boolean) | undefined>
-  save: (c: Partial<Column>) => void
+  save: (c: Partial<Column>, to?: number) => void
   duplicate: (c: Column) => void
-  remove: () => void
-  shift: (i: number) => void
+  remove: (removeDeck: boolean) => void
+  confirm: boolean
+  setConfirm: (value: boolean) => void
+  lastDeckTitle?: string
   pixels?: number
   share?: number
   others: number
@@ -295,7 +311,10 @@ export function EditColumn({
     account: owner && overridesOf(owner).active,
   }
   const effective = resolveDisplay(tileDefaults(defaults, owner), local.values.active)
-  const [confirm, setConfirm] = useState(false)
+  const [openedToRemove] = useState(confirm)
+  const [destination, move] = useState<number>()
+  const position = Math.min(destination ?? currentPosition, count - 1)
+  const moved = position !== currentPosition
   const web = column.kind === 'web'
   const url = web ? v.url.trim() && webAddress(v.url) : xUrl(v.url)
   const notifications = !web && !!url && kindOf(url) === 'notifications'
@@ -323,6 +342,7 @@ export function EditColumn({
   })
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
   const dirty =
+    moved ||
     (!!height && !same(height, column.height)) ||
     (!!draft && !same(draft.active, overridesOf(column).active)) ||
     Object.entries(choices).some(([id, on]) => on !== !!column.wordIds?.includes(id)) ||
@@ -359,13 +379,37 @@ export function EditColumn({
               {t('破棄', 'Discard')}
             </button>
           </>
+        ) : confirm && lastDeckTitle ? (
+          <div className="grow">
+            <p role="alert" style={{ overflowWrap: 'anywhere', marginBottom: 10 }}>
+              {t(
+                `「${lastDeckTitle}」の最後のタイルです。デッキごと削除すると、このウィンドウも閉じます。元に戻せません。`,
+                `This is the last tile in “${lastDeckTitle}”. Deleting the deck also closes its window. This cannot be undone.`,
+              )}
+            </p>
+            <div className="row" style={{ flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <button
+                className="secondary"
+                autoFocus
+                onClick={openedToRemove && !dirty ? leave : () => setConfirm(false)}
+              >
+                {t('キャンセル', 'Cancel')}
+              </button>
+              <button className="secondary" onClick={() => remove(false)}>
+                {t('タイルだけ削除', 'Remove tile only')}
+              </button>
+              <button className="danger" onClick={() => remove(true)}>
+                {t('デッキごと削除', 'Delete deck')}
+              </button>
+            </div>
+          </div>
         ) : confirm ? (
           <>
             <span className="grow">{t('タイルを削除しますか？', 'Remove tile?')}</span>
             <button className="secondary" onClick={() => setConfirm(false)}>
               {t('キャンセル', 'Cancel')}
             </button>
-            <button className="danger" onClick={remove}>
+            <button className="danger" onClick={() => remove(false)}>
               {t('削除', 'Remove')}
             </button>
           </>
@@ -391,33 +435,36 @@ export function EditColumn({
               onClick={() => {
                 // Preserve changes made from the title bar while this editor was open.
                 const next = result()
-                save({
-                  ...(height ? { height } : {}),
-                  ...Object.fromEntries(
-                    Object.entries(next).filter(([field, value]) => {
-                      switch (field) {
-                        case 'height':
-                        case 'stack':
-                          return false
-                        case 'overrides':
-                          return !!draft
-                        case 'images':
-                        case 'filter':
-                          return !!draft && column[field] !== undefined
-                        case 'wordIds':
-                          return JSON.stringify(value) !== JSON.stringify(column[field])
-                        case 'width':
-                        case 'sidebar':
-                        case 'composer':
-                        case 'header':
-                        case 'refreshSeconds':
-                          return false
-                        default:
-                          return value !== original[field as keyof Column]
-                      }
-                    }),
-                  ),
-                })
+                save(
+                  {
+                    ...(height ? { height } : {}),
+                    ...Object.fromEntries(
+                      Object.entries(next).filter(([field, value]) => {
+                        switch (field) {
+                          case 'height':
+                          case 'stack':
+                            return false
+                          case 'overrides':
+                            return !!draft
+                          case 'images':
+                          case 'filter':
+                            return !!draft && column[field] !== undefined
+                          case 'wordIds':
+                            return JSON.stringify(value) !== JSON.stringify(column[field])
+                          case 'width':
+                          case 'sidebar':
+                          case 'composer':
+                          case 'header':
+                          case 'refreshSeconds':
+                            return false
+                          default:
+                            return value !== original[field as keyof Column]
+                        }
+                      }),
+                    ),
+                  },
+                  moved ? position : undefined,
+                )
               }}
             >
               {t('適用', 'Apply')}
@@ -448,7 +495,7 @@ export function EditColumn({
             icon={ArrowLeft}
             disabled={!position}
             label={t('前へ移動', 'Move earlier')}
-            onClick={() => shift(-1)}
+            onClick={() => move(position - 1)}
           />
           <span>
             {position + 1} / {count}
@@ -457,7 +504,7 @@ export function EditColumn({
             icon={ArrowRight}
             disabled={position === count - 1}
             label={t('次へ移動', 'Move later')}
-            onClick={() => shift(1)}
+            onClick={() => move(position + 1)}
           />
         </div>
       </div>

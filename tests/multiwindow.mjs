@@ -133,8 +133,13 @@ async function clearTitle(app, ...pages) {
     await until(
       () =>
         win.evaluate(async (win) => {
-          const gap = await win.webContents.capturePage({ x: 180, y: 2, width: 4, height: 4 })
-          return gap.toBitmap()[3] === 0
+          try {
+            const gap = await win.webContents.capturePage({ x: 180, y: 2, width: 4, height: 4 })
+            return gap.toBitmap()[3] === 0
+          } catch (error) {
+            if (error.message !== 'UnknownVizError') throw error
+            return false
+          }
         }),
       'The title bar should stay transparent in every deck',
     )

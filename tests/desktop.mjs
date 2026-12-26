@@ -574,6 +574,16 @@ try {
     if (on) await snap('visible')
   }
   if (!(await page.locator('.deck-on-top').isVisible())) await page.locator('.deck-select').click()
+  await app.evaluate(() => {
+    globalThis.testDeck.setAlwaysOnTop = () => {}
+  })
+  await click('常に手前に表示')
+  const rejected = page.getByRole('button', { name: /常に手前に表示.*未反映/ })
+  assert.equal(await rejected.getAttribute('aria-pressed'), 'false')
+  await rejected.click()
+  await app.evaluate(() => {
+    delete globalThis.testDeck.setAlwaysOnTop
+  })
   await click('常に手前に表示')
   await until(
     () => app.evaluate(() => globalThis.testDeck.isAlwaysOnTop()),
@@ -728,9 +738,18 @@ try {
   await page.locator('.drawer-edge').hover()
   await page.locator('.add-button').click()
   assert.equal(await page.locator('dialog').count(), 0)
-  await click('詳細を指定')
+  await click('他の種類・追加位置')
   await (await panelWindow(app, 'add')).locator('dialog.add-modal').waitFor()
   await closePanel(app, '閉じる')
+  await resize(530, 530)
+  await page.locator('.drawer-edge').hover()
+  assert.equal(await page.locator('.add-button').innerText(), '追加')
+  await page.locator('.add-button').click()
+  await page.getByRole('navigation', { name: 'タイルを追加' }).getByRole('button', { name: '検索' }).click()
+  const picker = await panelWindow(app, 'add')
+  await picker.getByPlaceholder('キーワードやハッシュタグ').and(picker.locator(':focus')).waitFor()
+  await closePanel(app, '閉じる', 'add')
+  await resize(880, 720)
   await page.locator('.drawer-edge').hover()
   await page.locator('.add-button').click()
   await snap('add')
@@ -742,7 +761,13 @@ try {
   assert.equal((await titles())[3], 'メンション')
   await page.keyboard.press('Control+1')
   await page.keyboard.press('Control+ArrowDown')
+  const favorite = page.locator('.post.selected .fav')
+  const beforeFind = await favorite.textContent()
   await page.keyboard.press('Control+f')
+  await page.waitForSelector('.searchbox input:focus', { timeout: 3000 })
+  assert.equal(await favorite.textContent(), beforeFind)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+l')
   await page.locator('.post.selected .fav.active').waitFor()
   await page.locator('.topbar .write').click()
   await (await panelWindow(app, 'compose')).locator('textarea').fill('ローカルでテスト')

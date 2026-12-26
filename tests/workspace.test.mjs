@@ -16,6 +16,7 @@ import {
   webAddress,
 } from '@timelinedeck/core/model'
 import {
+  accountTileOverrides,
   applyChange,
   deckOptions,
   effectiveLinkPriority,
@@ -410,6 +411,23 @@ test('applying account defaults clears only image and filter overrides across de
   assert.equal(second.columns[0].overrides.active.images, undefined)
   assert.equal(columnDisplay(next, second.columns[0]).images, defaults.images)
   assert.ok(validState(next))
+  const edited = applyChange(next, state.active, {
+    type: 'edit-column',
+    id: local.id,
+    patch: { refreshSeconds: 30, title: 'Changed' },
+  })
+  const restored = applyChange(edited, state.active, {
+    type: 'restore-account-overrides',
+    id: alice.id,
+    tiles: accountTileOverrides(state, alice.id),
+  })
+  const home = restored.decks[0].columns[0]
+  assert.equal(home.title, 'Changed')
+  assert.equal(home.refreshSeconds, 30)
+  assert.deepEqual(columnDisplay(restored, home).filter, filter)
+  assert.deepEqual(columnDisplay(restored, restored.decks[1].columns[0]).images, images)
+  assert.deepEqual(restored.decks[0].columns[1], other)
+  assert.ok(validState(restored))
 })
 
 test('account browser overrides take precedence, including an explicit system default', () => {
@@ -446,6 +464,24 @@ test('search edits from different windows do not overwrite other searches or cro
   assert.deepEqual(searchesFor(s, a.id), [])
   assert.deepEqual(searchesFor(s, b.id), ['https://x.com/search?q=C&f=live', 'https://x.com/search?q=B'])
   assert.equal(s.decks[0].columns[0].url, column.url)
+})
+
+test('adding a search tile at the limit preserves all saved searches and still allows replacements', () => {
+  const account = { id: id(), name: 'A', handle: 'one', badge: 'A', color: '#3388cc' }
+  let state = register(initialState(), account)
+  const saved = Array.from({ length: 100 }, (_, i) => 'https://x.com/search?q=' + i)
+  state.profiles[0].searches = saved
+  const column = makeColumn(account, 'search', defaults, queryUrl('new'))
+  state = applyChange(state, state.active, { type: 'add-column', column, remember: true })
+  assert.equal(state.decks[0].columns.at(-1).url, column.url)
+  assert.deepEqual(searchesFor(state, account.id), saved)
+  state = applyChange(state, state.active, {
+    type: 'saved-search',
+    profile: account.id,
+    previous: saved[10],
+    url: column.url,
+  })
+  assert.deepEqual(searchesFor(state, account.id), ['https://x.com/search?q=new', ...saved.toSpliced(10, 1)])
 })
 
 test('one column plus the persistent part of the sidebar sets the minimum width', () => {

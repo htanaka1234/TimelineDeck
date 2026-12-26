@@ -59,6 +59,7 @@ try {
       this.emit('menu-will-show')
     }
     let i = 0
+    let offline = true
     app.on('session-created', (ses) => {
       let handle
       ses.protocol.handle('https', async (req) => {
@@ -76,6 +77,10 @@ try {
           )
         if (url.hostname !== 'x.com') return new Response('Denied', { status: 403 })
         handle ??= 'demo_' + ++i
+        if (offline && handle === 'demo_1' && url.pathname === '/i/flow/login') {
+          offline = false
+          return Response.error()
+        }
         if (handle === 'demo_1' && url.pathname === '/i/flow/login')
           return new Response(
             `<!doctype html><meta charset="utf-8"><h1>セキュリティキーまたはパスキーを使用</h1>
@@ -174,6 +179,9 @@ try {
   await page.keyboard.press('F10')
   await click('X にログイン')
   const login = await panelWindow(app, 'login')
+  await login.getByText('ネットワーク接続を確認してください').waitFor()
+  assert.equal(await login.getByRole('button', { name: /再読み込み|別の認証方法/ }).count(), 0)
+  await login.getByRole('button', { name: '再試行' }).click()
   await click('X で他の認証方法を表示')
   await login.locator('button[data-auth=app]').waitFor()
   await capturePicker(app, login, path.join(dir, 'auth-options.png'))
@@ -953,9 +961,15 @@ try {
   await page.locator('.drawer-brand').hover()
   await rail.locator('.rail-target').waitFor()
   assert.equal(await rail.locator('.rail-number').count(), 0)
-  assert.equal(await rail.locator('.enable-refresh').isVisible(), false)
+  const refreshAccess = () =>
+    rail.locator('.enable-refresh').evaluate((el) => ({
+      visible: el.checkVisibility({ opacityProperty: true }),
+      pointer: getComputedStyle(el).pointerEvents,
+    }))
+  assert.deepEqual(await refreshAccess(), { visible: false, pointer: 'none' })
   await rail.hover()
   await rail.getByRole('button', { name: enable }).waitFor()
+  assert.deepEqual(await refreshAccess(), { visible: true, pointer: 'auto' })
   assert.equal(await page.locator('.auto-status').count(), 0)
   assert.equal(await progress.count(), 0)
   await showTitleBar(page.locator('.column').first())
@@ -1148,13 +1162,24 @@ try {
     globalThis.testReload = 'fail'
   })
   await click('再読み込み')
-  await page.getByText('再読み込みに失敗したため、元の表示を残しました').waitFor()
+  const failure = page.locator('.column .reload-failure')
+  await failure.getByText(/の更新に失敗/).waitFor()
+  await failure.getByText(/HTTP 503/).waitFor()
+  await failure.getByText(/最終読み込み .*\d+:\d+/).waitFor()
+  assert.ok(await failure.getByRole('button', { name: '再試行' }).isVisible())
   assert.equal(await visibleId(), incoming)
   await page.mouse.move(160, 300)
   assert.equal(await guest('home', '!!document.querySelector("article")'), true)
+  await failure.getByRole('button', { name: '更新エラーを閉じる' }).click()
+  await failure.waitFor({ state: 'detached' })
+  assert.equal(await visibleId(), incoming)
   console.log('Previous view kept through slow download, delayed rendering, pointer hover and failed reload')
   await page.keyboard.press('Control+ArrowDown')
   await until(() => guest('home', '!!document.querySelector("[data-deck-active]")'), 'No selection')
+  await page.keyboard.press('Control+f')
+  await page.waitForSelector('.searchbox input:focus')
+  assert.notEqual(await guest('home', 'document.querySelector("[data-testid=like]").textContent'), 'Liked')
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Control+l')
   await until(
     () => guest('home', 'document.querySelector("[data-testid=like]").textContent==="Liked"'),

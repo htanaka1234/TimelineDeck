@@ -57,6 +57,7 @@ export function ShortcutSettings({
       [
         ['compose', t('投稿画面を開く', 'Compose')],
         ['search', t('検索欄に移動', 'Focus search box')],
+        ['find', t('検索欄に移動（追加のキー）', 'Focus search box (alternate)')],
         ['sidebar', t('サイドバーの表示を切り替え', 'Toggle sidebar')],
         ['toolbar', t('操作バーを表示', 'Reveal toolbar')],
         ['fullscreen', t('全画面表示を切り替え', 'Toggle fullscreen')],
@@ -87,7 +88,6 @@ export function ShortcutSettings({
         ['previous', t('前のポストを選択', 'Select previous post')],
         ['next', t('次のポストを選択', 'Select next post')],
         ['like', t('選択したポストにいいね', 'Like selected post')],
-        ['find', t('ポストを選択中ならいいね、未選択なら検索欄に移動', 'Like the selected post, or focus search')],
         ['repost', t('リポスト', 'Repost')],
         ['bookmark', t('ブックマーク', 'Bookmark')],
       ],

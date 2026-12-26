@@ -83,7 +83,7 @@ sealed partial class Program
         Task Check(string test) => Until(test, async () => await Shell.ExecuteScriptAsync(test) == "true");
         await Check("!!document.querySelector('.post')");
         await Check("!!document.querySelector('.window-group > button[aria-pressed=true]')");
-        await Check("!!document.querySelector('#navigation button[aria-keyshortcuts=F9][aria-pressed=true]')");
+        await Check("!!document.querySelector('#navigation button[aria-keyshortcuts~=F9][aria-pressed=true]')");
         var originalRevision = revision;
         await Shell.ExecuteScriptAsync("window.deck.change('wrong',{type:'preferences',patch:{pageZoom:175}}).then(()=>window.denied=false,()=>window.denied=true)");
         await Check("window.denied===true");

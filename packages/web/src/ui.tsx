@@ -53,6 +53,7 @@ import {
   makeWebTile,
   queryUrl,
   savedSearch,
+  savedSearchLimit,
   searchesFor,
   shortcut,
   snoozedTopicsOf,
@@ -117,6 +118,8 @@ import { WebTile } from './web-tile'
 import { useAddons } from './web-addons'
 
 type Page = Partial<Record<'auto' | 'error' | 'loading' | 'location', string>> & {
+  reloadFailure?: string
+  lastLoaded?: number
   web?: WebNavigation
   still?: string
   timer?: RefreshTimer
@@ -343,7 +346,7 @@ function useWebViews(
 function App({ boot }: { boot: Boot }) {
   const [limits, setLimits] = useState(boot.limits)
   const { info } = boot
-  const [{ state: committed, open, frontDeck }, setSnapshot] = useState<Snapshot>(boot)
+  const [{ state: committed, open, frontDeck, topmost }, setSnapshot] = useState<Snapshot>(boot)
   // Keep controlled inputs and drag feedback responsive while an IPC write is
   // outstanding. Only replay idempotent edits, on top of newer peer snapshots.
   const [edits, setEdits] = useState<{ deck: string; action: Change }[]>([])
@@ -433,6 +436,15 @@ function App({ boot }: { boot: Boot }) {
     const ok = await window.deck.change(state.active, action).catch(() => false)
     if (immediate) setEdits((queue) => queue.filter((item) => item !== edit))
     if (!ok) notify(t('設定を保存できませんでした', 'Could not save settings'))
+    else if (action.type === 'saved-search' && action.previous && !action.url) {
+      const { profile, previous: url } = action
+      const restoreAt = searchesFor(state, profile).indexOf(url)
+      if (restoreAt >= 0) {
+        notify(t('保存済み検索を削除しました', 'Deleted saved search'), (send) => {
+          void send({ type: 'saved-search', profile, url, restoreAt })
+        })
+      }
+    }
     return ok
   }
   function setPanel(next: Panel) {
@@ -500,7 +512,8 @@ function App({ boot }: { boot: Boot }) {
     fromRail: boolean
   } | null>(null)
   const dragged = useRef(false)
-  const [toast, setToast] = useState<{ text: string; undo?: () => void }>()
+  type Undo = (send: typeof change) => void
+  const [toast, setToast] = useState<{ text: string; undo?: Undo }>()
   const composeButton = useRef<HTMLButtonElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
   const composing = useRef(false)
@@ -617,6 +630,11 @@ function App({ boot }: { boot: Boot }) {
   const en = prefs.language === 'en' || (prefs.language === 'system' && info.english)
   const dark = prefs.theme === 'dark' || (prefs.theme === 'system' && systemDark)
   const t = (ja: string, english: string) => (en ? english : ja)
+  const onTop = topmost ?? alwaysOnTop
+  const topMismatch = onTop !== deckOptions(committed.decks.find((d) => d.id === committed.active)!).alwaysOnTop
+  const onTopLabel = topMismatch
+    ? t('常に手前に表示（未反映・設定を戻す）', 'Always on top (not applied, undo setting)')
+    : t('常に手前に表示', 'Always on top')
   const title = (c: Column) => {
     const p = pages[c.id]
     const id = listId(p?.location || '') || (c.kind === 'lists' && listId(c.url))
@@ -624,11 +642,15 @@ function App({ boot }: { boot: Boot }) {
       return p?.list?.id === id ? p.list.name : (savedListNames()[id] ?? t('リスト ', 'List ') + id)
     return titleOf(c, en)
   }
-  const notify = useCallback((text: string, undo?: () => void) => {
+  const notify = useCallback((text: string, undo?: Undo) => {
     setToast({ text, undo })
     clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(undefined), undo ? 8000 : 3200)
   }, [])
+  useEffect(() => {
+    if (topMismatch && !panel)
+      notify(t('ウィンドウの最前面設定を反映できませんでした', 'Could not apply the always-on-top setting'))
+  }, [topMismatch])
   // A tile can be closed here, in its settings window or from a menu. Offer to undo all of them in the deck.
   const shownDeck = useRef(deck)
   useEffect(() => {
@@ -834,8 +856,13 @@ function App({ boot }: { boot: Boot }) {
     if (to < 0 || to >= columns.length || from < 0 || to === from) return
     void change({ type: 'move-column', id: key, to })
   }
-  function openTileSettings(c: Column) {
-    setPanel({ mode: 'edit', column: c.id, current: page(c.id).location, ...dimensions(c) })
+  function openTileSettings(c: Column, confirmRemove = false) {
+    setPanel({ mode: 'edit', column: c.id, current: page(c.id).location, ...dimensions(c), confirmRemove })
+  }
+  const lastTile = columns.length === 1 && state.decks.length > 1
+  function closeTile(c: Column) {
+    if (lastTile) openTileSettings(c, true)
+    else void change({ type: 'remove-column', id: c.id, keepDeck: true })
   }
   // The interval that a stopped tile starts with.
   function resumeSeconds(c: Column) {
@@ -925,7 +952,7 @@ function App({ boot }: { boot: Boot }) {
       [
         {
           label: t('タイルを閉じる', 'Close tile'),
-          action: () => void change({ type: 'remove-column', id: c.id }),
+          action: () => closeTile(c),
         },
       ],
     )
@@ -949,8 +976,8 @@ function App({ boot }: { boot: Boot }) {
         ...(windows && active
           ? [
               {
-                label: t('常に手前に表示', 'Always on top'),
-                checked: alwaysOnTop,
+                label: onTopLabel,
+                checked: onTop,
                 action: () => void change({ type: 'window', patch: { alwaysOnTop: !alwaysOnTop } }),
               },
             ]
@@ -1275,7 +1302,7 @@ function App({ boot }: { boot: Boot }) {
       setPanel({ mode: 'settings', page: settingsPages.shortcuts })
       return
     }
-    if (action === 'search' || (action === 'find' && !selected[key])) {
+    if (action === 'search' || action === 'find') {
       holdToolbar()
       requestAnimationFrame(() => {
         searchInput.current?.focus()
@@ -1329,8 +1356,7 @@ function App({ boot }: { boot: Boot }) {
       }
     } else {
       const p = posts.find((p) => p.id === selected[key])
-      if (p && (action === 'like' || action === 'find' || action === 'repost' || action === 'bookmark'))
-        actions.react(p, action === 'find' ? 'like' : action)
+      if (p && (action === 'like' || action === 'repost' || action === 'bookmark')) actions.react(p, action)
     }
   }
   function signal({ key, type, value = '', profile: who }: Signal) {
@@ -1394,10 +1420,9 @@ function App({ boot }: { boot: Boot }) {
     else if (type === 'idle') setIdle(value === '1')
     else if (type === 'maximized') setMaximized(value === '1')
     else if (type === 'fullscreen') setFullscreen(value === '1')
-    else if (type === 'reloadFailed')
-      notify(
-        t('再読み込みに失敗したため、元の表示を残しました', 'Reload failed. The previous page is still visible.'),
-      )
+    else if (type === 'reloadFailed') setPage(key, { reloadFailure: value || 'network' })
+    else if (type === 'reloadSucceeded')
+      setPage(key, { reloadFailure: undefined, lastLoaded: Number(value) || Date.now() })
     else if (type === 'clearFailed') notify(t('ログイン情報を消去できませんでした', 'Could not clear login data'))
     else if (type === 'auth-options' && target?.mode === 'login' && who === target.profile.id) {
       const methods = value.split(',').filter((v) => v && v !== 'prompt')
@@ -1510,6 +1535,19 @@ function App({ boot }: { boot: Boot }) {
       window.removeEventListener('keyup', listener)
     }
   })
+  function failureReason(code: string) {
+    if (code === 'login') return t('X 表示に戻してログインしてください', 'Switch to X view and sign in')
+    if (/NAME_NOT_RESOLVED|HostNameNotResolved/.test(code))
+      return t(
+        '接続先が見つかりません。ネットワーク接続を確認してください',
+        'Server not found. Check your network connection.',
+      )
+    if (/timeout|timed_?out/i.test(code)) return t('応答がタイムアウトしました', 'The request timed out')
+    if (code === 'empty') return t('ポストを取得できませんでした', 'Could not load posts')
+    if (code === 'words') return t('ワードの絞り込みに失敗しました', 'Could not load word filters')
+    if (/^HTTP \d{3}$/.test(code)) return t(`X のエラー（${code}）`, `X error (${code})`)
+    return t('ネットワーク接続を確認してください', 'Check your network connection')
+  }
   function guest(key: string, column = false) {
     const p = page(key)
     return (
@@ -1535,14 +1573,16 @@ function App({ boot }: { boot: Boot }) {
             onPointerDown={() => command(key, 'still-cancel')}
           />
         ) : p.error ? (
-          <div className="empty">
+          <div className="empty" role="alert">
             <CloudOff size={32} />
             <b>{t('X に接続できません', 'Could not connect to X')}</b>
-            <small>{p.error}</small>
+            <small>{failureReason(p.error)}</small>
             <button className="secondary" onClick={() => command(key, 'reload')}>
               {t('再試行', 'Retry')}
             </button>
           </div>
+        ) : p.loading === 'waiting' ? (
+          <span role="status">{t('読み込み待ち', 'Waiting to load')}</span>
         ) : column && info.hideLoadedPlaceholder && p.loading === '0' ? null : (
           <div className="spinner" aria-label={t('読み込み中', 'Loading')} />
         )}
@@ -1561,6 +1601,8 @@ function App({ boot }: { boot: Boot }) {
       case 'add':
         return (
           <AddColumn
+            key={panel.initialKind}
+            initialKind={panel.initialKind}
             state={state}
             close={close}
             selected={account(state, panel.profile)}
@@ -1589,16 +1631,18 @@ function App({ boot }: { boot: Boot }) {
             others={groupOf(c.id).filter((t) => t !== c && !fixed(t)).length}
             position={columns.indexOf(c)}
             count={columns.length}
-            save={async (patch) => {
-              if (await change({ type: 'edit-column', id: c.id, patch })) close()
+            save={async (patch, to) => {
+              if (await change({ type: 'edit-column', id: c.id, patch, to })) close()
             }}
             duplicate={async (v) => {
               if (await change({ type: 'add-column', column: { ...v, id: id() } })) close()
             }}
-            remove={async () => {
-              if (await change({ type: 'remove-column', id: c.id })) close()
+            confirm={!!panel.confirmRemove}
+            setConfirm={(confirmRemove) => show({ ...panel, confirmRemove })}
+            lastDeckTitle={lastTile ? deckTitle : undefined}
+            remove={async (removeDeck) => {
+              if (await change({ type: 'remove-column', id: c.id, keepDeck: !removeDeck })) close()
             }}
-            shift={(delta) => shift(c.id, columns.indexOf(c) + delta)}
           />
         ) : null
       }
@@ -1641,16 +1685,18 @@ function App({ boot }: { boot: Boot }) {
             footer={
               <>
                 <span className="grow">https://x.com</span>
-                <button
-                  className="secondary"
-                  onClick={() => {
-                    if (!panel.choose) command('login', 'list-auth-options')
-                    setPanel({ ...panel, choose: !panel.choose })
-                  }}
-                >
-                  {panel.choose ? t('X の画面に戻る', 'Back to X') : t('別の認証方法', 'Other sign-in methods')}
-                </button>
-                {!panel.choose && (
+                {(panel.choose || !pages.login?.error) && (
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      if (!panel.choose) command('login', 'list-auth-options')
+                      setPanel({ ...panel, choose: !panel.choose })
+                    }}
+                  >
+                    {panel.choose ? t('X の画面に戻る', 'Back to X') : t('別の認証方法', 'Other sign-in methods')}
+                  </button>
+                )}
+                {!panel.choose && !pages.login?.error && (
                   <button className="secondary" onClick={() => command('login', 'reload')}>
                     {t('再読み込み', 'Reload')}
                   </button>
@@ -1733,6 +1779,7 @@ function App({ boot }: { boot: Boot }) {
         const displayUrl = page('search').location || url
         const searches = searchesFor(state, panel.profile)
         const savable = url && savedSearch(displayUrl, [])[0]
+        const full = searches.length >= savedSearchLimit && !searches.includes(savable)
         // Only a search opened from outside should replace the user's text.
         const update = (patch: Partial<typeof panel>) => setPanel({ ...panel, query: undefined, ...patch })
         const changed = () => update({ url: '' })
@@ -1763,7 +1810,7 @@ function App({ boot }: { boot: Boot }) {
                 {savable && (
                   <button
                     className="secondary"
-                    disabled={searches.includes(savable)}
+                    disabled={full || searches.includes(savable)}
                     onClick={() => change({ type: 'saved-search', profile: panel.profile, url: savable })}
                   >
                     {searches.includes(savable) ? t('保存済み', 'Saved') : t('検索を保存', 'Save search')}
@@ -1820,6 +1867,14 @@ function App({ boot }: { boot: Boot }) {
                 {t('検索', 'Search')}
               </button>
             </form>
+            {savable && full && (
+              <small role="status" style={{ margin: '0 18px 10px' }}>
+                {t(
+                  `保存済み検索は${savedSearchLimit}件までです。タイルを追加しても検索条件は保存されません。`,
+                  `You have ${savedSearchLimit} saved searches. Adding a tile will not save this search.`,
+                )}
+              </small>
+            )}
             {url ? (
               offline ? (
                 <div className="demo-results" style={siteStyle}>
@@ -2125,6 +2180,8 @@ function App({ boot }: { boot: Boot }) {
   }
   function columnView(c: Column, i: number, group: Column[], row: number, stackIndex: number) {
     const source = sources.get(c.id)
+    const key = source?.id ?? c.id
+    const { error, reloadFailure, lastLoaded } = page(key)
     const shown = columnDisplay(state, c)
     const web = c.kind === 'web'
     const active = current?.id === c.id
@@ -2275,7 +2332,7 @@ function App({ boot }: { boot: Boot }) {
             onClick={(e) => {
               e.stopPropagation()
               if (!web) setTitleState('hidden')
-              void change({ type: 'remove-column', id: c.id })
+              closeTile(c)
             }}
           />
         </header>
@@ -2352,12 +2409,40 @@ function App({ boot }: { boot: Boot }) {
             prefs={prefs}
             en={en}
             posts={timelines.get(source.id)}
-            error={page(source.id).error}
+            error={error && failureReason(error)}
+            retry={() => reload(c.id)}
             open={(url) => search('', false, url, c.profile)}
             original={() => original([c.id])}
           />
         ) : (
           guest(c.id, true)
+        )}
+        {reloadFailure && !error && !enlarged && (
+          <div className="reload-failure" role="status">
+            <span>
+              <strong>{t(`${title(c)}の更新に失敗`, `Could not refresh ${title(c)}`)}</strong>
+              {failureReason(reloadFailure)}
+              {lastLoaded && (
+                <time dateTime={new Date(lastLoaded).toISOString()}>
+                  {t('最終読み込み ', 'Last loaded ')}
+                  {new Date(lastLoaded).toLocaleString(en ? 'en' : 'ja', {
+                    month: 'numeric',
+                    day: 'numeric',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  })}
+                </time>
+              )}
+            </span>
+            <button className="secondary" onClick={() => reload(c.id)}>
+              {t('再試行', 'Retry')}
+            </button>
+            <IconButton
+              icon={X}
+              label={t('更新エラーを閉じる', 'Dismiss refresh error')}
+              onClick={() => setPage(key, { reloadFailure: undefined })}
+            />
+          </div>
         )}
       </section>
     )
@@ -2386,7 +2471,7 @@ function App({ boot }: { boot: Boot }) {
           onClick={() => {
             clearTimeout(toastTimer.current)
             setToast(undefined)
-            toast.undo?.()
+            toast.undo?.(change)
           }}
         >
           {t('元に戻す', 'Undo')}
@@ -2726,6 +2811,7 @@ function App({ boot }: { boot: Boot }) {
                     onClick={() => {
                       for (const c of columns) {
                         const source = sources.get(c.id)
+                        if (page(source?.id ?? c.id).loading === 'waiting') continue
                         if (!source || source.leader === c.id) reload(c.id)
                       }
                     }}
@@ -2780,12 +2866,12 @@ function App({ boot }: { boot: Boot }) {
                   {(window.deck.capabilities.desktop || window.deck.capabilities.openDeck) && (
                     <button
                       className="deck-on-top"
-                      aria-pressed={alwaysOnTop}
+                      aria-pressed={onTop}
                       onClick={() => change({ type: 'window', patch: { alwaysOnTop: !alwaysOnTop } })}
                     >
                       <PictureInPicture2 size={16} />
-                      <span>{t('常に手前に表示', 'Always on top')}</span>
-                      {alwaysOnTop && <Check size={16} />}
+                      <span>{onTopLabel}</span>
+                      {onTop && <Check size={16} />}
                     </button>
                   )}
                   <button
@@ -2801,6 +2887,10 @@ function App({ boot }: { boot: Boot }) {
               ) : navigation === 'add' ? (
                 <nav className="rail-nav" aria-label={addTitle}>
                   {!offline && <small>@{profile.handle}</small>}
+                  <button onClick={() => setPanel({ mode: 'add', profile: profile.id, initialKind: 'search' })}>
+                    <Search size={17} />
+                    {t('検索', 'Search')}
+                  </button>
                   {(['home', 'notifications', 'mentions', 'lists', 'bookmarks', 'messages', 'web'] as const).map(
                     (kind) => {
                       if (kind === 'web' && !window.deck.capabilities.web) return null
@@ -2826,7 +2916,7 @@ function App({ boot }: { boot: Boot }) {
                   )}
                   <button className="more-columns" onClick={addPanel}>
                     <SlidersHorizontal size={17} />
-                    {t('詳細を指定', 'More options')}
+                    {t('他の種類・追加位置', 'Types and placement')}
                   </button>
                 </nav>
               ) : (
@@ -2882,7 +2972,7 @@ function App({ boot }: { boot: Boot }) {
                             icon={X}
                             size={16}
                             label={t('タイルを閉じる', 'Close tile')}
-                            onClick={() => void change({ type: 'remove-column', id: c.id })}
+                            onClick={() => closeTile(c)}
                           />
                         )}
                         {progress}
@@ -2905,7 +2995,8 @@ function App({ boot }: { boot: Boot }) {
                     <Plus size={17} />
                     {!narrow && (
                       <>
-                        <span>{addTitle}</span>
+                        <span className="add-full">{addTitle}</span>
+                        <span className="add-short">{t('追加', 'Add')}</span>
                         <ChevronRight size={15} />
                       </>
                     )}

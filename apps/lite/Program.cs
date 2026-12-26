@@ -450,7 +450,8 @@ sealed partial class Program
         tiles.Clear();
     }
 
-    object Snapshot() => new DeckSnapshot(state, revision, OpenIds());
+    bool? Topmost => panel != null || Fullscreen || fixtures || StartTest ? null : (GetWindowLongW(Handle, -20) & 8) != 0;
+    object Snapshot() => new DeckSnapshot(state, revision, OpenIds(), Topmost);
     void Send(object message) => Shell.PostWebMessageAsString(LiteJson.Encode(message));
     void Emit(string name, object payload)
     {
@@ -480,7 +481,8 @@ sealed partial class Program
                 if ((string?)m["name"] == "painted") shellPainted?.Invoke();
                 if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout) ShellLayout(layout);
                 if ((string?)m["name"] == "command" && m["payload"] is JsonObject command &&
-                    command["key"]?.ToString() is string key && tiles.TryGetValue(key, out var t) && t.Ready &&
+                    command["key"]?.ToString() is string key && tiles.TryGetValue(key, out var t) &&
+                    (t.Ready || (t.Failed && command["action"]?.ToString() == "reload")) &&
                     (t.Exposed || key == "login"))
                 {
                     var action = command["action"]?.ToString();
@@ -489,7 +491,17 @@ sealed partial class Program
                         if (action == "reload") Tick(key, t, "manual");
                     }
                     else if (t.Web) WebCommand(t, action);
-                    else if (action == "reload" && !fixtures) t.Browser.Reload();
+                    else if (action == "reload" && t.Failed) t.Browser.Navigate(t.Url);
+                    else if (action == "reload" && !fixtures)
+                    {
+                        if (t.Config["mode"]?.ToString() == "column" && t.Browser.Source == t.Url && !t.Viewer && !t.Editing)
+                        {
+                            if (t.Refreshing || t.Deciding || t.Network != null) return;
+                            t.Refreshing = true;
+                            Replace(key, t, manual: true);
+                        }
+                        else t.Browser.Reload();
+                    }
                     else t.Notify("command", action);
                 }
                 return;
@@ -519,7 +531,7 @@ sealed partial class Program
                             english: SystemEnglish, dark: SystemDark,
                             feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers?.Choices(),
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning,
-                        captionMaximized = Maximized, firstLogin, panel, demoPosts, Fullscreen);
+                        captionMaximized = Maximized, firstLogin, panel, demoPosts, Fullscreen, Topmost);
                     firstLogin = false;
                     break;
                 case "help" when !fixtures:

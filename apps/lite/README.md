@@ -21,9 +21,9 @@ X の公式 Web クライアントを読み込んで比べる手順は[公式 SP
 
 ## Windows へのインストール / Install on Windows
 
-`TimelineDeck-Air-Setup-1.0.0-alpha.9.2.1-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
+`TimelineDeck-Air-Setup-1.0.0-alpha.9.2.2-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
 
-Run `TimelineDeck-Air-Setup-1.0.0-alpha.9.2.1-x64.exe` to add TimelineDeck Air to your Start menu. To uninstall it, open Installed apps in Windows Settings.
+Run `TimelineDeck-Air-Setup-1.0.0-alpha.9.2.2-x64.exe` to add TimelineDeck Air to your Start menu. To uninstall it, open Installed apps in Windows Settings.
 
 ## Windows ZIP 版 / Windows ZIP
 

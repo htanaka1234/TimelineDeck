@@ -214,13 +214,15 @@ export function queryUrl(query: string, live = false) {
 export function priorQuery(handle: string, time: number) {
   return 'from:' + handle + ' include:nativeretweets until_time:' + time
 }
+export const savedSearchLimit = 100
 export function savedSearch(url: string, saved: string[]) {
   const u = new URL(url)
   if (u.pathname !== '/search' || !u.searchParams.get('q')?.trim()) return saved
   u.searchParams.delete('src')
   u.hash = ''
   const key = u.href
-  return [key, ...saved.filter((old) => old !== key)].slice(0, 100)
+  if (saved.length >= savedSearchLimit && !saved.includes(key)) return saved
+  return [key, ...saved.filter((old) => old !== key)]
 }
 export function searchesFor(state: State, profile: string) {
   if (!state.profiles.length && profile === demo.id) return state.searches
@@ -597,7 +599,7 @@ export type Info = {
   repository?: string
 }
 // Broadcasts and replies can arrive out of order. Keep the highest revision.
-export type Snapshot = { state: State; open: string[]; frontDeck?: string; revision: number }
+export type Snapshot = { state: State; open: string[]; frontDeck?: string; revision: number; topmost?: boolean }
 export type Boot = Snapshot & {
   firstLogin?: boolean
   limits: RateReading[]

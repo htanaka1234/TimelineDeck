@@ -28,6 +28,12 @@ try {
   const col = (kind) => makeColumn(account, kind, { ...defaults, refreshSeconds: 0 })
   deck.columns = [col('home'), col('bookmarks')]
   state.decks.push({ ...deck, id: id(), columns: [col('likes'), makeColumn(other, 'home', defaults)] })
+  const remoteFilter = { regions: ['JP'], languages: ['ja'], showRegion: true }
+  const hidden = col('mentions')
+  hidden.overrides.active.filter = remoteFilter
+  state.decks[1].columns.push(hidden)
+  const searches = ['https://x.com/search?q=first', 'https://x.com/search?q=second&src=typed_query&f=live']
+  state.profiles[0].searches = searches
   await app.evaluate(({ session }, profile) => {
     globalThis.testDeck.setContentSize(1100, 700)
     globalThis.about = []
@@ -281,9 +287,18 @@ try {
   await button(settings, 'アカウント').click()
   await button(settings, '編集').first().click()
   await tileTab.click()
-  await button(settings, 'このアカウントの全タイルに画像と絞り込みを適用').click({ timeout: 3000 })
+  const applyDefaults = button(settings, 'このアカウントの全タイルに画像と絞り込みを適用')
+  await applyDefaults.click({ timeout: 3000 })
   await expectPosts(left, all)
-  console.log('Applied account defaults to an individually filtered tile')
+  const remote = async () =>
+    (await saved()).decks[1].columns.find((c) => c.id === hidden.id).overrides.active.filter
+  assert.equal(await remote(), undefined)
+  await button(settings.locator('.toast'), '元に戻す').click()
+  await expectPosts(left, 'p2:アメリカ合衆国')
+  assert.deepEqual(await remote(), remoteFilter)
+  await applyDefaults.click()
+  await expectPosts(left, all)
+  console.log('Applied and undid account defaults in the current deck and an unopened deck')
   await closePanel(app, '閉じる', 'settings')
   // The embedded post has the opposite country/language to the writer.
   const changePosts = (script) =>
@@ -486,6 +501,35 @@ try {
   )
   await release('slow')
   console.log('Both decks exposed Home during startup and filtered ads without waiting for the other column')
+
+  // Reopening the shared Settings window from another deck changes its IPC sender.
+  const work = otherPage()
+  await button(page, '設定').click()
+  const manager = await panelWindow(app, 'settings')
+  const undoFrom = async (source, deck) => {
+    await button(source, '設定').click()
+    await until(
+      async () => (await manager.evaluate(async () => (await window.deck.boot()).state.active)) === deck.id,
+      'Settings did not switch to the new caller',
+    )
+    await button(manager.locator('.toast'), '元に戻す').click({ timeout: 3000 })
+  }
+  await button(manager, 'アカウント').click()
+  await button(manager, '編集').first().click()
+  await manager.getByRole('tab', { name: '保存済み検索' }).click()
+  await button(manager.locator('.saved-searches'), '削除').last().click()
+  await until(async () => (await saved()).profiles[0].searches.length === 1, 'Search was not removed')
+  await undoFrom(work, second)
+  await until(async () => (await saved()).profiles[0].searches.length === 2, 'Search was not restored')
+  assert.deepEqual((await saved()).profiles[0].searches, searches)
+  await manager.getByRole('tab', { name: 'タイルの既定値' }).click()
+  await button(manager, 'このアカウントの全タイルに画像と絞り込みを適用').click()
+  await until(async () => !(await saved()).decks[0].columns[1].filter, 'Filter was not cleared')
+  await undoFrom(page, deck)
+  const restored = async () => (await saved()).decks[0].columns[1].overrides.active.filter
+  await until(restored, 'Filter was not restored')
+  assert.deepEqual(await restored(), defaultsAfter)
+  console.log('Saved searches and account filters survived Undo from a different deck')
 } finally {
   await app.close()
 }

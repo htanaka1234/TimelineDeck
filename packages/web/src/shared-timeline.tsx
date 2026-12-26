@@ -8,6 +8,7 @@ export function SharedTimeline({
   en,
   posts,
   error,
+  retry,
   open,
   original,
 }: {
@@ -16,6 +17,7 @@ export function SharedTimeline({
   en: boolean
   posts?: TimelinePost[]
   error?: string
+  retry: () => void
   open: (url: string) => void
   original: () => void
 }) {
@@ -34,7 +36,14 @@ export function SharedTimeline({
             {t('X 表示に戻す', 'Use X view')}
           </button>
         </div>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <div role="alert">
+            <p>{error}</p>
+            <button className="secondary" onClick={retry}>
+              {t('再試行', 'Retry')}
+            </button>
+          </div>
+        )}
         {!error && !visible?.length && (
           <p>
             {!posts

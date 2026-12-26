@@ -36,11 +36,11 @@ export type Panel =
   | { mode: 'setup'; profile: Profile }
   | { mode: 'compose'; profile: string; deck: string; primary: string; reply?: Post }
   | { mode: 'search'; profile: string; url: string; query?: string; latest?: boolean; prior?: boolean }
-  | { mode: 'edit'; column: string; current?: string; pixels?: number; share?: number }
+  | { mode: 'edit'; column: string; current?: string; pixels?: number; share?: number; confirmRemove?: boolean }
   | ({ mode: 'settings' } & SettingsPage)
   | { mode: 'picture'; src: string }
   | { mode: 'detail'; post: string }
-  | { mode: 'add'; profile: string }
+  | { mode: 'add'; profile: string; initialKind?: 'search' }
   | { mode: 'storage' }
 
 export function keyOf(panel: Panel) {

@@ -142,9 +142,11 @@ Links, posts, images and web searches use the account for the tile or search res
 
 You can also add, edit and remove queries in the account editor under **Settings → Accounts**. Changes take effect immediately and leave existing search tiles intact. TimelineDeck stores up to 100 searches per account on this device.
 
+Select **Undo** after removing a search to restore it to its original position. When you have 100 saved searches, adding another search tile keeps all 100 and skips saving the new query.
+
 ## Work with tiles
 
-Each timeline occupies a tile. New tiles open in their own column on the right. To add one below an existing tile, select **Add tile → More options → Placement**.
+Each timeline occupies a tile. New tiles open in their own column on the right. To add one below an existing tile, select **Add tile → Types and placement → Placement**.
 
 ### Arrange tiles in rows and columns
 
@@ -170,7 +172,10 @@ Under **Tile settings**, the default **%** unit divides the space left after loc
 | --- | --- |
 | Switch decks | Select the deck name at the top of the sidebar. Use **Manage decks** in that menu to create, reorder, rename or remove decks. |
 | Add a tile | In the sidebar, choose **Add tile** and select Home, Notifications, Mentions, Lists, Bookmarks or Messages. The tile uses the deck’s primary account. |
-| Specify a type or account | **Add tile → More options** lets you choose another account, a list ID, a search, a profile, likes, media, communities, trending topics, scheduled posts or an X URL. |
+| Add a search tile | Choose **Add tile → Search** and enter your keywords. |
+| Close the last tile | If you have other decks, check the deck name and choose **Remove tile only** or **Delete deck**. You cannot undo deleting a deck. |
+| Retry a refresh | If the previous content stays visible after a failed refresh, the tile shows the reason and the last successful load time at the bottom. Select **Retry** once the connection returns. |
+| Specify a type or account | **Add tile → Types and placement** lets you choose another account, a list ID, a search, a profile, likes, media, communities, trending topics, scheduled posts or an X URL. |
 | Add a URL | Drop a browser address or a Windows `.url` shortcut. Legacy twitter.com links also work. |
 | Search | Enter keywords or an X URL in the toolbar and select **Search** or press **Enter**. Results appear on the right. Another search replaces them. Close with **×** or **Esc**. |
 | Advanced and saved searches | Use the sliders to the left of **Search** to switch accounts, choose an order or save queries. |
@@ -451,7 +456,7 @@ The defaults are:
 | Ctrl + ↑ / ↓ | Select a post |
 | Ctrl + Shift + ↑ / ↓ | Jump to the next newer / older timeline start |
 | Ctrl + R, Ctrl + B, Ctrl + L | Repost, bookmark, like |
-| Ctrl + F | Like the selected post, or search if no post is selected |
+| Ctrl + F | Focus the search box even when a post is selected |
 | ?, Esc | Open shortcut settings, close |
 
 These combinations are also assigned by default:
@@ -465,7 +470,7 @@ These combinations are also assigned by default:
 | Select the first / last tile | Ctrl + Shift + Home / End |
 | Go to top / bottom, reload, go back | Shift + Home / End, Shift + F5, Shift + Backspace |
 | Repost, bookmark, like | Ctrl + Shift + R, Ctrl + Shift + B, Ctrl + Shift + L |
-| Like the selected post, or search if no post is selected | Ctrl + Shift + F |
+| Focus search box (alternate) | Ctrl + Shift + F |
 
 ### Posting, media and extensions
 

@@ -51,6 +51,14 @@ sealed partial class Program
         if (AccountTest || StorageTest) ServeAccountFixture(browser);
         var timeline = tile.Timeline!;
         int revision = 0;
+        bool hasPosts = false;
+        void Failure(string reason)
+        {
+            revision++;
+            FinishRefresh(tile);
+            tile.Failed = true;
+            Emit("signal", new Signal(key, hasPosts ? "reloadFailed" : "error", reason, tile.Profile));
+        }
         async void Settle()
         {
             var stamp = ++revision;
@@ -59,7 +67,8 @@ sealed partial class Program
             {
                 await Task.Delay(45000);
                 if (!current() || stamp != revision || !tile.Refreshing) return;
-                Emit("signal", new Signal(key, "timeline-posts", "[]", tile.Profile));
+                Failure("empty");
+                return;
             }
             FinishRefresh(tile);
         }
@@ -77,12 +86,14 @@ sealed partial class Program
             tile.Deciding = false;
             tile.Version++;
             tile.Ready = false;
+            tile.Failed = false;
+            Emit("signal", new Signal(key, "error", "", tile.Profile));
             tile.Rendered = false;
             Emit("signal", new Signal(key, "loading", "1"));
         };
         browser.WebMessageReceived += (_, e) =>
         {
-            if (!current() || e.Source != browser.Source || !IsGuestUrl(e.Source)) return;
+            if (!current() || tile.Failed || e.Source != browser.Source || !IsGuestUrl(e.Source)) return;
             string posts;
             try { posts = e.TryGetWebMessageAsString(); }
             catch (Exception ex) when (ex is ArgumentException or COMException) { return; }
@@ -93,7 +104,8 @@ sealed partial class Program
             }
             if (posts.Length > 4 * 1024 * 1024 || !posts.StartsWith('[')) return;
             if (posts == "[]" && tile.Refreshing) { tile.Rendered = false; Settle(); return; }
-            tile.Rendered = posts != "[]";
+            if (!tile.Rendered && posts != "[]") Emit("signal", new Signal(key, "reloadSucceeded", "", tile.Profile));
+            tile.Rendered = hasPosts = posts != "[]";
             Emit("signal", new Signal(key, "timeline-posts", posts, tile.Profile));
             Settle();
         };
@@ -103,7 +115,11 @@ sealed partial class Program
             tile.Ready = true;
             Configure(tile);
             Emit("signal", new Signal(key, "loading", "0"));
-            if (!e.IsSuccess) FinishRefresh(tile);
+            if (!e.IsSuccess || e.HttpStatusCode >= 400)
+            {
+                Failure(NavigationFailure(e));
+                return;
+            }
             if (!tile.Rendered && !tile.Refreshing) Emit("signal", new Signal(key, "timeline-posts", "[]", tile.Profile));
             Settle();
         };

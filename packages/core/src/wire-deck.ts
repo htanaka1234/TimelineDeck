@@ -31,7 +31,10 @@ function panel(value: unknown): value is Panel {
     case 'search':
       return typeof value.profile === 'string' && typeof value.url === 'string'
     case 'edit':
-      return typeof value.column === 'string'
+      return (
+        typeof value.column === 'string' &&
+        (value.confirmRemove === undefined || typeof value.confirmRemove === 'boolean')
+      )
     case 'detail':
       return typeof value.post === 'string'
     case 'picture':
@@ -86,6 +89,7 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
     case 'reveal-column':
     case 'guarded':
     case 'reloadFailed':
+    case 'reloadSucceeded':
     case 'clearFailed':
     case 'post-search':
     case 'menu':

@@ -46,6 +46,23 @@ try {
     )
   await rows.nth(3).waitFor()
   assert.deepEqual(await layout(), [['ホーム'], ['通知'], ['#写真部'], ['ブックマーク']])
+  const editFirst = async () => {
+    await rows.first().hover()
+    await rows.first().getByRole('button', { name: 'タイル設定' }).click()
+    return panelWindow(app, 'edit')
+  }
+  const pending = await editFirst()
+  await pending.getByRole('textbox', { name: 'タイル名', exact: true }).fill('変更中')
+  await pending.getByRole('button', { name: '次へ移動' }).click()
+  await pending.getByText('2 / 4').waitFor()
+  await closePanel(app, 'キャンセル', 'edit')
+  assert.deepEqual(await layout(), [['ホーム'], ['通知'], ['#写真部'], ['ブックマーク']])
+  for (const first of ['通知', 'ホーム']) {
+    const editor = await editFirst()
+    await editor.getByRole('button', { name: '次へ移動' }).click()
+    await closePanel(app, '適用', 'edit')
+    await until(async () => (await layout())[0][0] === first, 'Tile position did not apply')
+  }
   const drag = async (source, x, y, marker) => {
     await source.hover({ position: { x: 28, y: 18 } })
     await page.mouse.down()
@@ -578,7 +595,17 @@ async function testDeckTransfers() {
     const close = closing.locator('.column').getByRole('button', { name: 'タイルを閉じる', exact: true })
     await close.hover()
     await until(() => close.isEnabled(), 'Detached tile close button stayed disabled')
-    await removeLastTile(closing, () => close.click())
+    await close.click()
+    const confirm = await panelWindow(app, 'edit')
+    const title = await closing.locator('.deck-select').getAttribute('aria-label')
+    assert.ok((await confirm.getByRole('alert').innerText()).includes('「' + title + '」'))
+    await closePanel(app, 'タイルだけ削除', 'edit')
+    await until(async () => !(await closing.locator('.column').count()), 'The deck should stay empty')
+    await closing.locator('.toast').getByRole('button', { name: '元に戻す' }).click()
+    await closing.locator('.column').waitFor()
+    await showTitleBar(closing.locator('.column'))
+    await close.click()
+    await removeLastTile(closing, () => closePanel(app, 'デッキごと削除', 'edit'))
     const remaining = JSON.parse(await readFile(path.join(dir, 'deck.json'), 'utf8'))
     assert.deepEqual(
       remaining.decks.map((deck) => deck.id),

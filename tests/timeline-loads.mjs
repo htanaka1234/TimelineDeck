@@ -43,6 +43,17 @@ try {
     ses.protocol.handle('https', (req) => {
       const term = new URL(req.url).searchParams.get('q')
       if (!term) return new Response('')
+      if (globalThis.recovered === term) {
+        return new Response(
+          `<main></main><script>
+            if (innerWidth && innerHeight) {
+              document.querySelector('main').innerHTML = '<article>Recovered</article>'
+              document.title = 'Recovered'
+            }
+          </script>`,
+          { headers: { 'Content-Type': 'text/html' } },
+        )
+      }
       return new Promise((resolve) =>
         globalThis.release.set(term, () =>
           resolve(
@@ -102,6 +113,26 @@ try {
   await until(async () => (await starts()).length >= expected.length, 'Restored deck did not load')
   assert.deepEqual(await starts(), expected)
   await advance('a4', 'b3')
+  // Three other requests are still held. Retry a fourth before it receives headers.
+  const retry = () => page.evaluate((key) => window.deck.command(key, 'reload'), left.columns[4].id)
+  await app.evaluate(() => (globalThis.recovered = 'a5'))
+  await retry()
+  const readers = () =>
+    app.evaluate(({ webContents }) =>
+      webContents
+        .getAllWebContents()
+        .filter((wc) => wc.getURL().includes('q=a5') && !wc.isLoading())
+        .map((wc) => [wc.id, wc.getTitle()]),
+    )
+  await until(async () => (await readers()).some(([, text]) => text === 'Recovered'), 'Stalled tile did not retry')
+  const [[first]] = await readers()
+  // A virtualized timeline won't create its first post in a zero-size viewport.
+  await retry()
+  await until(async () => {
+    const panes = await readers()
+    return panes.length === 1 && panes[0][0] !== first && panes[0][1] === 'Recovered'
+  }, 'Reload did not replace the page')
+  await app.evaluate(() => (globalThis.recovered = undefined))
   await closingWindow(
     page,
     page.evaluate(() => {
@@ -116,6 +147,14 @@ try {
   })
   await until(async () => (await starts()).length >= 4, 'Restored group did not load')
   assert.deepEqual(await starts(), ['b1', 'b3', 'a1', 'a2'])
+  // Replacing a held request gives the waiting tiles a turn first.
+  await app.evaluate(() => (globalThis.recovered = 'a3'))
+  for (const win of app.windows()) {
+    const tile = win.locator('#col-' + left.columns[0].id)
+    if (await tile.count()) await tile.evaluate((el) => window.deck.command(el.id.slice(4), 'reload'))
+  }
+  await until(async () => (await starts()).length >= 6, 'Retry starved the queued tiles')
+  assert.deepEqual((await starts()).slice(4), ['a3', 'a4'])
   console.log('Four timeline slots shared across decks, live focus priority and queued tile removal passed')
 } finally {
   await app.close()

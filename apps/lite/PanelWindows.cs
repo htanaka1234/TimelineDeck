@@ -78,7 +78,7 @@ sealed partial class Program
         var existing = PanelWindow(key);
         if (mode == "setup" && existing != this) return;
         if (existing != null && !existing.warmComposer && existing != this && mode is not ("settings" or "detail" or "picture" or "search")
-            && !(mode == "add" && panel != null))
+            && !(mode == "add" && panel != null) && !(mode == "edit" && (bool?)next["confirmRemove"] == true))
         {
             existing.BringForward();
             return;
