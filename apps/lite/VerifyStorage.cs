@@ -104,7 +104,7 @@ sealed partial class Program
                     await Check("window.rejected===true");
                 }
                 await Select("first.json");
-                await Run("[...document.querySelectorAll('.storage-import button')].find(b=>b.textContent==='Electron 版から引き継ぐ').click()");
+                await Run("[...document.querySelectorAll('.storage-import button')].find(b=>b.textContent==='通常版から引き継ぐ').click()");
                 await Check("document.querySelector('.storage-import .path')?.textContent==='deck.json'");
                 if (await current.Shell.ExecuteScriptAsync("profile.value===session.value && profile.value===paths.profile") != "true")
                     throw new Exception("Imported paths leaked");

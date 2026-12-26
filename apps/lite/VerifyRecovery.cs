@@ -102,7 +102,7 @@ sealed partial class Program
         await Until("failed navigation", () => Task.FromResult(next.Next == null));
         await Retained();
         await Until("reload failure with previous load time", async () => await Shell.ExecuteScriptAsync(
-            "!!document.querySelector('.reload-failure time') && document.querySelector('.reload-failure').textContent.includes('HTTP 404')") == "true");
+            "!!document.querySelector('.reload-failure time') && document.querySelector('.reload-failure').textContent.includes('エラー番号 404')") == "true");
         Log("verified", ("http404Retained", true));
         Start("<!doctype html><main>Loading</main>");
         await Until("pending replacement", () => Task.FromResult(next.Next?.Loaded == true));

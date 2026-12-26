@@ -16,7 +16,7 @@ sealed partial class Program
         await Until("one shared source", () => Task.FromResult(tiles.Count == 1 &&
             tiles.Values.Single() is { Ready: true, Timeline.Members.Count: 2 }));
         var reader = tiles.Values.Single();
-        await check("document.querySelector('.shared-timeline [role=alert]')?.textContent.includes('HTTP 503')");
+        await check("document.querySelector('.shared-timeline [role=alert]')?.textContent.includes('エラー番号 503')");
         await Shell.ExecuteScriptAsync("document.querySelector('.shared-timeline [role=alert] button').click()");
         await Until("retry failed shared source", () => Task.FromResult(reader.Ready && !reader.Failed));
         await check("!document.querySelector('.shared-timeline [role=alert]')");
@@ -71,7 +71,7 @@ sealed partial class Program
         if (Available(front)) throw new Exception("Automatic refresh during search");
         failNextFixturePage = true;
         await Shell.ExecuteScriptAsync($"deck.command('{first}','reload')");
-        await check("document.querySelector('.reload-failure')?.textContent.includes('HTTP 503')");
+        await check("document.querySelector('.reload-failure')?.textContent.includes('エラー番号 503')");
         if (tiles[first] != front || await front.Browser.ExecuteScriptAsync("document.querySelector('article')?.textContent.includes('ja post')") != "true")
             throw new Exception("Manual reload lost the original posts");
         await Shell.ExecuteScriptAsync("document.querySelector('.reload-failure button').click()");
