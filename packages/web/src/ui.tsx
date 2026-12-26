@@ -1523,7 +1523,8 @@ function App({ boot }: { boot: Boot }) {
     e.preventDefault()
     keyboard(key, undefined, panel)
   }
-  useEffect(() => {
+  // Register with the first commit. A passive effect runs after the window appears and can miss an early key.
+  useLayoutEffect(() => {
     const listener = (e: KeyboardEvent) => {
       if (e.key === 'Control' && (!panel || e.type === 'keyup')) setNumbers(e.type === 'keydown')
       if (e.type === 'keydown') onKey(e, panel)
