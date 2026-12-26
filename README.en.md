@@ -4,6 +4,22 @@
 
 TimelineDeck is a tiling browser designed specifically for browsing [X](https://x.com/).
 
+![Starting with one Home tile, then adding notifications, searches and bookmarks until six tiles share the screen](docs/demo.en.gif)
+
+## Try it now
+
+Paste this into a terminal on Windows 10 or 11. It installs the latest alpha and opens it.
+
+```powershell
+powershell -c "irm https://raw.githubusercontent.com/htanaka1234/TimelineDeck/main/install.ps1 | iex"
+```
+
+**You can explore the demo shown above without signing in to X.** No administrator rights are needed. The [script](install.ps1) picks the x64 or ARM64 build and checks the download's SHA-256. The installer is unsigned. To update, quit the app with **Ctrl + Q** and run the command again. To uninstall, open Installed apps in Windows Settings.
+
+The app starts in Japanese. To switch, open **設定** (Settings) → **表示** (Appearance) → **言語** (Language) and choose **English**. Press **F9** if the sidebar is hidden.
+
+## Features
+
 - **Fit more posts on screen.** Tile controls appear when you need them, leaving more room for text and media.
 - **Arrange decks across windows.** Keep Home and Notifications on one monitor and work lists and searches on another.
 - **Mix accounts in one deck.** Choose a primary account for posting and searching in each deck. Pick a different account for any tile. Each account has its own saved searches and browser preference.
@@ -18,13 +34,11 @@ The Personal window in the background shows Haru’s Home and Notifications. The
 
 **[TimelineDeck Air](apps/lite/README.md)** is a Windows x64 alternative using WebView2. In development tests with 24 visible columns, private memory was 319 MiB for Air and 1,191 MiB for Electron. [Conditions and startup results](docs/releases/v1.0.0-alpha.9.md#english)
 
-## Install on Windows x64 or ARM64
+## Download the installer yourself
 
 1. Download the installer from [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases). Choose `-x64.exe` for Intel or AMD PCs and `-arm64.exe` for Arm PCs. Alpha builds are unsigned.
 2. Run the installer and confirm the installation folder.
 3. For a new installation, select **保存して完了** (Save and finish) in **保存先と設定の復元** (Storage and restore).
-
-**Switch to English** by opening **設定** (Settings) → **表示** (Appearance) → **言語** (Language) and choosing **English**. Press **F9** if the sidebar is hidden.
 
 ## Add your first tile
 
