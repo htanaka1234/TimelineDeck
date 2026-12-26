@@ -22,6 +22,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      # The x64 image has an old WinGet and the ARM64 image has none.
+      - name: Install the latest WinGet
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+          Repair-WinGetPackageManager -Latest -Force -Verbose
+          Add-Content $env:GITHUB_PATH (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps')
       - name: Validate, install, update over the running app and uninstall
         shell: pwsh
         env:
