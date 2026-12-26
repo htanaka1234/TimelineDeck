@@ -1,0 +1,95 @@
+name: WinGet
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [scripts/winget.mjs, .github/workflows/winget.yml]
+  workflow_dispatch: {} # Test the newest release before submitting it
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      PRODUCT: '{705AEC2A-2553-42B3-90BC-E4A5933A7FB1}_is1'
+      # WinGet trusts files from its own source. A local manifest leaves the internet mark on
+      # them, and the "Open File" prompt for unsigned installers would wait for a click.
+      SEE_MASK_NOZONECHECKS: 1
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # The x64 image has an old WinGet and the ARM64 image has none.
+      - name: Install the latest WinGet
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+          Repair-WinGetPackageManager -Latest -Force -Verbose
+          Add-Content $env:GITHUB_PATH (Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps')
+      - name: Validate, install and open
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Invoke-WinGet {
+              winget @args --disable-interactivity | Out-Host
+              if ($LASTEXITCODE -ne 0) { throw "winget $($args[0]) failed: 0x$('{0:X8}' -f $LASTEXITCODE)" }
+          }
+          winget --version
+          $folder = node scripts/winget.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot create the manifests.' }
+          $version = Split-Path -Leaf $folder
+          Invoke-WinGet settings --enable LocalManifestFiles
+          Invoke-WinGet validate --manifest $folder
+          $log = Join-Path $env:RUNNER_TEMP 'setup.log'
+          $install = Start-Process winget "install --manifest $folder --accept-package-agreements --accept-source-agreements --disable-interactivity --log $log" -PassThru -NoNewWindow
+          if (-not $install.WaitForExit(100000)) {
+              Get-CimInstance Win32_Process | Where-Object Name -Match 'TimelineDeck|winget|WindowsPackage|\.tmp' | Format-List ProcessId, ParentProcessId, Name, CommandLine, CreationDate
+              Get-Process | Where-Object MainWindowTitle | Format-Table Id, Name, MainWindowTitle
+              Get-Content $log -TotalCount 60
+              Get-Content $log -Tail 30
+              throw 'The installer did not finish.'
+          }
+
+          $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:PRODUCT"
+          if ($entry.DisplayVersion -ne $version) { throw "Installed $($entry.DisplayVersion), expected $version." }
+          Write-Output "Registered as '$($entry.DisplayName)' $($entry.DisplayVersion) by $($entry.Publisher)"
+          $exe = Join-Path $entry.InstallLocation 'TimelineDeck.exe'
+          "FOLDER=$folder", "EXE=$exe" | Add-Content $env:GITHUB_ENV
+          Start-Process $exe
+          Start-Sleep -Seconds 10
+          if (-not (Get-Process TimelineDeck -ErrorAction SilentlyContinue)) { throw 'TimelineDeck is not running.' }
+      # Informational: what happens to someone who updates without quitting the app.
+      - name: Install over the running app
+        timeout-minutes: 3
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $arguments = "install --manifest $env:FOLDER --force --accept-package-agreements --accept-source-agreements --disable-interactivity"
+          $update = Start-Process winget $arguments -PassThru -NoNewWindow
+          $done = $update.WaitForExit(90000)
+          Write-Output "Finished: $done, exit code: $(if ($done) { '0x{0:X8}' -f $update.ExitCode })"
+          Get-Process | Where-Object Name -Match 'TimelineDeck|winget' | Format-Table Id, Name, MainWindowTitle, Path
+          if (-not $done) { $update.Kill($true) }
+          Get-Process | Where-Object Name -Match '^TimelineDeck' | Stop-Process -Force -ErrorAction SilentlyContinue
+      - name: Uninstall
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          winget uninstall --product-code $env:PRODUCT --disable-interactivity --accept-source-agreements
+          if ($LASTEXITCODE -ne 0) { throw "winget uninstall failed: 0x$('{0:X8}' -f $LASTEXITCODE)" }
+          if (Test-Path $env:EXE) { throw 'Uninstall left the app behind.' }

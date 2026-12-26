@@ -51,6 +51,10 @@ Web タイルの拡張機能は、ビルド後に `node tests/web-tile.mjs` で�
 
 ARM64 版は `npm run package -- arm64` で作成します。配布時にはルートの `package.json` でリリース番号、`repository.url`（フィードバック先と ZIP 更新元）、`wingetId`（登録済みパッケージ）、`updateFeed`（[Electron の更新先](https://www.electronjs.org/docs/latest/api/auto-updater)）を管理します。ZIP 版は承認と照合を経てダウンロードフォルダーに展開し、旧版を残します。更新条件は [UPDATE-01 と UPDATE-02](specs/README.md#拡張機能と配布版) を参照してください。[CI の成果物](https://github.com/htanaka1234/TimelineDeck/actions/workflows/ci.yml) は 1 日間だけ保存されます。GitHub Releases への公開は手動です。
 
+### WinGet への申請
+
+リリースの公開後に `node scripts/winget.mjs` を実行すると、最新版のマニフェストを `out/winget` に作ります。タグを渡すと、その版を対象にします。[WinGet](../.github/workflows/winget.yml) を手動で実行して検証し、`manifests` 以下を [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) のフォークにコピーしてプルリクエストを送ります。題名は `New version: htanaka1234.TimelineDeck version <版>` とします。[古いプレリリースの整理](../.github/workflows/prerelease-retention.yml)は、登録済みの版と、この題名で審査中の版を残します。
+
 ### Windows ARM64 の配布試験
 
 PowerShell 7 で `npm run installer -- -Architecture arm64` を実行すると、パッケージと Setup の両方が ARM64 向けになります。`npm run zip -- -Architecture arm64` で同じパッケージを圧縮します。対象を省略した場合は Node.js の `process.arch` を使います。
