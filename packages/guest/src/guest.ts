@@ -18,6 +18,7 @@ import {
 } from '@timelinedeck/core/model'
 import { browserCommand, keyAction } from '@timelinedeck/core/shortcuts'
 import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos, enlargePhotos } from './media'
+import { createPriorIcon } from '@timelinedeck/dom/prior-icon'
 import { overlayScrollbar } from '@timelinedeck/dom/scrollbar'
 import { selectedPostText } from '@timelinedeck/dom/selection'
 import { siteFontFamily } from '@timelinedeck/dom/site-font'
@@ -565,6 +566,7 @@ function applyDisplay() {
         }`
       : '',
     '.deck-prior{margin-left:5px;padding:0 4px;border:none;cursor:pointer;color:inherit;background:transparent;font-size:15px;opacity:.6}.deck-prior:hover{color:#1d9bf0;opacity:1}',
+    '.deck-prior svg{width:15px;height:15px;vertical-align:middle;pointer-events:none}',
     !prefs.prior ? '.deck-prior{display:none}' : '',
     prefs.mediaViewer ? enlargePhotos : '.deck-enlarge{display:none!important}',
     column && display.images?.blur ? blurPhotos : '',
@@ -733,8 +735,9 @@ function scan() {
       if (!isHandle(name) || !time) continue
       const button = document.createElement('button')
       button.className = 'deck-prior'
-      button.textContent = '↶'
       button.title = en ? 'Find preceding posts and reposts' : '直前のポスト・リポストを検索'
+      button.setAttribute('aria-label', button.title)
+      button.append(createPriorIcon())
       button.onclick = (e) => {
         e.stopPropagation()
         e.preventDefault()

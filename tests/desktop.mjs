@@ -651,7 +651,7 @@ try {
       const author = (await post.locator('.handle').textContent()).slice(1)
       const searches = () => page.evaluate(async () => (await window.deck.boot()).state.searches)
       const before = await searches()
-      await post.locator('.demo-prior').click()
+      await post.getByRole('button', { name: '直前のポスト・リポストを検索' }).click()
       const prior = await panelWindow(app, 'search')
       const query = await prior.locator('.search-form input').inputValue()
       assert.equal(query.split(' ')[0], 'from:' + author)

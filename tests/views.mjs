@@ -979,7 +979,7 @@ try {
   await (await field()).fill('5')
   await click('適用')
   assert.equal(await page.locator('.enable-refresh').count(), 0)
-  await visible('home', '.deck-prior', true)
+  await visible('home', '.deck-prior[aria-label] svg', true)
   await visible('home', '.deck-enlarge', true)
   await page.locator('.surface').evaluate((el) => {
     const dataTransfer = new DataTransfer()

@@ -1,10 +1,10 @@
 import {
   BadgeCheck,
   Bookmark,
+  createLucideIcon,
   Download,
   Ellipsis,
   Heart,
-  History,
   Maximize2,
   MessageCircle,
   Repeat2,
@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { type Column, demo, priorQuery } from '@timelinedeck/core/model'
+import { priorIcon } from '@timelinedeck/dom/prior-icon'
 import { selectedPostText } from '@timelinedeck/dom/selection'
 import { IconButton, Modal, useText } from './controls'
 import { matchesFilter, postRules } from '@timelinedeck/core/filters'
@@ -21,6 +22,7 @@ import { judgeWords, type WordRule } from '@timelinedeck/core/words'
 import type { Post, Action } from '@timelinedeck/core/sample-posts'
 export type { Post } from '@timelinedeck/core/sample-posts'
 
+const PriorSearch = createLucideIcon('PriorSearch', priorIcon)
 const demoTime = Math.floor(Date.now() / 1000)
 const postTime = (p: Post) => demoTime - p.minutes * 60
 
@@ -152,7 +154,7 @@ function Tweet({
           {actions.prior && (
             <IconButton
               className="demo-prior"
-              icon={History}
+              icon={PriorSearch}
               size={15}
               label={t('直前のポスト・リポストを検索', 'Find preceding posts and reposts')}
               onClick={(e) => {
