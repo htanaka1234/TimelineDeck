@@ -6,6 +6,7 @@ import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
 import { capturePicker } from './auth-picker.mjs'
 import {
+  clickGuest,
   closePanel,
   paintHiddenWindow,
   panelClick,
@@ -356,10 +357,7 @@ try {
       return {x: Math.round(rect.left+5), y: Math.round(rect.top+5), top: post.getBoundingClientRect().top}
     })()`,
   )
-  await app.evaluate(({ webContents }, { x, y }) => {
-    const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
-    for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 })
-  }, more)
+  await clickGuest(app, 'https://x.com/home', '#long-post button', more)
   await until(
     () => guest('home', 'document.querySelector("#long-post").textContent.includes("続き")'),
     'Post did not expand',

@@ -1,4 +1,3 @@
-import { changedHere, setNumber } from './windows.mjs'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -8,7 +7,15 @@ import { id, initialState, register } from '@timelinedeck/core/model'
 import { _electron } from 'playwright-core'
 import { PNG } from 'pngjs'
 import { executablePath } from './executable.mjs'
-import { closePanel, paintHiddenWindow, panelWindow, until } from './windows.mjs'
+import {
+  changedHere,
+  clickGuest,
+  closePanel,
+  paintHiddenWindow,
+  panelWindow,
+  setNumber,
+  until,
+} from './windows.mjs'
 
 const dir = await mkdtemp(path.resolve('.test-web-tile-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
@@ -156,6 +163,7 @@ try {
           prompt = ''
         })
         return wc.executeJavaScript(`const link = document.createElement('a')
+        link.id = 'download'
         link.href = '/file'
         link.style = 'position:fixed;inset:0;z-index:999'
         document.body.append(link)
@@ -164,19 +172,7 @@ try {
       { folder, custom, url: base + '/first' },
     )
     const download = async (n) => {
-      if (n)
-        await app.evaluate(async ({ webContents }, url) => {
-          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
-          wc.focus()
-          // Wait for the inserted link to replace the full-page popup link as the click target.
-          await wc.executeJavaScript(
-            'new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))',
-          )
-          if (!(await wc.executeJavaScript('document.elementFromPoint(30, 30) === link')))
-            throw Error('Download link is not the hit target')
-          for (const type of ['mouseDown', 'mouseUp'])
-            wc.sendInputEvent({ type, button: 'left', x: 30, y: 30, clickCount: 1 })
-        }, base + '/first')
+      if (n) await clickGuest(app, base + '/first', '#download', { x: 30, y: 30 })
       await until(() => app.evaluate((_, n) => globalThis.downloads.length > n, n), 'Missing download event')
       return app.evaluate((_, n) => globalThis.downloads[n], n)
     }
@@ -282,42 +278,12 @@ try {
     const next = tile.nth(1).getByLabel('アドレス')
     await next.fill(base + '/manual')
     await next.press('Enter')
-    await until(
-      () =>
-        app.evaluate(
-          ({ webContents }, url) =>
-            webContents.getAllWebContents().some((w) => w.getURL() === url && !w.isLoading()),
-          base + '/manual',
-        ),
-      'Manual address did not load in a new Web tile',
-    )
     await app.evaluate(({ shell }) => {
       shell.openExternal = async (url) => {
         globalThis.opened = url
       }
     })
-    const popup = (shift) =>
-      app.evaluate(
-        async ({ webContents }, { url, shift }) => {
-          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
-          // Chromium drops clicks until a page has painted, which can be after it finishes loading.
-          await wc.executeJavaScript(
-            'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))',
-          )
-          wc.focus()
-          for (const type of ['mouseDown', 'mouseUp']) {
-            wc.sendInputEvent({
-              type,
-              button: 'left',
-              x: 40,
-              y: 40,
-              clickCount: 1,
-              modifiers: shift ? ['shift'] : [],
-            })
-          }
-        },
-        { url: base + '/manual', shift },
-      )
+    const popup = (shift) => clickGuest(app, base + '/manual', 'a[target="_blank"]', { x: 40, y: 40, shift })
     const prefer = (preferredBrowser) =>
       page.evaluate(
         ([deck, preferredBrowser]) =>

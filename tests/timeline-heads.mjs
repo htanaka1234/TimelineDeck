@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { defaults, initialState, id, makeColumn, register } from '@timelinedeck/core/model'
 import { checkActivation } from './activation.mjs'
-import { until } from './windows.mjs'
+import { clickGuest, until } from './windows.mjs'
 
 // Use real WebContentsViews. The fixture replaces its entire DOM as X can
 // do when bringing virtualized rows back into the viewport.
@@ -91,7 +91,7 @@ export async function testTimelineHeads(app, page) {
     await guest(
       `document.querySelector("main").insertAdjacentHTML('afterbegin','<button style="position:fixed;inset:65px auto auto 5px;width:220px;height:45px;z-index:5" onclick="render(3)">1件のポストを表示</button>')`,
     )
-    for (const type of ['mouseDown', 'mouseUp']) await input({ type, button: 'left', clickCount: 1 })
+    await clickGuest(app, timeline.url, 'main > button', { x: 100, y: 90 })
     await head(3)
     assert.deepEqual(
       (await current()).map((h) => h.id),
@@ -210,14 +210,7 @@ export async function testTimelineHeads(app, page) {
           'Title covered the approach to the up button',
         )
       }
-      await app.evaluate(
-        ({ webContents }, [url, x, y]) => {
-          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
-          for (const type of ['mouseDown', 'mouseUp'])
-            wc.sendInputEvent({ type, button: 'left', clickCount: 1, x: Math.round(x), y: Math.round(y) })
-        },
-        [timeline.url, x, y],
-      )
+      await clickGuest(app, timeline.url, '.deck-head-' + direction, { x, y })
       await until(async () => (await guest('scrollY')) === expected, 'Head button did not jump ' + direction)
     }
     await guest(`
@@ -263,7 +256,7 @@ export async function testTimelineHeads(app, page) {
         const b = document.querySelector('.deck-head-${direction}').getBoundingClientRect()
         return [Math.round(b.x+b.width/2), Math.round(b.y+b.height/2)]
       })()`)
-      for (const type of ['mouseDown', 'mouseUp']) await input({ type, button: 'left', clickCount: 1, x, y })
+      await clickGuest(app, timeline.url, '.deck-head-' + direction, { x, y })
     }
     try {
       await until(() => app.evaluate(() => globalThis.colors.includes('ff0000')), 'Missing initial frame', 3000)

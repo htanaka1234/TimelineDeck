@@ -158,20 +158,24 @@ try {
     }, labels)
   }
   const ids = async () => (await saved()).decks[0].columns.map((c) => c.id)
-  // The sidebar follows the saved tiles a moment later, so a click before that can reach another tile.
+  // The sidebar can lag a save, even when a reorder leaves the count unchanged.
   const tiles = (check, message) =>
     until(async () => {
       const list = await ids()
-      return check(list) && (await rows.count()) === list.length
+      if (!check(list)) return false
+      const rendered = await rows.evaluateAll((els) => els.map((el) => el.dataset.column))
+      return rendered.join() === list.join()
     }, message)
-  const second = (...labels) => menu(() => rows.nth(1).click({ button: 'right' }), ...labels)
+  const tileMenu = (id, ...labels) =>
+    menu(() => page.locator(`.rail-column[data-column="${id}"]`).click({ button: 'right' }), ...labels)
   const before = await ids()
+  const second = (...labels) => tileMenu(before[1], ...labels)
   const names = await second()
   for (const label of ['タイル設定…', 'タイルを複製', '別のデッキへ移動', 'タイルを閉じる'])
     assert.ok(names.includes(label), 'Missing ' + label)
 
   await second('タイルを閉じる')
-  await tiles((list) => list.length === before.length - 1, 'The tile was not closed')
+  await tiles((list) => list.join() === before.toSpliced(1, 1).join(), 'The second tile was not closed')
   const toast = page.locator('.toast')
   assert.match(await toast.innerText(), /を閉じました/)
   await button(toast, '元に戻す').click()
@@ -181,7 +185,7 @@ try {
   await tiles((list) => list.length === before.length + 1, 'The tile was not duplicated')
   const copy = (await ids())[2]
   assert.ok(!before.includes(copy), 'The copy is not beside its original')
-  await menu(() => rows.nth(2).click({ button: 'right' }), '別のデッキへ移動', '仕事')
+  await tileMenu(copy, '別のデッキへ移動', '仕事')
   await until(async () => (await saved()).decks[1].columns[0]?.id === copy, 'The tile did not move')
   assert.deepEqual(await ids(), before)
   assert.equal(await toast.filter({ hasText: 'を閉じました' }).count(), 0)
