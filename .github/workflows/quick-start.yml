@@ -42,3 +42,5 @@ jobs:
           Start-Sleep -Seconds 2
           $removal = Start-Process (Join-Path (Split-Path $expected) 'unins000.exe') '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
           if ($removal.ExitCode -ne 0 -or (Test-Path $expected)) { throw 'Uninstall failed.' }
+          # The expected failure above left its exit code behind.
+          exit 0
