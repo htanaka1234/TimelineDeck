@@ -23,6 +23,8 @@ const columns = sides.map((side) =>
   makeColumn(profile, 'url', { ...defaults, width: 320, refreshSeconds: 5 }, queryUrl(side, true)),
 )
 state.decks[0].columns = columns
+// Match setAlwaysOnTop below so a mismatch notice cannot temporarily shorten the guest clips.
+state.decks[0].alwaysOnTop = true
 state.prefs.idleMinutes = 0
 assert.ok(validState(state), 'The native visibility fixture must be valid persisted settings')
 fs.writeFileSync(path.join(dir, 'deck.json'), JSON.stringify(initialState()))
