@@ -52,7 +52,15 @@ jobs:
           $version = Split-Path -Leaf $folder
           Invoke-WinGet settings --enable LocalManifestFiles
           Invoke-WinGet validate --manifest $folder
-          Invoke-WinGet install --manifest $folder --accept-package-agreements --accept-source-agreements
+          $log = Join-Path $env:RUNNER_TEMP 'setup.log'
+          $install = Start-Process winget "install --manifest $folder --accept-package-agreements --accept-source-agreements --disable-interactivity --log $log" -PassThru -NoNewWindow
+          if (-not $install.WaitForExit(100000)) {
+              Get-CimInstance Win32_Process | Where-Object Name -Match 'TimelineDeck|winget|WindowsPackage|\.tmp' | Format-List ProcessId, ParentProcessId, Name, CommandLine, CreationDate
+              Get-Process | Where-Object MainWindowTitle | Format-Table Id, Name, MainWindowTitle
+              Get-Content $log -TotalCount 60
+              Get-Content $log -Tail 30
+              throw 'The installer did not finish.'
+          }
 
           $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$env:PRODUCT"
           if ($entry.DisplayVersion -ne $version) { throw "Installed $($entry.DisplayVersion), expected $version." }
