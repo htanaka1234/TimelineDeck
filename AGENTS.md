@@ -9,7 +9,7 @@
 | 通知の初回表示で既読になる場合と、未読数が増えて再取得する場合を分ける。 | `tests/topics.mjs` で行の追加前に未読数を確認し、表示後に既読処理が1回だけ走ることと、別の画面で未読増加時の取得回数を検証。 |
 | 別の窓に覆われて休止したタイルは、窓が離れた後に Chromium がページを非表示のままにしても、再び描画する。 | `npm run test:freeze` で、復帰後も非表示のページを表示し直すことを確認。実際の窓での遮蔽は対象外。 |
 | Air の配布 ZIP にビルド対象のスクリプトをすべて含める。更新時も、必要なスクリプトが欠けているか空なら適用しない。 | `apps/lite/scripts.json` をビルドと配布で共有し、更新の検査用に本体にも埋め込む。Windows CI で `scripts/lite/package.ps1` が実際の ZIP を、`tests/lite/UpdateTests.cs` が各ファイルの欠落と空ファイルを検査。 |
-| Air は応答の本文をページのプロセスに溜めない。通信の監視に `WebResourceResponseReceived` を使わず、`Network.enable` では保持量を 0 にする。 | 自動テストはない。`node tests/spa/run.mjs --air=<Air.exe> --soak=17` で、レンダラーの `partition_alloc/partitions/buffer` が増え続けないことを確認する。 |
+| Air はプロフィール取得を含む通信監視で応答の本文をページのプロセスに溜めない。 | `apps/lite/NetworkWait.cs` の `WatchNetwork` に集約。`npm test` の `tests/lite-network.test.mjs` が `WebResourceResponseReceived` の購読、`Network.enable` の重複、保持量の設定漏れを検出。実測は `node tests/spa/run.mjs --air=<Air.exe> --soak=17` でレンダラーの `partition_alloc/partitions/buffer` を比較。 |
 | Windows の Electron では、サイドバーから左端のウィンドウ枠を通って外へ出ると DOM の leave が届かず `:hover` も残ることがある。サイドバーを隠す判断は `watchCaption` が送るカーソル位置に従う。 | `tests/desktop.mjs` で同じ通知を送り、`:hover` が残っていても隠れること、戻ると再び開くこと、位置の確認より速く通り過ぎても隠れることを検証。実カーソルでの動作は自動テストの対象外。 |
 | Windows の Electron 版では、2 つ目以降に開いたデッキのタイトルバーも、最大化や全画面表示をしていない間は透明にする。デッキは描画プロセスを共有するため、ウィンドウの作成後、読み込み前に背景色を設定し直す。 | `tests/multiwindow.mjs` の `clearTitle` が、開いた直後と再起動後に各デッキの余白の透明度を確認。 |
 | 設定などのウィンドウは、中身が表示された直後の Esc でも閉じる。キー入力の登録は、表示後に実行される `useEffect` ではなく `useLayoutEffect` で行う。 | `tests/settings.mjs` で、タイル設定の中身が現れた瞬間に Esc を送り、閉じることを確認。 |

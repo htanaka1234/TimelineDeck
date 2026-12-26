@@ -114,24 +114,11 @@ sealed partial class Program
         catch (Exception ex) { if (!closed && !restarting) Fail(ex); }
     }
 
-    // WebResourceResponseReceived would make WebView2 keep the body of every response
-    // in the page's process, even with a handler that never reads it.
-    static async Task WatchResponses(Tile t, Func<bool> current)
+    void ObserveResponse(Tile t, JsonElement data)
     {
-        var received = t.Browser.GetDevToolsProtocolEventReceiver("Network.responseReceived");
-        received.DevToolsProtocolEventReceived += (_, e) =>
-        {
-            if (current()) t.Owner.ObserveResponse(t, e.ParameterObjectAsJson);
-        };
-        await t.Browser.CallDevToolsProtocolMethodAsync("Network.enable", WatchNetwork);
-    }
-
-    void ObserveResponse(Tile t, string parameters)
-    {
-        using var data = JsonDocument.Parse(parameters);
         // Timelines are read by scripts. This also leaves out CORS preflights.
-        if (!data.RootElement.TryGetProperty("type", out var type) || type.GetString() is not ("Fetch" or "XHR")) return;
-        var response = data.RootElement.GetProperty("response");
+        if (!data.TryGetProperty("type", out var type) || type.GetString() is not ("Fetch" or "XHR")) return;
+        var response = data.GetProperty("response");
         if (!Uri.TryCreate(response.GetProperty("url").GetString(), UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
             !uri.IsDefaultPort || !(uri.Host is "x.com" or "twitter.com" ||
             uri.Host.EndsWith(".x.com", StringComparison.Ordinal) || uri.Host.EndsWith(".twitter.com", StringComparison.Ordinal))) return;

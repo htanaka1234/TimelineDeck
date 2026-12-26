@@ -175,8 +175,8 @@ sealed partial class Program
                     tile.Owner.ReportWeb(key, tile);
                 };
             }
-            await browser.CallDevToolsProtocolMethodAsync(counter == null ? "Network.disable" : "Network.enable",
-                counter == null ? "{}" : WatchNetwork);
+            if (counter == null) await browser.CallDevToolsProtocolMethodAsync("Network.disable", "{}");
+            else await WatchNetwork(browser);
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException) { tile.Counter = null; }
     }

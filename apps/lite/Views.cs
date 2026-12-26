@@ -487,7 +487,8 @@ sealed partial class Program
             };
             // The first column starts before its settings arrive.
             var watching = first != null || (string?)t.Config["mode"] == "column"
-                ? WatchResponses(t, Current) : Task.CompletedTask;
+                ? WatchNetwork(browser, data => { if (Current()) t.Owner.ObserveResponse(t, data); })
+                : Task.CompletedTask;
             if (t.Timeline != null)
             {
                 await watching;

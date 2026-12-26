@@ -7,13 +7,24 @@ namespace TimelineDeck.Lite;
 
 sealed partial class Program
 {
-    // Chromium keeps up to 100 MB of response bodies for every page whose network
-    // is watched, in case a debugger asks for one. Air reads only the headers.
-    const string WatchNetwork =
-        "{\"maxTotalBufferSize\":0,\"maxResourceBufferSize\":0,\"maxPostDataSize\":0}";
+    // WebResourceResponseReceived retains bodies even when only headers are read.
+    // CDP also buffers them by default, so every observer must use the same limits.
+    static async Task WatchNetwork(CoreWebView2 browser, Action<JsonElement>? onResponse = null)
+    {
+        if (onResponse != null)
+        {
+            var received = browser.GetDevToolsProtocolEventReceiver("Network.responseReceived");
+            received.DevToolsProtocolEventReceived += (_, e) =>
+            {
+                using var data = JsonDocument.Parse(e.ParameterObjectAsJson);
+                onResponse(data.RootElement);
+            };
+        }
+        await browser.CallDevToolsProtocolMethodAsync("Network.enable",
+            """{"maxTotalBufferSize":0,"maxResourceBufferSize":0,"maxPostDataSize":0}""");
+    }
 
-    // Pair the exact request
-    // with loadingFinished/loadingFailed, including responses with a slow body.
+    // Pair the exact request with loadingFinished/loadingFailed, including responses with a slow body.
     sealed class NetworkWait(Program owner, Tile tile, Action? changed = null)
     {
         readonly TaskCompletionSource<Task> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -33,7 +44,7 @@ sealed partial class Program
             requests.DevToolsProtocolEventReceived += OnRequest;
             finished.DevToolsProtocolEventReceived += OnEnd;
             failed.DevToolsProtocolEventReceived += OnEnd;
-            await browser.CallDevToolsProtocolMethodAsync("Network.enable", WatchNetwork);
+            await WatchNetwork(browser);
         }
 
         async void OnRequest(CoreWebView2 sender, CoreWebView2DevToolsProtocolEventReceivedEventArgs args)
