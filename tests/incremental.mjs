@@ -545,7 +545,7 @@ try {
   await sample(25, 130)
   await until(
     async () =>
-      (await bar(live).getAttribute('title')).includes('制限解除') &&
+      /回復まで残り \d+:\d{2}$/.test(await bar(live).getAttribute('title')) &&
       (await bar(slow).getAttribute('data-paused')) === 'true',
     'Search did not pause at exhaustion',
   )
