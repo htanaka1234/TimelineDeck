@@ -88,11 +88,11 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
             <FileJson size={19} />
             <strong>{t('設定の復元（任意）', 'Restore settings (optional)')}</strong>
             <div className="grow" />
-            <button className="secondary" onClick={() => selectFile()}>
+            <button id="import-backup" className="secondary" onClick={() => selectFile()}>
               {t('バックアップファイルを選ぶ', 'Choose backup file')}
             </button>
             {info.runtime.name === 'WebView2' && (
-              <button className="secondary" onClick={() => selectFile('electron')}>
+              <button id="import-electron" className="secondary" onClick={() => selectFile('electron')}>
                 {t('通常版から引き継ぐ', 'Import from standard version')}
               </button>
             )}

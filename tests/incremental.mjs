@@ -535,19 +535,26 @@ try {
   const sample = async (remaining, seconds) =>
     guest(
       live,
-      'fetch("/i/api/graphql/fixture/SearchTimeline?n=' + remaining + '&t=' + seconds + '").then(r=>r.text())',
+      `fetch("/i/api/graphql/fixture/SearchTimeline?n=${remaining}&t=${seconds}")
+        .then(async r => { await r.text(); return Number(r.headers.get("x-rate-limit-reset")) })`,
     )
   await sample(27, 120)
   await until(async () => {
     const [a, b, c, d] = await rates()
     return a === 60 && d === homeSeconds && b >= 87 && b <= 92 && Math.abs(c - 2 * b) <= 1
   }, 'Search refresh intervals did not scale proportionally')
-  await sample(25, 130)
+  const reset = await sample(25, 130)
+  // A paused interval and a quota wait both show m:ss. Check the server's deadline on both searches.
+  const waitingForReset = (col) =>
+    bar(col).evaluate((el, reset) => {
+      const time = /(\d+):([0-5]\d)$/.exec(el.title)
+      if (el.dataset.paused !== 'true' || !time || el.getAttribute('aria-valuetext') !== el.title) return false
+      const seconds = Number(time[1]) * 60 + Number(time[2])
+      return Math.abs(seconds - (reset - Date.now() / 1000)) <= 2
+    }, reset)
   await until(
-    async () =>
-      /回復まで残り \d+:\d{2}$/.test(await bar(live).getAttribute('title')) &&
-      (await bar(slow).getAttribute('data-paused')) === 'true',
-    'Search did not pause at exhaustion',
+    async () => (await waitingForReset(live)) && (await waitingForReset(slow)),
+    'Search tiles did not count down to the quota reset',
   )
   assert.equal(await bar(list).getAttribute('data-paused'), 'false')
   await sample(40, 240)

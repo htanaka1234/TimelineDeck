@@ -49,14 +49,14 @@ sealed partial class Program
             await Run("deck.panel({mode:'settings',page:5})");
             current = await WaitPanel("settings");
             await Check("!!document.querySelector('.settings .path')");
-            await Run("[...document.querySelectorAll('button')].find(b=>b.textContent==='保存先と設定の復元').click()");
+            await Run("document.querySelector('#open-storage').click()");
             current = await WaitPanel("storage");
             await Check("!!document.querySelector('.storage-form')");
         }
         async Task Select(string name)
         {
             selections.Enqueue(name);
-            await Run("document.querySelector('.storage-import button').click()");
+            await Run("document.querySelector('#import-backup').click()");
             await Check($"document.querySelector('.storage-import .path')?.textContent==='{Path.GetFileName(name)}'");
         }
         switch (StoragePhase)
@@ -104,7 +104,7 @@ sealed partial class Program
                     await Check("window.rejected===true");
                 }
                 await Select("first.json");
-                await Run("[...document.querySelectorAll('.storage-import button')].find(b=>b.textContent==='通常版から引き継ぐ').click()");
+                await Run("document.querySelector('#import-electron').click()");
                 await Check("document.querySelector('.storage-import .path')?.textContent==='deck.json'");
                 if (await current.Shell.ExecuteScriptAsync("profile.value===session.value && profile.value===paths.profile") != "true")
                     throw new Exception("Imported paths leaked");
@@ -138,7 +138,7 @@ sealed partial class Program
                 await Check("!!document.querySelector('.settings .path')");
                 selections.Enqueue(null);
                 selections.Enqueue("export.json");
-                await Run("window.save=()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='設定をバックアップ保存').click();save()");
+                await Run("window.save=()=>document.querySelector('#export-settings').click();save()");
                 await Until("cancel export", () => Task.FromResult(selections.Count == 1 && !picking));
                 if (File.Exists(Path.Combine(folder, "export.json"))) throw new Exception("Exported after cancel");
                 await Run("save()");

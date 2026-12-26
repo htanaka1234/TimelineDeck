@@ -34,6 +34,14 @@ jobs:
       - run: dotnet test tests/lite/Lite.Tests.csproj -c Release
       - name: Build and verify the Air ZIP
         run: pwsh -NoProfile -File scripts/lite/package.ps1 -Arch x64 -OutputDir out/air-check
+      # Include the Windows App Runtime for UI tests on a clean runner.
+      - run: dotnet build apps/lite/Lite.csproj -c Debug -p:WindowsAppSDKSelfContained=true -o out/air-check/test
+      - run: node tests/lite/accounts.mjs out/air-check/test/Air.exe --shared
+      - run: node tests/lite/perf/run.mjs out/air-check/test/Air.exe --verify --recovery
+      - name: Build Electron for the import test
+        run: npm run build
+      - name: Test Air storage and import from Electron
+        run: node tests/lite/storage.mjs out/air-check/test/Air.exe
 
   windows:
     name: Windows x64

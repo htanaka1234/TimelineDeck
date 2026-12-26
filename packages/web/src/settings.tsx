@@ -1406,6 +1406,7 @@ export function Settings({
                 {t('フォルダーを開く', 'Open folder')}
               </button>
               <button
+                id="export-settings"
                 hidden={!window.deck.capabilities.desktop && !window.deck.capabilities.storage.exportSettings}
                 className="secondary"
                 onClick={async () => {
@@ -1420,7 +1421,7 @@ export function Settings({
               >
                 {t('設定をバックアップ保存', 'Save settings backup')}
               </button>
-              <button className="secondary" onClick={storage}>
+              <button id="open-storage" className="secondary" onClick={storage}>
                 {t('保存先と設定の復元', 'Storage and restore')}
               </button>
             </div>
