@@ -7,9 +7,8 @@ import { setFuses } from './fuses.mjs'
 import { buildWindowHelper } from './windows.mjs'
 const arch = process.argv[2] ?? process.arch
 if (!['x64', 'arm64'].includes(arch)) throw Error('Expected x64 or arm64')
-const { name, version, description, license, productName, repository, updateFeed, wingetId } = JSON.parse(
-  await readFile('package.json'),
-)
+const { name, version, description, license, productName, homepage, repository, updateFeed, wingetId } =
+  JSON.parse(await readFile('package.json'))
 const {
   devDependencies: { electron },
 } = JSON.parse(await readFile('apps/electron/package.json'))
@@ -31,7 +30,7 @@ await writeFile(
     description,
     license,
     productName,
-    repository,
+    repository: repository ?? { url: homepage },
     updateFeed,
     wingetId,
     main: 'main.cjs',

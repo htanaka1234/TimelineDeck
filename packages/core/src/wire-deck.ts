@@ -62,6 +62,13 @@ function validLimits(value: unknown) {
 // These signals carry serialized values in the existing DeckHost contract.
 function validSignal(type: string, value: string | undefined, web: boolean) {
   switch (type) {
+    case 'updates':
+      return (
+        !!value &&
+        /^(checking|downloading|ready|current|failed|(?:zip|ready (?:zip|installer)) \d+\.\d+\.\d+(?:-alpha\.\d+(?:\.\d+){0,2})?)$/.test(
+          value,
+        )
+      )
     case 'maximized':
     case 'post-menu':
     case 'fullscreen':

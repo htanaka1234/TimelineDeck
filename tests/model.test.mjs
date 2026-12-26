@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-import {
-  archiveData,
-  fetchBytes,
-  githubRepo,
-  safeFile,
-  portableAsset,
-  unpackPortable,
-} from '@timelinedeck/platform/archive'
+import { archiveData, fetchBytes, githubRepo, safeFile, unpackPortable } from '@timelinedeck/platform/archive'
+import { downloadUpdate, windowsAsset } from '@timelinedeck/platform/updates'
 import {
   atBase,
   columnUrl,
@@ -255,17 +252,61 @@ test('downloads enforce the byte limit even for a stream with no declared length
   await assert.rejects(fetchBytes(url, 3), /503/)
 })
 
-test('portable updates pin the release repository, version, architecture and checksum', async () => {
+test('Windows updates pin the release repository, version, architecture and checksum', async () => {
   const name = 'TimelineDeck-win32-x64.zip'
   const url = 'https://github.com/owner/app/releases/download/v1.10.0/' + name
   const digest = 'sha256:' + '0'.repeat(64)
-  const release = { tag_name: 'v1.10.0', assets: [{ name, browser_download_url: url, digest }] }
-  assert.equal(portableAsset('owner/app', '1.9.9', 'x64', release).url, url)
-  assert.equal(portableAsset('owner/app', '1.10.0-alpha.1', 'x64', release).url, url)
-  assert.equal(portableAsset('owner/app', '1.10.0', 'x64', release), null)
-  assert.equal(portableAsset('owner/app', '1.10.1-alpha.1', 'x64', release), null)
-  assert.equal(portableAsset('owner/app', '1.11.0', 'x64', release), null)
-  assert.throws(() => portableAsset('other/app', '1.9.0', 'x64', release))
-  assert.throws(() => portableAsset('owner/app', '1.9.0', 'arm64', release))
+  const release = { tag_name: 'v1.10.0', assets: [{ name, browser_download_url: url, digest, size: 12 }] }
+  const pick = (version, releases = [release], installed = false) =>
+    windowsAsset('owner/app', version, 'x64', installed, releases)
+  assert.equal(pick('1.9.9').url, url)
+  assert.equal(pick('1.10.0-alpha.1').url, url)
+  assert.equal(pick('1.10.0'), null)
+  assert.equal(pick('1.10.1-alpha.1'), null)
+  assert.equal(pick('1.11.0'), null)
+  assert.throws(() => windowsAsset('other/app', '1.9.0', 'x64', false, [release]))
+  assert.throws(() => windowsAsset('owner/app', '1.9.0', 'arm64', false, [release]))
+  const alpha = (version) => {
+    const exe = 'TimelineDeck-Setup-' + version + '-x64.exe'
+    const link = 'https://github.com/owner/app/releases/download/v' + version + '/' + exe
+    return {
+      tag_name: 'v' + version,
+      prerelease: true,
+      assets: [{ name: exe, browser_download_url: link, digest, size: 32 }],
+    }
+  }
+  const releases = [
+    alpha('1.10.0-alpha.9.2.3'),
+    { ...alpha('2.0.0-alpha.1'), draft: true },
+    alpha('1.10.0-alpha.10'),
+  ]
+  assert.equal(pick('1.10.0-alpha.9.2.2', releases, true).tag, 'v1.10.0-alpha.10')
+  releases[0].assets[0].digest = null
+  assert.equal(pick('1.10.0-alpha.9.2.2', releases, true).tag, 'v1.10.0-alpha.10')
+  assert.equal(pick('1.9.9', releases, true), null)
+  assert.equal(pick('1.10.0-alpha.10', releases, true), null)
+  assert.throws(() => pick('1.9.9', [release], true))
+  for (const patch of [{ digest: null }, { size: -1 }, { size: 300 * 1024 ** 2 }])
+    assert.throws(() => pick('1.9.9', [{ ...release, assets: [{ ...release.assets[0], ...patch }] }]))
   await assert.rejects(unpackPortable(Buffer.from('invalid'), digest, '.'), /checksum mismatch/)
+})
+
+test('automatic app downloads reject unrelated redirects, excess bytes and corrupted payloads', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'deck-update-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const asset = {
+    url: 'https://github.com/owner/app/releases/download/v1/test.zip',
+    size: 3,
+    digest: 'sha256:' + '0'.repeat(64),
+  }
+  const replies = [
+    Response.redirect('https://release-assets.githubusercontent.com.invalid/payload'),
+    Response.redirect('https://release-assets.githubusercontent.com/payload'),
+    new Response('abcd'),
+    new Response('abc'),
+  ]
+  t.mock.method(globalThis, 'fetch', async () => replies.shift())
+  await assert.rejects(downloadUpdate(asset, join(dir, 'redirect')), /redirect/)
+  await assert.rejects(downloadUpdate(asset, join(dir, 'excess')), /too large/)
+  await assert.rejects(downloadUpdate(asset, join(dir, 'corrupt')), /checksum mismatch/)
 })

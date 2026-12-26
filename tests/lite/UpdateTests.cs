@@ -20,6 +20,73 @@ public class UpdateTests : IDisposable
 
     static Update.Candidate Candidate(byte[] zip) => Update.Check(Manifest(zip).ToJsonString(), "1.9.9", "x64")!;
 
+    static JsonObject Release(string version, byte[] bytes, bool setup = false, string arch = "x64")
+    {
+        var name = setup ? $"TimelineDeck-Air-Setup-{version}-{arch}.exe" : $"TimelineDeck-Air-{version}-win-{arch}.zip";
+        var asset = new JsonObject
+        {
+            ["name"] = name, ["size"] = bytes.Length,
+            ["browser_download_url"] = $"https://github.com/htanaka1234/TimelineDeck/releases/download/v{version}/{name}",
+            ["digest"] = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes))
+        };
+        return new JsonObject
+        {
+            ["tag_name"] = "v" + version, ["draft"] = false, ["prerelease"] = version.Contains('-'),
+            ["assets"] = new JsonArray(asset)
+        };
+    }
+
+    [Fact]
+    public void AutomaticUpdatesFollowTheInstalledChannelAndCompareAllVersionNumbers()
+    {
+        var draft = Release("3.0.0", [1]);
+        draft["draft"] = true;
+        var releases = new JsonArray(
+            draft, Release("2.0.0-beta.1", [1]), Release("2.0.0-alpha.1.2.3.4", [1]),
+            Release("1.10.0-alpha.10.2.11", [1]), Release("1.10.0-alpha.10.2.9", [1]),
+            Release("1.10.0-alpha.10.1", [1]), Release("1.10.0-alpha.9.3", [1]), Release("1.9.0", [1]));
+        Update.Candidate? Check(string version) => Update.CheckReleases(releases.ToJsonString(), version, "x64", false);
+        Assert.Equal("1.10.0-alpha.10.2.11", Check("1.10.0-alpha.9.2.2")!.Version);
+        Assert.Null(Check("1.10.0-alpha.10.2.11"));
+        Assert.Equal("1.9.0", Check("1.8.9")!.Version);
+        Assert.Null(Check("1.9.0"));
+        releases.Add(Release("1.10.0", [1]));
+        Assert.Equal("1.10.0", Check("1.10.0-alpha.10.2.11")!.Version);
+        Assert.Null(Check("1.10.0"));
+        releases[^1]!["prerelease"] = true;
+        Assert.Null(Check("1.9.0"));
+    }
+
+    [Fact]
+    public void AutomaticUpdatesRequireAnExactTagAndMatchingAirAsset()
+    {
+        var release = Release("1.10.0", [1]);
+        var json = new JsonArray(release, Release("1.10.0", [1], true), Release("1.10.0", [1], arch: "arm64"));
+        Assert.EndsWith("TimelineDeck-Air-Setup-1.10.0-x64.exe", Update.CheckReleases(json.ToJsonString(), "1.9.9", "x64", true)!.Url);
+        Assert.EndsWith("TimelineDeck-Air-1.10.0-win-arm64.zip", Update.CheckReleases(json.ToJsonString(), "1.9.9", "arm64", false)!.Url);
+        release["tag_name"] = "1.10.0";
+        Assert.Throws<InvalidDataException>(() => Update.CheckReleases(json.ToJsonString(), "1.9.9", "x64", false));
+        release["tag_name"] = "v1.10.0";
+        release["assets"]![0]!["name"] = "TimelineDeck-win32-x64.zip";
+        Assert.Throws<InvalidDataException>(() => Update.CheckReleases(json.ToJsonString(), "1.9.9", "x64", false));
+        json.Add(Release("1.9.10", [1]));
+        Assert.Equal("1.9.10", Update.CheckReleases(json.ToJsonString(), "1.9.9", "x64", false)!.Version);
+    }
+
+    [Theory]
+    [InlineData("digest", null)]
+    [InlineData("digest", "sha256:1234")]
+    [InlineData("digest", "md5:1234")]
+    [InlineData("size", 0)]
+    [InlineData("size", 268435457)]
+    [InlineData("browser_download_url", "https://github.com/other/TimelineDeck/releases/download/v1.10.0/TimelineDeck-Air-1.10.0-win-x64.zip")]
+    public void RejectsUntrustedGitHubAssets(string key, object? value)
+    {
+        var release = Release("1.10.0", [1]);
+        release["assets"]![0]![key] = JsonValue.Create(value);
+        Assert.Throws<InvalidDataException>(() => Update.CheckReleases(new JsonArray(release).ToJsonString(), "1.0.0", "x64", false));
+    }
+
     [Fact]
     public void StableVersionsAreComparedNumericallyAndFeedRedirectsStayOnReleaseHosts()
     {
@@ -121,6 +188,46 @@ public class UpdateTests : IDisposable
         Assert.Empty(parent.GetFileSystemInfos());
     }
 
+    [Fact]
+    public async Task SetupWaitsForApplyAndUsesTheCurrentFolderAndProcess()
+    {
+        byte[] bytes = [1, 2, 3];
+        var json = new JsonArray(Release("1.10.0", bytes, true)).ToJsonString();
+        var candidate = Update.CheckReleases(json, "1.9.9", "x64", true)!;
+        using var prepared = await Update.Prepare(candidate, new MemoryStream(bytes), parent.FullName);
+        var file = Assert.Single(parent.GetFiles()).FullName;
+        Assert.Equal(bytes, File.ReadAllBytes(file));
+        System.Diagnostics.ProcessStartInfo? start = null;
+        Assert.Null(await prepared.Apply(info => { start = info; return new(); }));
+        Assert.NotNull(start);
+        Assert.Equal(file, start.FileName);
+        Assert.False(start.UseShellExecute);
+        Assert.Equal(new[]
+        {
+            "/SILENT", "/NORESTART", "/NOCLOSEAPPLICATIONS", $"/UPDATEPID={Environment.ProcessId}",
+            "/DIR=" + Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)
+        }, start.ArgumentList);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => prepared.Apply());
+        Update.ClearSetup(parent.FullName);
+        Assert.Empty(parent.GetFileSystemInfos());
+    }
+
+    [Fact]
+    public async Task SetupRejectsTamperingBothDuringDownloadAndBeforeLaunch()
+    {
+        byte[] bytes = [1, 2, 3];
+        var json = new JsonArray(Release("1.10.0", bytes, true)).ToJsonString();
+        var candidate = Update.CheckReleases(json, "1.9.9", "x64", true)!;
+        await Assert.ThrowsAsync<InvalidDataException>(() => Update.Prepare(candidate, new MemoryStream([4, 5, 6]), parent.FullName));
+        Assert.Empty(parent.GetFileSystemInfos());
+        using (var prepared = await Update.Prepare(candidate, new MemoryStream(bytes), parent.FullName))
+        {
+            File.WriteAllBytes(Assert.Single(parent.GetFiles()).FullName, [4, 5, 6]);
+            await Assert.ThrowsAsync<InvalidDataException>(() => prepared.Apply(_ => throw new Exception("Started a changed installer")));
+        }
+        Assert.Empty(parent.GetFileSystemInfos());
+    }
+
     [Theory]
     [InlineData("dist/guest-light.js")]
     [InlineData("dist/timeline.js")]
@@ -179,6 +286,20 @@ public class UpdateTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             Update.Install(Candidate(zip), source, parent.FullName, new CancellationToken(true)));
         Assert.Empty(parent.GetFileSystemInfos());
+    }
+
+    [Fact]
+    public async Task AutomaticZipKeepsExistingVersionFolders()
+    {
+        var zip = Zip();
+        var json = new JsonArray(Release("1.10.0", zip)).ToJsonString();
+        var candidate = Update.CheckReleases(json, "1.9.9", "x64", false)!;
+        var old = await Update.Install(candidate, new MemoryStream(zip), parent.FullName);
+        File.WriteAllText(old, "existing");
+        var next = await Update.Install(candidate, new MemoryStream(zip), parent.FullName);
+        Assert.NotEqual(old, next);
+        Assert.True(File.Exists(next));
+        Assert.Equal("existing", File.ReadAllText(old));
     }
 
     [Fact]

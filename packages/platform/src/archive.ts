@@ -1,5 +1,5 @@
 import { fromBuffer, type Entry } from 'yauzl'
-import { createWriteStream } from 'node:fs'
+import fs from 'node:fs'
 import { createHash } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -26,7 +26,7 @@ export function safeFile(name: string) {
     (p) => p && !/[. ]$|[\\:*?"<>|\u0000-\u001f]|^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(p),
   )
 }
-export async function extract(data: Buffer, dir: string, application = false) {
+export async function extract(data: Buffer, dir: string, application = false, output = fs) {
   const roots: string[] = []
   await new Promise<void>((resolve, reject) => {
     fromBuffer(archiveData(data), { lazyEntries: true, strictFileNames: true }, (err, zip) => {
@@ -51,7 +51,7 @@ export async function extract(data: Buffer, dir: string, application = false) {
           const stream = await new Promise<NodeJS.ReadableStream>((res, rej) =>
             zip.openReadStream(entry, (e, s) => (e ? rej(e) : res(s))),
           )
-          await pipeline(stream, createWriteStream(dest, { flags: 'wx' }))
+          await pipeline(stream, output.createWriteStream(dest, { flags: 'wx', fs: output }))
           if (path.basename(dest) === (application ? portableExecutable : 'manifest.json'))
             roots.push(path.dirname(dest))
         }
@@ -70,38 +70,10 @@ export async function extract(data: Buffer, dir: string, application = false) {
   if (!root || (application && roots.length !== 1)) throw Error(application ? portableExecutable : 'manifest.json')
   return root
 }
-interface ReleaseAsset {
-  name: string
-  browser_download_url: string
-  digest: string
-}
 export const portableExecutable = 'TimelineDeck.exe'
-export function portableAsset(
-  repo: string,
-  current: string,
-  arch: string,
-  release: { tag_name: string; assets: ReleaseAsset[] },
-) {
-  const tag = release.tag_name
-  if (!/^v?\d+\.\d+\.\d+$/.test(tag)) throw Error('Invalid release version')
-  const [core, channel] = current.split('-')
-  const previous = core.split('.').map(Number)
-  const delta = tag
-    .replace(/^v/, '')
-    .split('.')
-    .map((n, i) => Number(n) - previous[i])
-    .find((n) => n !== 0)
-  // A stable release supersedes an alpha with the same major, minor and patch.
-  if (delta === undefined ? !channel : delta < 0) return null
-  const name = 'TimelineDeck-win32-' + arch + '.zip'
-  const url = 'https://github.com/' + repo + '/releases/download/' + tag + '/' + name
-  const file = release.assets.find((a) => a.name === name && a.browser_download_url === url)
-  if (!file || !/^sha256:[a-f0-9]{64}$/.test(file.digest)) throw Error('Missing ZIP or digest')
-  return { url, tag, digest: file.digest }
-}
-export async function unpackPortable(zip: Buffer, digest: string, dir: string) {
+export async function unpackPortable(zip: Buffer, digest: string, dir: string, output = fs) {
   if ('sha256:' + createHash('sha256').update(zip).digest('hex') !== digest) throw Error('ZIP checksum mismatch')
-  return extract(zip, dir, true)
+  return extract(zip, dir, true, output)
 }
 export async function fetchBytes(url: string, max: number, redirect: 'follow' | 'error' = 'follow') {
   const response = await fetch(url, { redirect, signal: AbortSignal.timeout(60000) })

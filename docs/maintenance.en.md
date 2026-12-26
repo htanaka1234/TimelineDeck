@@ -4,7 +4,16 @@
 
 ## Installer and portable ZIP
 
-[GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases) provides an installer and a ZIP for Windows x64. Each download has a matching `.sha256` file. Alpha builds are unsigned and require manual updates. There is no WinGet listing or automatic update server for these builds.
+On Windows, TimelineDeck and TimelineDeck Air check [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases) at startup and every six hours. They download updates in the background and verify the file size and SHA-256 digest. Alpha versions can receive newer alphas and stable releases. Stable versions only receive stable releases.
+
+1. When the notification appears, finish your work and select **App update** in the sidebar. You can also open **Settings → About** to check for updates or select **Retry** if a download failed.
+2. Select **Update and restart**. Your accounts, decks and settings carry over. Quitting normally leaves the current version in place.
+
+The installer updates the existing installation. ZIP updates keep the old folder and start the new copy in Downloads for Electron or beside the old folder for Air. Use the new executable on subsequent launches.
+
+## Update manually
+
+If your version predates automatic updates, install a version with this feature manually once. Updates are also manual when you launch with `--user-data-dir` or Air’s `--data-dir`. Alpha builds are unsigned. Each download has a matching `.sha256` file.
 
 1. Download `TimelineDeck-Setup-<version>-x64.exe` for the release you want. Quit TimelineDeck with **Ctrl + Q** or **Quit TimelineDeck** in the system tray, then run the installer.
 2. Check the destination. By default, the installer uses `%LOCALAPPDATA%\Programs\TimelineDeck` for the current Windows user and adds a Start menu entry. The desktop shortcut is optional.

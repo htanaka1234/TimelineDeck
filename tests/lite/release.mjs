@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { _electron } from 'playwright-core'
-import { initialState } from '@timelinedeck/core/model'
+import { initialState, register } from '@timelinedeck/core/model'
 
 const exec = promisify(execFile)
 const run = randomUUID().replaceAll('-', '')
@@ -51,6 +51,15 @@ try {
     } else {
       await copyFile(file, join(folder, 'release.zip'))
       await copyFile(feed, join(folder, 'release.json'))
+      const name = `TimelineDeck-Air-${version}-win-${arch}.zip`
+      const asset = {
+        name,
+        browser_download_url: `https://github.com/htanaka1234/TimelineDeck/releases/download/v${version}/${name}`,
+        size: metadata.size,
+        digest: 'sha256:' + metadata.sha256,
+      }
+      const releases = [{ tag_name: 'v' + version, prerelease: false, draft: false, assets: [asset] }]
+      await writeFile(join(folder, 'releases.json'), JSON.stringify(releases))
     }
   }
   // An incomplete extraction exercises diagnostics without removing shared runtimes.
@@ -94,6 +103,19 @@ try {
   const staged = await verify('--feed-test')
   assert.deepEqual(staged.filter((r) => r.type.startsWith('feed-')).map((r) => r.type), ['feed-failed', 'feed-ready'])
   assert.equal(staged.find((r) => r.type === 'updated')?.version, '0.1.1')
+  await clean(next)
+  const profile = { id: randomUUID(), name: 'Alice', handle: 'alice', color: '#287899', badge: 'A' }
+  const air = register(initialState(), profile)
+  air.decks[0].title = '更新前のデッキ'
+  const accounts = join(folder, 'accounts.json')
+  await writeFile(accounts, JSON.stringify({ state: air, retired: [], cleanup: [] }))
+  const automatic = await verify('--auto-update-test')
+  assert.equal(automatic.find((r) => r.type === 'auto-ready')?.version, '0.1.0')
+  assert.equal(automatic.find((r) => r.type === 'updated')?.version, '0.1.1')
+  assert.equal(await hash(exe), oldHash)
+  const restored = JSON.parse(await readFile(accounts, 'utf8')).state
+  assert.equal(restored.profiles[0].id, profile.id)
+  assert.equal(restored.decks[0].title, air.decks[0].title)
   await clean(next)
   const rows = await verify()
   assert.ok(rows.some((row) => row.type === 'help'))

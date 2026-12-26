@@ -49,3 +49,7 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\Air.exe"; IconFilename: "{app
 
 [Run]
 Filename: "{app}\Air.exe"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Air.exe"; Flags: nowait; Check: IsAppUpdate
+
+[Code]
+#include "..\update.iss"

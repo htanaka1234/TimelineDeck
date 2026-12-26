@@ -324,6 +324,8 @@ function Addons({
 }
 interface SettingsProps {
   state: State
+  update: string
+  setUpdate: (value: string) => void
   frontDeck?: string
   open: string[]
   navigate: (deck: string, separate?: boolean) => void
@@ -694,6 +696,8 @@ const accountSections = [
 type AccountSection = (typeof accountSections)[number][0]
 
 export function Settings({
+  update,
+  setUpdate,
   state,
   frontDeck,
   open,
@@ -718,7 +722,6 @@ export function Settings({
   const editing = page === pages.accounts ? state.profiles.find((p) => p.id === edit) : undefined
   const body = useRef<HTMLDivElement>(null)
   const refreshHeading = useRef<HTMLHeadingElement>(null)
-  const [update, setUpdate] = useState('')
   const p = state.prefs
   const [families, setFamilies] = useState<string[]>()
   const kind = p.siteFont
@@ -747,13 +750,6 @@ export function Settings({
     [pages.data, Database, t('データ管理', 'Data')],
     [pages.about, InfoIcon, t('バージョン情報', 'About')],
   ] as const
-  useEffect(
-    () =>
-      window.deck.onSignal((e) => {
-        if (e.type === 'updates') setUpdate(e.value!)
-      }),
-    [],
-  )
   const shown = tabs.filter(
     ([id]) =>
       (id !== pages.extensions || window.deck.capabilities.extensions) &&
@@ -787,9 +783,11 @@ export function Settings({
     )
   }
   const { help, desktop } = window.deck.capabilities
+  const [phase, format, version] = update.split(' ')
   async function tool(k: string, shift = false) {
     try {
       if (k === 'portable') setUpdate('downloading')
+      if (k === 'restart') setUpdate('installing')
       if (k === 'updates') setUpdate('checking')
       const result = await (help ? help(k) : desktop?.tools(k, shift))
       if (k === 'chrome-store') return close()
@@ -1430,28 +1428,45 @@ export function Settings({
               )}
             </p>
             {info.feed && (desktop || help) ? (
-              <button
-                data-tool="updates"
-                className="secondary"
-                disabled={['checking', 'downloading'].includes(update)}
-                onClick={() =>
-                  tool(update.startsWith('zip ') ? 'portable' : update === 'ready' ? 'restart' : 'updates')
-                }
-              >
-                {update.startsWith('zip ')
-                  ? t('更新して再起動 ', 'Update and restart ') + update.slice(4)
-                  : update === 'downloading'
-                    ? t('ダウンロード中…', 'Downloading…')
-                    : update === 'ready'
-                      ? t('更新して再起動', 'Update and restart')
-                      : update === 'current'
-                        ? t('最新版です', 'Up to date')
-                        : update === 'failed'
-                          ? t('再試行', 'Retry')
-                          : update === 'checking'
-                            ? t('確認中…', 'Checking…')
-                            : t('更新を確認', 'Check updates')}
-              </button>
+              <>
+                {phase === 'ready' && version && (
+                  <p role="status">
+                    {t(`バージョン ${version} に更新できます。`, `Version ${version} is ready to install.`)}
+                    {format === 'zip' &&
+                      (info.runtime.name === 'WebView2'
+                        ? t(
+                            '新版は現在のフォルダーと同じ階層に展開します。次回からは新版の Air.exe を開いてください。',
+                            ' The new folder will appear beside the current one. Use Air.exe there next time.',
+                          )
+                        : t(
+                            '新版はダウンロードフォルダーに展開します。次回からは新版の TimelineDeck.exe を開いてください。',
+                            ' The new folder will appear in Downloads. Use TimelineDeck.exe there next time.',
+                          ))}
+                  </p>
+                )}
+                <button
+                  data-tool="updates"
+                  className="secondary"
+                  disabled={['checking', 'downloading', 'installing'].includes(update)}
+                  onClick={() => tool(phase === 'zip' ? 'portable' : phase === 'ready' ? 'restart' : 'updates')}
+                >
+                  {update === 'installing'
+                    ? t('更新を適用中…', 'Applying update…')
+                    : update.startsWith('zip ')
+                      ? t('更新して再起動 ', 'Update and restart ') + update.slice(4)
+                      : update === 'downloading'
+                        ? t('ダウンロード中…', 'Downloading…')
+                        : phase === 'ready'
+                          ? t('更新して再起動', 'Update and restart')
+                          : update === 'current'
+                            ? t('最新版です', 'Up to date')
+                            : update === 'failed'
+                              ? t('再試行', 'Retry')
+                              : update === 'checking'
+                                ? t('確認中…', 'Checking…')
+                                : t('更新を確認', 'Check updates')}
+                </button>
+              </>
             ) : (
               !info.packageManager && (
                 <small>

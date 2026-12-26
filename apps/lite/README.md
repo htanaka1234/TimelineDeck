@@ -29,11 +29,11 @@ Run `TimelineDeck-Air-Setup-1.0.0-alpha.9.2.2-x64.exe` to add TimelineDeck Air t
 
 ZIP を書き込み可能な専用フォルダーにすべて展開し、`Air.exe` を実行します。起動しない場合は `Diagnose-Air.cmd` でエラーを確認できます。Windows App Runtime 1.8 と WebView2 Evergreen Runtime が必要です。通常は Electron 版と別の保存先を使います。「設定」→「データ管理」から設定フォルダーを開けます。「バージョン情報」で環境情報のコピー、ライセンスの表示ができます。環境情報に保存先やアカウントは含みません。
 
-既定の ZIP では更新は無効です。更新対応版では「バージョン情報」を開きます。ZIP 版は版と展開先を確認して承認し、取り消す場合は「いいえ」を選びます。事前取得が有効な版では「更新を確認」で取得と検証を開始し、「更新して再起動」で新版に切り替えます。旧フォルダーは残ります。WinGet 版では表示された ID を確認してから承認します。削除するときは Air を終了して展開したフォルダーだけを削除します。設定と閲覧データは残ります。Electron 版のフォルダーや共用ランタイムは削除しません。
+通常のインストーラー版と ZIP 版は新版を自動で取得します。サイドバーの「アプリの更新」から「更新して再起動」を押します。[更新手順](../../docs/maintenance.md)を参照してください。ZIP 版を削除するときは Air を終了して展開したフォルダーだけを削除します。設定と閲覧データは残ります。Electron 版のフォルダーや共用ランタイムは削除しません。
 
 Extract the entire ZIP to its own writable folder and run `Air.exe`. If Air fails to start, run `Diagnose-Air.cmd` to see the error. Windows App Runtime 1.8 and WebView2 Evergreen Runtime are required. Open Settings → Data to locate Air settings. About lets you copy version and platform information or view licenses. The copied text excludes accounts and paths.
 
-Updates are disabled by default. In About, ZIP builds with updates enabled show the version and destination for approval. Select No to cancel. On builds that prepare updates in advance, select Check updates to download and verify the update, then Update and restart to apply it. The previous folder remains available. On WinGet builds, confirm the displayed package ID before approving. To uninstall a ZIP build, quit Air and remove only its extracted folders. This keeps settings and browsing data. Leave Electron and shared runtimes installed.
+Standard installer and ZIP builds download updates automatically. Select **App update** in the sidebar, then **Update and restart**. See [Updates and restore](../../docs/maintenance.en.md). To uninstall a ZIP build, quit Air and remove only its extracted folders. This keeps settings and browsing data. Leave Electron and shared runtimes installed.
 
 [ローカル配布試験と制限 / Release tests and limitations](../../docs/lite-l11-release.md)
 

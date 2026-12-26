@@ -2,6 +2,7 @@ import { imageExtension, maxMediaBytes, mediaURL } from '@timelinedeck/core/medi
 import { app, BrowserWindow, Menu, ipcMain, nativeTheme, shell, dialog, autoUpdater, clipboard } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
+import originalFs from 'node:original-fs'
 import { pathToFileURL } from 'node:url'
 import { findWinGet, launchDetached } from '@timelinedeck/platform/launch'
 import { isLinux, isMac, isWindows } from '@timelinedeck/platform/native'
@@ -28,13 +29,8 @@ import {
 } from '@timelinedeck/platform/storage'
 import { isSystemIdle } from './views'
 import { Desktop, index, localWindow, type Surface } from './desktop'
-import {
-  fetchBytes,
-  githubRepo,
-  portableAsset,
-  portableExecutable,
-  unpackPortable,
-} from '@timelinedeck/platform/archive'
+import { fetchBytes, githubRepo, portableExecutable, unpackPortable } from '@timelinedeck/platform/archive'
+import { downloadUpdate, verifyInstaller, windowsAsset } from '@timelinedeck/platform/updates'
 
 const installDir = app.isPackaged ? storageInstallRoot(process.execPath) : __dirname
 // Protect the fixed config directory (including Electron's --user-data-dir)
@@ -87,11 +83,9 @@ const hideLoadedPlaceholder = !legacy && benchmark !== 'software'
 let state: State
 let desktop: Desktop | undefined
 let warning = ''
-let checking = false
-let updateReady = false
-let updateStatus = ''
-const portable = isWindows && app.isPackaged && !!repository && !feed && !winget
-let nextPortable: ReturnType<typeof portableAsset> = null
+const githubUpdates =
+  isWindows && app.isPackaged && !!repository && !feed && !winget && !app.commandLine.hasSwitch('user-data-dir')
+const canUpdate = app.isPackaged && (!!feed || githubUpdates)
 const english = () =>
   state.prefs.language === 'en' || (state.prefs.language === 'system' && !app.getLocale().startsWith('ja'))
 const dark = () =>
@@ -161,62 +155,119 @@ function useHardware() {
   if (process.argv.includes('--hardware')) return true
   return benchmark ? legacy || benchmark === 'spinner' : state.prefs.hardwareAcceleration !== false
 }
-function updates() {
-  if (!feed || !app.isPackaged) return
-  const report = (message: string) => {
-    checking = false
-    updateStatus = message
-    desktop?.signal({ type: 'updates', key: '', value: message })
-  }
-  autoUpdater.on('error', () => report('failed'))
-  autoUpdater.on('update-not-available', () => report('current'))
-  autoUpdater.on('update-downloaded', () => {
-    updateReady = true
-    report('ready')
-  })
-  autoUpdater.setFeedURL({ url: feed })
+type UpdateState =
+  | { status: '' | 'checking' | 'downloading' | 'failed' | 'current' | 'installing' }
+  | { status: 'ready'; source: 'feed' }
+  | { status: 'ready'; source: 'installer' | 'zip'; file: string; digest: string; tag: string }
+let update: UpdateState = { status: '' }
+
+function updateStatus() {
+  return update.status === 'ready' && update.source !== 'feed'
+    ? 'ready ' + update.source + ' ' + update.tag.slice(1)
+    : update.status
 }
-async function portableUpdate(win: BrowserWindow, install: boolean) {
-  if (checking) return 'checking'
-  checking = true
-  try {
-    if (!nextPortable || !install) {
-      const json = await fetchBytes(
-        'https://api.github.com/repos/' + repository + '/releases/latest',
-        2 * 1024 * 1024,
-      )
-      nextPortable = portableAsset(repository, app.getVersion(), process.arch, JSON.parse(json.toString()))
-      return nextPortable ? 'zip ' + nextPortable.tag : 'current'
-    }
-    const { url, tag, digest } = nextPortable
-    const result = await dialog.showMessageBox(win, {
-      message: english() ? 'Download and restart with ' + tag + '?' : tag + ' をダウンロードして再起動しますか？',
-      detail:
-        url +
-        '\n\n' +
-        (english()
-          ? 'The new version is saved in Downloads. The current folder is kept.'
-          : '新版をダウンロードフォルダーに展開します。現在のフォルダーは残ります。'),
-      buttons: english() ? ['Cancel', 'Update'] : ['キャンセル', '更新'],
-      cancelId: 0,
-      defaultId: 0,
+
+function report(next: UpdateState) {
+  update = next
+  desktop?.signal({ type: 'updates', key: '', value: updateStatus() })
+}
+
+function startUpdates() {
+  if (!canUpdate || test) return
+  if (feed) {
+    autoUpdater.on('error', () => report({ status: 'failed' }))
+    autoUpdater.on('update-not-available', () => report({ status: 'current' }))
+    autoUpdater.on('update-available', () => report({ status: 'downloading' }))
+    autoUpdater.on('update-downloaded', () => report({ status: 'ready', source: 'feed' }))
+    autoUpdater.setFeedURL({ url: feed })
+  } else {
+    discardUpdate()
+    app.once('quit', () => {
+      if (update.status !== 'installing') discardUpdate()
     })
-    if (result.response !== 1) return 'zip ' + tag
-    const bytes = await fetchBytes(url, 256 * 1024 * 1024)
-    const dest = fs.mkdtempSync(path.join(app.getPath('downloads'), 'TimelineDeck-' + tag + '-'))
-    // Preserve the running version and any files the user put beside it.
-    const root = await unpackPortable(bytes, digest, dest)
-    const exe = path.join(root, portableExecutable)
-    if (!fs.existsSync(path.join(root, 'resources', 'app.asar'))) throw Error('Invalid app bundle')
-    shell.showItemInFolder(exe)
-    app.relaunch({ execPath: exe, args: [] })
-    app.quit()
-    return 'ready'
-  } catch {
-    return 'failed'
-  } finally {
-    checking = false
   }
+  void checkUpdate()
+  const timer = setInterval(checkUpdate, 6 * 60 * 60 * 1000)
+  app.once('before-quit', () => clearInterval(timer))
+}
+
+const setupFile = path.join(configDir, 'updates', 'TimelineDeck-Setup.exe')
+const zipFile = path.join(configDir, 'updates', 'TimelineDeck.zip')
+function discardUpdate() {
+  for (const file of [setupFile, zipFile]) {
+    try {
+      fs.rmSync(file, { force: true })
+    } catch {}
+  }
+}
+
+async function prepareWindowsUpdate(): Promise<UpdateState> {
+  const installed = fs.existsSync(path.join(installDir, 'unins000.exe'))
+  const json = await fetchBytes(
+    'https://api.github.com/repos/' + repository + '/releases?per_page=20',
+    4 * 1024 ** 2,
+    'error',
+  )
+  const asset = windowsAsset(repository, app.getVersion(), process.arch, installed, JSON.parse(json.toString()))
+  if (!asset) return { status: 'current' }
+  report({ status: 'downloading' })
+  const file = installed ? setupFile : zipFile
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  discardUpdate()
+  await downloadUpdate(asset, file)
+  return { status: 'ready', source: installed ? 'installer' : 'zip', file, tag: asset.tag, digest: asset.digest }
+}
+
+async function checkUpdate() {
+  if (!canUpdate || closing || !['', 'failed', 'current'].includes(update.status)) return updateStatus()
+  report({ status: 'checking' })
+  try {
+    if (feed) autoUpdater.checkForUpdates()
+    else report(await prepareWindowsUpdate())
+  } catch {
+    if (githubUpdates) discardUpdate()
+    report({ status: 'failed' })
+  }
+  return updateStatus()
+}
+
+async function restartUpdated() {
+  const ready = update
+  if (ready.status !== 'ready' || closing) return update.status
+  report({ status: 'installing' })
+  try {
+    if (ready.source === 'feed') autoUpdater.quitAndInstall()
+    else if (ready.source === 'installer') {
+      await verifyInstaller(ready.file, ready.digest)
+      await launchDetached(ready.file, [
+        '/SILENT',
+        '/NORESTART',
+        '/NOCLOSEAPPLICATIONS',
+        '/UPDATEPID=' + process.pid,
+        '/DIR=' + installDir,
+      ])
+      app.quit()
+    } else {
+      const bytes = await fs.promises.readFile(ready.file)
+      const dest = fs.mkdtempSync(path.join(app.getPath('downloads'), 'TimelineDeck-' + ready.tag + '-'))
+      try {
+        const root = await unpackPortable(bytes, ready.digest, dest, originalFs)
+        if (!fs.existsSync(path.join(root, 'resources', 'app.asar'))) throw Error('Invalid app bundle')
+        const exe = path.join(root, portableExecutable)
+        shell.showItemInFolder(exe)
+        app.relaunch({ execPath: exe, args: [] })
+      } catch (error) {
+        fs.rmSync(dest, { recursive: true, force: true })
+        throw error
+      }
+      discardUpdate()
+      app.quit()
+    }
+  } catch {
+    if (githubUpdates) discardUpdate()
+    report({ status: 'failed' })
+  }
+  return update.status
 }
 async function launch() {
   const setup = installer || storageError
@@ -281,7 +332,7 @@ async function launch() {
       arch: process.arch,
       runtime: { name: 'Electron', version: process.versions.electron },
       browsers: isWindows ? browsers.choices() : undefined,
-      feed: (!!feed && app.isPackaged) || portable,
+      feed: canUpdate,
       packageManager: winget?.name,
       repository,
     },
@@ -446,21 +497,9 @@ async function launch() {
         )
       return 'copied'
     }
-    if (portable && (action === 'updates' || action === 'portable'))
-      return portableUpdate(win, action === 'portable')
-    if (action === 'updates' && feed && app.isPackaged) {
-      if (!checking && !updateReady) {
-        checking = true
-        try {
-          autoUpdater.checkForUpdates()
-        } catch {
-          checking = false
-          updateStatus = 'failed'
-        }
-      }
-      return checking ? 'checking' : updateStatus
-    }
-    if (action === 'restart' && updateReady) autoUpdater.quitAndInstall()
+    if (action === 'update-status') return updateStatus()
+    if (action === 'updates') return checkUpdate()
+    if (action === 'restart') return restartUpdated()
     if (action === 'package-update' && winget) {
       const choice = await dialog.showMessageBox(win, {
         message: english()
@@ -478,8 +517,8 @@ async function launch() {
     }
     return ''
   })
-  updates()
   await manager.start()
+  startUpdates()
   manager.checkExtensionUpdates(english())
   const extensionTimer = setInterval(() => manager.checkExtensionUpdates(english()), 10 * 60 * 1000)
   app.once('before-quit', () => clearInterval(extensionTimer))

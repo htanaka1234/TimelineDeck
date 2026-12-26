@@ -363,6 +363,29 @@ function App({ boot }: { boot: Boot }) {
   const { pinSidebar: pinned, narrowSidebar: preferNarrow, alwaysOnTop } = deckOptions(deck)
   const [avatars, setAvatars] = useState(boot.avatars)
   const [browsers, setBrowsers] = useState(info.browsers)
+  const [update, setUpdate] = useState('')
+  const updateReady = update.split(' ')[0] === 'ready'
+  useLayoutEffect(() => {
+    if (!info.feed) return
+    const { help, desktop } = window.deck.capabilities
+    let pending = true
+    const unsubscribe = window.deck.onSignal((event) => {
+      if (event.type !== 'updates') return
+      pending = false
+      setUpdate(event.value ?? '')
+    })
+    const status = help ? help('update-status') : desktop?.tools('update-status')
+    status?.then(
+      (value) => {
+        if (pending && value) setUpdate(value)
+      },
+      () => {},
+    )
+    return () => {
+      pending = false
+      unsubscribe()
+    }
+  }, [info.feed])
   const [posts, setPosts] = useState(boot.demoPosts ?? [])
   const [pages, setPages] = useState<Record<string, Page>>({})
   const [focus, setFocus] = useState('')
@@ -647,6 +670,15 @@ function App({ boot }: { boot: Boot }) {
     clearTimeout(toastTimer.current)
     toastTimer.current = window.setTimeout(() => setToast(undefined), undo ? 8000 : 3200)
   }, [])
+  useEffect(() => {
+    if (updateReady && !boot.panel && !toast?.undo)
+      notify(
+        t(
+          'アプリの更新準備ができました。サイドバーから再起動できます。',
+          'Update ready. Open the sidebar to restart.',
+        ),
+      )
+  }, [updateReady])
   useEffect(() => {
     if (topMismatch && !panel)
       notify(t('ウィンドウの最前面設定を反映できませんでした', 'Could not apply the always-on-top setting'))
@@ -1657,6 +1689,8 @@ function App({ boot }: { boot: Boot }) {
         return (
           <Settings
             state={state}
+            update={update}
+            setUpdate={setUpdate}
             frontDeck={frontDeck}
             navigate={navigate}
             open={open}
@@ -3038,6 +3072,17 @@ function App({ boot }: { boot: Boot }) {
                     setPanel({ mode: 'settings', page: settingsPages.refresh, section: 'refresh' })
                   }
                 />
+              )}
+              {updateReady && (
+                <button
+                  className="app-update"
+                  title={t('アプリの更新準備ができました', 'App update ready')}
+                  aria-label={t('アプリの更新を表示', 'View app update')}
+                  onClick={() => setPanel({ mode: 'settings', page: settingsPages.about })}
+                >
+                  <RefreshCw size={16} />
+                  {!narrow && t('アプリの更新', 'App update')}
+                </button>
               )}
               <div className="drawer-tools">
                 <button

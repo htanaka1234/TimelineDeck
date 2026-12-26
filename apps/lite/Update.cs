@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection.PortableExecutable;
@@ -12,7 +13,11 @@ static class Update
 {
     public const string Product = "TimelineDeck.Air";
     const string Releases = "https://github.com/htanaka1234/TimelineDeck-Air/releases/";
-    const int FeedLimit = 64 * 1024, ZipLimit = 256 * 1024 * 1024, ExpandedLimit = 800 * 1024 * 1024;
+    const string GitHub = "https://api.github.com/repos/htanaka1234/TimelineDeck/releases?per_page=20";
+    const string Assets = "https://github.com/htanaka1234/TimelineDeck/releases/download/";
+    const int FeedLimit = 64 * 1024, ReleasesLimit = 4 * 1024 * 1024;
+    const int AssetLimit = 256 * 1024 * 1024, ExpandedLimit = 800 * 1024 * 1024;
+    public enum Source { Disabled, ManualFeed, PreparedFeed, Zip, Setup }
 
     static string Architecture(string arch) => arch is "x64" or "arm64" ? arch : throw new InvalidDataException("Unsupported CPU");
     public static string Feed(string arch) => $"{Releases}latest/download/air-{Architecture(arch)}.json";
@@ -26,13 +31,6 @@ static class Update
             UseShellExecute = false,
             ArgumentList = { "upgrade", "--id", id, "--exact" }
         };
-    }
-
-    static Version Stable(string version)
-    {
-        if (!Version.TryParse(version, out var v) || v.Build < 0 || v.Revision >= 0 || v.ToString() != version)
-            throw new InvalidDataException("Expected a stable version");
-        return v;
     }
 
     static JsonElement Metadata(string json)
@@ -51,6 +49,9 @@ static class Update
         data.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()! : throw new InvalidDataException(name);
 
+    static string FileName(string version, string arch, bool setup) => setup
+        ? $"TimelineDeck-Air-Setup-{version}-{arch}.exe" : $"TimelineDeck-Air-{version}-win-{arch}.zip";
+
     public sealed class Candidate
     {
         public string Version { get; }
@@ -58,20 +59,27 @@ static class Update
         public string Url { get; }
         public string Sha256 { get; }
         public long Size { get; }
+        public Source Mode { get; }
+        public bool Setup => Mode == Source.Setup;
         internal string Folder => $"TimelineDeck-Air-{Version}-win-{Arch}";
 
-        internal Candidate(string json, string arch)
+        internal Candidate(JsonElement data, string version, string arch, Source source)
         {
-            var data = Metadata(json);
-            Version = Text(data, "version");
-            Stable(Version);
+            Version = version;
             Arch = Architecture(arch);
-            Url = $"{Releases}download/v{Version}/{Folder}.zip";
-            Sha256 = Text(data, "sha256");
-            if (Text(data, "arch") != Arch || Text(data, "url") != Url ||
+            Mode = source;
+            var github = source is Source.Zip or Source.Setup;
+            Url = (github ? Assets : Releases + "download/") + $"v{version}/{FileName(version, arch, Setup)}";
+            Sha256 = Text(data, github ? "digest" : "sha256");
+            if (github)
+            {
+                if (!Sha256.StartsWith("sha256:", StringComparison.Ordinal)) throw new InvalidDataException("Missing GitHub SHA-256 digest");
+                Sha256 = Sha256[7..];
+            }
+            if (Text(data, github ? "browser_download_url" : "url") != Url ||
                 Sha256.Length != 64 || !Sha256.All(Uri.IsHexDigit) ||
                 !data.TryGetProperty("size", out var size) || size.ValueKind != JsonValueKind.Number ||
-                !size.TryGetInt64(out long bytes) || bytes is <= 0 or > ZipLimit)
+                !size.TryGetInt64(out long bytes) || bytes is <= 0 or > AssetLimit)
                 throw new InvalidDataException("Invalid Air release asset");
             Size = bytes;
         }
@@ -79,10 +87,53 @@ static class Update
 
     public static Candidate? Check(string json, string currentVersion, string arch)
     {
-        var candidate = new Candidate(json, arch);
-        var parts = currentVersion.Split('-', 2);
-        int delta = Stable(candidate.Version).CompareTo(Stable(parts[0]));
-        return delta > 0 || delta == 0 && parts.Length == 2 ? candidate : null;
+        var data = Metadata(json);
+        if (Text(data, "arch") != arch) throw new InvalidDataException("Wrong feed architecture");
+        var candidate = new Candidate(data, Text(data, "version"), arch, Source.ManualFeed);
+        if (ReleaseVersion(candidate.Version) is not { Stable: true } next || ReleaseVersion(currentVersion) is not { } current)
+            throw new InvalidDataException("Invalid feed version");
+        return next.CompareTo(current) > 0 ? candidate : null;
+    }
+
+    static (Version Core, bool Stable, Version? Alpha)? ReleaseVersion(string version)
+    {
+        var parts = version.Split("-alpha.", 2, StringSplitOptions.None);
+        if (!Version.TryParse(parts[0], out var core) || core.Build < 0 || core.Revision >= 0 || core.ToString() != parts[0])
+            return null;
+        if (parts.Length == 1) return (core, true, null);
+        var suffix = "0." + parts[1];
+        return Version.TryParse(suffix, out var alpha) && alpha.ToString() == suffix ? (core, false, alpha) : null;
+    }
+
+    public static Candidate? CheckReleases(string json, string currentVersion, string arch, bool setup)
+    {
+        var current = ReleaseVersion(currentVersion) ?? throw new InvalidDataException("Invalid installed version");
+        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var best = current;
+        bool newer = false;
+        string? version = null;
+        JsonElement asset = default;
+        foreach (var release in doc.RootElement.EnumerateArray())
+        {
+            if (release.GetProperty("draft").GetBoolean()) continue;
+            var tag = Text(release, "tag_name");
+            if (!tag.StartsWith('v') || ReleaseVersion(tag[1..]) is not { } parsed ||
+                current.Stable && (!parsed.Stable || release.GetProperty("prerelease").GetBoolean()) ||
+                parsed.CompareTo(best) <= 0) continue;
+            newer = true;
+            var name = FileName(tag[1..], arch, setup);
+            foreach (var item in release.GetProperty("assets").EnumerateArray())
+            {
+                if (Text(item, "name") != name) continue;
+                best = parsed;
+                version = tag[1..];
+                asset = item;
+                break;
+            }
+        }
+        if (!newer) return null;
+        if (version == null) throw new InvalidDataException("Missing Air release asset");
+        return new Candidate(asset, version, arch, setup ? Source.Setup : Source.Zip);
     }
 
     static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
@@ -90,7 +141,7 @@ static class Update
     internal static bool AllowedRedirect(Uri target, string url)
     {
         if (!target.IsAbsoluteUri || target.Scheme != "https" || !target.IsDefaultPort || target.UserInfo != "") return false;
-        if (target.Host == "release-assets.githubusercontent.com") return true;
+        if (target.Host == "release-assets.githubusercontent.com") return url != GitHub;
         if (!url.StartsWith(Releases + "latest/download/", StringComparison.Ordinal)) return false;
         var prefix = Releases + "download/v";
         var suffix = url[url.LastIndexOf('/')..];
@@ -105,7 +156,9 @@ static class Update
         var next = new Uri(url);
         for (int i = 0; i < 3; i++)
         {
-            var response = await Client.GetAsync(next, HttpCompletionOption.ResponseHeadersRead, token);
+            using var request = new HttpRequestMessage(HttpMethod.Get, next);
+            request.Headers.UserAgent.ParseAdd("TimelineDeck-Air");
+            var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
             if (response.StatusCode == System.Net.HttpStatusCode.OK && !(response.Content.Headers.ContentLength > limit))
                 return response;
             using (response)
@@ -118,16 +171,19 @@ static class Update
         throw new InvalidDataException("Unexpected release response");
     }
 
-    public static async Task<Candidate?> Fetch(string currentVersion, string arch, CancellationToken token = default)
+    public static async Task<Candidate?> Fetch(string currentVersion, string arch, Source source, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(60));
-        using var response = await Request(Feed(arch), FeedLimit, timeout.Token);
+        var github = source is Source.Zip or Source.Setup;
+        var limit = github ? ReleasesLimit : FeedLimit;
+        using var response = await Request(github ? GitHub : Feed(arch), limit, timeout.Token);
         var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
-        var bytes = new byte[FeedLimit + 1];
+        var bytes = new byte[limit + 1];
         int n = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, timeout.Token);
-        if (n > FeedLimit) throw new InvalidDataException("Feed too large");
-        return Check(Encoding.UTF8.GetString(bytes, 0, n), currentVersion, arch);
+        if (n > limit) throw new InvalidDataException("Feed too large");
+        var json = Encoding.UTF8.GetString(bytes, 0, n);
+        return github ? CheckReleases(json, currentVersion, arch, source == Source.Setup) : Check(json, currentVersion, arch);
     }
 
     public static async Task<Prepared> Download(Candidate candidate, string parentFolder, CancellationToken token = default)
@@ -153,40 +209,104 @@ static class Update
     public static async Task<string> Install(Candidate candidate, Stream source, string parentFolder, CancellationToken token = default)
     {
         using var prepared = await Prepare(candidate, source, parentFolder, token);
-        return prepared.Apply();
+        return (await prepared.Apply(token: token))!;
     }
 
-    public sealed class Prepared(string stage, string destination) : IDisposable
+    public sealed class Prepared(Candidate candidate, string stage, string destination, FileStream? zip = null) : IDisposable
     {
         bool applied;
-        public string Apply()
+        public async Task<string?> Apply(Func<ProcessStartInfo, Process?>? start = null, CancellationToken token = default)
         {
-            Directory.Move(stage, destination);
+            if (applied) throw new InvalidOperationException("Update already applied");
+            if (candidate.Setup)
+            {
+                using var file = File.OpenRead(stage);
+                if (!Convert.ToHexString(SHA256.HashData(file)).Equals(candidate.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Installer checksum mismatch");
+                var info = new ProcessStartInfo(stage)
+                {
+                    UseShellExecute = false,
+                    ArgumentList = { "/SILENT", "/NORESTART", "/NOCLOSEAPPLICATIONS", $"/UPDATEPID={Environment.ProcessId}", "/DIR=" + destination }
+                };
+                using var process = start?.Invoke(info) ?? throw new IOException("Cannot start Air installer");
+                applied = true;
+                return null;
+            }
+            using (zip)
+                await Extract(candidate, zip!, stage, destination, token);
             applied = true;
             return Path.Combine(destination, "Air.exe");
         }
 
         public void Dispose()
         {
-            if (!applied && Directory.Exists(stage)) Directory.Delete(stage, true);
+            zip?.Dispose();
+            if (!applied && candidate.Setup) ClearSetup(Path.GetDirectoryName(stage)!);
         }
+    }
+
+    static string SetupFile(string parent) => Path.Combine(parent, "TimelineDeck-Air-Setup.exe");
+
+    public static void ClearSetup(string parent)
+    {
+        try { File.Delete(SetupFile(parent)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    static async Task VerifyDownload(Candidate candidate, Stream source, FileStream file, byte[] buffer, CancellationToken token)
+    {
+        await Copy(source, file, candidate.Size, buffer, token);
+        file.Position = 0;
+        var digest = await SHA256.HashDataAsync(file, token);
+        if (!Convert.ToHexString(digest).Equals(candidate.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Air checksum mismatch");
     }
 
     public static async Task<Prepared> Prepare(Candidate candidate, Stream source, string parentFolder, CancellationToken token = default)
     {
         var parent = Path.GetFullPath(parentFolder);
-        var destination = Path.Combine(parent, candidate.Folder);
-        if (Path.Exists(destination)) throw new IOException("Version already exists");
-        var stage = Path.Combine(parent, ".lite-" + Guid.NewGuid());
         Directory.CreateDirectory(parent);
         var buffer = new byte[81920];
-        using var zip = new FileStream(stage + ".zip", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
+        if (candidate.Setup)
+        {
+            var path = SetupFile(parent);
+            ClearSetup(parent);
+            try
+            {
+                using var output = new FileStream(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 4096, true);
+                await VerifyDownload(candidate, source, output, buffer, token);
+                return new Prepared(candidate, path, Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+            }
+            catch
+            {
+                ClearSetup(parent);
+                throw;
+            }
+        }
+        var destination = Path.Combine(parent, candidate.Folder);
+        if (Path.Exists(destination))
+        {
+            if (candidate.Mode != Source.Zip) throw new IOException("Version already exists");
+            destination += "-" + Guid.NewGuid().ToString("N")[..8];
+        }
+        var stage = Path.Combine(parent, ".lite-" + Guid.NewGuid());
+        var zip = new FileStream(stage + ".zip", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None,
             4096, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
-        await Copy(source, zip, candidate.Size, buffer, token);
-        zip.Position = 0;
-        var digest = await SHA256.HashDataAsync(zip, token);
-        if (!Convert.ToHexString(digest).Equals(candidate.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("ZIP checksum mismatch");
+        try
+        {
+            await VerifyDownload(candidate, source, zip, buffer, token);
+            return new Prepared(candidate, stage, destination, zip);
+        }
+        catch
+        {
+            zip.Dispose();
+            throw;
+        }
+    }
+
+    static async Task Extract(Candidate candidate, FileStream zip, string stage, string destination, CancellationToken token)
+    {
+        var buffer = new byte[81920];
         zip.Position = 0;
         using var archive = new ZipArchive(zip, ZipArchiveMode.Read, true);
         if (archive.Entries.Count > 5000) throw new InvalidDataException("Too many entries");
@@ -214,7 +334,7 @@ static class Update
             }
             Validate(stage, candidate);
             token.ThrowIfCancellationRequested();
-            return new Prepared(stage, destination);
+            Directory.Move(stage, destination);
         }
         catch
         {

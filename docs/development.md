@@ -47,9 +47,11 @@ Web タイルの拡張機能は、ビルド後に `node tests/web-tile.mjs` で�
 
 変更後は `npm run check` と `npm test` を実行し、画面テストは一つずつ実行します。パッケージ版は `npm run package` の後、[CI](../.github/workflows/ci.yml) の `--packaged` 付きコマンドを順に実行します。プロファイルと画面キャプチャは `.test-*` に残ります。実際の X に接続する `npm run test:login` は CI の対象外です。認証情報は入力しません。
 
-インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup](https://jrsoftware.org/inno-setup/downloads/verify) を取得し、SHA-256 と発行元の署名を確認してから展開します。サイレントインストールでは設定の復元と自動起動を省略します。インストールテストは既存の登録や同名のショートカットがあると中止します。
+インストーラーの初回ビルドでは PowerShell 7 で [Inno Setup](https://jrsoftware.org/inno-setup/downloads/verify) を取得し、SHA-256 と発行元の署名を確認してから展開します。サイレントインストールは設定の復元を省略します。アプリが `/UPDATEPID` を指定したときだけ、旧プロセスの終了を待ってインストールし、新版を起動します。インストールテストは既存の登録や同名のショートカットがあると中止します。
 
-ARM64 版は `npm run package -- arm64` で作成します。配布時にはルートの `package.json` でリリース番号、`repository.url`（フィードバック先と ZIP 更新元）、`wingetId`（登録済みパッケージ）、`updateFeed`（[Electron の更新先](https://www.electronjs.org/docs/latest/api/auto-updater)）を管理します。ZIP 版は承認と照合を経てダウンロードフォルダーに展開し、旧版を残します。更新条件は [UPDATE-01 と UPDATE-02](specs/README.md#拡張機能と配布版) を参照してください。[CI の成果物](https://github.com/htanaka1234/TimelineDeck/actions/workflows/ci.yml) は 1 日間だけ保存されます。GitHub Releases への公開は手動です。
+ARM64 版は `npm run package -- arm64` で作成します。標準の Windows 版は GitHub Releases の直近 20 件から、製品、CPU、配布形式が一致する最新版を選びます。タグは `v<バージョン>`、ファイル名は[配布例](releases/v1.0.0-alpha.9.2.2.md)に合わせます。GitHub の `digest` に SHA-256 が必要です。Electron ではルートの `package.json` の `repository.url`、未設定なら `homepage` を使います。`wingetId` と `updateFeed` は専用の配布経路用です。
+
+ビルド後に `node tests/app-update.mjs` で Electron の通知、照合失敗、再試行、起動引数を確認できます。Air の手順は[配布試験](../apps/lite/README.md)を参照してください。[共通仕様](specs/README.md#拡張機能と配布版)と[実機での確認](specs/manual.md#update-02)も確認します。[CI の成果物](https://github.com/htanaka1234/TimelineDeck/actions/workflows/ci.yml) は 1 日間だけ保存されます。GitHub Releases への公開は手動です。
 
 ### Windows ARM64 の配布試験
 

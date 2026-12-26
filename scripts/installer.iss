@@ -58,8 +58,11 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Run]
 Filename: "{app}\{#AppExe}"; Parameters: "--setup-storage"; StatusMsg: "{cm:Configure}"; Flags: waituntilterminated skipifsilent
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: IsAppUpdate
 
 [Code]
+#include "update.iss"
+
 function UpgradingPreviousApp: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\MyTweetDeck.exe')) and
