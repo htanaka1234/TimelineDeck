@@ -15,6 +15,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  air:
+    name: Air Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.23.0'
+          cache: npm
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - run: npm ci
+      - run: dotnet test tests/lite/Lite.Tests.csproj -c Release
+      - name: Build and verify the Air ZIP
+        run: pwsh -NoProfile -File scripts/lite/package.ps1 -Arch x64 -OutputDir out/air-check
+
   windows:
     name: Windows x64
     runs-on: windows-2025
