@@ -4,7 +4,7 @@
 
 TimelineDeck is a tiling browser designed specifically for browsing [X](https://x.com/).
 
-![Starting with one Home tile, then adding notifications, searches and bookmarks until six tiles share the screen](docs/demo.en.gif)
+![Growing from one Home tile to eight, then hiding the sidebar and toolbar until only posts fill the window](docs/demo.en.gif)
 
 ## Try it now
 
@@ -22,7 +22,7 @@ The app starts in Japanese. To switch, open **設定** (Settings) → **表示**
 
 ## Features
 
-- **Fit more posts on screen.** Tile controls appear when you need them, leaving more room for text and media.
+- **Hide the controls and fill the window with posts.** Unpin the sidebar and toolbar to hide them automatically, then move the pointer to the window edge to bring them back. Tile controls also appear only when needed. Turn off page headings in tile settings to match the end of the demo above.
 - **Arrange decks across windows.** Keep Home and Notifications on one monitor and work lists and searches on another.
 - **Mix accounts in one deck.** Choose a primary account for posting and searching in each deck. Pick a different account for any tile. Each account has its own saved searches and browser preference.
 - **Filter what you read.** Combine blocked and allowed words, author regions and post languages in each tile. Words can also be regular expressions. Set separate region and language rules for quotes and replies.
