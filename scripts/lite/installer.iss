@@ -34,8 +34,8 @@ Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
-japanese.WelcomeLabel2=TimelineDeck Air をインストールします。%n%n起動には Windows App Runtime 1.8（x64）と Microsoft Edge WebView2 Evergreen Runtime が必要です。%n%n標準の TimelineDeck とは別のフォルダーにインストールしてください。
-english.WelcomeLabel2=Setup will install TimelineDeck Air.%n%nYou need Windows App Runtime 1.8 (x64) and Microsoft Edge WebView2 Evergreen Runtime to run Air.%n%nChoose a separate folder from the standard TimelineDeck app.
+japanese.WelcomeLabel2=TimelineDeck Air をインストールします。%n%n動かすには Windows の追加部品（Windows App Runtime 1.8 と Microsoft Edge WebView2）が必要です。入っていない場合は起動時に案内が表示されます。%n%n通常の TimelineDeck を使っている場合は、別のフォルダーにインストールしてください。
+english.WelcomeLabel2=Setup will install TimelineDeck Air.%n%nAir requires two Microsoft Windows components (Windows App Runtime 1.8 and Microsoft Edge WebView2). If either is missing, Windows will guide you when you launch Air.%n%nIf you also use the standard TimelineDeck app, install Air in a separate folder.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

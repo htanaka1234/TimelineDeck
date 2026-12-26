@@ -152,7 +152,7 @@ try {
     async () => (await saved()).prefs.pageZoom === 85 && (await zooms()).join() === '85,85',
     'Page zoom not applied',
   )
-  await button(settings, '標準に戻す').click()
+  await settings.locator('#page-zoom ~ button').click()
   await until(async () => (await zooms()).join() === '100,100', 'Could not reset page zoom')
   assert.equal(
     await app.evaluate(() => {
@@ -164,7 +164,7 @@ try {
     originalZoom,
   )
   console.log('Isolated 235% host zoom, live column zoom and reset passed')
-  await button(settings, 'タイルの既定値').click()
+  await button(settings, 'タイルの標準設定').click()
   const langs = await choices(settings, 1)
   await check(langs, '日本語')
   await until(
@@ -241,7 +241,7 @@ try {
   await closePanel(app, '適用', 'edit')
   await button(settings, 'アカウント').click()
   await button(settings, '編集').first().click()
-  const tileTab = settings.getByRole('tab', { name: 'タイルの既定値' })
+  const tileTab = settings.getByRole('tab', { name: 'タイルの標準設定' })
   await tileTab.click()
   assert.equal(await settings.locator('.override-state').count(), 5)
   await setNumber(width, 416)
@@ -267,7 +267,7 @@ try {
   assert.equal(await width.inputValue(), '401')
   assert.equal(await interval.inputValue(), '90')
   assert.equal(await settings.getByRole('switch', { name: '画像をぼかす' }).isChecked(), false)
-  await button(settings, 'タイルの既定値').click()
+  await button(settings, 'タイルの標準設定').click()
   await settings.getByRole('switch', { name: '自動更新する' }).uncheck()
   await until(
     async () => (await tiles()).every((c) => c.width === 401 && c.refreshSeconds === 0),
@@ -287,7 +287,7 @@ try {
   await button(settings, 'アカウント').click()
   await button(settings, '編集').first().click()
   await tileTab.click()
-  const applyDefaults = button(settings, 'このアカウントの全タイルに画像と絞り込みを適用')
+  const applyDefaults = button(settings, '個別設定のタイルの画像と絞り込みをこの設定に戻す')
   await applyDefaults.click({ timeout: 3000 })
   await expectPosts(left, all)
   const remote = async () =>
@@ -522,8 +522,8 @@ try {
   await undoFrom(work, second)
   await until(async () => (await saved()).profiles[0].searches.length === 2, 'Search was not restored')
   assert.deepEqual((await saved()).profiles[0].searches, searches)
-  await manager.getByRole('tab', { name: 'タイルの既定値' }).click()
-  await button(manager, 'このアカウントの全タイルに画像と絞り込みを適用').click()
+  await manager.getByRole('tab', { name: 'タイルの標準設定' }).click()
+  await button(manager, '個別設定のタイルの画像と絞り込みをこの設定に戻す').click()
   await until(async () => !(await saved()).decks[0].columns[1].filter, 'Filter was not cleared')
   await undoFrom(page, deck)
   const restored = async () => (await saved()).decks[0].columns[1].overrides.active.filter

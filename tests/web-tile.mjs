@@ -278,7 +278,7 @@ try {
     assert.ok(await tile.getByRole('button', { name: '戻る', exact: true }).isDisabled())
     await page.locator('.add-button').click()
     const add = page.getByRole('navigation', { name: 'タイルを追加' })
-    await add.getByRole('button', { name: 'Webブラウジング', exact: true }).click()
+    await add.getByRole('button', { name: 'Webタイル', exact: true }).click()
     const next = tile.nth(1).getByLabel('アドレス')
     await next.fill(base + '/manual')
     await next.press('Enter')
@@ -365,7 +365,7 @@ try {
         },
         [base + '/manual', base + path, destination],
       )
-    const linkItems = ['リンクを開く', ['別の場所で開く', '外部ブラウザ', '新しいタイル'], '', 'リンクをコピー']
+    const linkItems = ['リンクを開く', ['別の場所で開く', '外部ブラウザ', '隣に新しいWebタイル'], '', 'リンクをコピー']
     assert.deepEqual(await linkMenu('/from-menu'), linkItems)
     await until(
       async () => (await tile.first().getByLabel('アドレス').inputValue()) === base + '/from-menu',
@@ -373,7 +373,7 @@ try {
     )
     assert.equal(await next.inputValue(), base + '/manual')
     assert.equal(await app.evaluate(() => globalThis.opened), undefined)
-    assert.deepEqual(await linkMenu('/new-from-menu', '新しいタイル'), linkItems)
+    assert.deepEqual(await linkMenu('/new-from-menu', '隣に新しいWebタイル'), linkItems)
     await checkNewTile('/new-from-menu')
     await tile.nth(1).getByRole('button', { name: '外部ブラウザで開く' }).click()
     await until(
@@ -436,7 +436,7 @@ try {
     await tile.last().locator('.col-head').hover()
     await tile.last().getByRole('button', { name: 'タイル設定' }).click()
     const edit = await panelWindow(app, 'edit')
-    const blocking = edit.getByRole('switch', { name: '新規ウィンドウをブロック' })
+    const blocking = edit.getByRole('switch', { name: '別ウィンドウで開くリンクをこのタイル内に表示' })
     assert.ok(await blocking.isChecked())
     await blocking.uncheck()
     // The panel closes before the deck sends the changed setting to the tile.

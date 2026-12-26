@@ -1,8 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { webExtensionProfile, type Addon, type AddonCommand } from '@timelinedeck/core/model'
-import { Switch, useText } from './controls'
+import { Switch, UiContext, useText } from './controls'
+
+const addonErrorTable: readonly [RegExp, string, string][] = [
+  [/Extension already installed|Already installed/i, 'この拡張機能はすでに追加されています。', 'This extension is already installed.'],
+  [/Select a folder containing manifest\.json|Missing manifest\.json|^manifest\.json$/i, 'このフォルダーには拡張機能（manifest.json）が入っていません。', 'This folder does not contain a valid extension (manifest.json).'],
+  [/A valid Manifest V3 extension is required/i, 'この拡張機能は新しい形式（Manifest V3）ではないため使えません。', 'This extension uses an older format that is not supported here.'],
+  [/Extension too large/i, '拡張機能のサイズが大きすぎるため追加できません。', 'This extension is too large to install.'],
+  [/Chrome Web Store \/ GitHub URL/i, 'Chrome ウェブストアまたは GitHub の正しい URL を入力してください。', 'Enter a valid Chrome Web Store or GitHub URL.'],
+  [/Invalid Chrome Web Store ID/i, 'Chrome ウェブストアの正しい拡張機能ページ URL を入力してください。', 'Enter a valid Chrome Web Store extension page URL.'],
+  [/No ZIP or CRX release assets/i, '配布ページにインストール用のファイル（ZIP または CRX）が見つかりません。', 'No installable file (ZIP or CRX) was found on the release page.'],
+  [/Choose a release file with a manual update/i, '自動更新できませんでした。「更新」ボタンからファイルを選んで更新してください。', 'Could not update automatically. Use manual update to pick the release file.'],
+  [/Extension identity changed|Invalid CRX3 signature|Too many CRX3 proofs|Expected CRX|Unsupported CRX version/i, '配布元の確認ができなかったため、安全のため中止しました。', 'Stopped for safety because the extension package could not be verified.'],
+  [/Unsafe ZIP entry|Invalid extension worker|Invalid extension page|Invalid extension URL/i, '拡張機能のファイル形式が正しくないため読み込めませんでした。', 'Could not load the extension because its files are invalid.'],
+  [/Cannot identify the extension tab|Extension unavailable/i, '拡張機能の画面を開けませんでした。タイルを再読み込みしてからやり直してください。', 'Could not open the extension view. Reload the tile and try again.'],
+  [/Unknown extension/i, '対象の拡張機能が見つかりませんでした。', 'Could not find that extension.'],
+]
+
+export function addonErrorMessage(raw: string, en: boolean) {
+  const trimmed = raw.trim()
+  for (const [pattern, ja, english] of addonErrorTable) {
+    if (pattern.test(trimmed)) return en ? english : ja
+  }
+  return trimmed
+}
 
 export function useAddons(enabled = true) {
+  const { en } = useContext(UiContext)
   const [items, setItems] = useState<Addon[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -12,7 +36,8 @@ export function useAddons(enabled = true) {
     try {
       setItems(await window.deck.capabilities.extensions!.extensions(cmd))
     } catch (e) {
-      setError(String(e).split('Error: ').pop() || String(e))
+      const message = String(e).split('Error: ').pop() || String(e)
+      setError(addonErrorMessage(message, en))
     } finally {
       setBusy(false)
     }
@@ -32,12 +57,14 @@ export function WebAddonControls({
   busy,
   run,
   settings = false,
+  air = false,
   profile = webExtensionProfile,
 }: {
   item: Addon
   busy: boolean
   run: (cmd: AddonCommand) => void
   settings?: boolean
+  air?: boolean
   profile?: string
 }) {
   const t = useText()
@@ -47,7 +74,7 @@ export function WebAddonControls({
     <>
       <div className="row">
         <Switch
-          label={settings ? t('Webブラウジング', 'Web browsing') : item.name}
+          label={settings ? t('アカウントなしのWebタイル', 'Web tiles without an account') : item.name}
           checked={checked}
           disabled={busy}
           change={(value) => run({ action: 'toggle', profile, value, key: item.key })}
@@ -66,7 +93,18 @@ export function WebAddonControls({
       </div>
       {independent && item.feedback !== undefined && (checked || item.feedback) && (
         <Switch
-          label={t('拡張機能別の遮断件数を許可', 'Allow per-extension block counts')}
+          label={t('ブロック件数をアイコンに表示', 'Show block count on icon')}
+          detail={
+            air
+              ? t(
+                  '広告ブロックなどの拡張機能が 1 つだけオンのとき、ブロックした件数を表示します。',
+                  'Shows blocked counts only when one blocker extension is enabled.',
+                )
+              : t(
+                  'オンにすると、この拡張機能がブロックした通信先の URL などを読み取れるようになります。',
+                  'Lets this extension read matched request URLs to count blocked items.',
+                )
+          }
           checked={item.feedback}
           disabled={busy}
           change={(value) => run({ action: 'feedback', key: item.key, value })}
@@ -76,7 +114,7 @@ export function WebAddonControls({
   )
 }
 
-export function WebTileAddons({ profile }: { profile: string }) {
+export function WebTileAddons({ profile, air = false }: { profile: string; air?: boolean }) {
   const t = useText()
   const { items, busy, error, run } = useAddons()
   return (
@@ -86,14 +124,14 @@ export function WebTileAddons({ profile }: { profile: string }) {
         <p className="hint">
           {profile
             ? t(
-                'このアカウントのタイムラインとブラウザタイルに適用されます。',
-                'These settings apply to this account’s timelines and browser tiles.',
+                'このアカウントの X タイルと、このアカウントから開いた Webタイルに適用されます。',
+                'Applies to this account’s X tiles and Web tiles opened from it.',
               )
             : t(
-                'アカウントを共有しないブラウザタイルに適用されます。',
-                'These settings apply to browser tiles without an account.',
+                'どの X アカウントにも結び付いていない Webタイルに適用されます。',
+                'Applies to Web tiles that are not linked to an X account.',
               )}
-          {t('拡張機能は閲覧したページの内容にアクセスできます。', ' Extensions can read pages you visit.')}
+          {t('拡張機能は開いたページの内容やログイン状態を読み取れます。', ' Extensions can read pages you open.')}
         </p>
       )}
       {error && (
@@ -110,6 +148,7 @@ export function WebTileAddons({ profile }: { profile: string }) {
           item={item}
           busy={busy}
           run={run}
+          air={air}
           profile={profile || webExtensionProfile}
         />
       ))}

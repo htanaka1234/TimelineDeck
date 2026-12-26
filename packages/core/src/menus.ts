@@ -93,8 +93,8 @@ export function postMenu(
         [
           web
             ? open(t('外部ブラウザ', 'External browser'), url, { type: 'external' })
-            : open(t('ブラウザタイル', 'Browser tile'), url, browserTile),
-          open(t('新しいタイル', 'New tile'), url, { type: 'adjacent', tile }),
+            : open(t('Webタイル', 'Web tile'), url, browserTile),
+          open(t('隣に新しいWebタイル', 'New Web tile beside this'), url, { type: 'adjacent', tile }),
         ],
         state.decks
           .filter((d) => d.id !== deck)

@@ -2,7 +2,7 @@ import { useState, type CSSProperties } from 'react'
 import { ArrowLeft, ArrowRight, ExternalLink, Puzzle } from 'lucide-react'
 import { chromeStoreId, webExtensionProfile, type Addon, type WebNavigation } from '@timelinedeck/core/model'
 import { IconButton } from './controls'
-import { useAddons } from './web-addons'
+import { addonErrorMessage, useAddons } from './web-addons'
 
 function StoreInstall({ url, en }: { url: string; en: boolean }) {
   const { items, error, busy, run } = useAddons()
@@ -11,7 +11,9 @@ function StoreInstall({ url, en }: { url: string; en: boolean }) {
   return (
     <div className="store-install">
       {installed ? (
-        <small>{en ? 'Installed · Manage in tile settings' : '追加済み · タイル設定で管理できます'}</small>
+        <small>
+          {en ? 'Installed · Turn on or off in tile settings' : '追加済み · タイル設定でオン・オフできます'}
+        </small>
       ) : (
         <button className="primary" disabled={busy} onClick={() => run({ action: 'install', key: url })}>
           {busy ? (en ? 'Checking…' : '確認中…') : en ? 'Add to TimelineDeck' : 'TimelineDeck に追加'}
@@ -19,7 +21,7 @@ function StoreInstall({ url, en }: { url: string; en: boolean }) {
       )}
       {(error || installed?.error) && (
         <small role="alert" className="error">
-          {error || installed?.error}
+          {error || addonErrorMessage(installed!.error!, en)}
         </small>
       )}
     </div>
@@ -160,14 +162,20 @@ export function WebTile({
       )}
       {invalid && (
         <small className="web-message error" role="alert">
-          {t('Web の URL を指定してください', 'Enter a web URL')}
+          {t(
+            '「https://」などの Web ページの URL を入力してください（キーワード検索はできません）',
+            'Enter a web page URL starting with https:// (keyword search is not supported)',
+          )}
         </small>
       )}
       <div className="web" id={'web-' + id} data-failed={navigation?.failed || undefined}>
         <span className="web-clip" />
         {navigation?.failed && (
           <div className="web-message" role="status">
-            {t('ページを開けませんでした', 'Could not open the page')}
+            {t(
+              'ページを開けませんでした。URL やインターネット接続を確認してください。',
+              'Could not open the page. Check the URL and your internet connection.',
+            )}
           </div>
         )}
       </div>

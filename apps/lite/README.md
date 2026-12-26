@@ -1,6 +1,6 @@
 # TimelineDeck Air
 
-TimelineDeck Air（開発名 Lite）は WebView2 を使う Windows 版です。α9.2.1 では x64 用のインストーラーと ZIP を配布します。
+TimelineDeck Air は、Windows に最初から入っている Edge の画面表示機能（WebView2）を使う省メモリ版です。通常版よりパソコンのメモリ使用量を大きく抑えられます。Windows（64 ビット・x64）用のインストーラーと ZIP 版を配布しています。
 
 ## 開発中の性能比較
 
@@ -21,9 +21,9 @@ X の公式 Web クライアントを読み込んで比べる手順は[公式 SP
 
 ## Windows へのインストール / Install on Windows
 
-`TimelineDeck-Air-Setup-1.0.0-alpha.9.2.2-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。削除は Windows の「インストールされているアプリ」から行います。
+`TimelineDeck-Air-Setup-<バージョン>-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。動かすには Windows の追加部品（Windows App Runtime 1.8 と Microsoft Edge WebView2）が必要です。入っていない場合は起動時に案内が表示されます。削除は Windows の「インストールされているアプリ」から行います。
 
-Run `TimelineDeck-Air-Setup-1.0.0-alpha.9.2.2-x64.exe` to add TimelineDeck Air to your Start menu. To uninstall it, open Installed apps in Windows Settings.
+Run `TimelineDeck-Air-Setup-<version>-x64.exe` to add TimelineDeck Air to your Start menu. Air requires two Windows components (Windows App Runtime 1.8 and Microsoft Edge WebView2); if either is missing, Windows will guide you at launch. To uninstall it, open Installed apps in Windows Settings.
 
 ## Windows ZIP 版 / Windows ZIP
 
@@ -41,21 +41,21 @@ Standard installer and ZIP builds download updates automatically. Select **App u
 
 通常起動で Air の設定ファイルがない場合、`%APPDATA%\TimelineDeck\deck.json` からデッキ、タイル、アカウント設定、保存済み検索、表示設定をコピーします。`--data-dir=<絶対パス>` で起動した場合は自動で取り込みません。以後はそれぞれの設定を使います。ログイン情報、拡張機能、保存先は移りません。Air で各アカウントにログインしてください。
 
-すでに Air を使っている場合は「設定」→「データ管理」→「保存先と設定の復元」→「Electron 版から引き継ぐ」を選びます。別の場所にある設定は「JSON を選択」で指定します。内容と保存先を確認し、「復元して再起動」を押すと、Air は現在の設定をバックアップしてから置き換えます。
+すでに Air を使っている場合は「設定」→「データ管理」→「保存先と設定の復元」→「通常版から引き継ぐ」を選びます。別の場所にある設定は「バックアップファイルを選ぶ」で指定します。内容と保存先を確認し、「復元して再起動」を押すと、Air は現在の設定をバックアップしてから置き換えます。
 
 When Air has no settings file, it copies your decks, tiles, account settings, saved searches and preferences from `%APPDATA%\TimelineDeck\deck.json` once. Launching with `--data-dir=<absolute path>` skips this automatic import. Sign in again in Air. Extensions and storage paths stay separate.
 
-To replace existing Air settings, open **Settings → Data → Storage and restore → Import from Electron**. For a custom location, use **Choose JSON**. Review the preview and paths, then choose **Restore and restart**. Air backs up its previous settings before replacing them.
+To replace existing Air settings, open **Settings → Data → Storage and restore → Import from standard version**. For a custom location, use **Choose backup file**. Review the preview and paths, then choose **Restore and restart**. Air backs up its previous settings before replacing them.
 
 ## タイルのクリックとスクロール / Tile clicks and scrolling
 
 デッキが非アクティブで、ほかのウィンドウが操作対象のタイルを半分以上覆っているときだけ、ページへの最初の左クリックでデッキを手前に出し、タイルを選択します。半分より多く見えている場合は、最初のクリックでリンクを開けます。
 
-「タイムラインのスクロールでアクティブにする」がオンの場合、縦ホイールでタイルを選択します。デッキを手前に出す条件は左クリックと同じです。どちらの場合もページはスクロールします。
+「スクロールしたタイルを自動で選ぶ」がオンの場合、縦ホイールでタイルを選択します。デッキを手前に出す条件は左クリックと同じです。どちらの場合もページはスクロールします。
 
 When the deck is inactive and other windows cover at least half of the target tile, the first left click on its page focuses the deck and selects the tile. If more than half is visible, the first click can open a link.
 
-With **Activate on timeline scroll** enabled, scrolling vertically selects the tile and brings the deck forward under the same conditions. The page scrolls in either case.
+With **Select tile on scroll** enabled, scrolling vertically selects the tile and brings the deck forward under the same conditions. The page scrolls in either case.
 
 ## Web タイル / Web tiles
 
@@ -63,25 +63,25 @@ With **Activate on timeline scroll** enabled, scrolling vertically selects the t
 
 Under **Settings → Links and downloads → External browser app**, choose **Browse…** to register a browser executable. You can override the selection per account. Under **Downloads**, choose a folder or ask where to save each file. Direct downloads use numbered names to avoid overwriting files. Air asks before saving executables or downloads without a confirmed user action. Registered paths and download settings stay on this device.
 
-「設定」→「リンクとダウンロード」→「リンクを開く場所」で「ブラウザタイル」を選ぶと、X から外部リンクを開くときに、同じアカウントの全デッキ用（緑）、このデッキ用（青）の順にタイルを探します。指定がなければこのデッキ用のタイルを作ります。Shift を押しながら開くと、隣に新しいタイルを作ります。
+「設定」→「リンクとダウンロード」→「リンクを開く場所」で「アプリ内のWebタイル」を選ぶと、X から外部リンクを開くときに、同じアカウントの全デッキ用（緑）、このデッキ用（青）の順にタイルを探します。指定がなければこのデッキ用のタイルを作ります。Shift を押しながら開くと、隣に新しいタイルを作ります。
 
-ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果をすぐに開けます。ほかの開き先は「別の場所で開く」から選びます。リンク、本文、画像のコピー、画像の保存、投稿者のポストの検索、サイドバーのタイルとデッキのメニューも Electron 版と同じです。
+ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果をすぐに開けます。ほかの開き先は「別の場所で開く」から選びます。リンク、本文、画像のコピー、画像の保存、投稿者のポストの検索、サイドバーのタイルとデッキのメニューも通常版と同じです。
 
-Choose **Browser tile** under **Open links in** to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to open it, a link, an image, or web search results, or use **Open in** to choose another place. Copying links, text and images, saving images, searching the author and the tile and deck menus work as in the Electron version.
+Choose **Web tile in this app** under **Open links in** to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to open it, a link, an image, or web search results, or use **Open in** to choose another place. Copying links, text and images, saving images, searching the author and the tile and deck menus work as in the standard version.
 
-「タイルを追加」から「Webブラウジング」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Web タイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。サイトからの権限要求は拒否します。
+「タイルを追加」から「Webタイル」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Webタイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。サイトからの権限要求は拒否します。
 
-Choose **Web browsing** when adding a tile and enter an HTTP or HTTPS URL. Web tiles without an account share a dedicated browsing profile. Selecting an account uses its session. Neither mode injects the X scripts. Air denies site permission requests.
+Choose **Web tile** when adding a tile and enter an HTTP or HTTPS URL. Web tiles without an account share a dedicated browsing profile. Selecting an account uses its session. Neither mode injects the X scripts. Air denies site permission requests.
 
-「設定」→「拡張機能」で Chrome ウェブストア、GitHub の公開リリース、展開済みフォルダーから Manifest V3 拡張機能を追加できます。既定では無効です。アカウントと、アカウントを指定しない Web タイルは個別に切り替えます。読み込み済みページへの反映には再読み込みが必要な場合があります。
+「設定」→「拡張機能」で Chrome ウェブストア、配布ページ（GitHub）、フォルダーから拡張機能を追加できます。最初はオフになっています。アカウントと、アカウントなしの Webタイルごとにオン・オフを切り替えられます。すでに開いているページへ反映するには再読み込みが必要な場合があります。ポップアップのボタンは開いているそのタイルに対して動きます。
 
-Use **Settings → Extensions** to install Manifest V3 extensions from the Chrome Web Store, public GitHub releases or unpacked folders. Enable them separately for each account and independent web tiles. Reload open pages to apply content scripts. WebView2 does not reliably target the selected tab from a popup or grant activeTab capture.
+Use **Settings → Extensions** to install extensions from the Chrome Web Store, public GitHub releases or unpacked folders. Enable them separately for each account and Web tiles without an account. Reload open pages to apply content scripts. Extension popups act on the tile where you clicked them; some Chrome features are not available in Air.
 
 `node tests/lite/accounts.mjs $lite --addons` で追加、アカウント別の適用、再起動と削除を確認します。`node tests/lite/web.mjs $lite` でローカルの赤と青のページを開き、履歴、窓間移動と[拡張の互換性](../../docs/store-extensions.md#lite-の対応範囲)を検証します。計測方法は [L10 の記録](../../docs/lite-l10-performance.md)を参照してください。
 
 ## 画像・動画の保存 / Saving photos and videos
 
-設定で「画像と動画の拡大」をオンにし、「拡大時の保存ボタン（画像、動画、フレーム）」をオンにします。タイル内の拡大ボタンから保存を選びます。フレームは動画の元の解像度の PNG です。保存先を選ぶとエクスプローラーで保存したファイルを選択します。キャンセルした場合は、ボタンが有効になってから再度保存できます。
+設定で「画像と動画の拡大」をオンにし、「拡大画面に保存ボタンを表示」をオンにします。タイル内の拡大ボタンから保存を選びます。動画の 1 コマは元の解像度の PNG 画像として保存します。保存先を選ぶとエクスプローラーで保存したファイルを選択します。キャンセルした場合は、ボタンが有効になってから再度保存できます。
 
 Turn on **Enlarge photos and videos** and **Save buttons in the media viewer** in Settings. Enlarge the attachment and choose a save button. Video frames are saved as PNG files at the source resolution. Choose a destination to reveal the saved file in Explorer. If you cancel, wait for the button to become available and try again.
 
@@ -91,7 +91,7 @@ Turn on **Enlarge photos and videos** and **Save buttons in the media viewer** i
 
 サイドバーや設定のデッキ一覧から「別ウィンドウで開く」を選びます。見出しを別の窓の挿入線までドラッグすると、タイルを移せます。窓の外で離すと、枠の位置に新しいデッキが開きます。Esc で取り消せます。
 
-タイトルバーの最小化ボタン、Windows の最小化ショートカット、閉じるボタンでそのデッキをしまいます。通知領域のアイコンをダブルクリックすると、最後にしまったデッキが戻ります。右クリックすると、デッキ名を選んで個別に開いたり、設定を開いたりできます。「デッキウィンドウをしまう」でまとめてしまった窓は、ダブルクリックでまとめて戻ります。
+タイトルバーの最小化ボタン、Windows の最小化ショートカット、閉じるボタンでそのデッキを隠します。画面右下のタスクバー（通知領域）のアイコンをダブルクリックすると、最後に隠したデッキが戻ります。右クリックすると、デッキ名を選んで個別に開いたり、設定を開いたりできます。「すべてのデッキを隠す」でまとめて隠した窓は、ダブルクリックでまとめて戻ります。
 
 しまった窓の下書きはアプリの終了まで残ります。Ctrl + Q または「TimelineDeck Air を終了」で終了すると、次回は前回のデッキの組み合わせで開きます。
 
@@ -107,15 +107,15 @@ When you close one of several decks and reopen it before the next refresh, each 
 
 ## 閲覧と投稿 / Reading and posting
 
-「設定」→「更新と通信」で[タイムラインの軽量表示](../../docs/usage.md#タイムラインの軽量表示を試すelectron-版air-版)をオンにすると、同じデッキ内でアカウント、URL、ホームのタブ、更新間隔が一致する列は X のページを共有します。ホーム、検索、ブックマークが対象です。列ごとに本文を絞り込めます。返信や画像の表示には「X 表示に戻す」を使います。
+「設定」→「更新と通信」で[ホーム・検索・ブックマークを文字だけで表示（試験中）](../../docs/usage.md#タイムラインを文字だけで軽く表示する通常版air-版)をオンにすると、画像やボタンを省いた文字だけの一覧になり、同じ条件の列があれば X のページを共有します。列ごとに本文を絞り込めます。返信や画像の表示には「通常の X 画面に戻す」を使います。
 
-Enable **Settings → Refresh and network → Lightweight timelines (experimental)** to share one X page across matching home, search or bookmark columns. Text filters remain independent. Switch back to X to reply or view media.
+Enable **Settings → Refresh and network → Text-only timelines (experimental)** to display Home, Search and Bookmarks as lightweight text-only lists and share one X page across matching columns. Text filters remain independent. Switch back to normal X view to reply or view media.
 
 `node tests/lite/accounts.mjs $lite --shared` で、2 列の共有、列別の絞り込み、通信中の更新の抑止、通常表示への切り替えを検証します。
 
-「設定」→「全般」で「投稿画面を事前に読み込む」をオンにすると、開いているデッキごとに投稿画面を準備します。オフに戻しても入力中の画面は閉じません。「設定」→「全般」の言語と「表示」のテーマで「システム」を選ぶと、起動時の Windows 表示言語とアプリの配色を使います。表示言語が日本語以外の場合は英語になります。配色は起動後の変更にも追従します。
+「設定」→「全般」で「投稿画面を裏で開いておく」をオンにすると、開いているデッキごとに投稿画面を準備します。オフに戻しても入力中の画面は閉じません。「設定」→「全般」の言語と「表示」のテーマで「システム」を選ぶと、起動時の Windows 表示言語とアプリの配色を使います。表示言語が日本語以外の場合は英語になります。配色は起動後の変更にも追従します。
 
-In Settings → General, turn on **Preload composer** to prepare a composer for each open deck. Turning it off keeps open drafts. In Settings → Display, **System** uses Japanese if the Windows display language is Japanese at launch and English otherwise. The theme follows changes to the Windows app theme.
+In Settings → General, turn on **Keep composer preloaded** to prepare a composer for each open deck. Turning it off keeps open drafts. Under **Settings → General → Language**, **System** uses Japanese if the Windows display language is Japanese at launch and English otherwise. Under **Settings → Appearance → Theme**, **System** follows changes to the Windows app theme.
 
 検索結果の「別窓で開く」は現在の WebView2 を新しい窓に移します。タイルの禁止・許可ワードは検索結果には適用されません。デッキの終了時やアカウント削除時に、その検索窓も閉じます。
 
@@ -139,7 +139,7 @@ Choose languages, regions and word rules in tile settings. Press Ctrl + K to sea
 
 [CPU 時間とサイクル数の比較](../../docs/lite-accounting.md)に基づき、Air だけで動的 PGO を無効にした。新着更新はゲスト内で準備し、取得の直前にホストが表示状態を確認する。
 
-Windows App SDK の AppWindow に WebView2 を直接配置し、既存の React 画面を開く。各タイルは子ウィンドウで表示範囲を切り取る。未登録時はデモを表示する。通常起動で「設定」→「アカウント」→「X アカウントを追加」を選ぶと X のログイン画面が開く。設定完了後にホームのタイルを追加する。実際の X 認証は[手動確認待ち](../../docs/specs/manual.md#auth-02)。
+Windows App SDK の AppWindow に WebView2 を直接配置し、既存の React 画面を開く。各タイルは子ウィンドウで表示範囲を切り取る。未登録時は初回起動で X のログイン画面を自動で開く（閉じるとデモ画面）。通常起動で「設定」→「アカウント」→「X アカウントを追加」を選ぶと X のログイン画面が開く。設定完了後に追加したいタイルを選ぶ。実際の X 認証は[手動確認待ち](../../docs/specs/manual.md#auth-02)。
 
 Air は既定で `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント ID ごとの WebView2 プロファイルと `accounts.json` を保存する。同じ ID のタイルはデッキを切り替えてもログインを共有する。Cookie は WebView2 が管理する。アカウント削除時は対象の閲覧データを消去し、プロファイルの削除を依頼する。中断した登録の後片付けは次回起動時に再試行する。通常起動は同じ保存先につき 1 プロセスに限る。Electron 版の Cookie、拡張機能は読み込まない。
 
@@ -270,7 +270,7 @@ if ($LASTEXITCODE) { throw 'Thread snapshot build failed' }
 
 `--verify` はウィンドウを表示してデモ投稿、設定、別デッキの拒否、ゲストの分離、Ctrl の番号、選択変更、拡大、別窓への移動を確認する。移動結果は `transfer.preserved` に出力する。通常起動の保存機能は検証対象に含まれない。
 
-## 更新と休止（L06、実装中）
+## 更新と休止（L06）
 
 通常起動では画面電源とセッションの通知を購読する。画面オフ中はタイルを非表示にして更新を止め、画面が戻ってもウィンドウを最小化している間は再開しない。テスト時は実際の電源状態に依存しないよう、`--verify` で試験窓にだけ `WM_POWERBROADCAST` を送る。休止後の 6 秒間の取得件数を `displayOffRequests`、復帰後に取得した列数を `displayOnColumns` に出力する。端末ロックとスリープの実機確認は [POWER-01](../../docs/specs/manual.md#power-01) を参照。
 

@@ -578,7 +578,7 @@ try {
     globalThis.testDeck.setAlwaysOnTop = () => {}
   })
   await click('常に手前に表示')
-  const rejected = page.getByRole('button', { name: /常に手前に表示.*未反映/ })
+  const rejected = page.getByRole('button', { name: /常に手前に表示.*反映できませんでした/ })
   assert.equal(await rejected.getAttribute('aria-pressed'), 'false')
   await rejected.click()
   await app.evaluate(() => {
@@ -608,7 +608,7 @@ try {
   }
   assert.equal(await general.getByText('試験機能').count(), 0)
   // This is the first change from a new settings window.
-  await steadySwitch(general, 'タイムラインのスクロールでアクティブにする', false)
+  await steadySwitch(general, 'スクロールしたタイルを自動で選ぶ', false)
   await page.keyboard.press('Control+n')
   const draft = await panelWindow(app, 'compose')
   await draft.locator('textarea').fill('下書きを残す')
@@ -634,11 +634,11 @@ try {
     await click('設定')
     await panelClick(app, '表示', 'settings')
     if (on) await toggle('画像と動画の拡大', true)
-    await toggle('拡大時の保存ボタン', on)
-    await toggle('投稿時刻の横の検索ボタン', on)
+    await toggle('拡大画面に保存ボタンを表示', on)
+    await toggle('その人の直前の投稿を調べるボタンを表示', on)
     if (!on) await toggle('画像と動画の拡大', false)
-    const media = ['画像と動画の拡大', '投稿時刻の横の検索ボタン']
-    if (on) media.push('拡大時の保存ボタン')
+    const media = ['画像と動画の拡大', 'その人の直前の投稿を調べるボタンを表示']
+    if (on) media.push('拡大画面に保存ボタンを表示')
     assert.deepEqual(
       await states(media),
       media.map(() => on),
@@ -651,7 +651,7 @@ try {
       const author = (await post.locator('.handle').textContent()).slice(1)
       const searches = () => page.evaluate(async () => (await window.deck.boot()).state.searches)
       const before = await searches()
-      await post.getByRole('button', { name: '直前のポスト・リポストを検索' }).click()
+      await post.getByRole('button', { name: 'この投稿者の直前のポスト・リポストを検索' }).click()
       const prior = await panelWindow(app, 'search')
       const query = await prior.locator('.search-form input').inputValue()
       assert.equal(query.split(' ')[0], 'from:' + author)
@@ -814,7 +814,7 @@ try {
   await page.keyboard.press('Control+k')
   await page.waitForSelector('.searchbox input:focus')
   await quick.fill('富士山')
-  const advanced = page.locator('.searchbox').getByRole('button', { name: '詳細検索と保存済み検索' })
+  const advanced = page.locator('.searchbox').getByRole('button', { name: '検索ウィンドウと保存済み検索' })
   await advanced.hover()
   await advanced.click()
   const search = await panelWindow(app, 'search')
@@ -859,10 +859,10 @@ try {
   assert.equal((await columns.last().boundingBox()).width, 360)
   // The deck and settings window render independently. Require a real click in
   // each direction and check both windows before attempting the next change.
-  const wideSwitch = settings.getByRole('switch', { name: 'ポスト本文を広く表示' })
+  const wideSwitch = settings.getByRole('switch', { name: 'ポストの文章をアイコンの下まで広げる' })
   assert.equal(await wideSwitch.isChecked(), true)
   for (const on of [false, true]) {
-    await steadySwitch(settings, 'ポスト本文を広く表示', on)
+    await steadySwitch(settings, 'ポストの文章をアイコンの下まで広げる', on)
     await until(
       async () =>
         (await wideSwitch.isChecked()) === on &&
@@ -878,7 +878,7 @@ try {
   }
   await settings.locator('dialog select').first().selectOption('light')
   await settings.locator('#post-size').fill('22')
-  await panelClick(app, 'リセット')
+  await settings.locator('#post-size ~ button').click()
   await settings.locator('#post-size').fill('18')
   for (const name of ['操作バーを常に表示', 'サイドバーを固定', 'サイドバーをアイコン表示']) {
     assert.equal(await settings.getByRole('switch', { name }).count(), 0)
@@ -902,12 +902,12 @@ try {
   assert.equal(await installed.inputValue(), mincho)
   savedFonts = { mincho, gothic }
   assert.deepEqual(await shellFonts(), originalFonts)
-  await panelClick(app, 'タイルの既定値')
+  await panelClick(app, 'タイルの標準設定')
   assert.equal(await settings.locator('#refresh-seconds').inputValue(), '60')
   await settings.locator('#refresh-seconds').fill('47')
   await panelClick(app, '表示')
   await snap('settings')
-  await panelClick(app, 'タイルの既定値')
+  await panelClick(app, 'タイルの標準設定')
   await toggle('X のサイドバー', true)
   await toggle('X のページヘッダー', false)
   await panelClick(app, '全般')

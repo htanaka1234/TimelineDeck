@@ -656,7 +656,7 @@ function App({ boot }: { boot: Boot }) {
   const onTop = topmost ?? alwaysOnTop
   const topMismatch = onTop !== deckOptions(committed.decks.find((d) => d.id === committed.active)!).alwaysOnTop
   const onTopLabel = topMismatch
-    ? t('常に手前に表示（未反映・設定を戻す）', 'Always on top (not applied, undo setting)')
+    ? t('常に手前に表示（反映できませんでした・クリックで解除）', 'Always on top (not applied · click to undo)')
     : t('常に手前に表示', 'Always on top')
   const title = (c: Column) => {
     const p = pages[c.id]
@@ -674,8 +674,8 @@ function App({ boot }: { boot: Boot }) {
     if (updateReady && !boot.panel && !toast?.undo)
       notify(
         t(
-          'アプリの更新準備ができました。サイドバーから再起動できます。',
-          'Update ready. Open the sidebar to restart.',
+          'アプリの更新準備ができました。サイドバーの「アプリの更新」から更新できます。',
+          'Update ready. Open “App update” in the sidebar to install.',
         ),
       )
   }, [updateReady])
@@ -786,7 +786,12 @@ function App({ boot }: { boot: Boot }) {
   }, [deck.title, panel, en])
   useEffect(() => {
     if (boot.warning)
-      notify(t('設定を復元できませんでした。バックアップ ', 'Could not restore settings. Backup ') + boot.warning)
+      notify(
+        t(
+          '設定を読み込めなかったため初期状態に戻しました。元のファイル: ',
+          'Could not read settings and reset to defaults. Previous file: ',
+        ) + boot.warning,
+      )
   }, [])
   useLayoutEffect(() => {
     if (pending) {
@@ -1568,17 +1573,25 @@ function App({ boot }: { boot: Boot }) {
     }
   })
   function failureReason(code: string) {
-    if (code === 'login') return t('X 表示に戻してログインしてください', 'Switch to X view and sign in')
+    if (code === 'login')
+      return t('通常の X 画面に戻してログインしてください', 'Switch to normal X view and sign in')
     if (/NAME_NOT_RESOLVED|HostNameNotResolved/.test(code))
       return t(
-        '接続先が見つかりません。ネットワーク接続を確認してください',
-        'Server not found. Check your network connection.',
+        'X につながりません。インターネット接続を確認してください',
+        'Could not reach X. Check your internet connection.',
       )
-    if (/timeout|timed_?out/i.test(code)) return t('応答がタイムアウトしました', 'The request timed out')
-    if (code === 'empty') return t('ポストを取得できませんでした', 'Could not load posts')
+    if (/timeout|timed_?out/i.test(code))
+      return t('X からの返事がなく時間切れになりました', 'X did not respond in time')
+    if (code === 'empty') return t('ポストを読み込めませんでした', 'Could not load posts')
     if (code === 'words') return t('ワードの絞り込みに失敗しました', 'Could not load word filters')
-    if (/^HTTP \d{3}$/.test(code)) return t(`X のエラー（${code}）`, `X error (${code})`)
-    return t('ネットワーク接続を確認してください', 'Check your network connection')
+    if (code === 'HTTP 429')
+      return t(
+        '短時間に読み込みが集中したため一時的に止められています。少し待ってからやり直してください',
+        'X temporarily limited loading. Wait a moment and try again.',
+      )
+    if (/^HTTP (\d{3})$/.test(code))
+      return t(`X 側でエラーが起きました（エラー番号 ${code.slice(5)}）`, `X returned an error (${code})`)
+    return t('インターネット接続を確認してください', 'Check your internet connection')
   }
   function guest(key: string, column = false) {
     const p = page(key)
@@ -1607,7 +1620,7 @@ function App({ boot }: { boot: Boot }) {
         ) : p.error ? (
           <div className="empty" role="alert">
             <CloudOff size={32} />
-            <b>{t('X に接続できません', 'Could not connect to X')}</b>
+            <b>{t('表示できませんでした', 'Could not display this page')}</b>
             <small>{failureReason(p.error)}</small>
             <button className="secondary" onClick={() => command(key, 'reload')}>
               {t('再試行', 'Retry')}
@@ -1656,6 +1669,7 @@ function App({ boot }: { boot: Boot }) {
             addWord={(addWord) => setPanel({ mode: 'settings', page: settingsPages.filters, addWord, tile: c.id })}
             profiles={state.profiles}
             current={c.kind === 'web' ? undefined : panel.current}
+            air={info.runtime.name === 'WebView2'}
             close={close}
             guard={unsaved}
             pixels={panel.pixels}
@@ -1712,7 +1726,7 @@ function App({ boot }: { boot: Boot }) {
         return (
           <Modal
             title={
-              panel.choose ? t('認証方法を選択', 'Choose a sign-in method') : t('X にログイン', 'Sign in to X')
+              panel.choose ? t('ログイン方法を選択', 'Choose a sign-in method') : t('X にログイン', 'Sign in to X')
             }
             className={panel.choose ? 'native auth-chooser' : 'native'}
             close={close}
@@ -1727,7 +1741,7 @@ function App({ boot }: { boot: Boot }) {
                       setPanel({ ...panel, choose: !panel.choose })
                     }}
                   >
-                    {panel.choose ? t('X の画面に戻る', 'Back to X') : t('別の認証方法', 'Other sign-in methods')}
+                    {panel.choose ? t('X の画面に戻る', 'Back to X') : t('別のログイン方法', 'Other sign-in methods')}
                   </button>
                 )}
                 {!panel.choose && !pages.login?.error && (
@@ -2019,31 +2033,34 @@ function App({ boot }: { boot: Boot }) {
       return updating
         ? t('更新中', 'Refreshing')
         : status === 'reserved'
-          ? t('レート制限で残す割合が 100% のため停止中', 'Paused because 100% of the rate limit is reserved')
+          ? t(
+              '自動更新を停止中（手動用に 100% 残す設定のため）',
+              'Paused because 100% of the loading limit is reserved for manual use',
+            )
           : idle
             ? idleLabel
             : timer?.wait
-              ? t('X の制限解除まで残り ', 'X rate limit resets in ') + time
+              ? t('自動更新を一時待機中・回復まで残り ', 'Auto refresh waiting for quota reset · ') + time
               : paused && !remaining
                 ? t('更新待ち', 'Refresh pending')
                 : (paused
                     ? t('一時停止中・残り ', 'Paused · remaining ')
                     : interval > base
                       ? t(
-                          'X の制限に合わせて間隔を延長中・残り ',
-                          'Slower refresh due to X rate limit · remaining ',
+                          '読み込み回数を節約してゆっくり更新中・残り ',
+                          'Refreshing slower to save loads · remaining ',
                         )
                       : !sources.has(c.id) && incrementalTimeline(c.url)
-                        ? t('差分更新まで残り ', 'Refresh in ')
-                        : t('再読み込みまで残り ', 'Reload in ')) + time
+                        ? t('新着の取得まで残り ', 'Refresh in ')
+                        : t('ページの更新まで残り ', 'Reload in ')) + time
     }
     const statusLabel: Record<string, string> = {
       idle: idleLabel,
-      media: t('メディアを閉じると再開', 'Resumes after closing media'),
-      hover: t('ポインターを外すと新着を表示', 'Move the pointer away to show new posts'),
-      edit: t('編集中のため停止', 'Paused while editing'),
+      media: t('画像や動画を閉じると再開', 'Resumes after closing media'),
+      hover: t('マウスを外すと自動更新を再開', 'Move the pointer away to resume auto refresh'),
+      edit: t('入力中のため停止', 'Paused while typing'),
       scroll: t('先頭に戻ると再開', 'Return to top to resume'),
-      busy: t('操作中のため停止', 'Paused while busy'),
+      busy: t('他の操作や読み込みが終わると再開', 'Resumes when other activity finishes'),
       away: t('元のページに戻ると再開', 'Return to the original page to resume'),
     }
     const progress = timed && (
@@ -2101,7 +2118,7 @@ function App({ boot }: { boot: Boot }) {
             icon={fixed(c) ? PinOff : Pin}
             size={15}
             className={fixed(c) ? 'height-lock locked' : 'height-lock'}
-            label={fixed(c) ? t('高さの固定を解除', 'Unlock height') : t('高さを固定', 'Lock height')}
+            label={fixed(c) ? t('高さのキープを解除', 'Release height') : t('今の高さをキープ', 'Keep height')}
             onClick={() => toggleHeight(c)}
           />
         )}
@@ -2132,8 +2149,8 @@ function App({ boot }: { boot: Boot }) {
             icon={ExternalLink}
             label={
               window.deck.capabilities.web && prefs.preferredBrowser === 'web'
-                ? t('ブラウザタイルで開く', 'Open in browser tile')
-                : t('外部で開く', 'Open externally')
+                ? t('Webタイルで開く', 'Open in Web tile')
+                : t('外部ブラウザで開く', 'Open in external browser')
             }
             size={16}
             onClick={(event) => window.deck.link(currentUrl, c.profile, event.shiftKey, c.id)}
@@ -2182,19 +2199,26 @@ function App({ boot }: { boot: Boot }) {
     const stored = c.linkPriority ?? 'normal'
     const shown = effectiveLinkPriority(state, c)
     const labels = {
-      normal: t('リンク: 通常', 'Links: normal'),
-      deck: t('リンク: このデッキのリンクをこのタイルで開く', 'Links: open this deck’s links here'),
-      all: t('リンク: すべてのデッキのリンクをこのタイルで開く', 'Links: open links from every deck here'),
+      normal: t('リンクの受け皿: なし', 'Link target: off'),
+      deck: t('リンクの受け皿: このデッキのリンクをここで開く', 'Link target: open this deck’s links here'),
+      all: t('リンクの受け皿: すべてのデッキのリンクをここで開く', 'Link target: open links from every deck here'),
     }
     const paused =
       stored !== shown
         ? t(
-            '（すべてのデッキ用のタイルがあるため通常と同じ）',
-            ' (acts as normal while another tile takes every deck’s links)',
+            '（別のタイルがすべてのデッキ用のため現在は使いません）',
+            ' (inactive while another tile takes every deck’s links)',
+          )
+        : ''
+    const externalNote =
+      stored !== 'normal' && prefs.preferredBrowser !== 'web'
+        ? t(
+            '（現在は外部ブラウザ優先のため、右クリックからWebタイルを選んだときだけ使います）',
+            ' (external browser is preferred, so this is used only when opening in a Web tile from the menu)',
           )
         : ''
     const profile = c.profile ? ' · ' + account(state, c.profile).name : ''
-    const label = labels[stored] + profile + paused
+    const label = labels[stored] + profile + paused + externalNote
     return (
       <button
         type="button"
@@ -2638,7 +2662,7 @@ function App({ boot }: { boot: Boot }) {
             <IconButton
               icon={SlidersHorizontal}
               size={16}
-              label={t('詳細検索と保存済み検索', 'Advanced and saved searches')}
+              label={t('検索ウィンドウと保存済み検索', 'Search window and saved searches')}
               onClick={searchOptions}
             />
             <button className="quick-submit" type="submit">
@@ -2688,7 +2712,7 @@ function App({ boot }: { boot: Boot }) {
                   <IconButton
                     icon={Minus}
                     size={15}
-                    label={t('このデッキを最小化', 'Minimize this deck')}
+                    label={t('このデッキを隠す', 'Hide this deck')}
                     onClick={() => windowAction('minimize')}
                   />
                   {fullscreen ? (
@@ -2706,8 +2730,8 @@ function App({ boot }: { boot: Boot }) {
                     size={17}
                     label={
                       nativeCaption
-                        ? t('このデッキを閉じる', 'Close this deck')
-                        : t('すべてのデッキを閉じる', 'Close all decks')
+                        ? t('このデッキをトレイに隠す', 'Hide this deck to tray')
+                        : t('すべてのデッキをトレイに隠す', 'Hide all decks to tray')
                     }
                     onClick={() => windowAction('close-window')}
                   />
@@ -2857,13 +2881,13 @@ function App({ boot }: { boot: Boot }) {
                     <>
                       <IconButton
                         icon={Columns3}
-                        label={t('カラムの幅を揃える', 'Equalize column widths')}
+                        label={t('すべての列の幅を自動（均等）にする', 'Set all column widths to auto (even)')}
                         disabled={columns.every((column) => column.width === 0)}
                         onClick={() => change({ type: 'reset-widths' })}
                       />
                       <IconButton
                         icon={Rows3}
-                        label={t('固定していないタイルの高さを均等にする', 'Equalize unlocked tile heights')}
+                        label={t('高さをキープしていないタイルを均等にする', 'Equalize flexible tile heights')}
                         disabled={!groups.some((g) => g.filter((t) => !fixed(t)).length > 1)}
                         onClick={() => change({ type: 'equalize' })}
                       />
@@ -3040,7 +3064,7 @@ function App({ boot }: { boot: Boot }) {
                       <span className="drawer-divider" aria-hidden="true" />
                       <IconButton
                         icon={closingTiles ? CircleCheck : CircleMinus}
-                        label={closingTiles ? t('完了', 'Done') : t('タイルを閉じるモード', 'Close tiles')}
+                        label={closingTiles ? t('完了', 'Done') : t('タイルをまとめて閉じる', 'Close tiles')}
                         aria-pressed={closingTiles}
                         disabled={!columns.length}
                         onClick={() => setNavigation(closingTiles ? 'columns' : 'close')}

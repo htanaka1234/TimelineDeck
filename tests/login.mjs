@@ -68,7 +68,7 @@ try {
   assert.ok(info.visible, await login.locator('#web-login').innerText())
   assert.ok(info.bounds.width >= 400 && info.bounds.height >= 400, 'Login viewport too small')
   assert.match(info.text, /Sign in|ログイン|メールアドレスまたはユーザー名|email or username/i)
-  await login.getByRole('button', { name: '別の認証方法' }).click()
+  await login.getByRole('button', { name: '別のログイン方法' }).click()
   const methods = login.locator('.auth-methods [data-auth]')
   await methods.first().waitFor()
   console.log('X sign-in choices:', await methods.allTextContents())

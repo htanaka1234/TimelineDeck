@@ -61,10 +61,13 @@ sealed partial class Program
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex UnsafeDownloadName();
 
-    async Task<string?> ConfirmDownload(string origin, string directory, string name)
+    async Task<string?> ConfirmDownload(string origin, string directory, string name, string? reason = null)
     {
         if (AccountTest) return TestDownload(origin, directory, name);
-        var question = English ? $"Download {name} from {origin}?" : $"{origin} から {name} をダウンロードしますか？";
+        var prefix = string.IsNullOrEmpty(reason) ? "" : reason + "\n";
+        var question = English
+            ? $"{prefix}Save “{name}” from {origin}? (Choose Yes to pick a save location.)"
+            : $"{prefix}{origin} から「{name}」を保存しますか？（「はい」で保存先を選びます）";
         if (MessageBox(Handle, question, "TimelineDeck Air", 0x124) != 6 || closed || restarting) return null;
         var picker = new FileSavePicker(window.Id)
         {
@@ -101,7 +104,16 @@ sealed partial class Program
                     await Task.Yield();
                     if (!Active()) return;
                     var origin = new Uri(operation.Uri).GetLeftPart(UriPartial.Authority);
-                    var path = await ConfirmDownload(origin, directory, name);
+                    var reason = ask
+                        ? null
+                        : !CanDownloadTo(directory)
+                            ? (English ? "Could not write to your download folder." : "設定した保存先フォルダーに書き込めませんでした。")
+                            : !safe
+                                ? (English ? "Confirming this file type for safety." : "この種類のファイルは安全のため確認しています。")
+                                : !initiated
+                                    ? (English ? "This page started a download automatically." : "ページが自動でダウンロードを始めました。")
+                                    : null;
+                    var path = await ConfirmDownload(origin, directory, name, reason);
                     if (path == null || !Active()) return;
                     if (File.Exists(path))
                     {

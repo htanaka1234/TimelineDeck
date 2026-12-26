@@ -12,33 +12,38 @@ export const settingsIndex: Entry[] = [
   [pages.general, '言語', 'Language', '日本語 英語 english'],
   [
     pages.general,
-    'タイムラインのスクロールでアクティブにする',
-    'Activate on timeline scroll',
-    'ホイール 選択 wheel',
+    'スクロールしたタイルを自動で選ぶ',
+    'Select tile on scroll',
+    'タイムライン アクティブ ホイール 選択 wheel activate',
   ],
-  [pages.general, '投稿画面を事前に読み込む', 'Preload composer', '起動 速度'],
+  [pages.general, '投稿画面を裏で開いておく', 'Keep composer preloaded', '事前 起動 速度 メモリ preload'],
   [
     pages.general,
-    '投稿後はデッキのメインアカウントに戻す',
+    '投稿したあとメインアカウントに戻す',
     'Return to the deck’s primary account after posting',
     '切り替え',
   ],
-  [pages.general, 'ハードウェアアクセラレーションを使用する', 'Use hardware acceleration', 'GPU 描画'],
+  [
+    pages.general,
+    '画面の表示を高速化する（GPU使用）',
+    'Use hardware acceleration (GPU)',
+    'ハードウェアアクセラレーション GPU 描画',
+  ],
   [pages.appearance, 'テーマ', 'Theme', 'ダークモード ライトモード 色 dark light mode'],
   [pages.appearance, 'ページ倍率', 'Page zoom', 'ズーム 拡大 縮小'],
   [pages.appearance, '文字の大きさ', 'Text size', '文字サイズ フォントサイズ font size'],
   [pages.appearance, 'フォント', 'Font', '書体 明朝 ゴシック'],
-  [pages.appearance, 'ポスト本文を広く表示', 'Widen post text', '幅'],
-  [pages.appearance, '画像と動画の拡大', 'Enlarge photos and videos', '保存ボタン ダウンロード フレーム'],
+  [pages.appearance, 'ポストの文章をアイコンの下まで広げる', 'Extend post text under avatars', 'ポスト本文 広く 幅 widen'],
+  [pages.appearance, '画像と動画の拡大', 'Enlarge photos and videos', '保存ボタン ダウンロード フレーム 1コマ'],
   [
     pages.appearance,
-    '投稿時刻の横の検索ボタン（直前のポストとリポスト）',
-    'Earlier posts and reposts button',
-    '直前',
+    'その人の直前の投稿を調べるボタンを表示',
+    'Show button to find earlier posts',
+    '投稿時刻 検索ボタン 直前 リポスト earlier',
   ],
   [pages.tiles, '自動更新する', 'Refresh automatically', 'リロード auto refresh'],
   [pages.tiles, '更新間隔（秒）', 'Refresh interval (seconds)', '自動更新間隔 全体 auto refresh interval'],
-  [pages.accounts, 'アカウントの更新間隔', 'Account refresh interval', '自動更新間隔 既定値', 'tiles'],
+  [pages.accounts, 'アカウントの更新間隔', 'Account refresh interval', '自動更新間隔 標準 既定値', 'tiles'],
   [
     pages.refresh,
     'このタイルの更新間隔',
@@ -51,16 +56,26 @@ export const settingsIndex: Entry[] = [
   ],
   [
     pages.refresh,
-    '無操作で自動更新を一時停止するまでの時間（分）',
+    '操作しないときに自動更新を止めるまでの時間（分）',
     'Pause automatic refresh after inactivity (minutes)',
-    '離席 アイドル idle',
+    '無操作 離席 アイドル idle',
   ],
-  [pages.refresh, 'レート制限で残す割合（%）', 'Rate limit reserve (%)', '取り置き 手動'],
-  [pages.refresh, 'タイムラインの軽量表示（試験版）', 'Lightweight timelines (experimental)', '共有 通信量'],
+  [
+    pages.refresh,
+    'X の読み込み上限のうち手動用に残す割合（%）',
+    'Reserve of X loading limit for manual use (%)',
+    'レート制限 取り置き 手動 rate limit',
+  ],
+  [
+    pages.refresh,
+    'ホーム・検索・ブックマークを文字だけで表示（試験中）',
+    'Text-only timelines (experimental)',
+    'タイムライン 軽量表示 共有 通信量 lightweight',
+  ],
   [pages.filters, '禁止ワード', 'Blocked words', 'ミュート 非表示 NG mute'],
   [pages.filters, '許可ワード', 'Allowed words', '例外'],
   [pages.filters, 'タイムラインと返信欄の広告を非表示', 'Hide ads in timelines and replies', 'プロモーション'],
-  [pages.links, 'リンクを開く場所', 'Open links in', '優先するブラウザ 既定 preferred'],
+  [pages.links, 'リンクを開く場所', 'Open links in', '優先するブラウザ 既定 標準 ブラウザタイル Webタイル preferred'],
   [pages.links, '外部ブラウザの種類', 'External browser app', 'Edge Chrome Firefox'],
   [pages.links, 'ダウンロード', 'Downloads', '保存先 フォルダー'],
   [
@@ -73,7 +88,7 @@ export const settingsIndex: Entry[] = [
       'Move to the left edge of the deck. Use the pin at the top of the sidebar to switch between pinned and auto-hide.',
     ],
   ],
-  [pages.tiles, 'カラム幅（px）', 'Column width (px)', 'タイル幅 tile width'],
+  [pages.tiles, '列の幅（px）', 'Column width (px)', 'カラム幅 タイル幅 tile width'],
   [pages.tiles, 'X のサイドバー', 'X sidebar'],
   [pages.tiles, 'ホームの投稿ボックス', 'Inline home composer'],
   [pages.tiles, 'X のページヘッダー', 'X page header'],
@@ -81,19 +96,19 @@ export const settingsIndex: Entry[] = [
   [pages.tiles, '画像をぼかす', 'Blur images', 'センシティブ'],
   [pages.tiles, '投稿者の国・地域を表示', 'Show author country or region'],
   [pages.tiles, 'ポストの言語', 'Post languages', '絞り込み filter'],
-  [pages.tiles, 'スヌーズするトピックの既定値', 'Default snoozed topics', 'おすすめ'],
-  [pages.accounts, '既定のアカウント', 'Default account', 'プロフィール 切り替え'],
+  [pages.tiles, 'おすすめから隠す話題の標準設定', 'Default snoozed topics', 'スヌーズ トピック おすすめ'],
+  [pages.accounts, '標準のアカウント', 'Default account', '既定 プロフィール 切り替え'],
   [pages.accounts, 'X アカウントを追加', 'Add X account', 'ログイン login'],
   [pages.accounts, '保存済み検索', 'Saved searches', '検索条件 保存した検索', 'searches'],
-  [pages.accounts, 'アカウントを削除', 'Remove account', 'アカウント削除 ログアウト delete sign out', 'profile'],
+  [pages.accounts, 'アカウントを削除', 'Remove account', 'アカウント削除 ログアウト 外す delete sign out', 'profile'],
   [
     pages.decks,
     'デッキを削除',
     'Remove a deck',
     'デッキ削除 delete',
     [
-      '対象のデッキのごみ箱を押すと、タイルも削除するか確認できます。最後のデッキは削除できません。',
-      'Use the trash button on the deck to review removal of the deck and its tiles. You cannot remove the last deck.',
+      '対象のデッキのごみ箱を押すと、入っているタイルごと削除する確認が出ます。最後のデッキは削除できません。',
+      'Use the trash button on the deck to confirm removing the deck and all its tiles. You cannot remove the last deck.',
     ],
   ],
   [
@@ -119,7 +134,7 @@ export const settingsIndex: Entry[] = [
   [pages.decks, '新規デッキを作成', 'Create a deck'],
   [pages.shortcuts, 'ショートカットキー', 'Shortcuts', 'キーボード 割り当て'],
   [pages.extensions, 'Chrome ウェブストアから追加', 'Install from Chrome Web Store', '拡張機能'],
-  [pages.extensions, 'GitHub リリースから追加', 'Install a GitHub release', '拡張機能'],
+  [pages.extensions, '配布ページ（GitHub）から追加', 'Install from GitHub', 'GitHub リリース 拡張機能'],
   [pages.data, '設定ファイル', 'Settings', 'エクスポート 復元 バックアップ 保存先 export restore'],
   [pages.about, 'バージョン情報', 'About', '更新 ライセンス フィードバック update license'],
 ]
@@ -166,7 +181,8 @@ export function SettingsSearch({
   const input = useRef<HTMLInputElement>(null)
   const words = normal(query).split(/\s+/).filter(Boolean)
   const missing = (label: string) =>
-    (label === 'タイムラインの軽量表示（試験版）' && !['Electron', 'WebView2'].includes(info.runtime.name)) ||
+    (label === 'ホーム・検索・ブックマークを文字だけで表示（試験中）' &&
+      !['Electron', 'WebView2'].includes(info.runtime.name)) ||
     (label === 'ダウンロード' && !window.deck.capabilities.downloads) ||
     (label === '常に手前に表示' && !window.deck.capabilities.desktop && !window.deck.capabilities.openDeck)
   const exact = ([, ja, en]: Entry) => [ja, en].some((label) => normal(label) === words.join(' '))

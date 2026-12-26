@@ -31,7 +31,7 @@ export class DeckTray {
     if (signature === this.signature) return
     this.signature = signature
     this.menu = Menu.buildFromTemplate([
-      { label: en ? 'Restore deck windows' : 'デッキウィンドウを復元', click: this.restore },
+      { label: en ? 'Show hidden decks' : '隠したデッキを表示', click: this.restore },
       { type: 'separator' },
       ...decks.map(({ id, title }) => ({
         label: (title || (en ? 'Main deck' : 'メインデッキ')).replaceAll('&', '&&'),

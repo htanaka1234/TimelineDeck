@@ -735,7 +735,7 @@ function scan() {
       if (!isHandle(name) || !time) continue
       const button = document.createElement('button')
       button.className = 'deck-prior'
-      button.title = en ? 'Find preceding posts and reposts' : '直前のポスト・リポストを検索'
+      button.title = en ? 'Find this author’s earlier posts and reposts' : 'この投稿者の直前のポスト・リポストを検索'
       button.setAttribute('aria-label', button.title)
       button.append(createPriorIcon())
       button.onclick = (e) => {

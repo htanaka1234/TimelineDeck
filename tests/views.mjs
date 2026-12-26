@@ -179,8 +179,8 @@ try {
   await page.keyboard.press('F10')
   await click('X にログイン')
   const login = await panelWindow(app, 'login')
-  await login.getByText('ネットワーク接続を確認してください').waitFor()
-  assert.equal(await login.getByRole('button', { name: /再読み込み|別の認証方法/ }).count(), 0)
+  await login.getByText('インターネット接続を確認してください').waitFor()
+  assert.equal(await login.getByRole('button', { name: /再読み込み|別のログイン方法/ }).count(), 0)
   await login.getByRole('button', { name: '再試行' }).click()
   await click('X で他の認証方法を表示')
   await login.locator('button[data-auth=app]').waitFor()
@@ -191,7 +191,7 @@ try {
     'バックアップコード',
   ])
   await click('X の画面に戻る')
-  await click('別の認証方法')
+  await click('別のログイン方法')
   await click('認証アプリ')
   await panelClick(app, '設定を完了', 'login')
   await until(() => login.isClosed(), 'Account setup did not close')
@@ -497,7 +497,7 @@ try {
   // A single target lists its places at once. Several targets each get their own submenu.
   const elsewhere = '別の場所で開く'
   const postItems = [
-    ...[openPost, [elsewhere, 'ブラウザタイル', '新しいタイル'], ''],
+    ...[openPost, [elsewhere, 'Webタイル', '隣に新しいWebタイル'], ''],
     ...[postLink, copyBody, ...ofAuthor],
   ]
   const selectedItems = [
@@ -532,7 +532,7 @@ try {
   await opened(openPost, permalink)
   await guest('home', 'document.cookie = "viewer=timeline; path=/"')
   assert.deepEqual(await menu(false, 'article time'), postItems)
-  await menuClick(elsewhere, 'ブラウザタイル')
+  await menuClick(elsewhere, 'Webタイル')
   await page.locator('.web-column').waitFor()
   const postPath = new URL(permalink).pathname.slice(1)
   await until(() => guest(postPath, 'document.readyState === "complete"'), 'Browser tile did not load the post')
@@ -739,7 +739,7 @@ try {
   assert.equal(await editTile.locator(':focus').innerText(), 'アカウントの管理')
   await editTile.keyboard.press('Enter')
   const management = await panelWindow(app, 'settings')
-  await management.getByRole('heading', { name: '既定のアカウント' }).waitFor()
+  await management.getByRole('heading', { name: '標準のアカウント' }).waitFor()
   await closePanel(app, '閉じる', 'settings')
   await (await field()).fill('8')
   await click('適用')
@@ -865,7 +865,9 @@ try {
   await checkLayout([wide, ...threadRows])
   // desktop.mjs checks pointer activation of this switch. Exercise its
   // keyboard path while the embedded timeline is changing geometry.
-  const wideSwitch = (await panelWindow(app, 'settings')).getByRole('switch', { name: 'ポスト本文を広く表示' })
+  const wideSwitch = (await panelWindow(app, 'settings')).getByRole('switch', {
+    name: 'ポストの文章をアイコンの下まで広げる',
+  })
   await wideSwitch.waitFor()
   assert.ok(await wideSwitch.isChecked())
   await wideSwitch.press('Space')
@@ -946,8 +948,8 @@ try {
   await click('設定')
   await click('表示')
   await toggle('画像と動画の拡大', true)
-  await toggle('投稿時刻の横の検索ボタン', true)
-  await click('タイルの既定値')
+  await toggle('その人の直前の投稿を調べるボタンを表示', true)
+  await click('タイルの標準設定')
   await (await panelWindow(app, 'settings')).locator('#refresh-seconds').fill('73')
   await click('閉じる')
   await click('タイル設定')
@@ -1003,7 +1005,7 @@ try {
   await click('設定')
   await click('表示')
   await toggle('画像と動画の拡大', false)
-  await toggle('投稿時刻の横の検索ボタン', false)
+  await toggle('その人の直前の投稿を調べるボタンを表示', false)
   await click('閉じる')
   await visible('home', '.deck-prior', false)
   await visible('home', '.deck-enlarge', false)
@@ -1041,7 +1043,7 @@ try {
   )
   assert.equal(await guest('home', 'scrollY'), 54, 'Hover fixture did not reach its initial offset')
   await page.waitForSelector('.col-head .auto-status[data-state=hover] svg')
-  assert.equal(await auto.getAttribute('title'), '自動更新を一時停止中 · ポインターを外すと新着を表示')
+  assert.equal(await auto.getAttribute('title'), '自動更新を一時停止中 · マウスを外すと自動更新を再開')
   assert.equal(await progress.evaluate((el) => el.max), 5)
   assert.equal(await progress.evaluate((el) => el.getBoundingClientRect().height), 3)
   assert.equal(await fetchTimeline(), 'ok')
@@ -1164,7 +1166,7 @@ try {
   await click('再読み込み')
   const failure = page.locator('.column .reload-failure')
   await failure.getByText(/の更新に失敗/).waitFor()
-  await failure.getByText(/HTTP 503/).waitFor()
+  await failure.getByText(/エラー番号 503/).waitFor()
   await failure.getByText(/最終読み込み .*\d+:\d+/).waitFor()
   assert.ok(await failure.getByRole('button', { name: '再試行' }).isVisible())
   assert.equal(await visibleId(), incoming)
@@ -1216,7 +1218,7 @@ try {
   await accountMenu.getByRole('menuitem', { name: '@demo_1 の設定' }).click()
   const editor = await panelWindow(app, 'settings')
   assert.equal(await editor.getByRole('textbox', { name: '表示名' }).inputValue(), '@demo_1')
-  await panelClick(app, 'タイルの既定値', 'settings')
+  await panelClick(app, 'タイルの標準設定', 'settings')
   await editor.getByRole('checkbox', { name: 'AI', exact: true }).check()
   await closePanel(app, '閉じる', 'settings')
   await until(() => editor.isClosed(), 'Editor still open')
@@ -1226,7 +1228,7 @@ try {
   await click('アカウント')
   await accountMenu.getByRole('menuitem', { name: 'アカウントの管理' }).click()
   const settings = await panelWindow(app, 'settings')
-  await settings.getByRole('heading', { name: '既定のアカウント' }).waitFor()
+  await settings.getByRole('heading', { name: '標準のアカウント' }).waitFor()
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2)
   await panelClick(app, 'X アカウントを追加', 'settings')
   const setup = await panelWindow(app, 'login')
@@ -1243,7 +1245,7 @@ try {
   assert.ok(await initialTopic.isChecked())
   await initialTopic.uncheck()
   // Neither completion action should overwrite a change in Settings.
-  await panelClick(app, 'タイルの既定値', 'settings')
+  await panelClick(app, 'タイルの標準設定', 'settings')
   await settings.locator('#refresh-seconds').fill('81')
   await closePanel(app, '閉じる', 'settings')
   await until(async () => (await owner()) === undefined, 'Setup did not survive closing settings')
@@ -1313,11 +1315,11 @@ try {
   await saved.getByRole('button', { name: '更新' }).click()
   await saved.getByText('東京タワー').waitFor()
   await secondEditor.getByRole('button', { name: 'アカウントの一覧に戻る' }).click()
-  await secondEditor.getByRole('heading', { name: '既定のアカウント' }).waitFor()
+  await secondEditor.getByRole('heading', { name: '標準のアカウント' }).waitFor()
   await closePanel(app, '閉じる', 'settings')
   await page.keyboard.press('Control+k')
   await page.locator('.searchbox input').fill('')
-  await page.getByRole('button', { name: '詳細検索と保存済み検索' }).click()
+  await page.getByRole('button', { name: '検索ウィンドウと保存済み検索' }).click()
   const advanced = await panelWindow(app, 'search')
   const searchAccount = accountButton(advanced)
   const suggestion = advanced.locator('.suggestions .link').filter({ hasText: '東京タワー' })
@@ -1675,7 +1677,7 @@ try {
   assert.equal(await manager.locator('.switch-deck .badge').getAttribute('title'), two.name)
   await accountButton(manager).click()
   await manager.getByRole('menuitem', { name: 'アカウントの管理' }).click()
-  await manager.getByRole('heading', { name: '既定のアカウント' }).waitFor()
+  await manager.getByRole('heading', { name: '標準のアカウント' }).waitFor()
   await panelClick(app, 'デッキの管理', 'settings')
   await manager.getByPlaceholder('デッキ名').fill('Work')
   await closePanel(app, '作成', 'settings')

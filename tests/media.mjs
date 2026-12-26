@@ -260,7 +260,7 @@ export async function testMedia(app, guest, until) {
       })()`),
     'The enlarged video lost its visible timeline attachment after reflow',
   )
-  const saveFrame = '#deck-media button[title="フレームを保存"]'
+  const saveFrame = '#deck-media button[title="今の 1 コマを保存"]'
   await input(saveFrame)
   await until(() => app.evaluate(() => !!globalThis.framePath), 'Missing frame save dialog')
   const cancelled = await app.evaluate(() => globalThis.framePath)

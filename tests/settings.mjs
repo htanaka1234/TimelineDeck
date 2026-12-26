@@ -76,7 +76,7 @@ try {
     await settings.locator('#refresh-seconds:focus').waitFor()
   }
   await button(settings, '更新と通信').click()
-  await button(settings, 'タイルの既定値で変更').click()
+  await button(settings, 'タイルの標準設定で変更').click()
   await settings.locator('#refresh-seconds:focus').waitFor()
   const auto = settings.getByRole('switch', { name: '自動更新する' })
   await auto.uncheck()

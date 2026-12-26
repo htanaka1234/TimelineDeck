@@ -138,7 +138,7 @@ sealed partial class Program
                 await Check("!!document.querySelector('.settings .path')");
                 selections.Enqueue(null);
                 selections.Enqueue("export.json");
-                await Run("window.save=()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='エクスポート').click();save()");
+                await Run("window.save=()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='設定をバックアップ保存').click();save()");
                 await Until("cancel export", () => Task.FromResult(selections.Count == 1 && !picking));
                 if (File.Exists(Path.Combine(folder, "export.json"))) throw new Exception("Exported after cancel");
                 await Run("save()");

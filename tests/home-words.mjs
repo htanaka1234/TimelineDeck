@@ -134,7 +134,7 @@ try {
   assert.deepEqual(await read('document.querySelector("nav").checkVisibility()'), [false, false])
   console.log('Live regex preview and independent hidden Home tabs passed')
   const opened = await editor()
-  await button(rules.nth(1), '全てのタイルに適用').click()
+  await button(rules.nth(1), '全タイルに適用（今後も含む）').click()
   await until(() => opened.locator('.column-words input').last().isChecked(), 'Open editor missed bulk enable')
   await closePanel(app, '適用', 'edit')
   await expect('following:bd', 'forYou:abdq')
@@ -147,7 +147,7 @@ try {
   await expect('following:adq', 'forYou:abdq')
   await read('document.querySelector("#b [data-testid=tweetText]").firstChild.data="海"')
   await expect('following:abdq', 'forYou:abdq')
-  await button(rules.nth(1), '全てのタイルから解除').click()
+  await button(rules.nth(1), '全タイルから外す').click()
   await expect('following:abcdq', all)
   await closePanel(app, '閉じる', 'settings')
   // Reload the native Home, not just the surrounding deck renderer.
@@ -472,8 +472,8 @@ try {
   await allow.getByRole('textbox', { name: 'サンプル文字列' }).fill('今日は青空')
   assert.equal(await allow.locator('mark').innerText(), '青空')
   await button(allow, '登録').click()
-  await button(allow, '全てのタイルに適用').click()
-  await button(allow, '全てのタイルから解除').waitFor()
+  await button(allow, '全タイルに適用（今後も含む）').click()
+  await button(allow, '全タイルから外す').waitFor()
   const changed = await saved()
   assert.deepEqual(changed.decks[1].columns[0].wordIds, [changed.prefs.allowedWords[0].id])
   await read(
@@ -509,7 +509,7 @@ try {
       .count(),
     0,
   )
-  await button(allow, '全てのタイルから解除').click()
+  await button(allow, '全タイルから外す').click()
   await expect('forYou:', 'forYou:abcd')
   await closePanel(app, '閉じる', 'settings')
   console.log(

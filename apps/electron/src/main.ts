@@ -364,7 +364,7 @@ async function launch() {
   handle('pick-browser', async ({ win }) => {
     if (!isWindows || !desktop) return null
     const chosen = await dialog.showOpenDialog(win, {
-      title: english() ? 'Choose a browser executable' : 'ブラウザの実行ファイルを選択',
+      title: english() ? 'Choose a browser app' : 'ブラウザのアプリを選択',
       properties: ['openFile'],
       filters: [{ name: english() ? 'Browser' : 'ブラウザ', extensions: Browsers.extensions }],
     })
@@ -503,9 +503,12 @@ async function launch() {
     if (action === 'package-update' && winget) {
       const choice = await dialog.showMessageBox(win, {
         message: english()
-          ? 'Exit and update via ' + winget.name + '?'
-          : 'アプリを終了し、' + winget.name + ' で更新しますか？',
-        detail: winget.id,
+          ? 'Quit TimelineDeck and update using ' + winget.name + '?'
+          : 'アプリを終了して、Windows の更新ツール（' + winget.name + '）で更新しますか？',
+        detail:
+          (english()
+            ? 'Reopen TimelineDeck after the update finishes.\n\nPackage: '
+            : '更新が終わったら、もう一度アプリを開いてください。\n\n対象: ') + winget.id,
         buttons: english() ? ['Cancel', 'Update'] : ['キャンセル', '更新'],
         cancelId: 0,
         defaultId: 0,

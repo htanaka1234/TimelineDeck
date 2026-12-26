@@ -156,7 +156,7 @@ function Tweet({
               className="demo-prior"
               icon={PriorSearch}
               size={15}
-              label={t('直前のポスト・リポストを検索', 'Find preceding posts and reposts')}
+              label={t('この投稿者の直前のポスト・リポストを検索', 'Find this author’s earlier posts and reposts')}
               onClick={(e) => {
                 e.stopPropagation()
                 actions.prior?.(priorQuery(p.handle, postTime(p)))

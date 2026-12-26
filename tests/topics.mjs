@@ -163,7 +163,7 @@ try {
   )
   await page.getByRole('button', { name: '設定', exact: true }).first().click()
   const settings = await panelWindow(app, 'settings')
-  await panelClick(app, 'タイルの既定値', 'settings')
+  await panelClick(app, 'タイルの標準設定', 'settings')
   // Accounts without their own selection follow the default as it changes.
   const selections = async () =>
     page.evaluate(async () => {
@@ -176,9 +176,9 @@ try {
   const inherit = async (index) => {
     await panelClick(app, 'アカウント', 'settings')
     await settings.getByRole('button', { name: '編集', exact: true }).nth(index).click()
-    await settings.getByRole('tab', { name: 'タイルの既定値' }).click()
+    await settings.getByRole('tab', { name: 'タイルの標準設定' }).click()
     await resetSection(settings, 'snoozedTopics')
-    await panelClick(app, 'タイルの既定値', 'settings')
+    await panelClick(app, 'タイルの標準設定', 'settings')
   }
   assert.equal(await settings.locator('.topics input').count(), 9)
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).check()
@@ -215,7 +215,7 @@ try {
   await until(finished, 'Renewal view not released')
   await panelClick(app, 'アカウント', 'settings')
   await settings.getByRole('button', { name: '編集', exact: true }).first().click()
-  await settings.getByRole('tab', { name: 'タイルの既定値' }).click()
+  await settings.getByRole('tab', { name: 'タイルの標準設定' }).click()
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await until(() => changedHere(settings, 'snoozedTopics'), 'The account did not keep its own topics')
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
@@ -224,7 +224,7 @@ try {
     [true, ''],
     [false, 'sports,ai'],
   ])
-  await panelClick(app, 'タイルの既定値', 'settings')
+  await panelClick(app, 'タイルの標準設定', 'settings')
   assert.equal(await settings.locator('.topics input:checked').count(), 2)
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
