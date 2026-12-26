@@ -1,10 +1,13 @@
 import { executablePath } from './executable.mjs'
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises'
 import { buffer } from 'node:stream/consumers'
 import { yazl } from 'playwright-core/lib/utilsBundle'
 import path from 'node:path'
 import { _electron } from 'playwright-core'
+import { getCurrentFuseWire } from '@electron/fuses'
+import { fusesFor } from '../scripts/fuses.mjs'
 import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
 import { closePanel, paintHiddenWindow, panelWindow, until } from './windows.mjs'
 
@@ -126,6 +129,20 @@ await run(async ({ app, page, change, addon, sessions }) => {
   )
   assert.equal((await sessions())[1].cookie, b.id)
 })
+if (executablePath) {
+  const wire = await getCurrentFuseWire(executablePath)
+  for (const [fuse, on] of Object.entries(fusesFor(process.platform)))
+    assert.equal(String.fromCharCode(wire[fuse]), on ? '1' : '0', 'Fuse ' + fuse)
+  if (process.platform !== 'darwin') {
+    const partition = path.join(dir, 'Partitions', 'deck-' + b.id)
+    const file = [path.join(partition, 'Network', 'Cookies'), path.join(partition, 'Cookies')].find((f) =>
+      existsSync(f),
+    )
+    const database = await readFile(file)
+    assert.ok(database.includes('example.invalid'), 'Cookie database does not contain the test cookie')
+    assert.ok(!database.includes(b.id), 'Cookie value is stored as plain text')
+  }
+}
 
 await run(async ({ app, page, change, addon, sessions }) => {
   const saved = await addon('list')
@@ -204,7 +221,10 @@ await run(async ({ app, page, change, addon, sessions }) => {
   const after = await current()
   assert.equal(after.decks.at(-1).primary, c.id)
   assert.equal(after.primary, before.primary)
-  assert.deepEqual(after.profiles.map((p) => p.id), [b.id, c.id])
+  assert.deepEqual(
+    after.profiles.map((p) => p.id),
+    [b.id, c.id],
+  )
 })
 const settings = path.join(dir, 'extensions', 'settings.json')
 const config = JSON.parse(await readFile(settings, 'utf8'))
@@ -247,8 +267,7 @@ await run(async ({ app, page, addon, sessions }) => {
       { version, bytes },
     )
   }
-  assert.equal((await addon('list')).autoUpdate, true)
-  await addon('autoUpdate', undefined, false)
+  assert.equal((await addon('list')).autoUpdate, false)
   await release('2.0', [])
   await addon('autoUpdate', undefined, true)
   await until(
@@ -265,7 +284,9 @@ await run(async ({ app, page, addon, sessions }) => {
   await addon('autoUpdate', undefined, true)
   await until(
     () =>
-      page.evaluate(async () => (await window.deck.capabilities.extensions.extensions({ action: 'list' }))[0].error?.includes('自動更新')),
+      page.evaluate(async () =>
+        (await window.deck.capabilities.extensions.extensions({ action: 'list' }))[0].error?.includes('自動更新'),
+      ),
     'Broken update did not report failure',
   )
   assert.equal((await sessions())[2].loaded, true)
@@ -284,7 +305,40 @@ await run(async ({ addon }) => {
   assert.equal(saved.version, '2.0')
   await addon('autoUpdate', undefined, false)
 })
-await run(async ({ addon }) => {
+await run(async ({ app, page, addon }) => {
   assert.equal((await addon('list')).autoUpdate, false)
+  const zip = new yazl.ZipFile()
+  zip.addBuffer(
+    Buffer.from(JSON.stringify({ manifest_version: 3, name: 'New from GitHub', version: '1.0' })),
+    'manifest.json',
+  )
+  zip.end()
+  const bytes = (await buffer(zip.outputStream)).toString('base64')
+  await app.evaluate(({ dialog }, bytes) => {
+    dialog.showMessageBox = async () => ({ response: 1 })
+    const url = 'https://github.com/example/new/releases/download/v1/new.zip'
+    globalThis.fetch = async (target) =>
+      target === url
+        ? new Response(Buffer.from(bytes, 'base64'))
+        : Response.json({ tag_name: 'v1', assets: [{ name: 'new.zip', browser_download_url: url }] })
+  }, bytes)
+  const list = await page.evaluate(() =>
+    window.deck.capabilities.extensions.extensions({ action: 'install', key: 'https://github.com/example/new' }),
+  )
+  const added = list.find((item) => item.repo === 'example/new')
+  assert.deepEqual([added.defaultOn, added.autoUpdate], [false, false])
+  assert.ok(
+    await app.evaluate(
+      ({ session }, ids) =>
+        ids.every((id) =>
+          session
+            .fromPartition('persist:deck-' + id)
+            .extensions.getAllExtensions()
+            .every((ext) => ext.name !== 'New from GitHub'),
+        ),
+      [b.id, c.id],
+    ),
+    'A new GitHub extension must stay off until it is enabled',
+  )
 })
 console.log('Extension defaults, account isolation, automatic updates and permission prompts passed')

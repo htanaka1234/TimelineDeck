@@ -43,4 +43,4 @@ Both folders default to `%APPDATA%\TimelineDeck`. At startup TimelineDeck applie
 
 The export includes browser preferences but omits executable paths. If the selected browser is unavailable on the new PC, links open in the Windows default browser. Use **Browse…** to locate the executable again.
 
-**The JSON contains neither cookies nor extension files.** Changing a path leaves the original files in place. To reuse sessions, pair the settings with the original storage folders. With a new folder or a different PC, sign in to X again. Removing an account clears its tiles, saved searches and sign-in data in TimelineDeck.
+**The JSON contains neither cookies nor extension files.** Changing a path leaves the original files in place. To reuse sessions, pair the settings with the original storage folders. On Windows and Linux, cookies are encrypted for your user account and cannot be read on another PC. With a new folder or a different PC, sign in to X again. Removing an account clears its tiles, saved searches and sign-in data in TimelineDeck.

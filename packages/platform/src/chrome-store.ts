@@ -18,7 +18,9 @@ type PermissionManifest = {
     all_frames?: boolean
     match_about_blank?: boolean
     match_origin_as_fallback?: boolean
+    world?: string
   }[]
+  externally_connectable?: { matches?: string[]; ids?: string[]; accepts_tls_channel_id?: boolean }
 }
 
 export function permissionChanges(before: PermissionManifest, after: PermissionManifest, en: boolean) {
@@ -26,7 +28,10 @@ export function permissionChanges(before: PermissionManifest, after: PermissionM
   const unique = (items?: string[]) => [...new Set(items)].sort()
   function grants(m: PermissionManifest) {
     const entries = new Map<string, string>()
-    function add(field: Exclude<keyof PermissionManifest, 'content_scripts'>, label: string) {
+    function add(
+      field: Exclude<keyof PermissionManifest, 'content_scripts' | 'externally_connectable'>,
+      label: string,
+    ) {
       for (const item of unique(m[field])) {
         const name = item === '<all_urls>' ? t('すべてのサイト', 'All sites') + ' (<all_urls>)' : item
         entries.set(JSON.stringify([field, item]), label + '　' + name)
@@ -36,6 +41,18 @@ export function permissionChanges(before: PermissionManifest, after: PermissionM
     add('optional_permissions', t('任意権限', 'Optional permission'))
     add('host_permissions', t('サイトへのアクセス（必須）', 'Required site access'))
     add('optional_host_permissions', t('サイトへのアクセス（任意）', 'Optional site access'))
+    const { matches, ids } = m.externally_connectable ?? {}
+    for (const site of unique(matches))
+      entries.set(
+        JSON.stringify(['externally_connectable', 'matches', site]),
+        t('拡張機能に接続できるサイト', 'Site that can message the extension') + '　' + site,
+      )
+    // Without this key, Chrome lets every other extension connect.
+    for (const id of unique(m.externally_connectable ? ids : ['*']))
+      entries.set(
+        JSON.stringify(['externally_connectable', 'ids', id]),
+        t('接続できる拡張機能', 'Extension that can connect') + '　' + (id === '*' ? t('すべて', 'All') : id),
+      )
     for (const script of m.content_scripts ?? []) {
       const lines: string[] = []
       const fields = [
@@ -48,6 +65,8 @@ export function permissionChanges(before: PermissionManifest, after: PermissionM
       if (script.match_about_blank) lines.push(t('about:blank も対象', 'Include about:blank'))
       if (script.match_origin_as_fallback)
         lines.push(t('作成元が一致する関連フレームも対象', 'Include frames with matching initiator origins'))
+      const main = script.world === 'MAIN'
+      if (main) lines.push(t('ページ自身のスクリプトと同じ環境で実行', "Runs alongside the page's own scripts"))
       const restrictions = fields.map(([, patterns]) => patterns)
       for (const site of unique(script.matches)) {
         const key = JSON.stringify([
@@ -57,6 +76,7 @@ export function permissionChanges(before: PermissionManifest, after: PermissionM
           !!script.all_frames,
           !!script.match_about_blank,
           !!script.match_origin_as_fallback,
+          main,
         ])
         const target = t('スクリプト実行先', 'Script access') + '　' + site
         entries.set(key, [target, ...lines].join('\n    '))
