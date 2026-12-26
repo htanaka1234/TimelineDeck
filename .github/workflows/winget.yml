@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 20
     env:
       PRODUCT: '{705AEC2A-2553-42B3-90BC-E4A5933A7FB1}_is1'
+      # WinGet trusts files from its own source. A local manifest leaves the internet mark on
+      # them, and the "Open File" prompt for unsigned installers would wait for a click.
+      SEE_MASK_NOZONECHECKS: 1
     strategy:
       fail-fast: false
       matrix:
