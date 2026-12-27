@@ -3,7 +3,7 @@ import { mkdtemp } from 'node:fs/promises'
 import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { _electron } from 'playwright-core'
-import { defaults, id, initialState, makeColumn, register } from '@timelinedeck/core/model'
+import { defaults, id, initialState, makeColumn, queryUrl, register } from '@timelinedeck/core/model'
 import { executablePath } from './executable.mjs'
 import { closePanel, paintHiddenWindow, panelWindow, setIdleSeconds, until } from './windows.mjs'
 
@@ -76,6 +76,23 @@ function loaded(app, count) {
     'Expected ' + count + ' loaded X guests',
     60000,
   )
+}
+
+async function verifyViewport() {
+  const home = column(account)
+  const search = makeColumn(account, 'search', defaults, queryUrl('fixture', true))
+  await run([home, search], true, async (app, page) => {
+    await loaded(app, 2)
+    const sizes = await app.evaluate(async ({ webContents }) => {
+      const guests = webContents.getAllWebContents().filter((wc) => wc.getURL().startsWith('https://x.com/'))
+      return Promise.all(guests.map((wc) => wc.executeJavaScript('[location.pathname, innerWidth, innerHeight]')))
+    })
+    for (const [path, width, height] of sizes) assert.ok(width && height, path + ' has an empty viewport')
+    for (const tile of [home, search]) {
+      const feed = page.locator('#feed-' + tile.id)
+      await feed.getByText('fixture /' + tile.kind + ' ja #1', { exact: true }).waitFor()
+    }
+  })
 }
 
 async function verify() {
@@ -281,6 +298,8 @@ async function installReloadPages(app, profiles) {
       session.fromPartition('persist:deck-' + id).protocol.handle('https', async (req) => {
         const path = new URL(req.url).pathname
         if (path === '/i/api/graphql/test/HomeTimeline') return new Response('', { status: 429 })
+        if (path === '/live_pipeline/events')
+          return new Response(new ReadableStream(), { headers: { 'Content-Type': 'text/event-stream' } })
         if (path === '/feed') {
           await new Promise((resolve) => {
             globalThis.resumeFeed = resolve
@@ -300,6 +319,7 @@ async function installReloadPages(app, profiles) {
         const delay = !globalThis.failAt && name === 'fixture' && n === 2
         const html = `<!doctype html><main><div role="tablist"><button role="tab" aria-selected="true">For you</button></div>
           ${delay ? '' : rows}</main><script>
+          fetch('/live_pipeline/events').then(response => response.text())
           ${delay ? "fetch('/feed').then(() => document.querySelector('main').insertAdjacentHTML('beforeend'," + JSON.stringify(rows) + '))' : ''}
           ${name === 'other' ? "fetch('/i/api/graphql/test/HomeTimeline')" : ''}
           </script>`
@@ -455,6 +475,7 @@ async function benchmark(count, shared) {
 if (process.argv.includes('--bench')) {
   for (const count of [4, 24]) for (const shared of [false, true]) await benchmark(count, shared)
 } else {
+  await verifyViewport()
   await verifyRecovery()
   await verifyTraffic()
   await verifyReload()

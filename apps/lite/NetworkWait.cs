@@ -61,6 +61,8 @@ sealed partial class Program
                 id = root.GetProperty("requestId").GetString()!;
                 if (changed != null)
                 {
+                    // X keeps this event stream open for the lifetime of the page.
+                    if (uri.AbsolutePath == "/live_pipeline/events") return;
                     if (root.TryGetProperty("type", out var type) && type.GetString() is "Fetch" or "XHR" &&
                         (uri.Host is "x.com" or "twitter.com" || uri.Host.EndsWith(".x.com") || uri.Host.EndsWith(".twitter.com")) &&
                         pending.TryAdd(id, new())) changed();

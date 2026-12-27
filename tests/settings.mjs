@@ -63,6 +63,8 @@ try {
   }
   for (const [term, label] of [
     ['差分更新', '自動更新する'],
+    ['タイムライン共有', 'タイムラインの軽量表示（試験版）'],
+    ['文字だけ表示', 'タイムラインの軽量表示（試験版）'],
     ['GPU', 'ハードウェアアクセラレーションを使用する'],
     ['HTTP 429', 'X のレート制限のうち手動操作用に残す割合（%）'],
     ['CRX', 'GitHub Releases から追加'],
@@ -87,6 +89,10 @@ try {
   const language = settings.getByRole('combobox', { name: '言語' })
   await language.selectOption('en')
   const englishSearch = settings.getByRole('searchbox', { name: 'Search settings' })
+  await englishSearch.fill('shared timelines')
+  await englishSearch.press('Enter')
+  const lightweight = settings.getByRole('switch', { name: 'Lightweight timelines (experimental)' })
+  await lightweight.and(settings.locator(':focus')).waitFor()
   const matches = settings.getByRole('group', { name: 'Search results' })
   for (const term of ['正規表現', 'regular expressions', 'Use a regular expression', 'regex']) {
     await englishSearch.fill(term)

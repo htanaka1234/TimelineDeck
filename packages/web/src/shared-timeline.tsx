@@ -31,7 +31,7 @@ export function SharedTimeline({
       <span className="web-clip" />
       <div className="shared-timeline" id={'feed-' + column.id} tabIndex={0}>
         <div className="shared-bar">
-          {t('文字だけ表示', 'Text-only view')}
+          {t('軽量表示', 'Lightweight view')}
           <button className="secondary open-original" onClick={original}>
             {t('通常の X 画面に戻す', 'Switch to normal X view')}
           </button>

@@ -213,15 +213,17 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 **Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header. Only the width applies to Web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
-### Try text-only timelines in Electron and Air
+### Try lightweight timelines in Electron and Air
 
-Turn on **Settings → Refresh and network → Text-only timelines (experimental)**. The switch is off by default. Changes are saved and apply to open decks.
+Turn on **Settings → Refresh and network → Lightweight timelines (experimental)** to avoid loading the same X page in multiple tiles. The setting is off by default. Changes are saved and apply to open decks.
 
-Home, Search and Bookmarks tiles switch to a lightweight text-only list without images, videos or action buttons, saving memory and traffic. Within a deck, tiles with the same account, URL, Home tab and refresh interval share one background X page. Each tile keeps its own scroll position, language filters, word rules and repost settings. Tiles that filter or show regions keep the normal X view.
+For example, put two Home tiles in one deck and show Japanese posts in one and English posts in the other. Both tiles use a single X page. Each tile keeps its own language filters, blocked and allowed words, repost settings and scroll position.
 
-The shared X page reloads once per refresh interval. Turn off auto refresh to stop automatic reloads. Automatic reloads pause when all matching tiles are hidden, when the computer is idle or while waiting for X’s rate limit to reset. Text-only view does not switch Home tabs automatically. Select **Switch to normal X view** if posts from your selected tab do not appear.
+Home, Search (**Top** and **Latest**) and Bookmarks tiles in the same deck share a page when the account, URL and refresh interval match. Home tiles must also use the same tab. Tiles that show or filter by region keep the normal X view.
 
-Select a post to open its full details in X with that tile’s account to view media, reply or quote. Select **Switch to normal X view** to browse older posts or check sign-in for one tile. Turn off the setting to restore normal X views for all tiles.
+The shared X page reloads once per refresh interval. Turn off auto refresh to stop automatic reloads. Reloads pause when all matching tiles are hidden, when the computer is idle or while waiting for X’s rate limit to reset. Lightweight view does not switch Home tabs automatically.
+
+Lightweight view applies even to a single eligible tile. It shows post text and quoted text without images, videos or action buttons. Select a post to view media or reply on X with that tile’s account. To read older posts or check a Home tab that is missing posts, select **Switch to normal X view** for that tile. Turn off the setting to restore the normal X view for all tiles.
 
 ### Choose a Home tab and control reposts
 

@@ -76,9 +76,10 @@ export const settingsIndex: Entry[] = [
   ],
   [
     pages.refresh,
-    'ホーム・検索・ブックマークを文字だけで表示（試験中）',
-    'Text-only timelines (experimental)',
-    'タイムライン 軽量表示 共有 通信量 lightweight',
+    'タイムラインの軽量表示（試験版）',
+    'Lightweight timelines (experimental)',
+    'タイムライン共有 タイムラインの共有 共有タイムライン 省メモリ 通信量 読み込み shared timelines Home Search Bookmarks ' +
+      'ホーム・検索・ブックマークを文字だけで表示（試験中） 文字だけ表示 Text-only timelines (experimental)',
   ],
   [pages.filters, '禁止ワード', 'Blocked words', `ミュート 非表示 NG mute ${patternTerms}`],
   [pages.filters, '許可ワード', 'Allowed words', `例外 ${patternTerms}`],
@@ -211,8 +212,7 @@ export function SettingsSearch({
   const input = useRef<HTMLInputElement>(null)
   const words = normal(query).split(/\s+/).filter(Boolean)
   const missing = (label: string) =>
-    (label === 'ホーム・検索・ブックマークを文字だけで表示（試験中）' &&
-      !['Electron', 'WebView2'].includes(info.runtime.name)) ||
+    (label === 'タイムラインの軽量表示（試験版）' && !['Electron', 'WebView2'].includes(info.runtime.name)) ||
     (label === 'ダウンロード' && !window.deck.capabilities.downloads) ||
     (label === '常に手前に表示' && !window.deck.capabilities.desktop && !window.deck.capabilities.openDeck)
   const exact = ([, ja, en]: Entry) => [ja, en].some((label) => normal(label) === words.join(' '))

@@ -31,22 +31,27 @@ sealed partial class Program
         var previous = reader.Navigation;
         var reload = $"deck.command({LiteJson.Encode((string)reader.Config["key"]!)},'reload')";
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var events = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool connected = false;
         reader.Browser.WebResourceRequested += async (_, request) =>
         {
-            if (request.Request.Uri != "https://x.com/slow") return;
+            var path = new Uri(request.Request.Uri).AbsolutePath;
+            if (path is not ("/slow" or "/live_pipeline/events")) return;
             var deferral = request.GetDeferral();
-            await release.Task;
+            if (path == "/live_pipeline/events") connected = true;
+            await (path == "/slow" ? release : events).Task;
             deferral.Complete();
         };
-        await reader.Browser.ExecuteScriptAsync("void fetch('/slow')");
-        await Until("pending fetch", () => Task.FromResult(reader.Timeline!.Monitor!.Busy));
+        await reader.Browser.ExecuteScriptAsync("void fetch('/live_pipeline/events?test=1'); void fetch('/slow')");
+        await Until("pending fetch", () => Task.FromResult(connected && reader.Timeline!.Monitor!.Busy));
         await Shell.ExecuteScriptAsync(reload);
         await Task.Delay(300);
         release.SetResult();
-        await Until("fetch finished", () => Task.FromResult(!reader.Timeline!.Monitor!.Busy));
+        await Until("fetch finished with event stream open", () => Task.FromResult(!reader.Timeline!.Monitor!.Busy));
         if (reader.Navigation != previous || reader.Refreshing) throw new Exception("Reload interrupted a pending fetch");
         await Shell.ExecuteScriptAsync(reload);
         await Until("shared reload", () => Task.FromResult(reader.Navigation != previous && reader.Ready));
+        events.SetResult();
         await check($"{Feed(first)}.textContent.includes('en post')");
         await reader.Browser.ExecuteScriptAsync(posts.Replace(" post", " updated"));
         await check($"{Feed(second)}.textContent.includes('ja updated')");

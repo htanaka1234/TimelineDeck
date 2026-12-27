@@ -302,7 +302,12 @@ export class ViewSessions {
         if (this.previews.limited(request)) return respond({ cancel: true })
         const pane = this.owners.get(request.webContentsId ?? -1)
         const timeline = timelineRequest(request.url, request.method)
-        if (request.resourceType === 'xhr' || timeline) pane?.shared?.reads.add(request.id)
+        if (
+          pane?.shared &&
+          (request.resourceType === 'xhr' || timeline) &&
+          new URL(request.url).pathname !== '/live_pipeline/events'
+        )
+          pane.shared.reads.add(request.id)
         if (!timeline) return respond({ cancel: false })
         const { operation } = timeline
         // Columns can share an account/session. Stop only the originating timeline.
@@ -1550,13 +1555,17 @@ export class Views {
     // Preserve X's viewport and visibility while the shell shows the captured frame.
     const parked = p.spec.sharedTimeline || p.initial || p.refresher.showsStill
     p.clips = clips
-    p.host.setBounds(parked ? { ...clip, x: -clip.width } : clip)
+    const bounds = parked ? { ...clip, x: -clip.width } : clip
+    // Chromium leaves the viewport at 0 × 0 if the first resize happens offscreen.
+    const firstLayout = p.spec.sharedTimeline && !p.view.getBounds().width
+    p.host.setBounds(firstLayout ? clip : bounds)
     p.view.setBounds({
       x: p.spec.sharedTimeline ? 0 : b.x - clip.x,
       y: p.spec.sharedTimeline ? 0 : b.y - clip.y,
       width: b.width,
       height: b.height,
     })
+    if (firstLayout) p.host.setBounds(bounds)
     // Leave the shell's waiting and loading messages visible until the document arrives.
     p.host.setVisible(this.panes.get(p.spec.key) === p && (p.spec.mode !== 'column' || p.ready))
   }

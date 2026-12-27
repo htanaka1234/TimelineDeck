@@ -107,9 +107,9 @@ When you close one of several decks and reopen it before the next refresh, each 
 
 ## 閲覧と投稿 / Reading and posting
 
-「設定」→「更新と通信」で[ホーム・検索・ブックマークを文字だけで表示（試験中）](../../docs/usage.md#タイムラインを文字だけで軽く表示するelectron-版air-版)をオンにすると、画像やボタンを省いた文字だけの一覧になり、同じ条件の列があれば X のページを共有します。列ごとに本文を絞り込めます。返信や画像の表示には「通常の X 画面に戻す」を使います。
+「設定」→「更新と通信」で[タイムラインの軽量表示（試験版）](../../docs/usage.md#タイムラインの軽量表示を試すelectron-版air-版)をオンにすると、同じデッキ内で条件が一致するタイルは X のページを共有します。ホーム、検索、ブックマークが対象です。投稿の絞り込みとスクロールはタイルごとに行えます。画像を見たり返信したりするには、投稿を押して X の詳細画面を開きます。
 
-Enable **Settings → Refresh and network → Text-only timelines (experimental)** to display Home, Search and Bookmarks as lightweight text-only lists and share one X page across matching columns. Text filters remain independent. Switch back to normal X view to reply or view media.
+Turn on **Settings → Refresh and network → [Lightweight timelines (experimental)](../../docs/usage.en.md#try-lightweight-timelines-in-electron-and-air)** to share one X page among matching Home, Search or Bookmarks tiles in the same deck. Each tile has its own filters and scroll position. Select a post to view media or reply on X.
 
 `node tests/lite/accounts.mjs $lite --shared` で、2 列の共有、列別の絞り込み、通信中の更新の抑止、通常表示への切り替えを検証します。
 

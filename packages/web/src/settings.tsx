@@ -1198,10 +1198,10 @@ export function Settings({
             {(info.runtime.name === 'Electron' || info.runtime.name === 'WebView2') && (
               <Switch
                 id="shared-timeline"
-                label={t('ホーム・検索・ブックマークを文字だけで表示（試験中）', 'Text-only timelines (experimental)')}
+                label={t('タイムラインの軽量表示（試験版）', 'Lightweight timelines (experimental)')}
                 detail={t(
-                  '画像や操作ボタンを省いて文字だけの一覧にし、動作を軽くします。同じ条件のタイルがあれば通信もまとめます。国・地域の表示や絞り込みを使うタイルは通常の X 画面のままです。',
-                  'Shows Home, Search and Bookmarks as a lightweight text-only list without images or action buttons, and shares loads across matching tiles. Tiles using region display or region filters stay in normal X view.',
+                  'ホーム・検索・ブックマークでは、同じデッキ内で条件が一致するタイルが X のページを共有し、重複した読み込みを減らします。投稿はタイルごとに絞り込めます。画像や動画は表示しません。国・地域の表示や絞り込みを使うタイルは対象外です。',
+                  'Matching Home, Search and Bookmarks tiles in the same deck share one X page to avoid duplicate loads. Each tile can filter posts independently. Images and videos are hidden. Tiles that show or filter by region keep the normal X view.',
                 )}
                 checked={p.sharedTimeline === true}
                 change={(sharedTimeline) => pref({ sharedTimeline })}
