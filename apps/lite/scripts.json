@@ -5,6 +5,5 @@
   "lookup": "lookup.mjs",
   "words": "words.mjs",
   "extension-tab": "extension-tab.mjs",
-  "extension-page": "extension-page.mjs",
-  "timeline": "timeline.mjs"
+  "extension-page": "extension-page.mjs"
 }

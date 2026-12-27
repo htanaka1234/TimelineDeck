@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { settingsPages as pages } from '@timelinedeck/core/panels'
-import type { Info } from '@timelinedeck/core/model'
 import { useText } from './controls'
 
 // Most results jump to a visible label. Actions outside Settings show directions on the related page.
@@ -73,13 +72,6 @@ export const settingsIndex: Entry[] = [
     'X のレート制限のうち手動操作用に残す割合（%）',
     'Rate limit reserve (%)',
     '読み込み上限のうち手動用に残す割合（%） 読み込み回数 取り置き リセット 回復 HTTP 429 rate limits quota loading limit for manual use',
-  ],
-  [
-    pages.refresh,
-    'タイムラインの軽量表示（試験版）',
-    'Lightweight timelines (experimental)',
-    'タイムライン共有 タイムラインの共有 共有タイムライン 省メモリ 通信量 読み込み shared timelines Home Search Bookmarks ' +
-      'ホーム・検索・ブックマークを文字だけで表示（試験中） 文字だけ表示 Text-only timelines (experimental)',
   ],
   [pages.filters, '禁止ワード', 'Blocked words', `ミュート 非表示 NG mute ${patternTerms}`],
   [pages.filters, '許可ワード', 'Allowed words', `例外 ${patternTerms}`],
@@ -199,12 +191,10 @@ const normal = (text: string) => text.normalize('NFKC').toLowerCase()
 export function SettingsSearch({
   available,
   titles,
-  info,
   visit,
 }: {
   available: number[]
   titles: readonly (readonly [number, unknown, string])[]
-  info: Info
   visit: (target: SearchTarget) => void
 }) {
   const t = useText()
@@ -212,7 +202,6 @@ export function SettingsSearch({
   const input = useRef<HTMLInputElement>(null)
   const words = normal(query).split(/\s+/).filter(Boolean)
   const missing = (label: string) =>
-    (label === 'タイムラインの軽量表示（試験版）' && !['Electron', 'WebView2'].includes(info.runtime.name)) ||
     (label === 'ダウンロード' && !window.deck.capabilities.downloads) ||
     (label === '常に手前に表示' && !window.deck.capabilities.desktop && !window.deck.capabilities.openDeck)
   const exact = ([, ja, en]: Entry) => [ja, en].some((label) => normal(label) === words.join(' '))

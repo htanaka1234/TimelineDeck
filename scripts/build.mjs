@@ -24,7 +24,6 @@ await Promise.all([
       'apps/electron/src/popup-preload.ts',
       'apps/electron/src/capture-preload.ts',
       'apps/electron/src/guest.ts',
-      'apps/electron/src/timeline-reader.ts',
       'apps/electron/src/snooze.ts',
       'apps/electron/src/about.ts',
     ],

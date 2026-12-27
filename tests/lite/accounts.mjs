@@ -15,14 +15,14 @@ assert.ok(
         '--account-perf',
         '--filter-perf',
         '--reading',
-        '--shared',
+        '--manual-retry',
         '--addons',
         '--windows',
         '--transfer-perf',
         '--media',
         '--media-perf',
       ].includes(perf)),
-  'Expected Air.exe [--account-perf|--filter-perf|--reading|--shared|--addons|--windows|--transfer-perf|--media|--media-perf]',
+  'Expected Air.exe [--account-perf|--filter-perf|--reading|--manual-retry|--addons|--windows|--transfer-perf|--media|--media-perf]',
 )
 const run = randomUUID().replaceAll('-', '')
 const dir = join(tmpdir(), 'TD-' + run)
@@ -34,8 +34,8 @@ try {
       ? ['windows', 'windows-restored']
       : perf === '--addons'
         ? ['addon-settings', 'addon-removal']
-        : perf === '--shared'
-          ? ['shared-timeline']
+        : perf === '--manual-retry'
+          ? ['manual-retry']
           : ['deck-isolation', 'deleted', 'verified']
   const options = perf ? [perf, extra].filter(Boolean) : ['--first-login']
   for (const phase of phases) {

@@ -840,7 +840,7 @@ export function Settings({
   return (
     <Modal title={t('設定', 'Settings')} close={close} className="settings">
       <nav>
-        <SettingsSearch available={shown.map(([id]) => id)} titles={tabs} info={info} visit={visit} />
+        <SettingsSearch available={shown.map(([id]) => id)} titles={tabs} visit={visit} />
         {shown.map(([id, Icon, title]) => (
           <button key={id} className={page === id ? 'on' : ''} onClick={() => visit({ page: id })}>
             <Icon size={17} />
@@ -1195,19 +1195,7 @@ export function Settings({
                 initial={standard.rateReservePercent}
               />
             </div>
-            {(info.runtime.name === 'Electron' || info.runtime.name === 'WebView2') && (
-              <Switch
-                id="shared-timeline"
-                label={t('タイムラインの軽量表示（試験版）', 'Lightweight timelines (experimental)')}
-                detail={t(
-                  'ホーム・検索・ブックマークでは、同じデッキ内で条件が一致するタイルが X のページを共有し、重複した読み込みを減らします。投稿はタイルごとに絞り込めます。画像や動画は表示しません。国・地域の表示や絞り込みを使うタイルは対象外です。',
-                  'Matching Home, Search and Bookmarks tiles in the same deck share one X page to avoid duplicate loads. Each tile can filter posts independently. Images and videos are hidden. Tiles that show or filter by region keep the normal X view.',
-                )}
-                checked={p.sharedTimeline === true}
-                change={(sharedTimeline) => pref({ sharedTimeline })}
-              />
-            )}
-            {resetButton(['idleMinutes', 'rateReservePercent', 'sharedTimeline'])}
+            {resetButton(['idleMinutes', 'rateReservePercent'])}
           </>
         )}
         {page === pages.filters && (

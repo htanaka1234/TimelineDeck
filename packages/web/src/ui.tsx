@@ -110,10 +110,8 @@ import {
 import type { RefreshTimer } from '@timelinedeck/core/refresh'
 import { stacks, fixed, dragPair, type Drop } from '@timelinedeck/core/tiles'
 import { resizeFrom } from '@timelinedeck/dom/column-resize'
-import { timelineSources, type TimelineSource, type TimelinePost } from '@timelinedeck/core/shared-timeline'
 import { Countdown, sameCountdown, setCountdown } from './countdown'
 import { savedListNames, saveListName } from './list-names'
-import { SharedTimeline } from './shared-timeline'
 import { WebTile } from './web-tile'
 import { useAddons } from './web-addons'
 
@@ -174,7 +172,6 @@ function overSearchText(input: HTMLInputElement, x: number) {
 
 function useWebViews(
   state: State,
-  sources: Map<string, TimelineSource>,
   panel: Panel | undefined,
   en: boolean,
   expanded: string,
@@ -238,8 +235,6 @@ function useWebViews(
           const web = c.kind === 'web'
           if (web && !window.deck.capabilities.web) continue
           if (!web && !state.profiles.length) continue
-          const source = sources.get(c.id)
-          if (source && source.leader !== c.id) continue
           const display = columnDisplay(state, c)
           const active = !expanded || expanded === c.id
           mounts.push({
@@ -249,12 +244,10 @@ function useWebViews(
             profile: c.profile,
             snoozedTopics: c.kind === 'home' ? snoozedTopicsOf(state, account(state, c.profile)) : undefined,
             url: columnUrl(c, account(state, c.profile)),
-            sharedTimeline: source?.id,
-            display: source ? { ...display, filter: undefined, wordIds: undefined, showReposts: true } : display,
+            display,
             mode: web ? 'web' : 'column',
             expanded: expanded === c.id,
             box: active ? rect(c.id) : null,
-            sharedTiles: source?.tiles.slice(1).map((key) => ({ key, box: active ? rect(key) : null })),
           })
         }
       if (!panel && results && state.profiles.some((p) => p.id === results.profile))
@@ -327,21 +320,7 @@ function useWebViews(
       window.removeEventListener('resize', sync)
       observer.disconnect()
     }
-  }, [
-    state,
-    sources,
-    panel,
-    en,
-    expanded,
-    results,
-    preview,
-    titlesVisible,
-    drag,
-    scrolling,
-    insertion,
-    numbers,
-    message,
-  ])
+  }, [state, panel, en, expanded, results, preview, titlesVisible, drag, scrolling, insertion, numbers, message])
 }
 function App({ boot }: { boot: Boot }) {
   const [limits, setLimits] = useState(boot.limits)
@@ -576,20 +555,6 @@ function App({ boot }: { boot: Boot }) {
   const offline = !state.profiles.length
   const { prefs } = state
   demoShortcuts = prefs.shortcuts
-  const [originals, setOriginals] = useState(new Set<string>())
-  const sources = React.useMemo(
-    () => (!panel ? timelineSources(state, columns, originals) : new Map<string, TimelineSource>()),
-    [state, columns, originals, panel],
-  )
-  const [timelines, setTimelines] = useState(new Map<string, TimelinePost[]>())
-  useEffect(() => {
-    if (!prefs.sharedTimeline && originals.size) setOriginals(new Set())
-    const active = new Set(Array.from(sources.values(), (source) => source.id))
-    setTimelines((prev) => (prev.size ? new Map([...prev].filter(([id]) => active.has(id))) : prev))
-  }, [sources])
-  function original(ids: string[]) {
-    setOriginals((prev) => new Set([...prev, ...ids]))
-  }
   const siteStyle = { fontFamily: siteFontFamily(prefs) }
   const profile = account(state, deck.primary)
   const postingAccount = prefs.reset ? profile.id : deck.lastPoster || profile.id
@@ -710,14 +675,6 @@ function App({ boot }: { boot: Boot }) {
   }
   function command(key: string, action: string) {
     const column = columns.find((c) => c.id === key)
-    const source = sources.get(key)
-    if (source) {
-      if (action === 'reload') window.deck.command(source.id, action)
-      else if (action === 'top' || action === 'bottom') feed(key)?.scrollTo({ top: action === 'top' ? 0 : 1e7 })
-      else if (action === 'focus') feed(key)?.focus({ preventScroll: true })
-      else if (action === 'wheel-focus') window.deck.command(key, action)
-      return
-    }
     if (!column || supported(column)) window.deck.command(key, action)
   }
   // Apply the restored preferences before measuring native tile bounds.
@@ -728,7 +685,6 @@ function App({ boot }: { boot: Boot }) {
   }, [dark, en, prefs.fontSize])
   useWebViews(
     state,
-    sources,
     panel,
     en,
     expanded,
@@ -1397,13 +1353,6 @@ function App({ boot }: { boot: Boot }) {
     }
   }
   function signal({ key, type, value = '', profile: who }: Signal) {
-    if (type === 'timeline-posts') {
-      if (Array.from(sources.values()).some((source) => source.id === key)) {
-        const posts: TimelinePost[] = JSON.parse(value)
-        setTimelines((prev) => new Map(prev).set(key, posts))
-      }
-      return
-    }
     const target = panel && keyOf(panel) === key ? panel : undefined
     if (target?.mode === 'search' && who && target.profile !== who) return
     if (type === 'tile-numbers') return setNumbers(value === '1')
@@ -1574,8 +1523,6 @@ function App({ boot }: { boot: Boot }) {
     }
   })
   function failureReason(code: string) {
-    if (code === 'login')
-      return t('通常の X 画面に戻してログインしてください', 'Switch to normal X view and sign in')
     if (/NAME_NOT_RESOLVED|HostNameNotResolved/.test(code))
       return t(
         'X につながりません。インターネット接続を確認してください',
@@ -1583,7 +1530,6 @@ function App({ boot }: { boot: Boot }) {
       )
     if (/timeout|timed_?out/i.test(code))
       return t('X への接続がタイムアウトしました', 'X did not respond in time')
-    if (code === 'empty') return t('ポストを読み込めませんでした', 'Could not load posts')
     if (code === 'words') return t('ワードの絞り込みに失敗しました', 'Could not load word filters')
     if (code === 'HTTP 429')
       return t(
@@ -1986,8 +1932,7 @@ function App({ boot }: { boot: Boot }) {
   }
   // Both surfaces render the same controls and the same timer snapshot.
   function columnControls(c: Column) {
-    const tile = sources.get(c.id)?.id ?? c.id
-    const p = page(tile)
+    const p = page(c.id)
     const web = c.kind === 'web'
     const enlarged = expanded === c.id
     const currentUrl = p.location || columnUrl(c, account(state, c.profile))
@@ -2051,7 +1996,7 @@ function App({ boot }: { boot: Boot }) {
                           'レート制限に合わせて更新間隔を延長中・残り ',
                           'Refresh interval extended due to rate limits · remaining ',
                         )
-                      : !sources.has(c.id) && incrementalTimeline(c.url)
+                      : incrementalTimeline(c.url)
                         ? t('差分更新まで残り ', 'Incremental refresh in ')
                         : t('ページの再読み込みまで残り ', 'Page reload in ')) + time
     }
@@ -2065,7 +2010,7 @@ function App({ boot }: { boot: Boot }) {
       away: t('元のページに戻ると再開', 'Return to the original page to resume'),
     }
     const progress = timed && (
-      <Countdown tile={tile}>
+      <Countdown tile={c.id}>
         {(value) => {
           const live = currentTimer(value)
           const label = reloadLabel(live)
@@ -2092,7 +2037,7 @@ function App({ boot }: { boot: Boot }) {
       </span>
     )
     const autoStatus = !web && !offline && (notifications || base > 0) && paused && (
-      <Countdown tile={tile}>
+      <Countdown tile={c.id}>
         {(value) => {
           const reason =
             t('自動更新を一時停止中', 'Auto refresh paused') +
@@ -2238,9 +2183,7 @@ function App({ boot }: { boot: Boot }) {
     )
   }
   function columnView(c: Column, i: number, group: Column[], row: number, stackIndex: number) {
-    const source = sources.get(c.id)
-    const key = source?.id ?? c.id
-    const { error, reloadFailure, lastLoaded } = page(key)
+    const { error, reloadFailure, lastLoaded } = page(c.id)
     const shown = columnDisplay(state, c)
     const web = c.kind === 'web'
     const active = current?.id === c.id
@@ -2461,18 +2404,6 @@ function App({ boot }: { boot: Boot }) {
               />
             </div>
           </div>
-        ) : source ? (
-          <SharedTimeline
-            key={source.id}
-            column={shown}
-            prefs={prefs}
-            en={en}
-            posts={timelines.get(source.id)}
-            error={error && failureReason(error)}
-            retry={() => reload(c.id)}
-            open={(url) => search('', false, url, c.profile)}
-            original={() => original([c.id])}
-          />
         ) : (
           guest(c.id, true)
         )}
@@ -2499,7 +2430,7 @@ function App({ boot }: { boot: Boot }) {
             <IconButton
               icon={X}
               label={t('更新エラーを閉じる', 'Dismiss refresh error')}
-              onClick={() => setPage(key, { reloadFailure: undefined })}
+              onClick={() => setPage(c.id, { reloadFailure: undefined })}
             />
           </div>
         )}
@@ -2869,9 +2800,7 @@ function App({ boot }: { boot: Boot }) {
                     aria-label={reloadTitle}
                     onClick={() => {
                       for (const c of columns) {
-                        const source = sources.get(c.id)
-                        if (page(source?.id ?? c.id).loading === 'waiting') continue
-                        if (!source || source.leader === c.id) reload(c.id)
+                        if (page(c.id).loading !== 'waiting') reload(c.id)
                       }
                     }}
                   >

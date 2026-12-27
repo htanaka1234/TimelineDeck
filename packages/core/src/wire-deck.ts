@@ -1,5 +1,5 @@
 import { createDeckClient, type DeckHost } from './deck.ts'
-import { postUrl, validState, type Boot, type Snapshot, type RestorePreview } from './model.ts'
+import { validState, type Boot, type Snapshot, type RestorePreview } from './model.ts'
 import type { Panel } from './panels.ts'
 import { openWire, record, type TextPort } from './wire.ts'
 
@@ -105,7 +105,6 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
     case 'drop':
       return true
     case 'timer':
-    case 'timeline-posts':
     case 'limits':
     case 'browsers':
     case 'addons':
@@ -141,22 +140,6 @@ function validSignal(type: string, value: string | undefined, web: boolean) {
       Array.isArray(data) &&
       data.every(
         (b) => record(b) && typeof b.id === 'string' && typeof b.name === 'string' && typeof b.path === 'string',
-      )
-    )
-  if (type === 'timeline-posts')
-    return (
-      Array.isArray(data) &&
-      data.every(
-        (p) =>
-          record(p) &&
-          typeof p.url === 'string' &&
-          !!p.url &&
-          postUrl(p.url) === p.url &&
-          [p.author, p.text, p.language, p.time].every((v) => typeof v === 'string') &&
-          [p.quote, p.reply, p.repost, p.ad].every((v) => typeof v === 'boolean') &&
-          (p.fullText === undefined || typeof p.fullText === 'string') &&
-          (p.quotedTexts === undefined ||
-            (Array.isArray(p.quotedTexts) && p.quotedTexts.every((v) => typeof v === 'string'))),
       )
     )
   if (!record(data)) return false

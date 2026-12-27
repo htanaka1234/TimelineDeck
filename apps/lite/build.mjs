@@ -17,13 +17,8 @@ const options = {
   target: 'chrome140',
   define: { 'process.env.NODE_ENV': '"production"' },
 }
-const { timeline: reader, 'guest-light': light, ...entryPoints } = scripts
+const { 'guest-light': light, ...entryPoints } = scripts
 await build({ ...options, entryPoints })
-await build({
-  ...options,
-  entryPoints: { timeline: reader },
-  globalName: 'timelineReader',
-})
 await build({
   ...options,
   entryPoints: { 'guest-light': light },

@@ -213,18 +213,6 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 
 **Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header. Only the width applies to Web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
 
-### Try lightweight timelines in Electron and Air
-
-Turn on **Settings → Refresh and network → Lightweight timelines (experimental)** to avoid loading the same X page in multiple tiles. The setting is off by default. Changes are saved and apply to open decks.
-
-For example, put two Home tiles in one deck and show Japanese posts in one and English posts in the other. Both tiles use a single X page. Each tile keeps its own language filters, blocked and allowed words, repost settings and scroll position.
-
-Home, Search (**Top** and **Latest**) and Bookmarks tiles in the same deck share a page when the account, URL and refresh interval match. Home tiles must also use the same tab. Tiles that show or filter by region keep the normal X view.
-
-The shared X page reloads once per refresh interval. Turn off auto refresh to stop automatic reloads. Reloads pause when all matching tiles are hidden, when the computer is idle or while waiting for X’s rate limit to reset. Lightweight view does not switch Home tabs automatically.
-
-Lightweight view applies even to a single eligible tile. It shows post text and quoted text without images, videos or action buttons. Select a post to view media or reply on X with that tile’s account. To read older posts or check a Home tab that is missing posts, select **Switch to normal X view** for that tile. Turn off the setting to restore the normal X view for all tiles.
-
 ### Choose a Home tab and control reposts
 
 Under **Tile settings → Home timeline**, select **For you** (default) or **Following**, then **Apply**. Duplicate Home for the same account to view both tabs side by side. TimelineDeck selects the chosen tab whenever the tile opens, including when the X page header is hidden.

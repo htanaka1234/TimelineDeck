@@ -107,11 +107,7 @@ When you close one of several decks and reopen it before the next refresh, each 
 
 ## 閲覧と投稿 / Reading and posting
 
-「設定」→「更新と通信」で[タイムラインの軽量表示（試験版）](../../docs/usage.md#タイムラインの軽量表示を試すelectron-版air-版)をオンにすると、同じデッキ内で条件が一致するタイルは X のページを共有します。ホーム、検索、ブックマークが対象です。投稿の絞り込みとスクロールはタイルごとに行えます。画像を見たり返信したりするには、投稿を押して X の詳細画面を開きます。
-
-Turn on **Settings → Refresh and network → [Lightweight timelines (experimental)](../../docs/usage.en.md#try-lightweight-timelines-in-electron-and-air)** to share one X page among matching Home, Search or Bookmarks tiles in the same deck. Each tile has its own filters and scroll position. Select a post to view media or reply on X.
-
-`node tests/lite/accounts.mjs $lite --shared` で、2 列の共有、列別の絞り込み、通信中の更新の抑止、通常表示への切り替えを検証します。
+`node tests/lite/accounts.mjs $lite --manual-retry` で、検索中にタイルの更新が失敗しても元の投稿を残し、再試行できることを検証します。
 
 「設定」→「全般」で「投稿画面を裏で開いておく」をオンにすると、開いているデッキごとに投稿画面を準備します。オフに戻しても入力中の画面は閉じません。「設定」→「全般」の言語と「表示」のテーマで「システム」を選ぶと、起動時の Windows 表示言語とアプリの配色を使います。表示言語が日本語以外の場合は英語になります。配色は起動後の変更にも追従します。
 

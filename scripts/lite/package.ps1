@@ -79,6 +79,8 @@ function New-LiteArchive($publish, $stage) {
     foreach ($file in $files) {
         Copy-Item -LiteralPath "$publish/dist/$file" -Destination "$stage/dist/$file"
     }
+    # Air 1.0.0-beta.1 checks for this file before accepting an update.
+    Set-Content -LiteralPath "$stage/dist/timeline.js" -Value 'void 0' -Encoding utf8NoBOM
     Copy-Item -LiteralPath "$root/assets" -Destination "$stage/dist/ui" -Recurse
     Copy-Item -LiteralPath "$PSScriptRoot/Diagnose-Air.cmd" -Destination $stage
     Write-LiteNotices "$stage/NOTICE.txt"
@@ -94,7 +96,7 @@ function New-LiteArchive($publish, $stage) {
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
         $required = @(
-            'Air.exe','Diagnose-Air.cmd','air-product.json','LICENSE.txt','NOTICE.txt'
+            'Air.exe','Diagnose-Air.cmd','air-product.json','LICENSE.txt','NOTICE.txt','dist/timeline.js'
             'WebView2Loader.dll','Microsoft.WindowsAppRuntime.Bootstrap.dll','Microsoft.Web.WebView2.Core.dll'
             foreach ($file in $files) { "dist/$file" }
         )
