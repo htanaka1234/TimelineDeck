@@ -80,3 +80,7 @@ The first installer build uses PowerShell 7 to download [Inno Setup](https://jrs
 Build for ARM64 with `npm run package -- arm64`. Standard Windows builds select the newest compatible asset among the 20 most recent GitHub releases. Use a `v<version>` tag and the [published naming convention](releases/v1.0.0-beta.1.md). GitHub must provide a SHA-256 digest. Electron uses `repository.url` or falls back to `homepage` in the root `package.json`. Reserve `wingetId` and `updateFeed` for custom distribution.
 
 After building, run `node tests/app-update.mjs` to check notifications, checksum failures, retries and installer arguments. See the [Air release tests](../apps/lite/README.md) and [manual checks](specs/manual.md#update-02). [CI artifacts](https://github.com/htanaka1234/TimelineDeck/actions/workflows/ci.yml) expire after one day. Publishing to GitHub Releases is a separate manual step.
+
+### Submitting to WinGet
+
+After publishing a release, run `node scripts/winget.mjs` to write manifests for the newest version to `out/winget`. Pass a tag to choose another version. Run the [WinGet](../.github/workflows/winget.yml) workflow by hand to test them. Then copy everything under `manifests` into a fork of [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) and open a pull request titled `New version: htanaka1234.TimelineDeck version <version>`. The [prerelease cleanup](../.github/workflows/prerelease-retention.yml) keeps versions that are listed in WinGet or under review with that title.
