@@ -1196,8 +1196,8 @@ function checkRefresh(wheel: boolean, makeCover?: () => HTMLElement | undefined)
     localCovers.add(cover)
   }
   stopFollowing()
-  heads?.refresh()
   refreshOrigin = readingPosition()
+  heads?.refresh()
   const saved = refreshOrigin
   if (cover)
     afterPaint(() => {

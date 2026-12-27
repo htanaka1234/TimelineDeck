@@ -2,7 +2,15 @@ import { executablePath } from './executable.mjs'
 // The real Electron views run against two local timelines in an isolated account.
 import assert from 'node:assert/strict'
 import { _electron } from 'playwright-core'
-import { closePanel, paintHiddenWindow, panelWindow, setIdleSeconds, setNumber, until } from './windows.mjs'
+import {
+  clickGuest,
+  closePanel,
+  paintHiddenWindow,
+  panelWindow,
+  setIdleSeconds,
+  setNumber,
+  until,
+} from './windows.mjs'
 import path from 'node:path'
 import { mkdtemp } from 'node:fs/promises'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -212,6 +220,25 @@ try {
     ])
   }
 
+  await guest(live, 'window.scrollTo(0,160)')
+  await until(() => guest(live, '!!document.querySelector(".deck-head-up")?.offsetWidth'), 'Missing up button')
+  const x = await guest(live, 'Math.round(innerWidth/2)')
+  await clickGuest(app, live.url, '.deck-head-up', { x, y: 20 })
+  await until(
+    () => guest(live, 'scrollY===0 && !document.querySelector(".deck-head-up").offsetWidth'),
+    'Jump failed',
+  )
+  await guest(live, "document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))")
+  await until(async () => (await bar(live).getAttribute('data-paused')) === 'false', 'Refresh still paused')
+  await guest(
+    live,
+    `window.addEventListener('scroll', function checkButton() {
+      if (scrollY < 900) return
+      window.upDuringRefresh = !!document.querySelector('.deck-head-up').offsetWidth
+      window.removeEventListener('scroll', checkButton)
+    })`,
+  )
+
   // A completed text selection must not block the next real one-minute refresh.
   const beforeRefresh = await Promise.all([list, live].map((col) => native(col)))
   const originalText = await textPixels(live)
@@ -233,6 +260,10 @@ try {
       assert.ok(during.visible)
       assert.equal(await guest(col, 'document.visibilityState'), 'visible')
       if (col === live) {
+        await until(
+          () => guest(live, 'window.upDuringRefresh === false'),
+          'Refresh scroll exposed the jump button',
+        )
         assert.ok(during.x > 0)
         assert.equal(await covered(col), true)
         assert.equal(await guest(col, 'document.querySelectorAll("article").length'), 1)
@@ -292,6 +323,11 @@ try {
   assert.deepEqual(
     await guest(list, '[scrollY,document.querySelector("article").getBoundingClientRect().top]'),
     [120, 0],
+  )
+  assert.equal(
+    await guest(list, 'document.querySelector(".deck-head-up").offsetWidth'),
+    0,
+    'Layout shift exposed the jump button',
   )
   await page.mouse.move(610, 12)
   await guest(list, 'window.scrollTo(0,0)')
