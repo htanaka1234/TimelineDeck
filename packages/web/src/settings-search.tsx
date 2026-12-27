@@ -8,6 +8,9 @@ import { useText } from './controls'
 type Guide = 'searches' | 'tiles' | 'profile' | [ja: string, en: string]
 export type SearchTarget = { page: number; find?: string; guide?: Guide }
 type Entry = [page: number, ja: string, en: string, words?: string, guide?: Guide]
+const patternTerms =
+  '正規表現を使う 記号を使った検索 記号検索 RE2JS regex regexp use a regular expression regular expressions pattern matching'
+
 export const settingsIndex: Entry[] = [
   [pages.general, '言語', 'Language', '日本語 英語 english'],
   [
@@ -25,9 +28,9 @@ export const settingsIndex: Entry[] = [
   ],
   [
     pages.general,
-    '画面の表示を高速化する（GPU使用）',
+    'ハードウェアアクセラレーションを使用する',
     'Use hardware acceleration (GPU)',
-    'ハードウェアアクセラレーション GPU 描画',
+    'GPU 描画 画面の表示を高速化する（GPU使用）',
   ],
   [pages.appearance, 'テーマ', 'Theme', 'ダークモード ライトモード 色 dark light mode'],
   [pages.appearance, 'ページ倍率', 'Page zoom', 'ズーム 拡大 縮小'],
@@ -41,7 +44,12 @@ export const settingsIndex: Entry[] = [
     'Show button to find earlier posts',
     '投稿時刻 検索ボタン 直前 リポスト earlier',
   ],
-  [pages.tiles, '自動更新する', 'Refresh automatically', 'リロード auto refresh'],
+  [
+    pages.tiles,
+    '自動更新する',
+    'Refresh automatically',
+    '差分更新 新着の取得 再読み込み リロード タイルの標準設定 incremental refresh reload auto refresh',
+  ],
   [pages.tiles, '更新間隔（秒）', 'Refresh interval (seconds)', '自動更新間隔 全体 auto refresh interval'],
   [pages.accounts, 'アカウントの更新間隔', 'Account refresh interval', '自動更新間隔 標準 既定値', 'tiles'],
   [
@@ -62,9 +70,9 @@ export const settingsIndex: Entry[] = [
   ],
   [
     pages.refresh,
-    'X の読み込み上限のうち手動用に残す割合（%）',
-    'Reserve of X loading limit for manual use (%)',
-    'レート制限 取り置き 手動 rate limit',
+    'X のレート制限のうち手動操作用に残す割合（%）',
+    'Rate limit reserve (%)',
+    '読み込み上限のうち手動用に残す割合（%） 読み込み回数 取り置き リセット 回復 HTTP 429 rate limits quota loading limit for manual use',
   ],
   [
     pages.refresh,
@@ -72,12 +80,17 @@ export const settingsIndex: Entry[] = [
     'Text-only timelines (experimental)',
     'タイムライン 軽量表示 共有 通信量 lightweight',
   ],
-  [pages.filters, '禁止ワード', 'Blocked words', 'ミュート 非表示 NG mute'],
-  [pages.filters, '許可ワード', 'Allowed words', '例外'],
+  [pages.filters, '禁止ワード', 'Blocked words', `ミュート 非表示 NG mute ${patternTerms}`],
+  [pages.filters, '許可ワード', 'Allowed words', `例外 ${patternTerms}`],
   [pages.filters, 'タイムラインと返信欄の広告を非表示', 'Hide ads in timelines and replies', 'プロモーション'],
   [pages.links, 'リンクを開く場所', 'Open links in', '優先するブラウザ 既定 標準 ブラウザタイル Webタイル preferred'],
-  [pages.links, '外部ブラウザの種類', 'External browser app', 'Edge Chrome Firefox'],
-  [pages.links, 'ダウンロード', 'Downloads', '保存先 フォルダー'],
+  [
+    pages.links,
+    '外部ブラウザの種類',
+    'External browser app',
+    'Edge Chrome Firefox ブラウザの実行ファイル（.exe）を選択 システム既定 パソコン標準 Choose a browser executable (.exe) system default',
+  ],
+  [pages.links, 'ダウンロード', 'Downloads', '保存先 フォルダー システム既定 パソコン標準 system default'],
   [
     pages.decks,
     'サイドバーを固定',
@@ -96,9 +109,14 @@ export const settingsIndex: Entry[] = [
   [pages.tiles, '画像をぼかす', 'Blur images', 'センシティブ'],
   [pages.tiles, '投稿者の国・地域を表示', 'Show author country or region'],
   [pages.tiles, 'ポストの言語', 'Post languages', '絞り込み filter'],
-  [pages.tiles, 'おすすめから隠す話題の標準設定', 'Default snoozed topics', 'スヌーズ トピック おすすめ'],
-  [pages.accounts, '標準のアカウント', 'Default account', '既定 プロフィール 切り替え'],
-  [pages.accounts, 'X アカウントを追加', 'Add X account', 'ログイン login'],
+  [pages.tiles, 'スヌーズするトピックの既定値', 'Default snoozed topics', 'おすすめから隠す話題の標準設定 スヌーズ トピック'],
+  [pages.accounts, '既定のアカウント', 'Default account', '標準のアカウント プロフィール 切り替え'],
+  [
+    pages.accounts,
+    'X アカウントを追加',
+    'Add X account',
+    'ログイン 2要素認証 二要素認証 login 2FA two-factor authentication',
+  ],
   [pages.accounts, '保存済み検索', 'Saved searches', '検索条件 保存した検索', 'searches'],
   [pages.accounts, 'アカウントを削除', 'Remove account', 'アカウント削除 ログアウト 外す delete sign out', 'profile'],
   [
@@ -133,9 +151,21 @@ export const settingsIndex: Entry[] = [
   ],
   [pages.decks, '新規デッキを作成', 'Create a deck'],
   [pages.shortcuts, 'ショートカットキー', 'Shortcuts', 'キーボード 割り当て'],
-  [pages.extensions, 'Chrome ウェブストアから追加', 'Install from Chrome Web Store', '拡張機能'],
-  [pages.extensions, '配布ページ（GitHub）から追加', 'Install from GitHub', 'GitHub リリース 拡張機能'],
-  [pages.data, '設定ファイル', 'Settings', 'エクスポート 復元 バックアップ 保存先 export restore'],
+  [pages.extensions, 'Chrome ウェブストアから追加', 'Install from Chrome Web Store', '拡張機能 Manifest V3'],
+  [
+    pages.extensions,
+    'GitHub Releases から追加',
+    'Install from GitHub Releases',
+    '配布ページ（GitHub）から追加 GitHub リポジトリの URL リリース 拡張機能 ZIP CRX repository',
+  ],
+  [
+    pages.data,
+    '設定ファイル',
+    'Settings file',
+    '設定をエクスポート（JSON） 保存先と設定の復元 設定ファイル（JSON）を選択 プロファイルの保存先 セッションの保存先 ' +
+      'バックアップ Cookie キャッシュ アプリデータ ログイン情報 Electron 版から引き継ぐ ' +
+      'Export settings (JSON) Storage and restore Choose settings file Profile folder Session folder backup cache import from Electron',
+  ],
   [pages.about, 'バージョン情報', 'About', '更新 ライセンス フィードバック update license'],
 ]
 

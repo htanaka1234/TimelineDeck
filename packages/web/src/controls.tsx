@@ -173,7 +173,7 @@ export function RateBars({
     return () => clearInterval(timer)
   }, [running])
   if (!running && monitoring && monitoring !== 'native') {
-    const label = t('読み込み回数の残りは不明です', 'Remaining loads unknown')
+    const label = t('レート制限の残り回数は不明です', 'Remaining requests unknown')
     return (
       <button className="rate-bars" title={label} aria-label={label} onClick={openSettings}>
         {narrow ? '?' : label}
@@ -181,10 +181,10 @@ export function RateBars({
     )
   }
   if (!running) return null
-  const title = t('読み込み回数の残り', 'Remaining loads')
+  const title = t('レート制限の残り回数', 'Rate limits and remaining requests')
   return (
     <section className="rate-bars" aria-label={title + ' @' + profile.handle} onClick={openSettings}>
-      {!narrow && <small>{t('読み込み回数 · 自動更新の残り', 'Loads left · auto refresh')}</small>}
+      {!narrow && <small>{t('レート制限 · 自動更新の残り', 'Rate limits · auto refresh')}</small>}
       {active.map(({ operation, limit, remaining, reset, windowStart }) => {
         const [kindIcon, ja, en] = kinds[rateKinds[operation]]
         const Icon = operation === 'HomeLatestTimeline' ? UserRoundCheck : kindIcon
@@ -212,20 +212,20 @@ export function RateBars({
         const fraction = left / duration
         const seconds = Math.ceil(left / 1000)
         const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-        const until = label + t('の回復まで', ' resets in')
+        const until = label + t('のリセットまで', ' resets in')
         const showAutoMarker = reserved > 0 && capacity > 0
         const hint =
           label +
           ' · ' +
           details +
-          t(' · 回復まで ', ' · Resets in ') +
+          t(' · リセットまで ', ' · Resets in ') +
           time +
           ' (' +
           new Date(reset).toLocaleTimeString() +
           ')' +
           (showAutoMarker
             ? t(
-                '\n縦線は回復までの残り時間の目安（太線: 全体、細線: 自動更新用）',
+                '\n目盛りはリセットまでの残り時間の目安です（太線は全体、細線は自動更新用）。',
                 '\nTicks show time left until reset (bold: total, thin: auto refresh)',
               )
             : '')
@@ -238,7 +238,7 @@ export function RateBars({
             className="icon rate-settings"
             aria-label={
               label +
-              t('の読み込み回数の設定を開く', ' · Open timeline auto refresh settings')
+              t('のレート制限から自動更新の設定を開く', ' · Open timeline auto refresh settings')
             }
           >
             <Icon size={narrow ? 14 : 13} aria-hidden />
@@ -707,20 +707,20 @@ function OverrideSection({
                   ? t('このタイルで変更済み', 'Changed for this tile')
                   : t('このアカウントで変更済み', 'Changed for this account')
                 : local.account?.[field] !== undefined
-                  ? t('アカウントの標準設定を使用中', 'Using account defaults')
-                  : t('全体の標準設定を使用中', 'Using global defaults')}
+                  ? t('アカウントの既定値を使用中', 'Using account defaults')
+                  : t('全体の既定値を使用中', 'Using global defaults')}
             </span>
             {changed ? (
               <button
                 type="button"
                 className="link"
-                aria-label={label + t('を標準に戻す', ': reset to default')}
+                aria-label={label + t('を既定に戻す', ': reset to default')}
                 onClick={() => {
                   setPrevious({ [field]: local.values.active[field] })
                   local.save(clearOverride(local.values, field))
                 }}
               >
-                {t('標準に戻す', 'Reset')}
+                {t('既定に戻す', 'Reset')}
               </button>
             ) : (
               previous && (
@@ -764,7 +764,7 @@ export function DisplayFields({
         {local && kind !== 'web' && (
           <small>
             {t(
-              '横幅、X のサイドバー、ホームの投稿ボックス、ページヘッダーの 4 つはまとめて保存されます。どれか 1 つでも変えると、標準設定を変えても反映されなくなります。',
+              '列の幅、X のサイドバー、ホームの投稿ボックス、ページヘッダーはまとめて保存されます。どれか 1 つを変更すると、4 項目すべてに上位の既定値が反映されなくなります。',
               'Changing the width, X sidebar, home composer or page header overrides the defaults for all four settings.',
             )}
           </small>
@@ -856,8 +856,8 @@ export function RefreshInterval({
       {notifications ? (
         <p className="hint">
           {t(
-            '通知は新しい未読が届くと自動で読み込み直します（先頭を表示していると自動で既読になります）。',
-            'Notifications reload when new unread items arrive (viewing the top marks them read).',
+            '通知は未読数が増えると自動で再読み込みします。先頭の通知が表示されると既読になります。',
+            'Notifications reload when the unread count increases. Viewing the first notification marks them as read.',
           )}
         </p>
       ) : (
@@ -873,8 +873,8 @@ export function RefreshInterval({
                       'Reloads the current page. Pauses when the tile is hidden or the app is idle.',
                     )
                   : t(
-                      'スクロール中・カーソルを乗せている間・入力中は一時停止します',
-                      'Pauses while scrolling, hovering or typing',
+                      '過去のポストを読んでいる間は、先頭に戻るまで一時停止します。タイルにポインターを置いたときや文字入力中も停止します。',
+                      'Pauses while you read older posts until you return to the top. Hovering over the tile or typing also pauses refresh.',
                     )
             }
             checked={value > 0}
@@ -1117,16 +1117,16 @@ export function SnoozeTopics({
       local={local}
       label={
         local
-          ? t('おすすめから隠す話題（スヌーズ）', 'Snoozed topics')
-          : t('おすすめから隠す話題の標準設定', 'Default snoozed topics')
+          ? t('スヌーズするトピック', 'Snoozed topics')
+          : t('スヌーズするトピックの既定値', 'Default snoozed topics')
       }
       field="snoozedTopics"
       className="snooze"
     >
       <p className="hint">
         {t(
-          'ホームの「おすすめ」で、選んだ話題を一時的に非表示（スヌーズ）にし、期限が切れるたびに自動でかけ直します。X のアカウント全体に効きます（ホームのタイルを表示している間に動作します）。チェックを外しても、すでにかかっている非表示はすぐには解除されません。',
-          'Automatically re-hides (snoozes) chosen topics in Home For you when they expire. Applies to your whole X account while a Home tile is open. Unchecking stops future renewals without removing active snoozes.',
+          '選んだトピックを X の「おすすめ」から一時的に隠します。スヌーズはアカウント全体に適用されます。ホームタイルの表示中に期限を確認し、期限切れのスヌーズを自動で更新します。チェックを外すと次回から更新しません。',
+          'Snoozing hides topics in For you across your X account. While a Home tile is visible, the app renews expired snoozes. Uncheck a topic to stop renewals. Active snoozes last until they expire.',
         )}
       </p>
       <div className="topics">
@@ -1190,10 +1190,10 @@ export function BrowserSelect({
             {inherit && (
               <option value="inherit">{t('全体のリンク設定と同じ', 'Default (Links settings)')}</option>
             )}
-            <option value="">{t('パソコン標準', 'System default')}</option>
+            <option value="">{t('システム既定', 'System default')}</option>
             {value && !selected && (
               <option value={value} disabled>
-                {t('見つかりません（パソコン標準を使用）', 'Unavailable (using system default)')}
+                {t('見つかりません（システム既定を使用）', 'Unavailable (using system default)')}
               </option>
             )}
             {browsers?.map((b) => (
@@ -1207,7 +1207,7 @@ export function BrowserSelect({
               type="button"
               className="secondary"
               onClick={browse}
-              title={t('ブラウザのアプリを選択', 'Choose a browser app')}
+              title={t('ブラウザの実行ファイル（.exe）を選択', 'Choose a browser executable (.exe)')}
             >
               {t('参照…', 'Browse…')}
             </button>
@@ -1215,7 +1215,7 @@ export function BrowserSelect({
         </div>
         {failed && (
           <small role="alert">
-            {t('選んだファイルをブラウザとして登録できませんでした。', 'Could not register this browser app.')}
+            {t('選んだファイルをブラウザとして登録できませんでした。', 'Could not register this browser executable.')}
           </small>
         )}
       </div>
@@ -1290,18 +1290,18 @@ export function ProfileFields({
       <div className="line">
         <Badge profile={p} />
         <label className="row">
-          {t('代理文字', 'Fallback label')}
+          {t('代替アイコンの文字', 'Fallback icon text')}
           <TextField maxLength={3} className="short" value={p.badge} change={(badge) => set({ ...p, badge })} />
         </label>
         <label className="row">
-          {t('代理色', 'Fallback color')}
+          {t('代替アイコンの背景色', 'Fallback icon background')}
           <ColorField value={p.color} change={(color) => set({ ...p, color })} />
         </label>
       </div>
       <small>
         {t(
-          '代理文字と代理色は、X のプロフィール画像がないときだけアイコンの代わりに使います。',
-          'The fallback label and color are used only when the X profile photo is unavailable.',
+          'X のプロフィール画像を表示できないときに、この文字と背景色を使います。',
+          'The icon uses this text and background color when the X profile photo is unavailable.',
         )}
       </small>
       <BrowserSelect inherit value={p.edge} change={(v) => set({ ...p, edge: v === 'inherit' ? undefined : v })} />

@@ -1582,13 +1582,13 @@ function App({ boot }: { boot: Boot }) {
         'Could not reach X. Check your internet connection.',
       )
     if (/timeout|timed_?out/i.test(code))
-      return t('X からの返事がなく時間切れになりました', 'X did not respond in time')
+      return t('X への接続がタイムアウトしました', 'X did not respond in time')
     if (code === 'empty') return t('ポストを読み込めませんでした', 'Could not load posts')
     if (code === 'words') return t('ワードの絞り込みに失敗しました', 'Could not load word filters')
     if (code === 'HTTP 429')
       return t(
-        '短時間に読み込みが集中したため一時的に止められています。少し待ってからやり直してください',
-        'X temporarily limited loading. Wait a moment and try again.',
+        'X のレート制限に達しました（HTTP 429）。しばらく待ってから再試行してください',
+        'X rate limit reached (HTTP 429). Wait a moment and try again.',
       )
     if (/^HTTP (\d{3})$/.test(code))
       return t(`X 側でエラーが起きました（エラー番号 ${code.slice(5)}）`, `X returned an error (${code})`)
@@ -2036,24 +2036,24 @@ function App({ boot }: { boot: Boot }) {
         : status === 'reserved'
           ? t(
               '自動更新を停止中（手動用に 100% 残す設定のため）',
-              'Paused because 100% of the loading limit is reserved for manual use',
+              'Paused because 100% of the rate limit is reserved for manual use',
             )
           : idle
             ? idleLabel
             : timer?.wait
-              ? t('自動更新を一時待機中・回復まで残り ', 'Auto refresh waiting for quota reset · ') + time
+              ? t('レート制限で自動更新を停止中・リセットまで残り ', 'Auto refresh paused until rate limit reset · ') + time
               : paused && !remaining
                 ? t('更新待ち', 'Refresh pending')
                 : (paused
                     ? t('一時停止中・残り ', 'Paused · remaining ')
                     : interval > base
                       ? t(
-                          '読み込み回数を節約してゆっくり更新中・残り ',
-                          'Refreshing slower to save loads · remaining ',
+                          'レート制限に合わせて更新間隔を延長中・残り ',
+                          'Refresh interval extended due to rate limits · remaining ',
                         )
                       : !sources.has(c.id) && incrementalTimeline(c.url)
-                        ? t('新着の取得まで残り ', 'Refresh in ')
-                        : t('ページの更新まで残り ', 'Reload in ')) + time
+                        ? t('差分更新まで残り ', 'Incremental refresh in ')
+                        : t('ページの再読み込みまで残り ', 'Page reload in ')) + time
     }
     const statusLabel: Record<string, string> = {
       idle: idleLabel,
@@ -2119,7 +2119,7 @@ function App({ boot }: { boot: Boot }) {
             icon={fixed(c) ? PinOff : Pin}
             size={15}
             className={fixed(c) ? 'height-lock locked' : 'height-lock'}
-            label={fixed(c) ? t('高さのキープを解除', 'Release height') : t('今の高さをキープ', 'Keep height')}
+            label={fixed(c) ? t('高さの固定を解除', 'Unlock height') : t('高さを固定', 'Lock height')}
             onClick={() => toggleHeight(c)}
           />
         )}
@@ -2200,9 +2200,9 @@ function App({ boot }: { boot: Boot }) {
     const stored = c.linkPriority ?? 'normal'
     const shown = effectiveLinkPriority(state, c)
     const labels = {
-      normal: t('リンクの受け皿: なし', 'Link target: off'),
-      deck: t('リンクの受け皿: このデッキのリンクをここで開く', 'Link target: open this deck’s links here'),
-      all: t('リンクの受け皿: すべてのデッキのリンクをここで開く', 'Link target: open links from every deck here'),
+      normal: t('リンクの表示先に指定しない', 'Link target off'),
+      deck: t('このデッキのリンクをここで開く', 'Open links from this deck here'),
+      all: t('すべてのデッキのリンクをここで開く', 'Open links from all decks here'),
     }
     const paused =
       stored !== shown
@@ -2397,7 +2397,7 @@ function App({ boot }: { boot: Boot }) {
         </header>
         {web && !window.deck.capabilities.web ? (
           <p role="status">
-            {t('この環境では Web タイルを使えません', 'Web tiles are unavailable on this device')}
+            {t('この環境では Webタイルを使えません', 'Web tiles are unavailable on this device')}
           </p>
         ) : web ? (
           <WebTile
@@ -2713,7 +2713,7 @@ function App({ boot }: { boot: Boot }) {
                   <IconButton
                     icon={Minus}
                     size={15}
-                    label={t('このデッキを隠す', 'Hide this deck')}
+                    label={t('このデッキを最小化（トレイに隠す）', 'Minimize this deck to the system tray')}
                     onClick={() => windowAction('minimize')}
                   />
                   {fullscreen ? (
@@ -2731,8 +2731,8 @@ function App({ boot }: { boot: Boot }) {
                     size={17}
                     label={
                       nativeCaption
-                        ? t('このデッキをトレイに隠す', 'Hide this deck to tray')
-                        : t('すべてのデッキをトレイに隠す', 'Hide all decks to tray')
+                        ? t('このデッキをトレイに隠す', 'Hide this deck in the system tray')
+                        : t('すべてのデッキをトレイに隠す', 'Hide all decks in the system tray')
                     }
                     onClick={() => windowAction('close-window')}
                   />
@@ -2888,7 +2888,7 @@ function App({ boot }: { boot: Boot }) {
                       />
                       <IconButton
                         icon={Rows3}
-                        label={t('高さをキープしていないタイルを均等にする', 'Equalize flexible tile heights')}
+                        label={t('固定していないタイルの高さを均等にする', 'Equalize unlocked tile heights')}
                         disabled={!groups.some((g) => g.filter((t) => !fixed(t)).length > 1)}
                         onClick={() => change({ type: 'equalize' })}
                       />
@@ -3065,7 +3065,7 @@ function App({ boot }: { boot: Boot }) {
                       <span className="drawer-divider" aria-hidden="true" />
                       <IconButton
                         icon={closingTiles ? CircleCheck : CircleMinus}
-                        label={closingTiles ? t('完了', 'Done') : t('タイルをまとめて閉じる', 'Close tiles')}
+                        label={closingTiles ? t('完了', 'Done') : t('タイルを閉じるモード', 'Close tile mode')}
                         aria-pressed={closingTiles}
                         disabled={!columns.length}
                         onClick={() => setNavigation(closingTiles ? 'columns' : 'close')}

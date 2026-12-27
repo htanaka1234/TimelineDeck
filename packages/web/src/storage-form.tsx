@@ -27,16 +27,16 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
       if (source === 'electron') {
         setError(
           t(
-            '通常版 TimelineDeck の設定を読み込めませんでした。バックアップファイルを選んでください。',
-            'Could not read standard TimelineDeck settings. Choose a backup file.',
+            'Electron 版の設定を読み込めませんでした。設定ファイル（.json）を選択してください。',
+            'Could not read settings from Electron. Choose a settings file (.json).',
           ),
         )
         return
       }
       setError(
         t(
-          'このファイルは復元できません。TimelineDeck のバックアップファイル（.json）を選んでください。',
-          'Cannot restore this file. Choose a valid TimelineDeck settings backup (.json).',
+          'このファイルは復元できません。TimelineDeck の設定ファイル（.json）を選択してください。',
+          'Cannot restore this file. Choose a valid TimelineDeck settings file (.json).',
         ),
       )
       return
@@ -72,7 +72,7 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
           />
           <IconButton
             icon={RotateCcw}
-            label={label + t('を標準に戻す', ' · Reset')}
+            label={label + t('を既定に戻す', ' · Reset')}
             hidden={!info.data} onClick={() => set(info.data!)}
           />
         </div>
@@ -89,11 +89,11 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
             <strong>{t('設定の復元（任意）', 'Restore settings (optional)')}</strong>
             <div className="grow" />
             <button id="import-backup" className="secondary" onClick={() => selectFile()}>
-              {t('バックアップファイルを選ぶ', 'Choose backup file')}
+              {t('設定ファイル（JSON）を選択', 'Choose settings file (JSON)')}
             </button>
             {info.runtime.name === 'WebView2' && (
               <button id="import-electron" className="secondary" onClick={() => selectFile('electron')}>
-                {t('通常版から引き継ぐ', 'Import from standard version')}
+                {t('Electron 版から引き継ぐ', 'Import from Electron')}
               </button>
             )}
           </div>
@@ -124,22 +124,22 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
         </div>
         {folder(
           'profile',
-          t('アプリデータの保存先', 'App data folder'),
+          t('プロファイルの保存先', 'Profile folder'),
           info.runtime.name === 'WebView2'
             ? t('Air の画面データやダウンロード設定を保存します。', 'Stores Air interface data and download settings.')
-            : t('アプリ本体のデータと拡張機能を保存します。', 'Stores app data and extensions.'),
+            : t('アプリの画面データ、ダウンロード設定、拡張機能を保存します。', 'Stores interface data, download settings and extensions.'),
         )}
         {folder(
           'session',
-          t('ログイン情報などの保存先', 'Sign-in data folder'),
+          t('セッションの保存先', 'Session folder'),
           info.runtime.name === 'WebView2'
             ? t(
-                'アカウントごとの X のログイン状態、一時データ、拡張機能を保存します。',
-                'Stores per-account X sign-in data, temporary files and extensions.',
+                'アカウントごとの Cookie、ログイン状態、キャッシュのほか、拡張機能も保存します。',
+                'Stores cookies, sign-in sessions and cached files for each account. Also stores extensions.',
               )
             : t(
-                'アカウントごとの X のログイン状態と一時データを保存します。',
-                'Stores per-account X sign-in data and temporary files.',
+                'アカウントごとの Cookie、ログイン状態、キャッシュを保存します。',
+                'Stores cookies, sign-in sessions and cached files for each account.',
               ),
         )}
         <p className="hint">

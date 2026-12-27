@@ -164,7 +164,7 @@ export function WebTile({
         <small className="web-message error" role="alert">
           {t(
             '「https://」などの Web ページの URL を入力してください（キーワード検索はできません）',
-            'Enter a web page URL starting with https:// (keyword search is not supported)',
+            'Enter a web address, such as example.com or https://example.com. Keyword search is unavailable.',
           )}
         </small>
       )}

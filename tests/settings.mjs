@@ -61,9 +61,48 @@ try {
       3000,
     )
   }
-  await query.fill('禁止ワード')
+  for (const [term, label] of [
+    ['差分更新', '自動更新する'],
+    ['GPU', 'ハードウェアアクセラレーションを使用する'],
+    ['HTTP 429', 'X のレート制限のうち手動操作用に残す割合（%）'],
+    ['CRX', 'GitHub Releases から追加'],
+    ['GitHub リポジトリの URL', 'GitHub Releases から追加'],
+    ['ブラウザの実行ファイル（.exe）を選択', '外部ブラウザの種類'],
+    ['Cookie', '設定ファイル'],
+    ['JSON', '設定ファイル'],
+    ['セッションの保存先', '設定ファイル'],
+    ['Profile folder', '設定ファイル'],
+    ['Export settings (JSON)', '設定ファイル'],
+  ]) {
+    await query.fill(term)
+    assert.equal((await headings())[0], label, term)
+  }
+  for (const term of ['正規表現', '正規表現を使う', 'regex', 'regular expression', 'RE2', '記号を使った検索']) {
+    await query.fill(term)
+    assert.deepEqual(await headings(), ['禁止ワード', '許可ワード'], term)
+  }
   await query.press('Enter')
   await button(settings, '禁止ワードを追加').and(settings.locator(':focus')).waitFor()
+  await button(settings, '全般').click()
+  const language = settings.getByRole('combobox', { name: '言語' })
+  await language.selectOption('en')
+  const englishSearch = settings.getByRole('searchbox', { name: 'Search settings' })
+  const matches = settings.getByRole('group', { name: 'Search results' })
+  for (const term of ['正規表現', 'regular expressions', 'Use a regular expression', 'regex']) {
+    await englishSearch.fill(term)
+    await matches.getByRole('button', { name: /Blocked words/ }).waitFor()
+    await matches.getByRole('button', { name: /Allowed words/ }).waitFor()
+  }
+  await matches.getByRole('button', { name: /Allowed words/ }).click()
+  const addAllowed = button(settings, 'Add allowed word')
+  await addAllowed.and(settings.locator(':focus')).waitFor()
+  await addAllowed.click()
+  await settings.getByText('Advanced', { exact: true }).click()
+  await settings.getByRole('checkbox', { name: 'Use a regular expression' }).check()
+  await settings.getByRole('textbox', { name: 'Regular expression', exact: true }).waitFor()
+  await button(settings, 'Cancel').click()
+  await button(settings, 'General').click()
+  await settings.getByRole('combobox', { name: 'Language' }).selectOption('ja')
   await query.fill('削除')
   assert.deepEqual(await headings(), ['アカウントを削除', 'デッキを削除'])
   await query.press('Tab')
@@ -76,7 +115,7 @@ try {
     await settings.locator('#refresh-seconds:focus').waitFor()
   }
   await button(settings, '更新と通信').click()
-  await button(settings, 'タイルの標準設定で変更').click()
+  await button(settings, 'タイルの既定値で変更').click()
   await settings.locator('#refresh-seconds:focus').waitFor()
   const auto = settings.getByRole('switch', { name: '自動更新する' })
   await auto.uncheck()

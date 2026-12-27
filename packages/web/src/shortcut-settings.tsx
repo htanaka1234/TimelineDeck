@@ -57,7 +57,7 @@ export function ShortcutSettings({
       [
         ['compose', t('投稿画面を開く', 'Compose')],
         ['search', t('検索欄に移動（文字入力中も使える）', 'Focus search box (works while typing)')],
-        ['find', t('検索欄に移動（見ているときだけ）', 'Focus search box (when not typing)')],
+        ['find', t('検索欄に移動（文字入力中を除く）', 'Focus search box (when not typing)')],
         ['sidebar', t('サイドバーの表示を切り替え', 'Toggle sidebar')],
         ['toolbar', t('操作バーを表示して投稿ボタンに移動', 'Reveal toolbar and focus Compose')],
         ['fullscreen', t('全画面表示を切り替え', 'Toggle fullscreen')],
@@ -83,8 +83,8 @@ export function ShortcutSettings({
       [
         ['top', t('先頭へ移動', 'Go to top')],
         ['bottom', t('末尾へ移動', 'Go to bottom')],
-        ['newerHead', t('新しい更新の境目へ移動', 'Jump to newer refresh mark')],
-        ['olderHead', t('前の更新の境目へ移動', 'Jump to older refresh mark')],
+        ['newerHead', t('次の先頭位置へ移動（新しい投稿）', 'Jump to a newer timeline start')],
+        ['olderHead', t('前の先頭位置へ移動（古い投稿）', 'Jump to an older timeline start')],
         ['previous', t('前のポストを選択', 'Select previous post')],
         ['next', t('次のポストを選択', 'Select next post')],
         ['like', t('選択したポストにいいね', 'Like selected post')],

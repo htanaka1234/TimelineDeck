@@ -275,8 +275,8 @@ export class Extensions {
     if (!files.length)
       throw Error(
         en
-          ? 'No installable file (ZIP or CRX) was found on the release page.'
-          : '配布ページにインストール用のファイル（ZIP または CRX）が見つかりません。',
+          ? 'The latest GitHub release has no ZIP or CRX file.'
+          : 'GitHub の最新リリースに ZIP または CRX ファイルがありません。',
       )
     if (auto && files.length > 1) {
       const normalize = (name: string) => name.replace(/\d+(?:\.\d+)+/g, '#')
@@ -378,8 +378,8 @@ export class Extensions {
               : '拡張機能は、オンにした画面の内容やログイン状態を読み取れます。信頼できる提供元か確認してください。') +
             (state.feedback && !keepFeedback
               ? en
-                ? '\n\nThis update resets the block-count display permission.'
-                : '\n\nこの更新を行うと、ブロック件数の表示許可はいったんオフに戻ります。'
+                ? '\n\nThis update revokes permission to count blocked requests.'
+                : '\n\n更新すると、ブロック件数の集計許可が解除されます。'
               : ''),
           checkboxLabel:
             storeId && !update
@@ -461,11 +461,11 @@ export class Extensions {
     const { response } = await dialog.showMessageBox(owner, {
       type: 'warning',
       message: en
-        ? 'Allow ' + info.name + ' to show block counts?'
-        : info.name + ' でブロック件数を表示できるようにしますか？',
+        ? 'Allow ' + info.name + ' to count blocked requests?'
+        : info.name + ' にブロック件数の集計を許可しますか？',
       detail: en
-        ? 'Allowing this lets the extension read matched request URLs in Web tiles without an account. If the extension updates without changing its permissions, this setting is kept.'
-        : '許可すると、アカウントなしの Webタイルで、この拡張機能がブロックした通信先の URL などを読み取れるようになります。拡張機能が更新されても、必要な権限が変わらなければこの許可は引き継がれます。',
+        ? 'The declarativeNetRequestFeedback permission lets this extension read matched request URLs in all Web tiles without an account. Updates keep this permission if the requested permissions stay the same.'
+        : 'アカウントなしの全 Webタイルで、ルールに一致した通信先の URL などを読み取る権限（declarativeNetRequestFeedback）を付与します。更新時に要求権限が変わらなければ、この許可を引き継ぎます。',
       buttons: en ? ['Cancel', 'Allow'] : ['キャンセル', '許可'],
       defaultId: 0,
       cancelId: 0,
@@ -506,8 +506,8 @@ export class Extensions {
         else
           throw Error(
             en
-              ? 'Enter a Chrome Web Store or GitHub URL'
-              : 'Chrome ウェブストアまたは GitHub の URL を指定してください',
+              ? 'Enter a Chrome Web Store extension URL or a GitHub repository URL.'
+              : 'Chrome ウェブストアの拡張機能ページか GitHub リポジトリの URL を入力してください。',
           )
       } else {
         if (!this.folders().includes(key)) throw Error('Unknown extension')

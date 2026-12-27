@@ -112,7 +112,7 @@ const closeBy = (w, label) =>
           throw error
       }),
   ])
-const minimize = (w) => closeBy(w, 'このデッキを隠す')
+const minimize = (w) => closeBy(w, 'このデッキを最小化（トレイに隠す）')
 const all = (w) => closeBy(w, 'すべてのデッキをトレイに隠す')
 const closePanel = (w) => closeBy(w, '閉じる')
 // Keep exact saved coordinates clear of the macOS menu bar.
@@ -469,7 +469,8 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
         (await meter(daily).getAttribute('value')) === '26' && (await meter(other).getAttribute('max')) === '50',
       'No shared search usage in sidebar',
     )
-    const countdown = daily.getByRole('progressbar', { name: '検索の回復まで' })
+    const resetCountdown = (page) => page.getByRole('progressbar', { name: '検索のリセットまで' })
+    const countdown = resetCountdown(daily)
     const startSeconds = Number(await countdown.getAttribute('aria-valuenow'))
     const usageBounds = await meter(daily).boundingBox()
     const markerPosition = () =>
@@ -584,7 +585,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const bounds = await ring.boundingBox()
     await daily.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
     const opened = await checkRefreshSettings()
-    await button(opened, 'タイルの標準設定').click()
+    await button(opened, 'タイルの既定値').click()
     await opened.locator('#refresh-seconds').waitFor()
     await daily.mouse.move(580, 340)
     const accountIcon = daily.locator('.drawer-account .badge')
@@ -640,18 +641,17 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     assert.equal(await read(right, '?remaining=0'), 'ok')
     await until(async () => (await meter(daily).getAttribute('value')) === '0', 'Exhausted bucket disappeared')
     assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 0 \/ 25/)
-    await until(
-      async () => (await bar(daily).getAttribute('title')).includes('一時待機中'),
-      'Limit did not propagate',
-    )
+    const waitingForReset = async (page) => {
+      const reset = Number(await resetCountdown(page).getAttribute('aria-valuenow'))
+      const time = /(\d+):([0-5]\d)$/.exec(await bar(page).getAttribute('title'))
+      return time && !(await ready(page)) && Math.abs(Number(time[1]) * 60 + Number(time[2]) - reset) <= 2
+    }
+    await until(() => waitingForReset(daily), 'Limit did not propagate')
     await minimize(other)
     await another(daily, right)
     const reopened = await deckPage(app, right)
     assert.equal(await meter(reopened).getAttribute('value'), '0')
-    await until(
-      async () => (await bar(reopened).getAttribute('title')).includes('一時待機中'),
-      'Reopening discarded the rate limit',
-    )
+    await until(() => waitingForReset(reopened), 'Reopening discarded the rate limit')
     assert.equal(await guest(right, 'localStorage.getItem("marker")'), 'shared')
     console.log(
       'One shared login session and rate budget survived window recreation. Minimizing affected only the sender.',

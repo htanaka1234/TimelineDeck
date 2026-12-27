@@ -5,11 +5,11 @@ import { Switch, UiContext, useText } from './controls'
 const addonErrorTable: readonly [RegExp, string, string][] = [
   [/Extension already installed|Already installed/i, 'この拡張機能はすでに追加されています。', 'This extension is already installed.'],
   [/Select a folder containing manifest\.json|Missing manifest\.json|^manifest\.json$/i, 'このフォルダーには拡張機能（manifest.json）が入っていません。', 'This folder does not contain a valid extension (manifest.json).'],
-  [/A valid Manifest V3 extension is required/i, 'この拡張機能は新しい形式（Manifest V3）ではないため使えません。', 'This extension uses an older format that is not supported here.'],
+  [/A valid Manifest V3 extension is required/i, 'Manifest V3 の拡張機能が必要です。manifest.json の形式とバージョン番号を確認してください。', 'Air requires a valid Manifest V3 extension. Check the manifest format and version number.'],
   [/Extension too large/i, '拡張機能のサイズが大きすぎるため追加できません。', 'This extension is too large to install.'],
-  [/Chrome Web Store \/ GitHub URL/i, 'Chrome ウェブストアまたは GitHub の正しい URL を入力してください。', 'Enter a valid Chrome Web Store or GitHub URL.'],
+  [/Chrome Web Store \/ GitHub URL/i, 'Chrome ウェブストアの拡張機能ページか GitHub リポジトリの URL を入力してください。', 'Enter a Chrome Web Store extension URL or a GitHub repository URL.'],
   [/Invalid Chrome Web Store ID/i, 'Chrome ウェブストアの正しい拡張機能ページ URL を入力してください。', 'Enter a valid Chrome Web Store extension page URL.'],
-  [/No ZIP or CRX release assets/i, '配布ページにインストール用のファイル（ZIP または CRX）が見つかりません。', 'No installable file (ZIP or CRX) was found on the release page.'],
+  [/No ZIP or CRX release assets/i, 'GitHub の最新リリースに ZIP または CRX ファイルがありません。', 'The latest GitHub release has no ZIP or CRX file.'],
   [/Choose a release file with a manual update/i, '自動更新できませんでした。「更新」ボタンからファイルを選んで更新してください。', 'Could not update automatically. Use manual update to pick the release file.'],
   [/Extension identity changed|Invalid CRX3 signature|Too many CRX3 proofs|Expected CRX|Unsupported CRX version/i, '配布元の確認ができなかったため、安全のため中止しました。', 'Stopped for safety because the extension package could not be verified.'],
   [/Unsafe ZIP entry|Invalid extension worker|Invalid extension page|Invalid extension URL/i, '拡張機能のファイル形式が正しくないため読み込めませんでした。', 'Could not load the extension because its files are invalid.'],
@@ -74,7 +74,7 @@ export function WebAddonControls({
     <>
       <div className="row">
         <Switch
-          label={settings ? t('アカウントなしのWebタイル', 'Web tiles without an account') : item.name}
+          label={settings ? t('アカウントなしの Webタイル', 'Web tiles without an account') : item.name}
           checked={checked}
           disabled={busy}
           change={(value) => run({ action: 'toggle', profile, value, key: item.key })}
@@ -93,16 +93,16 @@ export function WebAddonControls({
       </div>
       {independent && item.feedback !== undefined && (checked || item.feedback) && (
         <Switch
-          label={t('ブロック件数をアイコンに表示', 'Show block count on icon')}
+          label={t('ブロック件数の集計を許可', 'Allow block counting')}
           detail={
             air
               ? t(
-                  '広告ブロックなどの拡張機能が 1 つだけオンのとき、ブロックした件数を表示します。',
-                  'Shows blocked counts only when one blocker extension is enabled.',
+                  'ブロック機能のある拡張機能が 1 つだけ有効なときに、件数をアイコンに表示します。',
+                  'Shows the count on the icon only when one blocker is enabled.',
                 )
               : t(
-                  'オンにすると、この拡張機能がブロックした通信先の URL などを読み取れるようになります。',
-                  'Lets this extension read matched request URLs to count blocked items.',
+                  'アイコンに件数を表示するため、拡張機能にルールと一致した通信先の URL などを読み取る権限を付与します。',
+                  'Lets this extension read URLs of requests that match its rules and show the count on its icon.',
                 )
           }
           checked={item.feedback}
