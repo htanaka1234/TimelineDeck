@@ -104,7 +104,7 @@ sealed partial class Program
                     await Check("window.rejected===true");
                 }
                 await Select("first.json");
-                await Run("[...document.querySelectorAll('.storage-import button')].find(b=>b.textContent==='Electron 版から引き継ぐ').click()");
+                await Run("[...document.querySelectorAll('.storage-import button')].find(b=>b.textContent==='通常版から引き継ぐ').click()");
                 await Check("document.querySelector('.storage-import .path')?.textContent==='deck.json'");
                 if (await current.Shell.ExecuteScriptAsync("profile.value===session.value && profile.value===paths.profile") != "true")
                     throw new Exception("Imported paths leaked");
@@ -138,7 +138,7 @@ sealed partial class Program
                 await Check("!!document.querySelector('.settings .path')");
                 selections.Enqueue(null);
                 selections.Enqueue("export.json");
-                await Run("window.save=()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='エクスポート').click();save()");
+                await Run("window.save=()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='設定をバックアップ保存').click();save()");
                 await Until("cancel export", () => Task.FromResult(selections.Count == 1 && !picking));
                 if (File.Exists(Path.Combine(folder, "export.json"))) throw new Exception("Exported after cancel");
                 await Run("save()");

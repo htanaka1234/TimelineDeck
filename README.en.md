@@ -2,13 +2,13 @@
 
 [日本語](README.md) · **English**
 
-TimelineDeck is a tiling browser designed specifically for browsing [X](https://x.com/).
+TimelineDeck is a desktop app for viewing multiple [X](https://x.com/) timelines side by side.
 
-![Starting with one Home tile, then adding notifications, searches and bookmarks until six tiles share the screen](docs/demo.en.gif)
+![Growing from one Home tile to eight, then hiding the sidebar and toolbar until only posts fill the window](docs/demo.en.gif)
 
 ## Try it now
 
-Paste this into a terminal on Windows 10 or 11. It installs the latest alpha and opens it.
+Open Windows Terminal on Windows 10 or 11 (search for **Terminal** in the Start menu), paste this line, and press **Enter** to install and open the latest test build.
 
 ```powershell
 powershell -c "irm https://raw.githubusercontent.com/htanaka1234/TimelineDeck/main/install.ps1 | iex"
@@ -16,17 +16,17 @@ powershell -c "irm https://raw.githubusercontent.com/htanaka1234/TimelineDeck/ma
 
 **You can explore the demo shown above without signing in to X.** Close the sign-in window that opens first.
 
-No administrator rights are needed. The [script](install.ps1) picks the x64 or ARM64 build and checks the download's SHA-256. The installer is unsigned. To update, quit the app with **Ctrl + Q** and run the command again. To uninstall, open Installed apps in Windows Settings.
+No administrator rights are needed. The [script](install.ps1) picks the right build for your PC (x64 or ARM64) and verifies that the download is intact. Because this is an unsigned early test build, Windows may show a warning screen if you run the installer manually. To upgrade from an alpha, quit the app completely with **Ctrl + Q** and run the command again. To uninstall, open **Installed apps** in Windows Settings.
 
-The app starts in Japanese. To switch, open **設定** (Settings) → **表示** (Appearance) → **言語** (Language) and choose **English**. Press **F9** if the sidebar is hidden.
+The app starts in Japanese. To switch, open **設定** (Settings) → **全般** (General) → **言語** (Language) and choose **English**. Press **F9** if the sidebar is hidden.
 
 ## Features
 
-- **Fit more posts on screen.** Tile controls appear when you need them, leaving more room for text and media.
+- **Hide controls and fill the window with posts.** Unpin the sidebar and toolbar to hide them automatically, then move the pointer to the window edge to bring them back. Tile controls also appear only when needed. Turn off **X page header** in tile settings to match the end of the demo above.
 - **Arrange decks across windows.** Keep Home and Notifications on one monitor and work lists and searches on another.
 - **Mix accounts in one deck.** Choose a primary account for posting and searching in each deck. Pick a different account for any tile. Each account has its own saved searches and browser preference.
-- **Filter what you read.** Combine blocked and allowed words, author regions and post languages in each tile. Words can also be regular expressions. Set separate region and language rules for quotes and replies.
-- **Manage X rate limits.** Check remaining requests and reset times in the sidebar. Choose how much to reserve for manual use. When requests run low, TimelineDeck slows tiles sharing a limit by the same factor, preserving their relative refresh intervals.
+- **Filter what you read.** Hide or keep posts using words, author regions and post languages in each tile (advanced pattern matching is also available). Set separate region and language rules for quotes and replies.
+- **Stay within X’s loading limits.** Check remaining loads and reset times in the sidebar, and reserve a share for manual browsing. When loads run low, TimelineDeck automatically slows auto refresh across matching tiles.
 
 X Corp. does not provide or endorse this app.
 
@@ -34,26 +34,29 @@ X Corp. does not provide or endorse this app.
 
 The Personal window in the background shows Haru’s Home and Notifications. The Work window stacks Haru Studio’s bookmarks above Haru’s personal mentions on the left, with photo search results on the right. Hold **Ctrl** to see each tile’s number. The example uses fictional accounts and posts.
 
-**[TimelineDeck Air](apps/lite/README.md)** is a Windows x64 alternative using WebView2. In development tests with 24 visible columns, private memory was 319 MiB for Air and 1,191 MiB for Electron. [Conditions and startup results](docs/releases/v1.0.0-alpha.9.md#english)
+**Want lower memory use on Windows?** Try **[TimelineDeck Air](apps/lite/README.md)**, a lighter edition that used about a quarter of the memory of the standard app in 24-column development tests (319 MiB vs 1,191 MiB). [Conditions and startup results](docs/releases/v1.0.0-alpha.9.md#english)
 
 ## Download the installer yourself
 
-1. Download the installer from [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases). Choose `-x64.exe` for Intel or AMD PCs and `-arm64.exe` for Arm PCs. Alpha builds are unsigned.
+1. Download the installer from [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases). Pick `-x64.exe` for most Windows PCs, or `-arm64.exe` for Arm-based PCs such as Snapdragon. Because this is an unsigned early test build, Windows may show a warning screen when you run it.
 2. Run the installer and confirm the installation folder.
 3. For a new installation, select **保存して完了** (Save and finish) in **保存先と設定の復元** (Storage and restore).
 
 ## Add your first tile
 
-1. Select **Sign in to X** at the top right. Press **F10** to reveal the toolbar.
+1. On first launch, the X sign-in window opens automatically. You can close it to try the demo first, then select **Sign in to X** at the top right (press **F10** if the toolbar is hidden).
 2. Sign in and review your account settings. Select **Finish and add a tile**.
 3. Choose **Home** or another timeline. Select **Add tile** in the sidebar to add notifications, lists or search results.
 
-**The × button closes all decks and leaves TimelineDeck in the system tray.** Double-click its icon to restore those decks. To quit, use the power button at the bottom right of the sidebar or press **Ctrl + Q**.
+**Closing the window with × does not quit the app.** Its icon stays in the notification area at the bottom right of the taskbar (near the clock or under **^**). Double-click it to bring your decks back. To quit completely, use the power button at the bottom right of the sidebar or press **Ctrl + Q**.
 
 ## Guides
 
 - [Sign-in, decks, accounts, tiles and search](docs/usage.en.md)
-- [Updates, portable builds and restoring settings](docs/maintenance.en.md)
+- [Updates, ZIP builds and restoring settings](docs/maintenance.en.md)
+
+## For developers
+
 - [Development, tests and CI](docs/development.en.md)
 - The [macOS preview](docs/development.en.md#macos-preview) requires Apple silicon (arm64).
 - The [Linux preview](docs/development.en.md#linux-preview) targets x64. Closing the last window quits the app.

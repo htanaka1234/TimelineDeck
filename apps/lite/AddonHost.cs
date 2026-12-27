@@ -223,7 +223,10 @@ sealed partial class Program
                         request["anchor"] as JsonObject);
                     return ListAddons();
                 case "remove":
-                    if (ConfirmAddon((English ? "Remove " : "削除しますか？\n") + (string)entry["name"]!))
+                    var removePrompt = English
+                        ? $"Remove extension “{(string)entry["name"]!}”?\nIt will be removed from all accounts and Web tiles. This cannot be undone."
+                        : $"拡張機能「{(string)entry["name"]!}」を削除しますか？\nすべてのアカウントと Webタイルから外され、元に戻せません。";
+                    if (ConfirmAddon(removePrompt))
                         await ReplaceAddon(key, null);
                     break;
                 case "check":

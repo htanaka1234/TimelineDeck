@@ -76,7 +76,7 @@ try {
     await settings.locator('#refresh-seconds:focus').waitFor()
   }
   await button(settings, '更新と通信').click()
-  await button(settings, 'タイルの既定値で変更').click()
+  await button(settings, 'タイルの標準設定で変更').click()
   await settings.locator('#refresh-seconds:focus').waitFor()
   const auto = settings.getByRole('switch', { name: '自動更新する' })
   await auto.uncheck()
@@ -188,6 +188,23 @@ try {
   console.log('Tile menu, undo, duplicate and move passed')
 
   // Closing the tile settings asks only when something changed.
+  // An Escape that arrives as the window's first content appears must work too.
+  await page.evaluate(() => localStorage.setItem('early-escape', '1'))
+  await app.context().addInitScript(() => {
+    if (!localStorage.getItem('early-escape')) return
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector('.panel-window > dialog[open]')) return
+      observer.disconnect()
+      localStorage.removeItem('early-escape')
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    }).observe(document, { childList: true, subtree: true })
+  })
+  const early = app.waitForEvent('window')
+  await second('タイル設定…')
+  const first = await early
+  await until(() => first.isClosed(), 'An early Escape was lost')
+  assert.equal(await page.evaluate(() => localStorage.getItem('early-escape')), null)
+
   await second('タイル設定…')
   let edit = await panelWindow(app, 'edit')
   await closingWindow(edit, edit.keyboard.press('Escape'))

@@ -272,13 +272,20 @@ export class Extensions {
         /\.(zip|crx)$/i.test(a.name) &&
         a.browser_download_url.startsWith('https://github.com/' + repo + '/releases/download/'),
     )
-    if (!files.length) throw Error(en ? 'No ZIP or CRX release assets' : 'リリースに ZIP / CRX がありません')
+    if (!files.length)
+      throw Error(
+        en
+          ? 'No installable file (ZIP or CRX) was found on the release page.'
+          : '配布ページにインストール用のファイル（ZIP または CRX）が見つかりません。',
+      )
     if (auto && files.length > 1) {
       const normalize = (name: string) => name.replace(/\d+(?:\.\d+)+/g, '#')
       const matches = files.filter((f) => normalize(f.name) === normalize(auto.state.asset ?? ''))
       if (matches.length !== 1)
         throw Error(
-          en ? 'Choose the release file with a manual update.' : '手動更新で配布ファイルを選択してください。',
+          en
+            ? 'Could not update automatically. Use manual update to pick the release file.'
+            : '自動更新できませんでした。「更新」ボタンから配布ファイルを選んでください。',
         )
       return { file: matches[0], tag: release.tag_name }
     }
@@ -367,18 +374,18 @@ export class Extensions {
             (changes || info.permissions) +
             '\n\n' +
             (en
-              ? 'Extensions can read pages and access your session where enabled. Only install trusted code.'
-              : '拡張機能は有効にした閲覧先の内容やログイン状態にアクセスできます。配布元と権限を確認してください。') +
+              ? 'Extensions can read page content and sign-in state where enabled. Only install extensions you trust.'
+              : '拡張機能は、オンにした画面の内容やログイン状態を読み取れます。信頼できる提供元か確認してください。') +
             (state.feedback && !keepFeedback
               ? en
-                ? '\n\nThis update will reset permission for per-extension block counts.'
-                : '\n\nこの更新で拡張機能別の遮断件数の許可は解除されます。'
+                ? '\n\nThis update resets the block-count display permission.'
+                : '\n\nこの更新を行うと、ブロック件数の表示許可はいったんオフに戻ります。'
               : ''),
           checkboxLabel:
             storeId && !update
               ? en
-                ? 'Enable in all Web browsing tiles'
-                : 'すべてのWebブラウジングタイルで有効にする'
+                ? 'Enable in Web tiles without an account'
+                : 'アカウントなしの Webタイルで有効にする'
               : undefined,
           buttons: [cancel, update ? (en ? 'Update' : '更新') : en ? 'Install' : 'インストール'],
           cancelId: 0,
@@ -454,11 +461,11 @@ export class Extensions {
     const { response } = await dialog.showMessageBox(owner, {
       type: 'warning',
       message: en
-        ? 'Allow per-extension block counts for ' + info.name + '?'
-        : info.name + ' に遮断件数の集計を許可しますか？',
+        ? 'Allow ' + info.name + ' to show block counts?'
+        : info.name + ' でブロック件数を表示できるようにしますか？',
       detail: en
-        ? 'This extension will be able to read URLs and other request details that match its rules in all Web browsing tiles. A separate copy gets declarativeNetRequestFeedback. Updates retain this grant only if requested permissions stay the same.'
-        : 'この拡張機能は、すべてのWebブラウジングタイルでルールに一致した通信のURLなどを取得できるようになります。専用コピーに declarativeNetRequestFeedback 権限を付与し、更新時は要求権限に変更がない場合のみ許可を引き継ぎます。',
+        ? 'Allowing this lets the extension read matched request URLs in Web tiles without an account. If the extension updates without changing its permissions, this setting is kept.'
+        : '許可すると、アカウントなしの Webタイルで、この拡張機能がブロックした通信先の URL などを読み取れるようになります。拡張機能が更新されても、必要な権限が変わらなければこの許可は引き継がれます。',
       buttons: en ? ['Cancel', 'Allow'] : ['キャンセル', '許可'],
       defaultId: 0,
       cancelId: 0,
@@ -557,7 +564,13 @@ export class Extensions {
           const id = this.loaded.get(profile)?.get(key)
           if (!id)
             throw Error(
-              en ? 'Enable the extension for this profile first.' : '対象のアカウントで有効にしてください',
+              profile === webExtensionProfile
+                ? en
+                  ? 'Enable the extension for Web tiles first.'
+                  : 'Webタイルで有効にしてから開いてください。'
+                : en
+                  ? 'Enable the extension for this account first.'
+                  : 'このアカウントで有効にしてから開いてください。',
             )
           const target = new URL(manifest(dir).options, 'chrome-extension://' + id + '/')
           if (target.protocol !== 'chrome-extension:' || target.hostname !== id)

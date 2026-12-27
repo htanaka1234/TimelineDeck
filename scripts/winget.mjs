@@ -16,8 +16,14 @@ const response = await fetch(tag ? `${api}/tags/${encodeURIComponent(tag)}` : `$
 if (!response.ok) throw new Error(`GitHub answered ${response.status}`)
 const found = await response.json()
 const release = tag ? found : found.find((item) => !item.draft)
-const version = /^v(\d+\.\d+\.\d+(?:-alpha(?:\.\d+)+)?)$/.exec(release?.tag_name)?.[1]
+const version = /^v(\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)(?:\.\d+)+)?)$/.exec(release?.tag_name)?.[1]
 if (!version) throw new Error(`Unexpected release tag: ${release?.tag_name}`)
+
+// Prereleases say so in both descriptions.
+const channel = /-([a-z]+)/.exec(version)?.[1]
+const note = channel
+  ? { en: `This is a prerelease (${channel}) version. `, ja: `現在は開発中のテスト版（${channel}）です。` }
+  : { en: '', ja: '' }
 
 const installers = ['x64', 'arm64'].map((arch) => {
   const name = `TimelineDeck-Setup-${version}-${arch}.exe`
@@ -69,7 +75,7 @@ LicenseUrl: ${repo}/blob/${release.tag_name}/LICENSE
 ShortDescription: An unofficial tiling browser for reading X (formerly Twitter) in columns and decks.
 Description: |-
   TimelineDeck shows the official X website as stackable tiles. Arrange decks across windows, mix accounts in one deck, and filter posts by words, regular expressions, region and language. Refresh intervals adapt to the rate limits of X.
-  This is an alpha version. X Corp. does not provide or endorse this app.
+  ${note.en}X Corp. does not provide or endorse this app.
 Moniker: timelinedeck
 Tags:
 - columns
@@ -79,7 +85,7 @@ Tags:
 - twitter
 - x
 ReleaseNotesUrl: ${release.html_url}
-InstallationNotes: To update TimelineDeck, quit it first with Ctrl+Q. Closing its windows leaves it in the system tray.`,
+InstallationNotes: TimelineDeck checks for updates itself. Before running winget upgrade, quit the app with Ctrl+Q. Closing its windows leaves it in the system tray.`,
   ),
   [`${id}.locale.ja-JP.yaml`]: file(
     'locale',
@@ -90,8 +96,8 @@ License: MIT
 ShortDescription: X（旧Twitter）のタイムラインをタイル状に並べて読む、非公式のブラウザです。
 Description: |-
   TimelineDeck は、X 公式 Web サイトをタイルとして縦横に並べます。複数のデッキとウィンドウ、複数アカウントの併用、ワード・正規表現・国や地域・言語による絞り込みに対応し、X のレート制限に合わせて更新間隔を調整します。
-  現在はα版です。本アプリは X Corp. が提供・公認する製品ではありません。
-InstallationNotes: 更新するときは、先に Ctrl+Q で TimelineDeck を終了してください。ウィンドウを閉じただけでは、タスクトレイに残ります。`,
+  ${note.ja}本アプリは X Corp. が提供・公認する製品ではありません。
+InstallationNotes: 更新はアプリが自動で確認します。winget upgrade を使うときは、先に Ctrl+Q で終了してください。ウィンドウを閉じただけでは、タスクトレイに残ります。`,
   ),
 }
 

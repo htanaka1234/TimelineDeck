@@ -9,7 +9,7 @@ if ($Package) {
     if ($LASTEXITCODE -ne 0) { throw "Packaging failed for $Architecture." }
 }
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'package.json') | ConvertFrom-Json
-if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:-alpha\.[1-9]\d*(?:\.\d(?:\.?\d)?)?)?$') { throw 'Expected a release or alpha version.' }
+if ($manifest.version -notmatch '^\d+\.\d+\.\d+(?:-(?:alpha|beta)\.[1-9]\d*(?:\.\d(?:\.?\d)?)?)?$') { throw 'Expected a stable, alpha or beta version.' }
 $bundle = Join-Path $root "out\TimelineDeck-win32-$Architecture"
 if (-not (Test-Path -LiteralPath "$bundle\resources\app.asar")) { throw 'Package the app first.' }
 $windowsVersion = (Get-Item -LiteralPath "$bundle\TimelineDeck.exe").VersionInfo.FileVersionRaw.ToString()

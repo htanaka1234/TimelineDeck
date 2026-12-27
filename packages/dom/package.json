@@ -6,6 +6,7 @@
     "check": "tsc --noEmit"
   },
   "exports": {
+    "./prior-icon": "./src/prior-icon.ts",
     "./selection": "./src/selection.ts",
     "./site-font": "./src/site-font.ts",
     "./scrollbar": "./src/scrollbar.ts",

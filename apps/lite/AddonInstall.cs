@@ -13,7 +13,14 @@ sealed partial class Program
     {
         for (int i = 0; i < names.Length && !closed; i++)
         {
-            var prompt = English ? "Install this file? Choose No for the next file." : "このファイルを使いますか？「いいえ」で次の候補を表示します。";
+            var last = i == names.Length - 1;
+            var prompt = last
+                ? (English
+                    ? "Install this file? (Last file — choosing No cancels.)"
+                    : "この配布ファイルを使いますか？（最後の候補です。「いいえ」で中止します。）")
+                : (English
+                    ? "Install this file? Choose No for the next file."
+                    : "この配布ファイルを使いますか？「いいえ」で次の候補を表示します。");
             var result = MessageBox(Handle, $"{prompt}\n{i + 1}/{names.Length}   {names[i]}", "TimelineDeck Air", 0x123);
             if (result == 6) return Task.FromResult(i);
             if (result != 7) break;
@@ -199,8 +206,17 @@ sealed partial class Program
                 addonErrors.Remove(key!);
                 if (!newer || check) return;
             }
-            var prompt = (English ? "Install this extension?" : "この拡張機能を追加・更新しますか？") +
-                $"\n{next["name"]}  {next["version"]}\n{source ?? "Local folder"}\n\n{next["permissions"]}";
+            var heading = previous == null
+                ? (English ? "Add this extension?" : "この拡張機能を追加しますか？")
+                : (English ? "Update this extension?" : "この拡張機能を更新しますか？");
+            var origin = source ?? (English ? "Local folder" : "パソコン内のフォルダー");
+            var warning = English
+                ? "Extensions can read page content and sign-in state where enabled. Only install extensions you trust."
+                : "拡張機能は、オンにした画面の内容やログイン状態を読み取れます。信頼できるものだけを追加してください。";
+            var afterAdd = previous == null
+                ? (English ? "\nAfter adding, turn it on in Settings for the accounts or Web tiles you want." : "\n追加後、設定画面から使うアカウントや Webタイルをオンにできます。")
+                : "";
+            var prompt = $"{heading}\n{next["name"]}  {next["version"]}\n{origin}\n\n{warning}{afterAdd}\n\n{next["permissions"]}";
             if ((!automatic || !JsonNode.DeepEquals(previous?["permissions"], next["permissions"])) && !ConfirmAddon(prompt)) return;
             if (closed || restarting) return;
             key ??= Guid.NewGuid().ToString("N");

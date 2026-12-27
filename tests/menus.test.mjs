@@ -27,7 +27,7 @@ test('the menu puts common actions first, then copying, then the author', () => 
   ])
   const where = find(menu, 'Open in').items
   assert.deepEqual(labels(where), ['Web search', 'Post', 'Link', 'Image'])
-  assert.deepEqual(labels(where[1].items), ['Browser tile', 'New tile'])
+  assert.deepEqual(labels(where[1].items), ['Web tile', 'New Web tile beside this'])
   assert.equal(find(menu, 'Search the web').action.url, 'https://www.google.com/search?q=A+%26+B')
   assert.deepEqual(find(menu, 'Open post').action, {
     type: 'open',
@@ -61,7 +61,7 @@ test('the menu leaves out unsafe links, oversized text and repeated destinations
   // A single target needs no extra level. Other sites' images are not downloaded from X's session.
   const link = menu({ link: post })
   assert.deepEqual(labels(link), ['Open link', 'Open in', '', 'Copy link'])
-  assert.deepEqual(labels(link[1].items), ['Browser tile', 'New tile'])
+  assert.deepEqual(labels(link[1].items), ['Web tile', 'New Web tile beside this'])
   assert.ok(!labels(menu({ image: 'https://example.net/a.png' })).includes('Copy image'))
   assert.ok(!labels(menu({ text: 'a'.repeat(201) })).includes('Add to blocked words…'))
 })
@@ -89,7 +89,7 @@ test('menu destinations use the source account, deck primary and explicit decks'
   state = applyChange(state, deck, source.change)
   const menu = postMenu(state, deck, source.tile, { post: url }, false)
   const where = find(menu, '別の場所で開く').items
-  assert.deepEqual(labels(where), ['外部ブラウザ', '新しいタイル', '', 'A&&B'])
+  assert.deepEqual(labels(where), ['外部ブラウザ', '隣に新しいWebタイル', '', 'A&&B'])
   const plan = (item) => planLink(state, deck, url, undefined, item.action.destination)
   const [browser, adjacent, , moved] = where.map((item) => item.action && plan(item))
   assert.equal(browser.profile, a.id)

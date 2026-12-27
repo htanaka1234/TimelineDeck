@@ -242,6 +242,10 @@ aside button,
 .drawer-tools button:first-child {
   flex: 1;
 }
+aside .app-update {
+  color: var(--accent);
+  background: var(--tint);
+}
 .drawer-tools .icon:last-child:hover {
   color: var(--error);
 }

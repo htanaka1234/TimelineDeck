@@ -83,11 +83,11 @@ export function AuthMethods({ methods, choose }: { methods: string[]; choose: (m
       <p>
         {available.length
           ? t(
-              'X が現在提示している方法です。入力は X の画面で行います。',
-              'These methods are available on X. Enter your details on X.',
+              'いま X の画面で選べるログイン方法です。選ぶと X の画面に切り替わるので、そこで入力してください。',
+              'Choose a sign-in method available on X, then enter your details on the X screen.',
             )
           : t(
-              '現在の X の画面では他の認証方法を確認できません。X に戻ってログインを進めるか、X のヘルプをご確認ください。',
+              '現在の X の画面では他のログイン方法を確認できません。X に戻ってログインを進めるか、X のヘルプをご確認ください。',
               'No other methods were found on this screen. Continue on X or visit X Help.',
             )}
       </p>
@@ -108,7 +108,7 @@ export function AuthMethods({ methods, choose }: { methods: string[]; choose: (m
           )
         }
       >
-        {t('X の2要素認証のヘルプ', 'X two-factor authentication help')}
+        {t('ログイン確認（2段階認証）のヘルプ', 'X two-factor authentication help')}
       </button>
     </div>
   )
@@ -168,7 +168,7 @@ export function AddColumn({
         <label className="line">
           {t('追加位置', 'Placement')}
           <select value={below} onChange={(e) => setBelow(e.target.value)}>
-            <option value="">{t('右端の新規カラム', 'New column on the right')}</option>
+            <option value="">{t('右端に新しい列として追加', 'New column on the right')}</option>
             {targets.map((target, i) => (
               <option key={target.id} value={target.id}>
                 {t(`${i + 1}. ${target.title} の下`, `Below ${i + 1}. ${target.title}`)}
@@ -238,8 +238,8 @@ export function AddColumn({
       )}
       <p className="hint">
         {t(
-          'X の URL や .url ファイルをデッキにドロップしても追加できます。',
-          'Drop an X link or .url shortcut onto your deck to add it.',
+          'X の URL や Web ページのショートカット（.url）をデッキにドラッグしても追加できます。',
+          'Drag an X link or .url web shortcut onto your deck to add it.',
         )}
       </p>
     </Modal>
@@ -253,6 +253,7 @@ export function EditColumn({
   addWord,
   profiles,
   current,
+  air = false,
   close: leave,
   guard,
   save,
@@ -274,6 +275,7 @@ export function EditColumn({
   addWord: (list: WordList) => void
   profiles: Profile[]
   current?: string
+  air?: boolean
   close: () => void
   // Lets the Escape key ask before unsaved changes are lost.
   guard: React.RefObject<(() => boolean) | undefined>
@@ -518,17 +520,17 @@ export function EditColumn({
         />
       </label>
       <label className="field">
-        {web ? t('URL', 'URL') : t('ベース URL', 'Base URL')}
+        {web ? t('URL', 'URL') : t('最初に開く URL', 'Starting URL')}
         <input value={v.url} onChange={(e) => changeUrl(e.target.value)} />
       </label>
       {web
         ? url === undefined && (
-            <small className="error">{t('Web の URL を指定してください', 'Enter a web URL')}</small>
+            <small className="error">{t('Web ページの URL を指定してください', 'Enter a web URL')}</small>
           )
         : !url && <small className="error">{t('X の URL を指定してください', 'Enter an X URL')}</small>}
       {!web && (
         <button className="link" disabled={!current || current === v.url} onClick={() => changeUrl(current!)}>
-          {t('現在のページをベース URL にする', 'Use current page as base URL')}
+          {t('今開いているページを最初の URL にする', 'Use current page as starting URL')}
         </button>
       )}
       {!web && url && kindOf(url) === 'home' && (
@@ -548,8 +550,8 @@ export function EditColumn({
           {t('タイルの高さ', 'Tile height')}
           <small>
             {size.unit === 'px'
-              ? t('固定', 'Locked')
-              : t('固定分を除いた高さの割合', 'Share of the unlocked space')}
+              ? t('高さをキープ', 'Fixed height')
+              : t('高さをキープしていない部分の割合', 'Share of flexible height')}
           </small>
         </span>
         <div className="row">
@@ -600,15 +602,15 @@ export function EditColumn({
       {web && window.deck.capabilities.web && (
         <>
           <Switch
-            label={t('新規ウィンドウをブロック', 'Block new windows')}
+            label={t('別ウィンドウで開くリンクをこのタイル内に表示', 'Open new-window links in this tile')}
             checked={v.blockNewWindows ?? true}
             change={(blockNewWindows) => set({ ...v, blockNewWindows })}
             detail={t(
-              'オンでこのタイル内に、オフでは設定した「リンクを開く場所」に開きます。Shift を押しながら開くと外部ブラウザを使います。',
-              'Open in this tile when on, or where “Open links in” says when off. Hold Shift to open externally.',
+              'オンでは新しい窓で開くリンクをこのタイル内に表示します。オフでは「リンクを開く場所」の設定で開きます。Shift を押しながら開くと、通常は外部ブラウザ、Webタイル設定時は隣に新しいWebタイルで開きます。',
+              'When on, links that request a new window open inside this tile. When off, they follow “Open links in”. Hold Shift to open externally, or in a new adjacent Web tile when Web tiles are preferred.',
             )}
           />
-          {window.deck.capabilities.extensions && <WebTileAddons profile={v.profile} />}
+          {window.deck.capabilities.extensions && <WebTileAddons profile={v.profile} air={air} />}
         </>
       )}
       {!web && (

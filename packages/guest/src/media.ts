@@ -417,7 +417,7 @@ function saveControls(
       frame
         ? en
           ? 'Save frame'
-          : 'フレームを保存'
+          : '今の 1 コマを保存'
         : record
           ? en
             ? 'Record MP4'

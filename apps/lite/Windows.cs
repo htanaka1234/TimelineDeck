@@ -243,7 +243,9 @@ sealed partial class Program
             top = DeckHosts.Any(h => !h.parked && (GetWindowLongW(h.Handle, -20) & 8) != 0); // WS_EX_TOPMOST
         if (!Fullscreen && presenter.IsAlwaysOnTop != top) presenter.IsAlwaysOnTop = top;
         if (panel != null) return;
-        var title = (string?)d["title"] + " – TimelineDeck Air";
+        var deckTitle = (string?)d["title"];
+        if (string.IsNullOrEmpty(deckTitle)) deckTitle = English ? "Main deck" : "メインデッキ";
+        var title = deckTitle + " – TimelineDeck Air";
         if (window.Title != title) window.Title = title;
     }
 
@@ -259,8 +261,8 @@ sealed partial class Program
     IEnumerable<Tray.Item?> TrayItems()
     {
         bool en = English;
-        yield return new(en ? "Restore deck windows" : "デッキウィンドウを復元", () => WindowAction(RestoreGroup));
-        yield return new(en ? "Hide deck windows" : "デッキウィンドウをしまう", () => WindowAction(HideAll));
+        yield return new(en ? "Show hidden decks" : "隠したデッキを表示", () => WindowAction(RestoreGroup));
+        yield return new(en ? "Hide all decks" : "すべてのデッキを隠す", () => WindowAction(HideAll));
         yield return null;
         foreach (var d in state["decks"]!.AsArray())
         {

@@ -225,7 +225,7 @@ try {
   assert.equal((await heights())[1], 247)
   await showTitleBar(tiles.nth(1))
   await lock(1).click()
-  const equalizeHeights = page.getByRole('button', { name: '固定していないタイルの高さを均等にする' })
+  const equalizeHeights = page.getByRole('button', { name: '高さをキープしていないタイルを均等にする' })
   await equalizeHeights.click()
   await until(async () => {
     const [a, b, c] = await heights()
@@ -321,7 +321,7 @@ try {
   await notifications.hover()
   const closeFromRail = notifications.getByRole('button', { name: 'タイルを閉じる', exact: true })
   const settings = notifications.getByRole('button', { name: 'タイル設定', exact: true })
-  const closeMode = page.getByRole('button', { name: 'タイルを閉じるモード' })
+  const closeMode = page.getByRole('button', { name: 'タイルをまとめて閉じる' })
   assert.ok(await settings.isVisible())
   assert.equal(await closeFromRail.count(), 0)
   await closeMode.click()
@@ -346,12 +346,12 @@ try {
   await closeMode.waitFor()
   assert.equal(await closeButtons.count(), 0)
 
-  const equalizeWidths = page.getByRole('button', { name: 'カラムの幅を揃える' })
+  const equalizeWidths = page.getByRole('button', { name: 'すべての列の幅を自動（均等）にする' })
   assert.ok(await equalizeWidths.isDisabled())
   assert.ok(
     await equalizeWidths.evaluate(
       (button) =>
-        button.nextElementSibling?.getAttribute('aria-label') === '固定していないタイルの高さを均等にする',
+        button.nextElementSibling?.getAttribute('aria-label') === '高さをキープしていないタイルを均等にする',
     ),
   )
   const widths = () => groups.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))

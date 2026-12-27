@@ -96,7 +96,7 @@ sealed partial class Program
         if (Active(target) || !other.Active(reference) || (bool?)reference.Config["expanded"] == true)
             throw new Exception("Expansion did not isolate the refresh pause");
 
-        const string save = "#deck-media button[title=\"フレームを保存\"]";
+        const string save = "#deck-media button[title=\"今の 1 コマを保存\"]";
         await Click(save);
         await Until("cancel frame picker", () => Task.FromResult(mediaAttempts == 1 && mediaTarget != null && !picking));
         await Expect($"!document.querySelector('{save}').disabled");

@@ -56,10 +56,10 @@ export function ShortcutSettings({
       t('アプリ', 'App'),
       [
         ['compose', t('投稿画面を開く', 'Compose')],
-        ['search', t('検索欄に移動', 'Focus search box')],
-        ['find', t('検索欄に移動（追加のキー）', 'Focus search box (alternate)')],
+        ['search', t('検索欄に移動（文字入力中も使える）', 'Focus search box (works while typing)')],
+        ['find', t('検索欄に移動（見ているときだけ）', 'Focus search box (when not typing)')],
         ['sidebar', t('サイドバーの表示を切り替え', 'Toggle sidebar')],
-        ['toolbar', t('操作バーを表示', 'Reveal toolbar')],
+        ['toolbar', t('操作バーを表示して投稿ボタンに移動', 'Reveal toolbar and focus Compose')],
         ['fullscreen', t('全画面表示を切り替え', 'Toggle fullscreen')],
         ['help', t('ショートカットキーの設定を開く', 'Open shortcut settings')],
         ['quit', t('TimelineDeck を終了', 'Quit TimelineDeck')],
@@ -83,13 +83,13 @@ export function ShortcutSettings({
       [
         ['top', t('先頭へ移動', 'Go to top')],
         ['bottom', t('末尾へ移動', 'Go to bottom')],
-        ['newerHead', t('次の先頭へ移動', 'Newer timeline start')],
-        ['olderHead', t('前の先頭へ移動', 'Older timeline start')],
+        ['newerHead', t('新しい更新の境目へ移動', 'Jump to newer refresh mark')],
+        ['olderHead', t('前の更新の境目へ移動', 'Jump to older refresh mark')],
         ['previous', t('前のポストを選択', 'Select previous post')],
         ['next', t('次のポストを選択', 'Select next post')],
         ['like', t('選択したポストにいいね', 'Like selected post')],
-        ['repost', t('リポスト', 'Repost')],
-        ['bookmark', t('ブックマーク', 'Bookmark')],
+        ['repost', t('選択したポストをリポスト', 'Repost selected post')],
+        ['bookmark', t('選択したポストをブックマーク', 'Bookmark selected post')],
       ],
     ],
     [
@@ -104,7 +104,7 @@ export function ShortcutSettings({
   const fixed = [
     ['Ctrl', t('押している間、タイル番号を表示', 'Show tile numbers while held')],
     ['Ctrl + 1–9', t('番号でタイルを選択', 'Select a tile by number')],
-    ['Shift + Wheel', t('横スクロール', 'Scroll horizontally')],
+    [t('Shift + マウスホイール', 'Shift + Wheel'), t('横スクロール', 'Scroll horizontally')],
     ['Esc', t('閉じる', 'Close')],
   ]
   const labels = Object.fromEntries(groups.flatMap(([, rows]) => rows)) as Record<ShortcutAction, string>
@@ -268,8 +268,8 @@ export function ShortcutSettings({
       ))}
       <p className="hint">
         {t(
-          'タイル上端付近でポインターを少し止めるとタイトルバーが現れます。タイトルバーを移動先の上半分か下半分にドロップして縦に並べます。左右端にドロップすると独立したカラムになります。サイドバーでは同じカラムの境界で放すとタイルの間、グループの左半分で放すと先頭、右半分で放すと末尾に入ります。',
-          'Hover near the top of a tile to show its title bar. Drag the bar onto the upper or lower half of a tile to stack them. Drop on a side edge for a separate column. In the sidebar, drop between tiles or on the left or right half of a group to insert at its top or bottom.',
+          'タイルの上端にマウスを少し置くと、上のバーが現れます。そのバーをつかんで別のタイルの上半分・下半分に重ねると縦に並べられ、左右の端に置くと横の別列になります。ウィンドウの外へ出すと別のデッキへ移したり新しいデッキを作れます。',
+          'Hover near the top of a tile to show its title bar. Drag the bar onto the upper or lower half of a tile to stack them, or to a side edge for a separate column. Drag outside the window to move the tile to another deck or start a new deck.',
         )}
       </p>
     </>

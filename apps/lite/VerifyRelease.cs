@@ -35,7 +35,16 @@ sealed partial class Program
 
     async Task VerifyRelease()
     {
-        await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:6})");
+        if (Automatic)
+        {
+            await Until("automatic download", () => Task.FromResult(updateStatus == "ready zip 0.1.1"));
+            if (restarting || installedUpdate != null) throw new Exception("Automatic update applied early");
+            await Shell.ExecuteScriptAsync("document.querySelector('.drawer-edge')?.dispatchEvent(new PointerEvent('pointerover', {bubbles:true,pointerType:'mouse'}))");
+            await Until("update notification on deck", async () => await Shell.ExecuteScriptAsync(
+                "!!document.querySelector('aside .app-update')?.offsetWidth") == "true");
+            await Shell.ExecuteScriptAsync("document.querySelector('aside .app-update').click()");
+        }
+        else await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:6})");
         var settings = await WaitPanel("settings");
         await settings.VerifyReleaseSettings();
     }
@@ -61,6 +70,15 @@ sealed partial class Program
             await Until("package confirmed", () => Task.FromResult(prompts == 2 && restarting));
             return;
         }
+        if (Automatic)
+        {
+            await Until("automatic update available in new panel", async () => await Shell.ExecuteScriptAsync(
+                "/更新して再起動|Update and restart/.test(document.querySelector('[data-tool=updates]')?.textContent)") == "true");
+            Log("auto-ready", ("version", LiteVersion));
+            await Click("updates");
+            await Until("automatic update applied", () => Task.FromResult(restarting));
+            return;
+        }
         await Click("feedback");
         if (helpActions["feedback"] != $"TimelineDeck Air {LiteVersion} • WebView2 {env.BrowserVersionString} • Windows {LiteArch}")
             throw new Exception("Unexpected system info");
@@ -81,7 +99,7 @@ sealed partial class Program
         if (helpActions["folder"] != folder) throw new Exception("Incorrect settings directory");
         Log("help", ("info", helpActions["feedback"]));
         await Shell.ExecuteScriptAsync("deck.panel({mode:'settings',page:6})");
-        if (prepareUpdate)
+        if (updateSource == Update.Source.PreparedFeed)
         {
             await Click("updates");
             await Until("failed feed", async () => await Shell.ExecuteScriptAsync(

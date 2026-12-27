@@ -77,6 +77,8 @@ jobs:
         run: node tests/shortcuts.mjs --packaged
       - name: Test the settings window, tile menus and undo
         run: node tests/settings.mjs --packaged
+      - name: Test automatic updates with a local release
+        run: node tests/app-update.mjs
       - name: Test account region and post language filters
         run: node tests/filters.mjs --packaged
 
@@ -91,6 +93,9 @@ jobs:
 
       - name: Verify ZIP checksum and extracted files
         run: node tests/portable.mjs --arch=x64
+
+      - name: Open the updated ZIP with the existing profile
+        run: node tests/app-update.mjs --zip
 
       - name: Save verified Windows builds
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

@@ -37,10 +37,12 @@ sealed partial class Program
             try
             {
                 if (!Current()) return;
-                var account = state["profiles"]!.AsArray().First(p => (string?)p!["id"] == t.Profile)!["handle"];
+                var profile = state["profiles"]!.AsArray().First(p => (string?)p!["id"] == t.Profile)!;
+                var handleValue = (string?)profile["handle"];
+                var account = string.IsNullOrEmpty(handleValue) ? (string?)profile["name"] ?? "" : "@" + handleValue;
                 var verb = action == "follow" ? "フォロー" : "フォロー解除";
-                var message = (bool)t.Config["en"]! ? $"@{account}: {action} @{handle}?" :
-                    $"@{account} で @{handle} を{verb}しますか？";
+                var message = (bool)t.Config["en"]! ? $"{account}: {action} @{handle}?" :
+                    $"{account} で @{handle} を{verb}しますか？";
                 // The page can forge a guest message. Require a native decision before changing an account.
                 if ((!LocalReading && MessageBox(Handle, message, "TimelineDeck Air", 0x124) != 6) || !Current())
                 {

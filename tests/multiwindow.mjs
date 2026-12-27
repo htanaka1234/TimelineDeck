@@ -112,8 +112,8 @@ const closeBy = (w, label) =>
           throw error
       }),
   ])
-const minimize = (w) => closeBy(w, 'このデッキを最小化')
-const all = (w) => closeBy(w, 'すべてのデッキを閉じる')
+const minimize = (w) => closeBy(w, 'このデッキを隠す')
+const all = (w) => closeBy(w, 'すべてのデッキをトレイに隠す')
 const closePanel = (w) => closeBy(w, '閉じる')
 // Keep exact saved coordinates clear of the macOS menu bar.
 const top = process.platform === 'darwin' ? 48 : 0
@@ -299,7 +299,7 @@ const snapshot = () => readFile(path.join(dir, 'window.json'), 'utf8').then(JSON
     await Promise.all(
       [page, work].map(async (target, i) => {
         await target.locator('.searchbox input').fill('検索' + i)
-        await button(target, '詳細検索と保存済み検索').click()
+        await button(target, '検索ウィンドウと保存済み検索').click()
       }),
     )
     await until(
@@ -469,7 +469,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
         (await meter(daily).getAttribute('value')) === '26' && (await meter(other).getAttribute('max')) === '50',
       'No shared search usage in sidebar',
     )
-    const countdown = daily.getByRole('progressbar', { name: '検索のリセットまで' })
+    const countdown = daily.getByRole('progressbar', { name: '検索の回復まで' })
     const startSeconds = Number(await countdown.getAttribute('aria-valuenow'))
     const usageBounds = await meter(daily).boundingBox()
     const markerPosition = () =>
@@ -529,7 +529,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await timeText.waitFor()
     assert.ok(await countText.isVisible())
     assert.equal(await countText.innerText(), '1 / 25')
-    assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 1 \/ 25.*取り置き 25.*X 26 \/ 50/)
+    assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 1 \/ 25.*手動用 25.*全体 26 \/ 50/)
     assert.match(await timeText.innerText(), /^\d+:\d\d$/)
     assert.deepEqual(await meter(daily).boundingBox(), usageBounds)
     await daily.mouse.move(580, 340)
@@ -584,7 +584,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const bounds = await ring.boundingBox()
     await daily.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
     const opened = await checkRefreshSettings()
-    await button(opened, 'タイルの既定値').click()
+    await button(opened, 'タイルの標準設定').click()
     await opened.locator('#refresh-seconds').waitFor()
     await daily.mouse.move(580, 340)
     const accountIcon = daily.locator('.drawer-account .badge')
@@ -641,7 +641,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     await until(async () => (await meter(daily).getAttribute('value')) === '0', 'Exhausted bucket disappeared')
     assert.match(await meter(daily).getAttribute('aria-valuetext'), /自動更新 0 \/ 25/)
     await until(
-      async () => (await bar(daily).getAttribute('title')).includes('制限解除'),
+      async () => (await bar(daily).getAttribute('title')).includes('一時待機中'),
       'Limit did not propagate',
     )
     await minimize(other)
@@ -649,7 +649,7 @@ assert.deepEqual(saved.positions[second.id], { ...boundsB, maximized: true, disp
     const reopened = await deckPage(app, right)
     assert.equal(await meter(reopened).getAttribute('value'), '0')
     await until(
-      async () => (await bar(reopened).getAttribute('title')).includes('制限解除'),
+      async () => (await bar(reopened).getAttribute('title')).includes('一時待機中'),
       'Reopening discarded the rate limit',
     )
     assert.equal(await guest(right, 'localStorage.getItem("marker")'), 'shared')

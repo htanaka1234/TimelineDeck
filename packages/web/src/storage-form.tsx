@@ -9,8 +9,8 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
   const [preview, setPreview] = useState<RestorePreview>()
   const [busy, setBusy] = useState(false)
   const pathError = t(
-    'アプリの外にある、書き込み可能な保存先を指定してください。',
-    'Choose writable folders outside the installation.',
+    'アプリの本体フォルダーやドライブ直下（C:\\ など）以外で、書き込みできるフォルダーを選んでください。',
+    'Choose writable folders outside the app folder and drive root (such as C:\\).',
   )
   const [error, setError] = useState(info.storageError ? pathError : '')
   function resetImport() {
@@ -27,16 +27,16 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
       if (source === 'electron') {
         setError(
           t(
-            'Electron 版の設定を読み込めません。JSON を選択してください。',
-            'Could not read Electron settings. Choose a JSON file.',
+            '通常版 TimelineDeck の設定を読み込めませんでした。バックアップファイルを選んでください。',
+            'Could not read standard TimelineDeck settings. Choose a backup file.',
           ),
         )
         return
       }
       setError(
         t(
-          'このファイルは復元できません。TimelineDeck の設定 JSON を選んでください。',
-          'Choose a valid TimelineDeck settings JSON file.',
+          'このファイルは復元できません。TimelineDeck のバックアップファイル（.json）を選んでください。',
+          'Cannot restore this file. Choose a valid TimelineDeck settings backup (.json).',
         ),
       )
       return
@@ -72,7 +72,7 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
           />
           <IconButton
             icon={RotateCcw}
-            label={label + t('を既定値に戻す', ' · Reset')}
+            label={label + t('を標準に戻す', ' · Reset')}
             hidden={!info.data} onClick={() => set(info.data!)}
           />
         </div>
@@ -89,11 +89,11 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
             <strong>{t('設定の復元（任意）', 'Restore settings (optional)')}</strong>
             <div className="grow" />
             <button className="secondary" onClick={() => selectFile()}>
-              {t('JSON を選択', 'Choose JSON')}
+              {t('バックアップファイルを選ぶ', 'Choose backup file')}
             </button>
             {info.runtime.name === 'WebView2' && (
               <button className="secondary" onClick={() => selectFile('electron')}>
-                {t('Electron 版から引き継ぐ', 'Import from Electron')}
+                {t('通常版から引き継ぐ', 'Import from standard version')}
               </button>
             )}
           </div>
@@ -108,8 +108,8 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
           ) : (
             <small>
               {t(
-                '選択しない場合は現在の設定を使います。JSON にログイン情報は含まれません。',
-                'Leave blank to keep your settings. JSON backups do not include login sessions.',
+                '選ばない場合は今の設定のまま使います。バックアップに X のログイン状態は含まれません。',
+                'Leave blank to keep your settings. Backups do not include X sign-in sessions.',
               )}
             </small>
           )}
@@ -124,26 +124,31 @@ export function StorageForm({ info, cancel }: { info: Info; cancel: () => void }
         </div>
         {folder(
           'profile',
-          t('プロファイルの保存先', 'Profile folder'),
+          t('アプリデータの保存先', 'App data folder'),
           info.runtime.name === 'WebView2'
-            ? t('Air の画面用プロファイルを保存します。', 'Stores the Air interface profile.')
-            : t('アプリのプロファイルと拡張機能を保存します。', 'Stores the app profile and extensions.'),
+            ? t('Air の画面データやダウンロード設定を保存します。', 'Stores Air interface data and download settings.')
+            : t('アプリ本体のデータと拡張機能を保存します。', 'Stores app data and extensions.'),
         )}
         {folder(
           'session',
-          t('セッションの保存先', 'Session folder'),
-          t(
-            'アカウント別の Cookie、ログイン状態、キャッシュを保存します。',
-            'Stores account cookies, sign-in sessions and cache.',
-          ),
+          t('ログイン情報などの保存先', 'Sign-in data folder'),
+          info.runtime.name === 'WebView2'
+            ? t(
+                'アカウントごとの X のログイン状態、一時データ、拡張機能を保存します。',
+                'Stores per-account X sign-in data, temporary files and extensions.',
+              )
+            : t(
+                'アカウントごとの X のログイン状態と一時データを保存します。',
+                'Stores per-account X sign-in data and temporary files.',
+              ),
         )}
         <p className="hint">
           {t(
-            '信頼できる専用フォルダーを選んでください。変更前のデータは移動しません。空のフォルダーでは再ログインが必要です。',
-            'Choose trusted, dedicated folders. Existing data will not move. Empty folders require signing in again.',
+            '初めて使う場合は変えずにそのまま進められます。変更しても前のフォルダーのデータは自動で移動せず、空のフォルダーでは再ログインが必要です。',
+            'First-time users can keep the defaults. Changing folders does not move existing data, and empty folders require signing in again.',
           )}
         </p>
-        <strong>{t('設定ファイル（固定）', 'Settings file (fixed)')}</strong>
+        <strong>{t('設定ファイルの場所（変更できません）', 'Settings file location (fixed)')}</strong>
         <small className="path">{info.settingsFile}</small>
         {error && (
           <p className="error" role="alert">

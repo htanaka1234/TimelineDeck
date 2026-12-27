@@ -49,7 +49,7 @@ await launch(async (app, page) => {
   await press(panel, 'like', 'キーを追加', 'Control+c')
   await row(panel, 'like').getByRole('alert').getByText('このキーは割り当てられません').waitFor()
   await panel.keyboard.press('Control+b')
-  await row(panel, 'like').getByText('「ブックマーク」で使用中です').waitFor()
+  await row(panel, 'like').getByText('「選択したポストをブックマーク」で使用中です').waitFor()
   assert.deepEqual(await saved(page), { sidebar })
   await row(panel, 'like').getByRole('button', { name: '割り当てる' }).click()
   await until(async () => (await keys(panel, 'bookmark')).length === 1, 'The old owner kept the key')

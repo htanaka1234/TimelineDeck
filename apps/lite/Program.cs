@@ -68,7 +68,7 @@ sealed partial class Program
         });
         loop.DispatcherQueue.RunEventLoop();
         loop.ShutdownQueue();
-        prepared?.Dispose();
+        StopUpdates();
         if (installedUpdate != null) StartUpdated(args);
         else if (relaunch)
         {
@@ -216,6 +216,7 @@ sealed partial class Program
                 accountLock = File.Open(Path.Combine(folder, "accounts.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
             }
             ReadStorage();
+            ReadUpdateMode();
             SelectInitialWindow();
             hardware = UsesHardware(startup);
             if (!fixtures) await WaitForOldBrowser();
@@ -291,6 +292,7 @@ sealed partial class Program
             ReleaseFirstColumn();
             await RestoreWindows();
             if (!fixtures && !AccountTest && !StorageTest) _ = CheckAddons();
+            if (Automatic) _ = CheckUpdates();
             if (traceStorage)
             {
                 // Sample after paint. Keep the first process of each kind on the host timeline.
@@ -525,18 +527,21 @@ sealed partial class Program
                     break;
                 case "boot":
                     Mark("boot");
-                    ReadUpdateMode();
                     result = new BootData(state, revision, OpenIds(), avatars, false, [],
                         new BootInfo(new RuntimeInfo("WebView2", env.BrowserVersionString), version: LiteVersion, arch: LiteArch,
                             english: SystemEnglish, dark: SystemDark,
-                            feed: useFeed, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers?.Choices(),
+                            feed: updateSource != Update.Source.Disabled, packageManager: packageCommand == null ? null : "WinGet", browsers: browsers?.Choices(),
                             data: folder, settingsFile: AccountFile, storage: fixtures ? null : paths), warning,
                         captionMaximized = Maximized, firstLogin, panel, demoPosts, Fullscreen, Topmost);
                     firstLogin = false;
                     break;
+                case "help" when (string?)p["action"] == "update-status":
+                    result = updateStatus;
+                    break;
                 case "help" when !fixtures:
                     var action = (string?)p["action"];
                     result = action is "updates" or "portable" or "restart" or "package-update" ? await Portable(action!) : Help(action);
+                    if (restarting) DispatcherQueue.GetForCurrentThread().TryEnqueue(Root.Quit);
                     if (closed) return;
                     break;
                 case "extensions" when !fixtures:
@@ -640,8 +645,6 @@ sealed partial class Program
             if (closed) return;
             Send(new Response(id, result));
             if (method == "boot") Mark("sent");
-            if (method == "help" && restarting)
-                DispatcherQueue.GetForCurrentThread().TryEnqueue(Root.Quit);
             if (method == "applyStorage" && result is true)
             {
                 DispatcherQueue.GetForCurrentThread().TryEnqueue(RestartAfterStorage);

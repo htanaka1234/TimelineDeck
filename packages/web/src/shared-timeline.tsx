@@ -31,9 +31,9 @@ export function SharedTimeline({
       <span className="web-clip" />
       <div className="shared-timeline" id={'feed-' + column.id} tabIndex={0}>
         <div className="shared-bar">
-          {t('軽量表示', 'Text view')}
+          {t('文字だけ表示', 'Text-only view')}
           <button className="secondary open-original" onClick={original}>
-            {t('X 表示に戻す', 'Use X view')}
+            {t('通常の X 画面に戻す', 'Switch to normal X view')}
           </button>
         </div>
         {error && (
@@ -50,7 +50,10 @@ export function SharedTimeline({
               ? t('読み込み中…', 'Loading…')
               : posts.length
                 ? t('条件に合うポストはありません', 'No matching posts')
-                : t('ポストを取得できません。X 表示で確認できます。', 'No posts available. Check the X view.')}
+                : t(
+                    'ポストを読み込めません。通常の X 画面で確認できます。',
+                    'Could not load posts. Check the normal X view.',
+                  )}
           </p>
         )}
         {visible?.map((post) => (
@@ -71,7 +74,7 @@ export function SharedTimeline({
         ))}
         {!!visible?.length && (
           <button className="secondary" onClick={original}>
-            {t('X で続きを見る', 'Continue in X')}
+            {t('通常の X 画面で続きを見る', 'Continue in normal X view')}
           </button>
         )}
       </div>
