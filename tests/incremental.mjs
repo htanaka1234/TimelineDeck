@@ -455,16 +455,6 @@ try {
     'void (document.querySelector("a[data-testid=AppTabBar_Home_Link]").onclick=()=>fetch("/i/api/graphql/fixture/HomeLatestTimeline"))',
   )
   await restored(home)
-  // The requests from here on bring no posts, so the bar must never claim to load any.
-  await until(() => bar(home).evaluate((el) => el.value > 0), 'Home did not finish its fallback refresh')
-  await bar(home).evaluate((el) => {
-    window.homeLabels = []
-    new MutationObserver(() => window.homeLabels.push(el.title)).observe(el, { attributeFilter: ['title'] })
-  })
-  await checkRefreshing(home, '新着を確認中')
-  await until(() => bar(home).evaluate((el) => el.value > 0), 'Home did not finish an empty refresh')
-  const homeLabels = await page.evaluate(() => window.homeLabels)
-  assert.ok(!homeLabels.includes('読み込み中'), 'An empty refresh was shown as loading: ' + homeLabels)
   const insert = (col, delayed = false) =>
     guest(
       col,
@@ -646,6 +636,26 @@ try {
   await checkAll(false)
   assert.equal((await page.evaluate(() => window.deck.boot())).state.prefs.idleMinutes, 0)
   console.log('Idle timeout, system-wide input, overlapping pauses and disabling the timer passed')
+
+  // A refresh without new posts must never claim to load any. Use a new column,
+  // so that the wait cannot move the minute-long cycles of the earlier ones.
+  const unchanged = make('https://x.com/i/lists/67890', 5)
+  state.decks[0].columns = [unchanged]
+  assert.ok(await page.evaluate((state) => window.deck.capabilities.test.seed(state), state))
+  await page.reload()
+  await until(() => guest(unchanged, 'typeof events!=="undefined"'), 'Unchanged list not ready')
+  await guest(unchanged, 'window.empty=true')
+  await until(() => bar(unchanged).evaluate((el) => el.value > 0), 'Unchanged list has no countdown')
+  await bar(unchanged).evaluate((el) => {
+    window.labels = []
+    new MutationObserver(() => window.labels.push(el.title)).observe(el, { attributeFilter: ['title'] })
+  })
+  await checkRefreshing(unchanged, '新着を確認中')
+  await until(() => bar(unchanged).evaluate((el) => el.value > 0), 'Unchanged list did not finish its refresh')
+  assert.equal(await guest(unchanged, 'updates'), 1)
+  const labels = await page.evaluate(() => window.labels)
+  assert.ok(!labels.includes('読み込み中'), 'An empty refresh was shown as loading: ' + labels)
+  console.log('A refresh without new posts stayed in the checking state')
 
   // A staged reload keeps the activity bar moving even after the
   // network response arrives, until the reader lets the new page appear.
