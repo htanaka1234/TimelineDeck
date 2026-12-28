@@ -17,7 +17,10 @@ export class Snoozes {
       if (account.topics.join() !== requested.get(id)?.join()) {
         account.view?.webContents.close()
         this.accounts.delete(id)
-      } else if (!visible.has(id)) account.view?.webContents.close()
+      } else if (!visible.has(id) && account.view) {
+        if (account.next === Infinity) account.next = Date.now()
+        account.view.webContents.close()
+      }
     }
     for (const [id, topics] of requested) {
       if (!this.accounts.has(id)) this.accounts.set(id, { topics, next: Date.now() + 1000 })
@@ -63,11 +66,13 @@ export class Snoozes {
     view.setBounds({ x: 0, y: 0, width: 900, height: 800 })
     const wc = view.webContents
     account.view = view
-    account.next = Date.now() + 5 * minute
+    account.next = Infinity
+    const retry = Date.now() + 5 * minute
     const timeout = setTimeout(() => wc.close(), 35000)
     wc.once('destroyed', () => {
       clearTimeout(timeout)
       account.view = undefined
+      if (account.next === Infinity) account.next = retry
       this.schedule()
     })
     wc.setAudioMuted(true)
@@ -84,7 +89,7 @@ export class Snoozes {
         // An already-enabled switch may have been set from a different
         // client, so also check for earlier expiry or manual changes.
         if (!account.renewal || now >= account.renewal || changed) account.renewal = now + day + 5000
-        account.next = Math.min(account.renewal, now + 15 * minute)
+        account.next = Math.min(account.next, account.renewal, now + 15 * minute)
       }
       wc.close()
     })

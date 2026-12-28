@@ -127,6 +127,8 @@ sealed partial class Program
             }
             catch (JsonException) { }
         }
+        if (type == "snooze-change" && Topics(t) is string topics)
+            renewals[t.Profile] = (topics, Environment.TickCount64 + 2500);
         if (!CanVisit(t)) return;
         if (type == "profile-preview" && HandleName(value))
         {
@@ -139,8 +141,6 @@ sealed partial class Program
             }
             else t.Notify("profile-preview", value);
         }
-        if (type == "snooze-change" && Topics(t) is string topics)
-            renewals[t.Profile] = (topics, Environment.TickCount64 + 2500);
     }
 
     void PollLookups()
@@ -165,7 +165,7 @@ sealed partial class Program
                 renewals[t.Profile] = (topics, now + 1000);
             else if (snooze == null && now >= plan.Due)
             {
-                renewals[t.Profile] = (topics, now + 300000);
+                renewals[t.Profile] = (topics, long.MaxValue);
                 _ = RenewTopics(snooze = new Visit(t, "home", topics));
             }
         }
@@ -175,8 +175,15 @@ sealed partial class Program
     {
         var result = await VisitPage(visit);
         snooze = null;
-        if ((result is "\"changed\"" or "\"already\"") && Topics(visit.Owner) == visit.Topics)
-            renewals[visit.Owner.Profile] = (visit.Topics!, Environment.TickCount64 + 900000);
+        var profile = visit.Owner.Profile;
+        if (!renewals.TryGetValue(profile, out var plan) || plan.Due != long.MaxValue || plan.Topics != visit.Topics) return;
+        var delay = result switch
+        {
+            "\"changed\"" or "\"already\"" => 900000,
+            null => 1000,
+            _ => 300000
+        };
+        renewals[profile] = (plan.Topics, Environment.TickCount64 + delay);
     }
 
     async Task ReadRegion(Visit visit, string handle)
