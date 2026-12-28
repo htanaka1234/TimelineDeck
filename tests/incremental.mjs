@@ -184,9 +184,10 @@ try {
       async () => (await native(col))?.x > 0 && !(await mask(col).count()) && !(await covered(col)),
       'Column stayed covered',
     )
-  const checkRefreshing = async (col) => {
+  const checkRefreshing = async (col, label) => {
+    await until(async () => (await bar(col).getAttribute('title')) === label, `Expected ${label} on ${col.url}`)
     assert.equal(await bar(col).evaluate((el) => el.value), 0)
-    assert.equal(await bar(col).getAttribute('title'), '更新中')
+    assert.equal(await bar(col).getAttribute('data-checking'), String(label === '新着を確認中'))
     assert.ok(await bar(col).evaluate((el) => el.matches(':indeterminate')), 'No activity bar during refresh')
   }
   const revealAtTop = async (col) => {
@@ -198,7 +199,7 @@ try {
       assert.equal(await covered(col), true)
       assert.equal(await mask(col).count(), 0)
     }
-    await checkRefreshing(col)
+    await checkRefreshing(col, '読み込み中')
     await restored(col)
     await until(
       () => guest(col, '!!document.querySelector(".deck-head-down")?.offsetWidth'),
@@ -432,7 +433,7 @@ try {
   // relative to the renderer must not decide which frame we sample.
   await until(() => app.evaluate(() => !!globalThis.releaseHome), 'Home did not start its slow request')
   await wait(10000)
-  await checkRefreshing(home)
+  await checkRefreshing(home, '新着を確認中')
   assert.equal(await covered(home), true, 'Slow update lost the original frame before the response')
   assert.ok((await native(home)).x > 0)
   await app.evaluate(() => globalThis.releaseHome())
@@ -454,6 +455,16 @@ try {
     'void (document.querySelector("a[data-testid=AppTabBar_Home_Link]").onclick=()=>fetch("/i/api/graphql/fixture/HomeLatestTimeline"))',
   )
   await restored(home)
+  // The requests from here on bring no posts, so the bar must never claim to load any.
+  await until(() => bar(home).evaluate((el) => el.value > 0), 'Home did not finish its fallback refresh')
+  await bar(home).evaluate((el) => {
+    window.homeLabels = []
+    new MutationObserver(() => window.homeLabels.push(el.title)).observe(el, { attributeFilter: ['title'] })
+  })
+  await checkRefreshing(home, '新着を確認中')
+  await until(() => bar(home).evaluate((el) => el.value > 0), 'Home did not finish an empty refresh')
+  const homeLabels = await page.evaluate(() => window.homeLabels)
+  assert.ok(!homeLabels.includes('読み込み中'), 'An empty refresh was shown as loading: ' + homeLabels)
   const insert = (col, delayed = false) =>
     guest(
       col,
@@ -656,7 +667,7 @@ try {
   await until(() => app.evaluate(() => !!globalThis.releaseBookmarks), 'No automatic reload during composition')
   await until(() => bar(saved).evaluate((el) => el.value === 0), 'Missing refresh status during staged reload')
   const rail = page.locator('.rail-column .reload-progress')
-  await checkRefreshing(saved)
+  await checkRefreshing(saved, '読み込み中')
   const frames = new Set()
   await until(async () => {
     frames.add((await bar(saved).screenshot({ animations: 'allow' })).toString('base64'))
@@ -676,7 +687,7 @@ try {
   })
   await wait(1800)
   assert.ok(await app.evaluate(({ webContents }, id) => !!webContents.fromId(id), original.id))
-  await checkRefreshing(saved)
+  await checkRefreshing(saved, '読み込み中')
   assert.equal(await rail.evaluate((el) => el.value), 0)
   await point('mouseleave')
   await until(

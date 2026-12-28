@@ -84,7 +84,7 @@ let clicked: typeof position
 let held: typeof position
 let pendingWheel = 0
 let wheelFrame = 0
-let refreshOrigin: (ReturnType<typeof readingPosition> & { wheel?: number }) | undefined
+let refreshOrigin: (ReturnType<typeof readingPosition> & { wheel?: number; known?: Set<string> }) | undefined
 let cover: HTMLElement | undefined
 const localCovers = new WeakSet<Node>()
 // Any command that ends a refresh also drops a capture that is still decoding.
@@ -941,6 +941,27 @@ function scrollFromCover(delta: number) {
 // Virtualized rows can change height and move the scroll origin repeatedly.
 let finishVersion = 0
 let resumeAfter = 0
+function unseenNotice() {
+  const notice = newPostsButton()
+  return notice && notice !== lastNotice ? notice : undefined
+}
+function postLinks() {
+  const posts = Array.from(
+    document.querySelectorAll('article:not([data-deck-filter=hide], [data-deck-filter=hide] *)'),
+  )
+  return posts.flatMap((post) => {
+    const link = post.querySelector('time')?.closest('a')?.href
+    return link ? [{ link, y: post.getBoundingClientRect().top + scrollY }] : []
+  })
+}
+// Whether X has put posts above the ones that were mounted before the refresh.
+function postsArrived({ known, top = 0, y }: NonNullable<typeof refreshOrigin>) {
+  if (unseenNotice()) return true
+  const first = postLinks()[0]
+  // For a few frames after returning to the top, X can still show the rows
+  // that it mounted further down.
+  return !!known && !!first && !known.has(first.link) && first.y < top + y + innerHeight
+}
 function finishRefresh(cancelled: boolean, waitForLayout = true) {
   const saved = refreshOrigin
   if (!saved) return send('incremental', 'done')
@@ -981,10 +1002,11 @@ function finishRefresh(cancelled: boolean, waitForLayout = true) {
     const moved = scrollY !== 0
     restore()
     if (!cancelled && atBase(location.href, saved.url)) {
+      if (postsArrived(saved)) changed('auto', 'loading')
       // A batch may arrive as a notice while a Home/wheel update is
       // already covered. Apply it before revealing the corrected frame.
-      const notice = newPostsButton()
-      if (now < deadline && notice && notice !== lastNotice && timelineAvailable()) {
+      const notice = unseenNotice()
+      if (now < deadline && notice && timelineAvailable()) {
         lastNotice = notice
         notice.click()
         stableSince = now
@@ -1106,10 +1128,11 @@ function latestTab() {
 }
 function refreshTimeline(retry: boolean) {
   if (!timelineReady()) return send('incremental', 'done')
-  const notice = newPostsButton()
   const channel = getSelection()?.isCollapsed === false ? 'incremental' : 'incremental-dom'
-  if (notice && notice !== lastNotice) send(channel, 'notice')
-  else if (homeLink()) send(channel, 'home')
+  if (unseenNotice()) {
+    changed('auto', 'loading')
+    send(channel, 'notice')
+  } else if (homeLink()) send(channel, 'home')
   else if (retry && latestTab()) send(channel, 'tab')
   else send(channel, wheelReady() ? 'capture' : 'short')
 }
@@ -1199,6 +1222,9 @@ function checkRefresh(wheel: boolean, makeCover?: () => HTMLElement | undefined)
   heads?.refresh()
   refreshOrigin = readingPosition()
   const saved = refreshOrigin
+  saved.known = new Set(postLinks().map((post) => post.link))
+  // A timer tick can report its own status while the cover is being made.
+  if (unseenNotice()) changed('auto', 'loading')
   if (cover)
     afterPaint(() => {
       if (refreshOrigin === saved) send('incremental', 'ready')
