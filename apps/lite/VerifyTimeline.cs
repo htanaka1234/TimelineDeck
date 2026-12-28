@@ -142,12 +142,21 @@ sealed partial class Program
         await Expect("visiblePosts()==='original,quote,reply'");
         Log("region");
         await change("{type:'preferences',patch:{prior:true,defaultSnoozedTopics:['sports','ai']}}");
-        await WaitLookups("snooze", () => renewals.TryGetValue(first.Profile, out var plan) &&
-            plan.Due > Environment.TickCount64 + 600000);
+        bool Snoozed() => snooze == null && renewals.TryGetValue(first.Profile, out var plan) &&
+            plan.Due > Environment.TickCount64 + 600000;
+        await WaitLookups("snooze", Snoozed);
         await Expect("localStorage.changes==='alice/Sports '");
+        await page.ExecuteScriptAsync("localStorage.removeItem('Sports')");
+        first.Editing = true;
+        LookupSignal(first, "snooze-change", "");
+        first.Editing = false;
+        await WaitLookups("snooze after dialog", () => snooze?.Owner.Profile == first.Profile);
+        snooze!.Cancel();
+        await WaitLookups("snooze after interruption", Snoozed);
+        await Expect("localStorage.changes==='alice/Sports alice/Sports '");
         await change("{type:'preferences',patch:{defaultSnoozedTopics:[]}}");
         await WaitLookups("deselect", () => Topics(first) == null && Topics(second) == null);
-        await Expect("localStorage.Sports==='true' && localStorage.changes==='alice/Sports '");
+        await Expect("localStorage.Sports==='true' && localStorage.changes==='alice/Sports alice/Sports '");
         Log("snooze");
 
         var saved = state["profiles"]![0]!["searches"]!.ToJsonString();
