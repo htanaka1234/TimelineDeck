@@ -184,9 +184,10 @@ try {
       async () => (await native(col))?.x > 0 && !(await mask(col).count()) && !(await covered(col)),
       'Column stayed covered',
     )
-  const checkRefreshing = async (col) => {
+  const checkRefreshing = async (col, label) => {
+    await until(async () => (await bar(col).getAttribute('title')) === label, `Expected ${label} on ${col.url}`)
     assert.equal(await bar(col).evaluate((el) => el.value), 0)
-    assert.equal(await bar(col).getAttribute('title'), '更新中')
+    assert.equal(await bar(col).getAttribute('data-checking'), String(label === '新着を確認中'))
     assert.ok(await bar(col).evaluate((el) => el.matches(':indeterminate')), 'No activity bar during refresh')
   }
   const revealAtTop = async (col) => {
@@ -198,7 +199,7 @@ try {
       assert.equal(await covered(col), true)
       assert.equal(await mask(col).count(), 0)
     }
-    await checkRefreshing(col)
+    await checkRefreshing(col, '読み込み中')
     await restored(col)
     await until(
       () => guest(col, '!!document.querySelector(".deck-head-down")?.offsetWidth'),
@@ -432,7 +433,7 @@ try {
   // relative to the renderer must not decide which frame we sample.
   await until(() => app.evaluate(() => !!globalThis.releaseHome), 'Home did not start its slow request')
   await wait(10000)
-  await checkRefreshing(home)
+  await checkRefreshing(home, '新着を確認中')
   assert.equal(await covered(home), true, 'Slow update lost the original frame before the response')
   assert.ok((await native(home)).x > 0)
   await app.evaluate(() => globalThis.releaseHome())
@@ -636,6 +637,26 @@ try {
   assert.equal((await page.evaluate(() => window.deck.boot())).state.prefs.idleMinutes, 0)
   console.log('Idle timeout, system-wide input, overlapping pauses and disabling the timer passed')
 
+  // A refresh without new posts must never claim to load any. Use a new column,
+  // so that the wait cannot move the minute-long cycles of the earlier ones.
+  const unchanged = make('https://x.com/i/lists/67890', 5)
+  state.decks[0].columns = [unchanged]
+  assert.ok(await page.evaluate((state) => window.deck.capabilities.test.seed(state), state))
+  await page.reload()
+  await until(() => guest(unchanged, 'typeof events!=="undefined"'), 'Unchanged list not ready')
+  await guest(unchanged, 'window.empty=true')
+  await until(() => bar(unchanged).evaluate((el) => el.value > 0), 'Unchanged list has no countdown')
+  await bar(unchanged).evaluate((el) => {
+    window.labels = []
+    new MutationObserver(() => window.labels.push(el.title)).observe(el, { attributeFilter: ['title'] })
+  })
+  await checkRefreshing(unchanged, '新着を確認中')
+  await until(() => bar(unchanged).evaluate((el) => el.value > 0), 'Unchanged list did not finish its refresh')
+  assert.equal(await guest(unchanged, 'updates'), 1)
+  const labels = await page.evaluate(() => window.labels)
+  assert.ok(!labels.includes('読み込み中'), 'An empty refresh was shown as loading: ' + labels)
+  console.log('A refresh without new posts stayed in the checking state')
+
   // A staged reload keeps the activity bar moving even after the
   // network response arrives, until the reader lets the new page appear.
   const saved = make('https://x.com/i/bookmarks', 5)
@@ -656,7 +677,7 @@ try {
   await until(() => app.evaluate(() => !!globalThis.releaseBookmarks), 'No automatic reload during composition')
   await until(() => bar(saved).evaluate((el) => el.value === 0), 'Missing refresh status during staged reload')
   const rail = page.locator('.rail-column .reload-progress')
-  await checkRefreshing(saved)
+  await checkRefreshing(saved, '読み込み中')
   const frames = new Set()
   await until(async () => {
     frames.add((await bar(saved).screenshot({ animations: 'allow' })).toString('base64'))
@@ -676,7 +697,7 @@ try {
   })
   await wait(1800)
   assert.ok(await app.evaluate(({ webContents }, id) => !!webContents.fromId(id), original.id))
-  await checkRefreshing(saved)
+  await checkRefreshing(saved, '読み込み中')
   assert.equal(await rail.evaluate((el) => el.value), 0)
   await point('mouseleave')
   await until(
