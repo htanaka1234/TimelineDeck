@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { assess, checkBrowser, contractFor } from './contract.mjs'
 import { once } from 'node:events'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -93,11 +94,43 @@ export async function watch(options) {
   if (observation.missing.length) return { status: 'incomplete', missing: observation.missing }
   const snapshot = await fetchSnapshot(shell, undefined, cachedAssets(base?.snapshot))
   const candidate = { snapshot, observation }
+  const key = createHash('sha256')
+    .update(JSON.stringify({ id: snapshot.id, observation }))
+    .digest('hex')
+  const contractFile = join(root, key + '.contract.json')
+  const previous = base?.observation.operations
+  const assessment = previous
+    ? assess(previous, observation.operations)
+    : { contract: contractFor(observation.operations) }
+  await save(join(root, key + '.observation.json'), observation)
+  if (!assessment.contract) return { status: 'unknown-contract', id: snapshot.id, key }
+  await save(contractFile, assessment.contract)
+  candidate.contractFile = contractFile
+  if (base) {
+    base.contractFile = join(root, state.key + '.contract.json')
+    if (!isDeepStrictEqual(await json(base.contractFile), contractFor(previous)))
+      throw Error('Invalid saved contract')
+  }
   const air = resolve(options.air)
   const verify = (version) => replay(version, air)
   const result = await compare({ base, candidate, initialize: options.initialize, verify })
-  if (['initialized', 'passed'].includes(result.status)) await save(stateFile, { id: snapshot.id, observation })
-  return { ...result, previous: state?.id, id: snapshot.id }
+  if (result.status === 'contract-review') result.status = result.after.ok ? 'passed' : 'candidate-failed'
+  if (result.status === 'candidate-failed') {
+    const failures = result.after.results.filter((row) => row.error && row.error !== 'skipped')
+    if (failures.some((row) => ['environment', 'unsupported', 'timeout'].includes(row.error)))
+      result.status = 'replay-failed'
+    else if (
+      !(await checkBrowser(
+        snapshot,
+        assessment.contract,
+        failures.map((row) => row.tile),
+      ))
+    )
+      result.status = 'browser-failed'
+  }
+  if (['initialized', 'passed'].includes(result.status))
+    await save(stateFile, { id: snapshot.id, observation, key })
+  return { ...result, previous: state?.id, id: snapshot.id, key }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

@@ -1,0 +1,10 @@
+{
+  "SearchTimeline": {
+    "variables": { "rawQuery": "string" },
+    "response": {
+      "data.search_by_raw_query.search_timeline.timeline.instructions": "array",
+      "data.search_by_raw_query.search_timeline.timeline.instructions[].entries[].content.cursorType": "string",
+      "data.search_by_raw_query.search_timeline.timeline.instructions[].entries[].content.value": "string"
+    }
+  }
+}
