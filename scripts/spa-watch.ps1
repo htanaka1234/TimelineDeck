@@ -3,6 +3,7 @@
 param(
     [switch] $Register,
     [switch] $Initialize,
+    [switch] $Repair,
     [string] $Air = 'out/air-check/test/Air.exe'
 )
 $ErrorActionPreference = 'Stop'
@@ -12,6 +13,7 @@ try {
     if ($Register) {
         if ($Initialize) { throw 'Initialize the baseline separately.' }
         $arguments = "-NoProfile -NonInteractive -File `"$PSCommandPath`" -Air `"$exe`""
+        if ($Repair) { $arguments += ' -Repair' }
         $action = New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument $arguments -WorkingDirectory $PWD.Path
         $trigger = New-ScheduledTaskTrigger -Daily -At '10:00'
         $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
@@ -22,6 +24,7 @@ try {
     }
     $arguments = @('tests/spa/watch.mjs', "--air=$exe")
     if ($Initialize) { $arguments += '--initialize' }
+    if ($Repair) { $arguments += '--repair' }
     $status = & node @arguments
     $code = $LASTEXITCODE
     Write-Output $status

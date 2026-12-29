@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { assess, checkBrowser, contractFor } from './contract.mjs'
 import { once } from 'node:events'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
@@ -8,6 +7,8 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isDeepStrictEqual, parseArgs, promisify } from 'node:util'
 import { brotliDecompressSync } from 'node:zlib'
+import { assess, checkBrowser, contractFor } from './contract.mjs'
+import { repair, renameFor } from './repair.mjs'
 import { cdn, fetchSnapshot, readSnapshot, snapshotChanges, snapshotDir } from './snapshot.mjs'
 
 const run = promisify(execFile)
@@ -88,6 +89,7 @@ export async function watch(options) {
     if (!/^[a-f0-9]{64}$/.test(id)) throw Error('invalid baseline')
     return readSnapshot(join(root, 'versions', id))
   }
+  if (state && !/^[a-f0-9]{64}$/.test(state.key)) throw Error('Invalid observation key')
   const base = state && { ...state, snapshot: await load(state.id) }
   const { capture } = await import('./capture.mjs')
   const { shell, observation } = await capture()
@@ -95,7 +97,13 @@ export async function watch(options) {
   const snapshot = await fetchSnapshot(shell, undefined, cachedAssets(base?.snapshot))
   const candidate = { snapshot, observation }
   const key = createHash('sha256')
-    .update(JSON.stringify({ id: snapshot.id, observation }))
+    .update(
+      JSON.stringify({ id: snapshot.id, observation }, (_, v) =>
+        v && typeof v === 'object' && !Array.isArray(v)
+          ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+          : v,
+      ),
+    )
     .digest('hex')
   const contractFile = join(root, key + '.contract.json')
   const previous = base?.observation.operations
@@ -117,16 +125,22 @@ export async function watch(options) {
   if (result.status === 'contract-review') result.status = result.after.ok ? 'passed' : 'candidate-failed'
   if (result.status === 'candidate-failed') {
     const failures = result.after.results.filter((row) => row.error && row.error !== 'skipped')
-    if (failures.some((row) => ['environment', 'unsupported', 'timeout'].includes(row.error)))
-      result.status = 'replay-failed'
-    else if (
-      !(await checkBrowser(
-        snapshot,
-        assessment.contract,
-        failures.map((row) => row.tile),
-      ))
+    const tiles = failures.map((row) => row.tile)
+    const oldMarkers = {}
+    const newMarkers = {}
+    if (
+      !failures.length ||
+      failures.some((row) => !['missing-request', 'missing-content', 'duplicate'].includes(row.error))
     )
+      result.status = 'replay-failed'
+    else if (!(await checkBrowser(snapshot, assessment.contract, tiles, undefined, newMarkers)))
       result.status = 'browser-failed'
+    else if (options.repair) {
+      const known = await checkBrowser(base.snapshot, contractFor(previous), tiles, undefined, oldMarkers)
+      const rename = known && renameFor(oldMarkers, newMarkers)
+      if (!rename) result.status = 'manual-review'
+      else Object.assign(result, await repair({ root, base, candidate, key, after: result.after, rename }))
+    }
   }
   if (['initialized', 'passed'].includes(result.status))
     await save(stateFile, { id: snapshot.id, observation, key })
@@ -135,7 +149,11 @@ export async function watch(options) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const { values } = parseArgs({
-    options: { initialize: { type: 'boolean' }, air: { type: 'string', default: 'out/air-check/test/Air.exe' } },
+    options: {
+      initialize: { type: 'boolean' },
+      repair: { type: 'boolean' },
+      air: { type: 'string', default: 'out/air-check/test/Air.exe' },
+    },
   })
   await mkdir(root, { recursive: true })
   await exclusive(async () => {
