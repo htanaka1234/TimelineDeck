@@ -178,7 +178,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     } catch (error) {
       result = {
         status: error.code === 'AUTH_REQUIRED' ? 'reauthentication-required' : 'run-failed',
-        code: String(error.code ?? error.name).slice(0, 40),
+        code: String(error.code ?? error.name).slice(0, 80),
       }
     }
     const report = { at, ...result }

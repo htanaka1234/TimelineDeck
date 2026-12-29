@@ -26,6 +26,8 @@ node tests/spa/capture.mjs --login
 
 閲覧可能なリストの URL 末尾の数字を `%LOCALAPPDATA%\TimelineDeck\spa-watch\list-id` に保存する。環境変数 `SPA_WATCH_LIST_ID` を指定するとそちらを優先する。どちらも未指定なら観測不足として停止する。
 
+Windows 版 Codex からログインした場合、Windows が専用フォルダーを `%LOCALAPPDATA%\Packages\OpenAI.Codex_2p2nqsd0c76g0\LocalCache\Local\TimelineDeck\spa-watch` に保存することがある。通常の保存先に `manual-linked` がなく、こちらにある場合は、タスクもこちらのプロファイルとリスト設定を使う。
+
 ## 基準版と日次実行
 
 ```powershell

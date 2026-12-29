@@ -14,7 +14,9 @@ try {
         if ($Initialize) { throw 'Initialize the baseline separately.' }
         $arguments = "-NoProfile -NonInteractive -File `"$PSCommandPath`" -Air `"$exe`""
         if ($Repair) { $arguments += ' -Repair' }
-        $action = New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument $arguments -WorkingDirectory $PWD.Path
+        $shell = "$env:LOCALAPPDATA\Microsoft\WindowsApps\pwsh.exe"
+        if (!(Test-Path -LiteralPath $shell)) { $shell = (Get-Command pwsh).Source }
+        $action = New-ScheduledTaskAction -Execute $shell -Argument $arguments -WorkingDirectory $PWD.Path
         $trigger = New-ScheduledTaskTrigger -Daily -At '10:00'
         $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name

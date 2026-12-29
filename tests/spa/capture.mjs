@@ -5,7 +5,20 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 
-const directory = join(process.env.LOCALAPPDATA || homedir(), 'TimelineDeck', 'spa-watch')
+const local = process.env.LOCALAPPDATA || homedir()
+const standard = join(local, 'TimelineDeck', 'spa-watch')
+// Windows redirects LocalAppData writes from packaged Codex, but not from Task Scheduler.
+const packaged = join(
+  local,
+  'Packages',
+  'OpenAI.Codex_2p2nqsd0c76g0',
+  'LocalCache',
+  'Local',
+  'TimelineDeck',
+  'spa-watch',
+)
+const directory =
+  !existsSync(join(standard, 'manual-linked')) && existsSync(join(packaged, 'manual-linked')) ? packaged : standard
 const linked = join(directory, 'manual-linked')
 const routes = [
   ['/home', ['HomeTimeline', 'HomeLatestTimeline']],
@@ -166,13 +179,15 @@ function requireLogin() {
   throw Object.assign(Error('reauthentication-required'), { code: 'AUTH_REQUIRED' })
 }
 
-async function run(login, link = false) {
+async function run(login, link = false, progress = {}) {
+  progress.stage = 'profile'
   const listFile = join(directory, 'list-id')
   const list =
     process.env.SPA_WATCH_LIST_ID ?? (!login && existsSync(listFile) && (await readFile(listFile, 'utf8')).trim())
   if (!login && list && !/^\d{1,20}$/.test(list)) throw Error('Invalid list')
   const source = await readFile(new URL('./capture-shell.js', import.meta.url), 'utf8')
   const profile = join(directory, link || existsSync(linked) ? 'chrome-manual' : 'chrome')
+  progress.stage = 'launch'
   const context = await chromium.launchPersistentContext(profile, {
     channel: 'chrome',
     headless: !login || link,
@@ -185,6 +200,7 @@ async function run(login, link = false) {
     const observation = { operations: {}, dom: {}, missing: [] }
     let shell
     for (const [path, allowed] of routes) {
+      progress.stage = allowed[0] + '-navigation'
       const isList = path === '/i/lists/'
       if (isList && !list) {
         observation.missing.push(allowed[0])
@@ -198,7 +214,8 @@ async function run(login, link = false) {
         if (!link) await page.getByTestId('SideNav_AccountSwitcher_Button').waitFor({ timeout: 600_000 })
       } else {
         if ([401, 403].includes(response?.status())) requireLogin()
-        if (!response?.ok()) throw Error('Navigation failed')
+        if (!response?.ok())
+          throw Object.assign(Error('Navigation failed'), { code: 'HTTP_' + response?.status() })
         await page
           .waitForFunction(
             () => {
@@ -219,6 +236,7 @@ async function run(login, link = false) {
           })
       }
       const current = new URL(page.url())
+      progress.stage = allowed[0] + '-state'
       if (current.origin !== url.origin) requireLogin()
       if (current.pathname !== url.pathname) {
         if (path !== '/i/bookmarks' || current.pathname !== '/i/history') requireLogin()
@@ -261,11 +279,14 @@ async function run(login, link = false) {
 }
 
 export async function capture() {
+  const progress = {}
   try {
-    return await run(false)
+    return await run(false, false, progress)
   } catch (error) {
     if (error.code === 'AUTH_REQUIRED') throw error
-    throw Error('SPA capture failed')
+    const detail =
+      error.message.match(/net::(ERR_[A-Z_]+)/)?.[1] ?? (/^HTTP_\d{3}$/.test(error.code) ? error.code : error.name)
+    throw Object.assign(Error('SPA capture failed'), { code: progress.stage + ':' + detail })
   }
 }
 
