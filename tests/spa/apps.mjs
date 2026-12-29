@@ -1,7 +1,10 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createServer } from 'node:net'
+import { join, resolve } from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
+import { targets } from './devtools.mjs'
 
 // Every request of either app, including browser component updates, ends at the
 // local server. Nothing can reach the real X while a benchmark is running.
@@ -55,4 +58,46 @@ export function launch(app, executable, dir, switches) {
     exited: () => child.exitCode !== null || child.signalCode !== null,
     output: () => output,
   }
+}
+
+export async function executables(options) {
+  const apps = {}
+  if (options.air) apps.air = { file: resolve(options.air), args: [] }
+  if (options.electron) {
+    // A checkout directory is started with the development Electron.
+    const { default: development } = options.electron === '.' ? await import('electron') : {}
+    apps.electron = development
+      ? { file: development, args: [resolve('.'), ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }
+      : { file: resolve(options.electron), args: [] }
+  }
+  return apps
+}
+
+export const tiles = async (port) =>
+  (await targets(port)).filter((t) => t.type === 'page' && /^https:\/\/x\.com\//.test(t.url))
+
+async function freePort() {
+  const probe = createServer().listen(0, '127.0.0.1')
+  await new Promise((done) => probe.once('listening', done))
+  const { port } = probe.address()
+  await new Promise((done) => probe.close(done))
+  return port
+}
+
+export async function startApp(app, executable, dir, server, extra = []) {
+  const debugPort = await freePort()
+  const launched = Date.now()
+  const child = launch(app, executable, dir, [...browserSwitches(server, debugPort), ...extra])
+  if (!child.pid) await child.closed
+  return { process: child, debugPort, launched }
+}
+
+export async function stop(app) {
+  if (!app.exited()) {
+    if (process.platform === 'win32')
+      execFileSync('taskkill', ['/pid', String(app.pid), '/t', '/f'], { stdio: 'ignore' })
+    else process.kill(app.pid)
+  }
+  await app.closed
+  await wait(2000)
 }
