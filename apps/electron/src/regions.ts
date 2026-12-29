@@ -1,11 +1,11 @@
-import type { WebContentsView, WebContents } from 'electron'
+import type { WebContents } from 'electron'
 import { accountPage, accountRetryAt } from './account-pages'
 import { isHandle } from '@timelinedeck/core/model'
 import { filterNames } from '@timelinedeck/core/filters'
 
 type Watch = { profile: string; handles: string[] }
 type Result = { code: string; expires: number }
-type Visit = { profile: string; handle: string; view: WebContentsView }
+type Visit = { profile: string; handle: string; page: ReturnType<typeof accountPage> }
 
 // Only visible, opted-in columns may request About pages. One lookup at a
 // time across all windows, with separate in-memory results for each login.
@@ -43,7 +43,7 @@ export class Regions {
   // Use the reset advertised by X. Do not keep probing while limited.
   response(id: number | undefined, status: number, headers?: Record<string, string[]>) {
     const current = this.visit
-    if (!current || current.view.webContents.id !== id) return
+    if (!current || current.page.wc.id !== id) return
     const until = accountRetryAt(status, headers)
     if (until) this.cooldown.set(current.profile, until)
   }
@@ -53,7 +53,7 @@ export class Regions {
     const visit = this.visit
     if (visit) {
       if (![...this.watches.values()].some((w) => w.profile === visit.profile && w.handles.includes(visit.handle)))
-        visit.view.webContents.close()
+        visit.page.close()
       return
     }
     let due = Infinity
@@ -80,17 +80,12 @@ export class Regions {
 
   private start(source: WebContents, profile: string, handle: string) {
     let code = 'unknown'
-    const { view } = accountPage(
-      source,
-      'https://x.com/' + handle + '/about',
-      'account-region',
-      (value: string) => {
-        if (filterNames('regions', true).has(value)) code = value
-      },
-    )
-    this.visit = { profile, handle, view }
+    const page = accountPage(source, 'https://x.com/' + handle + '/about', 'account-region', (value: string) => {
+      if (filterNames('regions', true).has(value)) code = value
+    })
+    this.visit = { profile, handle, page }
     this.next = Date.now() + 2000
-    view.webContents.once('destroyed', () => {
+    page.wc.once('destroyed', () => {
       this.visit = undefined
       let used = false
       for (const [target, watch] of this.watches) {

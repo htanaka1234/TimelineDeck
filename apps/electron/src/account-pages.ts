@@ -1,4 +1,4 @@
-import { WebContentsView, type WebContents } from 'electron'
+import { BrowserWindow, WebContentsView, type WebContents, type WebPreferences } from 'electron'
 import path from 'node:path'
 import { isHandle } from '@timelinedeck/core/model'
 import type { ProfileAction, ProfilePreview } from '@timelinedeck/core/layout'
@@ -12,25 +12,34 @@ export function accountPage(
     | [channel: 'account-region', receive: (text: string) => void]
     | [channel: 'profile-preview', receive: (preview: ProfilePreview) => void]
 ) {
-  const view = new WebContentsView({
-    webPreferences: {
-      session: source.session,
-      // X only inserts the profile photo once the page has painted.
-      offscreen: handler[0] === 'profile-preview',
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      preload: path.join(__dirname, 'about.cjs'),
-    },
-  })
-  view.setBounds({ x: 0, y: 0, width: 800, height: 600 })
+  const webPreferences: WebPreferences = {
+    session: source.session,
+    // X only inserts the profile photo once the page has painted.
+    offscreen: handler[0] === 'profile-preview',
+    contextIsolation: true,
+    sandbox: true,
+    nodeIntegration: false,
+    preload: path.join(__dirname, 'about.cjs'),
+  }
+  const size = { width: 800, height: 600 }
+  // On Windows, native menus crash when Electron checks focus on an unattached offscreen view.
+  const view =
+    process.platform === 'win32' && webPreferences.offscreen
+      ? new BrowserWindow({ ...size, show: false, focusable: false, skipTaskbar: true, webPreferences })
+      : new WebContentsView({ webPreferences })
+  if (view instanceof WebContentsView) view.setBounds({ x: 0, y: 0, ...size })
   const wc = view.webContents
   const page = {
-    view,
+    wc,
+    close() {
+      if (wc.isDestroyed()) return
+      if (view instanceof BrowserWindow) view.destroy()
+      else wc.close()
+    },
     timedOut: false,
     timeout: setTimeout(() => {
       page.timedOut = wc.getURL().toLowerCase() === url
-      wc.close()
+      page.close()
     }, 12000),
   }
   wc.once('destroyed', () => clearTimeout(page.timeout))
@@ -45,7 +54,7 @@ export function accountPage(
     if (name !== channel || event.senderFrame !== wc.mainFrame || wc.getURL().toLowerCase() !== url) return
     if (channel === 'account-region') {
       if (typeof value === 'string' && value.length <= 1024) receive(value)
-      wc.close()
+      page.close()
     } else if (
       typeof value?.text === 'string' &&
       value.text.length <= 600 &&
@@ -62,9 +71,7 @@ export function accountPage(
       receive({ text: value.text, counts, label, image, action: value.action, partial: value.partial === true })
     }
   })
-  void wc.loadURL(url).catch(() => {
-    if (!wc.isDestroyed()) wc.close()
-  })
+  void wc.loadURL(url).catch(page.close)
   return page
 }
 
@@ -96,14 +103,14 @@ export class ProfilePreviews {
     if (this.visit?.source !== source) return
     const visit = this.visit
     this.visit = undefined
-    if (!this.changes.has(visit)) visit.page?.view.webContents.close()
+    if (!this.changes.has(visit)) visit.page?.close()
   }
   forget(profile: string) {
     if (this.visit?.profile === profile) this.cancel(this.visit.source)
     for (const visit of this.changes) {
       if (visit.profile !== profile) continue
       this.changes.delete(visit)
-      visit.page?.view.webContents.close()
+      visit.page?.close()
     }
     for (const key of this.cache.keys()) if (key.startsWith(profile + '/')) this.cache.delete(key)
     for (const key of this.cooldown.keys()) if (key.startsWith(profile + '/')) this.cooldown.delete(key)
@@ -111,8 +118,8 @@ export class ProfilePreviews {
   }
   private requestProfile(id: number | undefined) {
     if (id === undefined) return
-    if (this.visit?.page?.view.webContents.id === id) return this.visit.profile
-    for (const visit of this.changes) if (visit.page?.view.webContents.id === id) return visit.profile
+    if (this.visit?.page?.wc.id === id) return this.visit.profile
+    for (const visit of this.changes) if (visit.page?.wc.id === id) return visit.profile
   }
   private auxiliaryKey(
     profile: string,
@@ -168,7 +175,7 @@ export class ProfilePreviews {
     if (!visit.page || !visit.pending) return
     visit.pending.submitted = true
     visit.page.timeout.refresh()
-    visit.page.view.webContents.send('profile-action', visit.pending.action)
+    visit.page.wc.send('profile-action', visit.pending.action)
   }
   private load(visit: Visit, retryOnTimeout = true) {
     const { source, profile, handle } = visit
@@ -195,7 +202,7 @@ export class ProfilePreviews {
       source.send('profile-preview', handle, visit.preview)
     })
     visit.page = page
-    page.view.webContents.once('destroyed', () => {
+    page.wc.once('destroyed', () => {
       this.changes.delete(visit)
       if (this.visit !== visit || source.isDestroyed()) return
       visit.page = undefined
