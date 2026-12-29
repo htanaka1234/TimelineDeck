@@ -90,9 +90,8 @@ const probe = `<script>(function check() {
   else setTimeout(check, 50)
 })()</script>`
 
-export async function startServer({ shell, files, dir }, { delay = 0, log } = {}) {
+export async function startServer({ shell, files, dir }, { delay = 0, log, backend = new Backend() } = {}) {
   const { key, cert, spki } = selfSigned('TimelineDeck benchmark')
-  let backend = new Backend()
   let requests = []
   const unknown = new Map()
   const [before, after] = shell.page.split('/*STATE*/')
@@ -152,7 +151,10 @@ export async function startServer({ shell, files, dir }, { delay = 0, log } = {}
         request.method === 'POST' ? JSON.parse(body || '{}').variables : url.searchParams.get('variables')
       const variables = typeof sent === 'string' ? JSON.parse(sent) : (sent ?? {})
       const data = backend.graphql(operation, variables, now)
-      if (!data) return
+      if (!data) {
+        requests.push({ type: 'unsupported', at: now, operation })
+        return
+      }
       const account = request.headers.cookie?.match(/auth_token=(\w+)/)?.[1] ?? ''
       for (const [name, value] of Object.entries(backend.rate(account, operation, now)))
         response.setHeader(name, value)

@@ -1,14 +1,12 @@
 // Compares Air and Electron on X's official web client with simulated responses.
 // See docs/spa-benchmark.md.
-import { execFileSync } from 'node:child_process'
 import { appendFile, mkdir, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:net'
 import { cpus, release } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { browserSwitches, launch, writeProfile } from './apps.mjs'
-import { browser, connect, targets, until } from './devtools.mjs'
+import { executables, startApp, stop, tiles, writeProfile } from './apps.mjs'
+import { browser, connect, until } from './devtools.mjs'
 import { diagnose, memoryByKind } from './diagnose.mjs'
 import { deviceMs, gpuMemory, kernelPools } from './gpu.mjs'
 import { median, snapshot, Usage } from './processes.mjs'
@@ -19,6 +17,7 @@ import { readSnapshot, snapshotDir } from './snapshot.mjs'
 const { values: options } = parseArgs({
   options: {
     air: { type: 'string' },
+    snapshot: { type: 'string' },
     electron: { type: 'string' },
     scenario: { type: 'string', default: 'standard' },
     decks: { type: 'string' },
@@ -55,15 +54,7 @@ const rounds = number('rounds', 1)
 const [x, y, width, height] = options.screen.split(',').map(Number)
 if (![x, y, width, height].every(Number.isInteger)) throw Error('Use --screen=x,y,width,height in physical pixels')
 
-const apps = {}
-if (options.air) apps.air = { file: resolve(options.air), args: [] }
-if (options.electron) {
-  // A checkout directory is started with the development Electron.
-  const { default: development } = options.electron === '.' ? await import('electron') : {}
-  apps.electron = development
-    ? { file: development, args: [resolve('.'), ...(process.platform === 'linux' ? ['--no-sandbox'] : [])] }
-    : { file: resolve(options.electron), args: [] }
-}
+const apps = await executables(options)
 const names = Object.keys(apps)
 if (!names.length) throw Error('Pass --air=<TimelineDeckLite.exe> and/or --electron=<TimelineDeck.exe or .>')
 if (options.keep && names.length > 1) throw Error('Use --keep with one app')
@@ -71,7 +62,7 @@ if (options.keep && names.length > 1) throw Error('Use --keep with one app')
 const state = buildState(scenario, options.refresh === undefined ? undefined : number('refresh'))
 const hasTiles = state.decks.some((deck) => deck.columns.length)
 const bounds = rows({ x, y, width, height }, scenario.decks)
-const server = await startServer(await readSnapshot(), {
+const server = await startServer(await readSnapshot(options.snapshot), {
   delay: number('delay'),
   log: options.verbose ? console.error : undefined,
 })
@@ -81,9 +72,6 @@ await mkdir(join(snapshotDir, 'results'), { recursive: true })
 const record = (row) => appendFile(output, JSON.stringify(row) + '\n')
 await record({ type: 'run', scenario, options, node: process.version, cpu: cpus()[0].model, os: release() })
 const contents = () => server.requests().filter((row) => row.type === 'content')
-const tiles = async (port) =>
-  (await targets(port)).filter((t) => t.type === 'page' && /^https:\/\/x\.com\//.test(t.url))
-
 const results = []
 let running
 try {
@@ -116,33 +104,13 @@ try {
   server.close()
 }
 
-async function freePort() {
-  const probe = createServer().listen(0, '127.0.0.1')
-  await new Promise((done) => probe.once('listening', done))
-  const { port } = probe.address()
-  await new Promise((done) => probe.close(done))
-  return port
-}
-
 async function start(app) {
-  const debugPort = await freePort()
   server.restart()
-  const launched = Date.now()
   const extra = app === 'electron' ? options['electron-switches'].split(' ').filter(Boolean) : []
   const executable = options.hardware ? { ...apps[app], args: [...apps[app].args, '--hardware'] } : apps[app]
-  running = launch(app, executable, join(work, app), [...browserSwitches(server, debugPort), ...extra])
-  return { process: running, debugPort, launched }
-}
-
-async function stop(app) {
-  running = undefined
-  if (!app.exited()) {
-    if (process.platform === 'win32')
-      execFileSync('taskkill', ['/pid', String(app.pid), '/t', '/f'], { stdio: 'ignore' })
-    else process.kill(app.pid)
-  }
-  await app.closed
-  await wait(2000)
+  const started = await startApp(app, executable, join(work, app), server, extra)
+  running = started.process
+  return started
 }
 
 async function keep(app) {
@@ -193,6 +161,7 @@ async function measure(app, round) {
   }
   await record(row)
   await record({ type: 'requests', app, round, launched, requests: server.requests() })
+  running = undefined
   await stop(child)
   console.log(
     `${app} ${round || 'warm-up'}: ${JSON.stringify({ ...row.startup, steady: row.steady, scroll: row.scroll })}`,
@@ -235,6 +204,7 @@ async function soak(app) {
     debugPort,
     [...snapshot(child.pid)].map(([id, value]) => ({ pid: Number(id.split('@')[0]), ...value })),
   )
+  running = undefined
   await stop(child)
   await record({
     type: 'soak-end',
