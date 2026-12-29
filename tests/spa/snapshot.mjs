@@ -190,10 +190,10 @@ async function save(shell, root, load) {
     await mkdir(join(stage, 'files'))
     const files = {}
     await parallel(urls, async (url) => {
-      const { body, type, encoding } = await load(url)
+      const { body, type, encoding, etag, modified } = await load(url)
       const path = 'files/' + hash(url)
       await writeFile(join(stage, path), body)
-      files[url] = { path, type, encoding }
+      files[url] = { path, type, encoding, etag, modified }
     })
     await writeFile(join(stage, 'x-shell.json'), JSON.stringify(shell))
     await writeFile(join(stage, 'files.json'), canonical(files))
@@ -225,7 +225,13 @@ export async function fetchSnapshot(shell, root = versions, fetcher = fetch) {
     let body = Buffer.from(await response.arrayBuffer())
     const encoding = /javascript|css|json|svg/.test(type) ? 'br' : undefined
     if (encoding) body = await compress(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 6 } })
-    return { body, type, encoding }
+    return {
+      body,
+      type,
+      encoding,
+      etag: response.headers.get('etag') ?? undefined,
+      modified: response.headers.get('last-modified') ?? undefined,
+    }
   })
 }
 

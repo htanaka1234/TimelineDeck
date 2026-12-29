@@ -34,11 +34,25 @@ export async function exclusive(task, port = 48753) {
 export function cachedAssets(previous, request = fetch) {
   return async (url, options) => {
     const file = previous?.files[url]
-    if (!file || !url.startsWith(cdn) || !/\.[\da-f]{5,}\./i.test(url))
-      return request(url, { ...options, signal: AbortSignal.timeout(30000), cache: 'no-cache' })
+    if (!file || !url.startsWith(cdn) || !/\.[\da-f]{5,}\./i.test(url)) {
+      const headers = {}
+      if (file?.etag) headers['if-none-match'] = file.etag
+      else if (file?.modified) headers['if-modified-since'] = file.modified
+      const response = await request(url, {
+        ...options,
+        headers,
+        signal: AbortSignal.timeout(30000),
+        cache: 'no-cache',
+      })
+      if (response.status !== 304 || !Object.keys(headers).length) return response
+    }
     const bytes = await readFile(join(previous.dir, file.path))
     return new Response(file.encoding ? brotliDecompressSync(bytes) : bytes, {
-      headers: { 'content-type': file.type },
+      headers: {
+        'content-type': file.type,
+        ...(file.etag && { etag: file.etag }),
+        ...(file.modified && { 'last-modified': file.modified }),
+      },
     })
   }
 }

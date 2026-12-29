@@ -61,3 +61,18 @@ test('immutable assets use verified local content and mutable assets are recheck
   assert.match(await (await fetchAsset(url)).text(), /immutable assets/)
   assert.equal(await (await fetchAsset('https://abs.twimg.com/favicons/twitter.3.ico')).text(), 'fresh')
 })
+
+test('a 304 reuses verified bytes only for a conditional request', async () => {
+  const url = 'https://abs.twimg.com/sticky/animations/like.4.json'
+  const file = { path: 'spa-watch.test.mjs', type: 'text/javascript', etag: '"previous"' }
+  const previous = { dir: import.meta.dirname, files: { [url]: file } }
+  const fetchAsset = cachedAssets(previous, async (_, { headers }) => {
+    assert.equal(headers['if-none-match'], file.etag)
+    return new Response(null, { status: 304 })
+  })
+  const result = await fetchAsset(url)
+  assert.equal(result.headers.get('etag'), file.etag)
+  assert.match(await result.text(), /immutable assets/)
+  const changed = cachedAssets(previous, async () => new Response('changed'))
+  assert.equal(await (await changed(url)).text(), 'changed')
+})
