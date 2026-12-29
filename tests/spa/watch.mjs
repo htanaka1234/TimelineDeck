@@ -1,0 +1,128 @@
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:net'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual, parseArgs, promisify } from 'node:util'
+import { brotliDecompressSync } from 'node:zlib'
+import { cdn, fetchSnapshot, readSnapshot, snapshotChanges, snapshotDir } from './snapshot.mjs'
+
+const run = promisify(execFile)
+const root = join(snapshotDir, 'watch')
+const json = async (file) => JSON.parse(await readFile(file, 'utf8'))
+async function save(file, value) {
+  const temp = file + '.' + randomUUID()
+  await writeFile(temp, JSON.stringify(value, null, 2))
+  await rename(temp, file)
+}
+
+export async function exclusive(task, port = 48753) {
+  const lock = createServer((socket) => socket.destroy())
+  try {
+    lock.listen(port, '127.0.0.1')
+    await once(lock, 'listening')
+    return await task(lock.address().port)
+  } finally {
+    if (lock.listening) lock.close()
+  }
+}
+
+export function cachedAssets(previous, request = fetch) {
+  return async (url, options) => {
+    const file = previous?.files[url]
+    if (!file || !url.startsWith(cdn) || !/\.[\da-f]{5,}\./i.test(url))
+      return request(url, { ...options, signal: AbortSignal.timeout(30000), cache: 'no-cache' })
+    const bytes = await readFile(join(previous.dir, file.path))
+    return new Response(file.encoding ? brotliDecompressSync(bytes) : bytes, {
+      headers: { 'content-type': file.type },
+    })
+  }
+}
+
+export async function compare({ base, candidate, initialize, verify }) {
+  if (candidate.observation.missing.length) return { status: 'incomplete', missing: candidate.observation.missing }
+  if (!base) {
+    if (!initialize) return { status: 'needs-baseline' }
+    const initial = await verify(candidate)
+    return { status: initial.ok ? 'initialized' : 'baseline-failed', initial }
+  }
+  const changes = snapshotChanges(base.snapshot.manifest, candidate.snapshot.manifest)
+  for (const key of ['operations', 'dom'])
+    if (!isDeepStrictEqual(base.observation[key], candidate.observation[key])) changes.push(key)
+  if (!changes.length) return { status: 'unchanged', changes }
+  const before = await verify(base)
+  if (!before.ok) return { status: 'baseline-failed', changes, before }
+  const after = await verify(candidate)
+  const status = changes.includes('operations') ? 'contract-review' : after.ok ? 'passed' : 'candidate-failed'
+  return { status, changes, before, after }
+}
+
+export async function replay(version, air, cwd = process.cwd()) {
+  const args = ['tests/spa/verify.mjs', '--electron=.', '--air=' + air, '--snapshot=' + version.snapshot.dir]
+  if (version.contractFile) args.push('--contract=' + version.contractFile)
+  let output
+  try {
+    output = (await run(process.execPath, args, { cwd, timeout: 1200000 })).stdout
+  } catch (error) {
+    if (error.code !== 1 || !error.stdout) throw error
+    output = error.stdout
+  }
+  const report = JSON.parse(output)
+  if (!Array.isArray(report.results) || typeof report.ok !== 'boolean' || !report.results.length)
+    throw Error('invalid replay')
+  return report
+}
+
+export async function watch(options) {
+  const stateFile = join(root, 'baseline.json')
+  let state
+  try {
+    state = await json(stateFile)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+  const load = async (id) => {
+    if (!/^[a-f0-9]{64}$/.test(id)) throw Error('invalid baseline')
+    return readSnapshot(join(root, 'versions', id))
+  }
+  const base = state && { ...state, snapshot: await load(state.id) }
+  const { capture } = await import('./capture.mjs')
+  const { shell, observation } = await capture()
+  if (observation.missing.length) return { status: 'incomplete', missing: observation.missing }
+  const snapshot = await fetchSnapshot(shell, undefined, cachedAssets(base?.snapshot))
+  const candidate = { snapshot, observation }
+  const air = resolve(options.air)
+  const verify = (version) => replay(version, air)
+  const result = await compare({ base, candidate, initialize: options.initialize, verify })
+  if (['initialized', 'passed'].includes(result.status)) await save(stateFile, { id: snapshot.id, observation })
+  return { ...result, previous: state?.id, id: snapshot.id }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const { values } = parseArgs({
+    options: { initialize: { type: 'boolean' }, air: { type: 'string', default: 'out/air-check/test/Air.exe' } },
+  })
+  await mkdir(root, { recursive: true })
+  await exclusive(async () => {
+    const at = new Date().toISOString()
+    let result
+    try {
+      result = await watch(values)
+    } catch (error) {
+      result = {
+        status: error.code === 'AUTH_REQUIRED' ? 'reauthentication-required' : 'run-failed',
+        code: String(error.code ?? error.name).slice(0, 40),
+      }
+    }
+    const report = { at, ...result }
+    await save(join(root, at.replaceAll(':', '-') + '.json'), report)
+    await save(join(root, 'latest.json'), report)
+    console.log(result.status)
+    if (!['unchanged', 'initialized', 'passed'].includes(result.status)) process.exitCode = 1
+  }).catch((error) => {
+    console.error(error.code === 'EADDRINUSE' ? 'already-running' : 'watch unavailable')
+    process.exitCode = 2
+  })
+}

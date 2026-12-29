@@ -1,0 +1,39 @@
+#requires -Version 7.3
+[CmdletBinding()]
+param(
+    [switch] $Register,
+    [switch] $Initialize,
+    [string] $Air = 'out/air-check/test/Air.exe'
+)
+$ErrorActionPreference = 'Stop'
+Push-Location "$PSScriptRoot/.."
+try {
+    $exe = (Resolve-Path -LiteralPath $Air).Path
+    if ($Register) {
+        if ($Initialize) { throw 'Initialize the baseline separately.' }
+        $arguments = "-NoProfile -NonInteractive -File `"$PSCommandPath`" -Air `"$exe`""
+        $action = New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument $arguments -WorkingDirectory $PWD.Path
+        $trigger = New-ScheduledTaskTrigger -Daily -At '10:00'
+        $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Hours 3)
+        $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+        Register-ScheduledTask -TaskName 'TimelineDeck SPA watch' -Action $action -Trigger $trigger -Settings $settings -Principal $principal
+        return
+    }
+    $arguments = @('tests/spa/watch.mjs', "--air=$exe")
+    if ($Initialize) { $arguments += '--initialize' }
+    $status = & node @arguments
+    $code = $LASTEXITCODE
+    Write-Output $status
+    if ($code -eq 1) {
+        Add-Type -AssemblyName System.Windows.Forms
+        $notice = [System.Windows.Forms.NotifyIcon]::new()
+        try {
+            $notice.Icon = [System.Drawing.SystemIcons]::Warning
+            $notice.Visible = $true
+            $notice.ShowBalloonTip(10000, 'TimelineDeck SPA watch', "$status • .test-spa/watch/latest.json", [System.Windows.Forms.ToolTipIcon]::Warning)
+            Start-Sleep -Seconds 10
+        } finally { $notice.Dispose() }
+    }
+    exit $code
+} finally { Pop-Location }
