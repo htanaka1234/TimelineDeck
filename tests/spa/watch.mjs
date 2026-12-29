@@ -67,7 +67,11 @@ export async function compare({ base, candidate, initialize, verify }) {
   const changes = snapshotChanges(base.snapshot.manifest, candidate.snapshot.manifest)
   for (const key of ['operations', 'dom'])
     if (!isDeepStrictEqual(base.observation[key], candidate.observation[key])) changes.push(key)
-  if (!changes.length) return { status: 'unchanged', changes }
+  if (!changes.length) {
+    if (base.revision === candidate.revision) return { status: 'unchanged', changes }
+    const current = await verify(candidate)
+    return { status: current.ok ? 'passed' : 'baseline-failed', changes: ['revision'], current }
+  }
   const before = await verify(base)
   if (!before.ok) return { status: 'baseline-failed', changes, before }
   const after = await verify(candidate)
@@ -109,7 +113,7 @@ export async function watch(options) {
   const { shell, observation } = await capture()
   if (observation.missing.length) return { status: 'incomplete', missing: observation.missing }
   const snapshot = await fetchSnapshot(shell, undefined, cachedAssets(base?.snapshot))
-  const candidate = { snapshot, observation }
+  const candidate = { snapshot, observation, revision: options.revision }
   const key = createHash('sha256')
     .update(
       JSON.stringify({ id: snapshot.id, observation }, (_, v) =>
@@ -157,7 +161,7 @@ export async function watch(options) {
     }
   }
   if (['initialized', 'passed'].includes(result.status))
-    await save(stateFile, { id: snapshot.id, observation, key })
+    await save(stateFile, { id: snapshot.id, observation, key, revision: options.revision })
   return { ...result, previous: state?.id, id: snapshot.id, key }
 }
 
@@ -174,6 +178,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const at = new Date().toISOString()
     let result
     try {
+      values.revision = (await run('git', ['rev-parse', '--verify', 'HEAD'])).stdout.trim()
       result = await watch(values)
     } catch (error) {
       result = {
@@ -181,7 +186,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         code: String(error.code ?? error.name).slice(0, 80),
       }
     }
-    const report = { at, ...result }
+    const report = { at, revision: values.revision, ...result }
     await save(join(root, at.replaceAll(':', '-') + '.json'), report)
     await save(join(root, 'latest.json'), report)
     console.log(result.status)

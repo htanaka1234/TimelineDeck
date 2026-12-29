@@ -28,6 +28,19 @@ test('observation and baseline have separate lifetimes', async () => {
   assert.equal((await compare({ base, candidate, verify })).status, 'incomplete')
   assert.equal(calls.length, 6)
 })
+test('a new app revision replays an unchanged SPA once and retries failures', async () => {
+  const base = { ...version(1), revision: 'old' }
+  const candidate = { ...version(1), revision: 'new' }
+  const calls = []
+  const verify = async (input) => {
+    calls.push(input)
+    return { ok: calls.length > 1 }
+  }
+  assert.equal((await compare({ base, candidate, verify })).status, 'baseline-failed')
+  assert.equal((await compare({ base, candidate, verify })).status, 'passed')
+  assert.equal((await compare({ base: candidate, candidate, verify })).status, 'unchanged')
+  assert.deepEqual(calls, [candidate, candidate])
+})
 test('response-only change is not silently promoted', async () => {
   const result = await compare({
     base: version(1),

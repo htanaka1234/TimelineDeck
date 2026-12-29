@@ -4,7 +4,13 @@
 
 ## 準備
 
-リポジトリのルートで実行する。監視用のチェックアウトを固定し、対象コミットを変えたら両アプリを再ビルドする。
+GitHub の main を追う場合は、開発用の作業ツリーから次のように監視専用の作業ツリーを作る。以降のコマンドはその中で実行する。
+
+```powershell
+git fetch origin main
+git worktree add --detach .test-spa-watch origin/main
+Set-Location .test-spa-watch
+```
 
 ```powershell
 npm ci
@@ -31,16 +37,18 @@ Windows 版 Codex からログインした場合、Windows が専用フォルダ
 ## 基準版と日次実行
 
 ```powershell
-pwsh -File scripts/spa-watch.ps1 -Initialize
-pwsh -File scripts/spa-watch.ps1
+pwsh -File scripts/spa-watch.ps1 -FollowMain -Initialize
+pwsh -File scripts/spa-watch.ps1 -FollowMain
 ```
 
-初回は両アプリで全項目が通った場合だけ基準版を保存する。2回目に変化がなければ `unchanged` で終了する。既存の基準版を `-Initialize` で上書きできない。新旧の版は同じビルドで比較する。
+`-FollowMain` は実行開始時に GitHub から main を取得し、そのコミットで両アプリをビルドする。同じコミットのビルドは再利用する。取得やビルドの失敗、監視用の作業ツリーの変更、履歴の分岐を検出した場合は処理を止める。開発用の main と未コミットの変更には触れない。
+
+初回は両アプリで全項目が通った場合だけ基準版を保存する。X に変化がなくても main が進めば全項目を再検証する。両方が同じなら `unchanged` で終了する。結果の `revision` が対象コミット。新旧の SPA は同じビルドで比較する。固定したビルドを試す場合は `-FollowMain` を外す。
 
 手動で結果を確認してから、次のコマンドで毎日10時のタスクを登録する。ログオン中だけ実行する。予定時刻を逃した場合は利用可能になったときに開始する。
 
 ```powershell
-pwsh -File scripts/spa-watch.ps1 -Register
+pwsh -File scripts/spa-watch.ps1 -Register -FollowMain
 Start-ScheduledTask -TaskName 'TimelineDeck SPA watch'
 ```
 

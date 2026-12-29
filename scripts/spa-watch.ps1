@@ -4,15 +4,18 @@ param(
     [switch] $Register,
     [switch] $Initialize,
     [switch] $Repair,
+    [switch] $FollowMain,
     [string] $Air = 'out/air-check/test/Air.exe'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location "$PSScriptRoot/.."
 try {
-    $exe = (Resolve-Path -LiteralPath $Air).Path
+    if ($FollowMain -and $PSBoundParameters.ContainsKey('Air')) { throw 'FollowMain builds its own Air executable.' }
     if ($Register) {
         if ($Initialize) { throw 'Initialize the baseline separately.' }
-        $arguments = "-NoProfile -NonInteractive -File `"$PSCommandPath`" -Air `"$exe`""
+        $arguments = "-NoProfile -NonInteractive -File `"$PSCommandPath`""
+        if ($FollowMain) { $arguments += ' -FollowMain' }
+        else { $arguments += " -Air `"$((Resolve-Path -LiteralPath $Air).Path)`"" }
         if ($Repair) { $arguments += ' -Repair' }
         $shell = "$env:LOCALAPPDATA\Microsoft\WindowsApps\pwsh.exe"
         if (!(Test-Path -LiteralPath $shell)) { $shell = (Get-Command pwsh).Source }
@@ -24,6 +27,18 @@ try {
         Register-ScheduledTask -TaskName 'TimelineDeck SPA watch' -Action $action -Trigger $trigger -Settings $settings -Principal $principal
         return
     }
+    if ($FollowMain) {
+        try {
+            & "$PSScriptRoot/spa-main.ps1"
+        } catch {
+            $log = '.test-spa/watch'
+            New-Item -ItemType Directory -Force -Path $log | Out-Null
+            @{ at = [DateTime]::UtcNow.ToString('o'); status = 'main-sync-failed'; line = $_.InvocationInfo.ScriptLineNumber } |
+                ConvertTo-Json | Set-Content -LiteralPath "$log/latest.json"
+            throw
+        }
+    }
+    $exe = (Resolve-Path -LiteralPath $Air).Path
     $arguments = @('tests/spa/watch.mjs', "--air=$exe")
     if ($Initialize) { $arguments += '--initialize' }
     if ($Repair) { $arguments += '--repair' }
