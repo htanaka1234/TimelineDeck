@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream'
 import { setTimeout as wait } from 'node:timers/promises'
 import { PNG } from 'pngjs'
 import { selfSigned } from './certificate.mjs'
+import { adaptTimeline } from './contract.mjs'
 import { Backend, rest, settings, userResult, viewer } from './responses.mjs'
 
 const placeholders = { '<string>': '', '<number>': 0, '<boolean>': false }
@@ -90,9 +91,11 @@ const probe = `<script>(function check() {
   else setTimeout(check, 50)
 })()</script>`
 
-export async function startServer({ shell, files, dir }, { delay = 0, log } = {}) {
+export async function startServer(
+  { shell, files, dir },
+  { delay = 0, log, backend = new Backend(), contract } = {},
+) {
   const { key, cert, spki } = selfSigned('TimelineDeck benchmark')
-  let backend = new Backend()
   let requests = []
   const unknown = new Map()
   const [before, after] = shell.page.split('/*STATE*/')
@@ -151,8 +154,12 @@ export async function startServer({ shell, files, dir }, { delay = 0, log } = {}
       const sent =
         request.method === 'POST' ? JSON.parse(body || '{}').variables : url.searchParams.get('variables')
       const variables = typeof sent === 'string' ? JSON.parse(sent) : (sent ?? {})
-      const data = backend.graphql(operation, variables, now)
-      if (!data) return
+      const original = backend.graphql(operation, variables, now)
+      const data = contract ? adaptTimeline(original, operation, contract) : original
+      if (!data) {
+        requests.push({ type: 'unsupported', at: now, operation })
+        return
+      }
       const account = request.headers.cookie?.match(/auth_token=(\w+)/)?.[1] ?? ''
       for (const [name, value] of Object.entries(backend.rate(account, operation, now)))
         response.setHeader(name, value)

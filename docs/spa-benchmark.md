@@ -24,7 +24,17 @@ Windows x64、Node.js 24、`npm ci` が必要。Air の発行に必要なもの�
 node tests/spa/snapshot.mjs $HOME\Downloads\x-shell.json
 ```
 
-公式 SPA を新しくするときは、`.test-spa` を消して 1 からやり直す。比較する測定には同じ保存データを使う。
+公式 SPA を更新するときは、以前のデータを残したまま手順 1 から繰り返す。すべてのファイルを取得して検証した後に、測定で使う版を `.test-spa/current.json` で切り替える。取得に失敗しても以前の版で測定できる。比較する測定には同じ版を使う。
+
+### 保存済みの版を取り込む
+
+従来の `.test-spa` もそのまま測定に使える。次のコマンドで、外部に接続せずに従来のデータを検証し、版ごとに保存できる。取り込みだけでは測定で使う版は切り替わらない。
+
+```powershell
+node tests/spa/snapshot.mjs --import=.test-spa
+```
+
+保存先は `.test-spa/watch/versions/<id>/`。シェル、ファイル一覧、配信ファイルと検証用の `manifest.json` を含む。ID はビルド情報、言語、機能フラグ、初期状態の型、改行と前後の空白を揃えた HTML、配信ファイルの URL・種類・展開後の内容から決まる。取得時刻や JSON のキー順だけが変わっても同じ版を再利用する。保存後は `readSnapshot(dir)` が読み込み時に目録と照合する。
 
 ## 測定
 
