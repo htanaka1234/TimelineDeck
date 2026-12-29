@@ -93,7 +93,7 @@ const probe = `<script>(function check() {
 
 export async function startServer(
   { shell, files, dir },
-  { delay = 0, log, backend = new Backend(), contract } = {},
+  { delay = 0, log, backend = new Backend(), contract, handleRest } = {},
 ) {
   const { key, cert, spki } = selfSigned('TimelineDeck benchmark')
   let requests = []
@@ -142,7 +142,7 @@ export async function startServer(
       response.setHeader('content-type', 'text/event-stream; charset=utf-8')
       return stream
     }
-    const json = rest(url)
+    const json = handleRest?.(url, request.method, body) ?? rest(url)
     if (json) return ['application/json; charset=utf-8', JSON.stringify(json)]
     if (!/(^|\.)x\.com$/.test(hostname)) return
     if (pathname === '/bench/content') {

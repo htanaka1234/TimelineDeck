@@ -1,0 +1,163 @@
+;(() => {
+  let store, badge, selector
+  const mixed = (window.__mixed = {
+    setup({ webpack, tree, react, rows, cols, hist, action, chain }) {
+      store = tree.find((f) => f.memoizedProps?.store?.dispatch).memoizedProps.store
+      const mod = (term) => Object.entries(webpack.m).find(([, f]) => String(f).includes(term))?.[0]
+      const api = Object.values(webpack(mod('rweb/badgeCount/REMOTE_COUNTS_RECEIVED')))
+      badge = api.find((f) => String(f).includes('FETCH_BADGE_COUNT'))
+      selector = api.find((f) => String(f).includes('ntab_unread_count') && String(f).includes('localNtab'))
+      mixed.badges = async () => {
+        await store.dispatch(badge())
+        return mixed.count()
+      }
+      mixed.count = () => selector(store.getState())
+      const layout = tree.find(
+        (f) =>
+          f.memoizedProps?.history === hist &&
+          f.stateNode?.forceUpdate &&
+          String(f.stateNode.render).includes('sideNavSupport'),
+      ).stateNode
+      mixed.deferInstance = (obj) => {
+        const proto = Object.getPrototypeOf(obj)
+        const keys = Object.getOwnPropertyNames(proto).filter(
+          (k) =>
+            k !== 'constructor' &&
+            String(Object.getOwnPropertyDescriptor(proto, k).value).includes('hasUnclearedRemoteNtabCount'),
+        )
+        if (keys.length !== 1) throw Error('unknown read lifecycle')
+        obj[keys[0]] = () => {}
+      }
+      mixed.defer = async (type) => {
+        const found = new Set()
+        for (let j = 0; j < 120; j++) {
+          const pending = [layout._reactInternals, layout._reactInternals?.alternate]
+          while (pending.length) {
+            const f = pending.pop()
+            if (!f) continue
+            if (f.child) pending.push(f.child)
+            if (f.sibling) pending.push(f.sibling)
+            const obj = f.stateNode
+            if (obj?.props?.updateLastRead)
+              found.add(
+                JSON.stringify([
+                  type,
+                  obj.props.notificationsType,
+                  obj.props.notificationsModule?.timelineId,
+                ]),
+              )
+            if (
+              !obj?.props?.updateLastRead ||
+              !obj.props.notificationsModule ||
+              !obj.props.notificationsModule.timelineId?.startsWith('notifications-' + type + '-')
+            )
+              continue
+            mixed.deferInstance(obj)
+            return [obj.props.notificationsType, obj.props.notificationsModule.timelineId]
+          }
+          await new Promise((r) => setTimeout(r, 15))
+        }
+        throw Error('notification controller unavailable ' + [...found])
+      }
+      mixed.select = async (i) => {
+        if (!mixed.matches(i, location)) hist.push(paths[i])
+        for (let n = 0; n < 100; n++) {
+          if (
+            mixed.matches(i, location) &&
+            ((!cols().length && !window.showRestoredRows) ||
+              (window.currentRoute === location.pathname && window.currentQuery === location.search))
+          )
+            return location.pathname + location.search
+          await new Promise((r) => setTimeout(r, 15))
+        }
+        throw Error('route timeout ' + i)
+      }
+      let queue = Promise.resolve()
+      const enqueue = (job) => {
+        const task = queue.then(job)
+        queue = task.catch((e) => {
+          mixed.error = String(e)
+        })
+        return task
+      }
+      mixed.enqueue = enqueue
+      mixed.log = []
+      const lastTop = [],
+        updated = []
+      mixed.resetRefresh = (i) => {
+        lastTop[i] = undefined
+        updated[i] = undefined
+      }
+      mixed.received = (i) => {
+        updated[i] = Date.now()
+      }
+      let timer,
+        running = false
+      mixed.start = (period = 60000) => {
+        if (timer) return
+        timer = setInterval(async () => {
+          if (running) return
+          running = true
+          const since = Date.now() - period
+          try {
+            for (let i = 0; i < rows.length; i++) await mixed.refresh(i, true, since)
+            mixed.rounds = (mixed.rounds || 0) + 1
+          } catch (e) {
+            mixed.error = String(e)
+          } finally {
+            running = false
+          }
+        }, period)
+      }
+      mixed.stop = () => {
+        clearInterval(timer)
+        timer = null
+      }
+      mixed.refresh = (i, auto = false, since = Date.now() - 15000) =>
+        enqueue(async () => {
+          const c = cols()[i]
+          if (!c || !c.getClientRects().length || (auto && c.scrollTop > 1)) return false
+          const before = mixed.state()
+          // A native poll may already have advanced this column during the interval.
+          if (auto && lastTop[i] && lastTop[i] !== before[i].top && updated[i] >= since) {
+            // The local notification count may be cleared by the timeline reducer
+            // after the official badge response. Reconcile after applying the rows.
+            if (i >= 3 && paths[i].startsWith('/notifications')) await mixed.badges()
+            lastTop[i] = before[i].top
+            mixed.log.push({ i, auto, before, after: before, polled: true })
+            if (mixed.log.length > 40) mixed.log.shift()
+            return true
+          }
+          await mixed.select(i)
+          const result = await requestUpdate(i)
+          await new Promise((r) => setTimeout(r, 1050))
+          if (c.scrollTop <= 1)
+            [...c.querySelectorAll('button')].find((b) => /件のポストを表示/.test(b.innerText))?.click()
+          if (i >= 3 && paths[i].startsWith('/notifications')) await mixed.badges()
+          await new Promise((r) => setTimeout(r, 250))
+          const after = mixed.state()
+          lastTop[i] = after[i].top
+          mixed.log.push({ i, auto, before, after })
+          if (mixed.log.length > 40) mixed.log.shift()
+          return result
+        })
+      mixed.state = () =>
+        cols().map((c, i) => {
+          const a = c.querySelector('article')
+          const id = chain(c)
+            .map((f) => f.memoizedProps?.entry?.entryId)
+            .find(Boolean)
+          const link = a?.querySelector('a[href*="/status/"] time')?.closest('a')?.pathname
+          const top = rows[i].mod
+            .selectEntries(store.getState())
+            .find((e) => e.entryId.startsWith('cursor-top-'))?.entryId
+          return {
+            id: id ?? link ?? a?.innerText.split('·')[0],
+            top,
+            y: c.scrollTop,
+            count: c.querySelectorAll('article').length,
+          }
+        })
+    },
+  })
+})()
