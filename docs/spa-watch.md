@@ -16,7 +16,15 @@ node tests/spa/capture.mjs --login
 
 専用の Chrome で X にログインする。認証情報は専用プロファイルに残る。普段の Chrome は使わない。監視ではホーム、指定リスト、検索、通知、ブックマークを開く。通知が既読になる可能性があるので試験用のアカウントを使う。
 
-読めるリストの URL 末尾の数字をユーザー環境変数 `SPA_WATCH_LIST_ID` に登録し、再ログオンする。未指定なら観測不足として停止する。
+ログイン用のウィンドウで認証できない場合は、次のコマンドで通常の Chrome を専用プロファイルで開く。
+
+```powershell
+& "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" "--user-data-dir=$env:LOCALAPPDATA\TimelineDeck\spa-watch\chrome-manual" --new-window https://x.com/i/flow/login
+```
+
+ホームが表示されたら専用ウィンドウを閉じ、`node tests/spa/capture.mjs --link` を実行する。認証を確認できた場合だけ、以降の監視でこのプロファイルを使う。
+
+閲覧可能なリストの URL 末尾の数字を `%LOCALAPPDATA%\TimelineDeck\spa-watch\list-id` に保存する。環境変数 `SPA_WATCH_LIST_ID` を指定するとそちらを優先する。どちらも未指定なら観測不足として停止する。
 
 ## 基準版と日次実行
 

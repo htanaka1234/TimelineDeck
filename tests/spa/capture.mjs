@@ -1,10 +1,12 @@
-import { readFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 
-const profile = join(process.env.LOCALAPPDATA || homedir(), 'TimelineDeck', 'spa-watch', 'chrome')
+const directory = join(process.env.LOCALAPPDATA || homedir(), 'TimelineDeck', 'spa-watch')
+const linked = join(directory, 'manual-linked')
 const routes = [
   ['/home', ['HomeTimeline', 'HomeLatestTimeline']],
   ['/i/lists/', ['ListLatestTweetsTimeline', 'ListRankedTweetsTimeline']],
@@ -164,13 +166,16 @@ function requireLogin() {
   throw Object.assign(Error('reauthentication-required'), { code: 'AUTH_REQUIRED' })
 }
 
-async function run(login) {
-  const list = process.env.SPA_WATCH_LIST_ID
+async function run(login, link = false) {
+  const listFile = join(directory, 'list-id')
+  const list =
+    process.env.SPA_WATCH_LIST_ID ?? (!login && existsSync(listFile) && (await readFile(listFile, 'utf8')).trim())
   if (!login && list && !/^\d{1,20}$/.test(list)) throw Error('Invalid list')
   const source = await readFile(new URL('./capture-shell.js', import.meta.url), 'utf8')
+  const profile = join(directory, link || existsSync(linked) ? 'chrome-manual' : 'chrome')
   const context = await chromium.launchPersistentContext(profile, {
     channel: 'chrome',
-    headless: !login,
+    headless: !login || link,
     locale: 'ja-JP',
     viewport: { width: 1280, height: 900 },
     serviceWorkers: 'block',
@@ -190,7 +195,7 @@ async function run(login) {
       const url = new URL(isList ? path + list : path, 'https://x.com')
       const response = await page.goto(url.href, { waitUntil: 'domcontentloaded' })
       if (login) {
-        await page.getByTestId('SideNav_AccountSwitcher_Button').waitFor({ timeout: 600_000 })
+        if (!link) await page.getByTestId('SideNav_AccountSwitcher_Button').waitFor({ timeout: 600_000 })
       } else {
         if ([401, 403].includes(response?.status())) requireLogin()
         if (!response?.ok()) throw Error('Navigation failed')
@@ -214,7 +219,12 @@ async function run(login) {
           })
       }
       const current = new URL(page.url())
-      if (current.origin !== url.origin || current.pathname !== url.pathname) requireLogin()
+      if (current.origin !== url.origin) requireLogin()
+      if (current.pathname !== url.pathname) {
+        if (path !== '/i/bookmarks' || current.pathname !== '/i/history') requireLogin()
+        if ((await page.evaluate(() => window.__spaRead?.()?.name)) !== 'Bookmarks')
+          throw Error('Missing bookmark response')
+      }
       const mode = login ? 'login' : shell ? 'check' : 'capture'
       const result = await page.evaluate(
         '(async (spaCaptureMode) => {\n' +
@@ -260,13 +270,15 @@ export async function capture() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.length !== 3 || process.argv[2] !== '--login') {
-    console.error('Usage: node tests/spa/capture.mjs --login')
+  if (process.argv.length !== 3 || !['--login', '--link'].includes(process.argv[2])) {
+    console.error('Usage: node tests/spa/capture.mjs --login | --link')
     process.exitCode = 1
   } else {
-    console.log('Sign in to X in the dedicated Chrome window.')
+    const link = process.argv[2] === '--link'
+    if (!link) console.log('Sign in to X in the dedicated Chrome window.')
     try {
-      await run(true)
+      await run(true, link)
+      if (link) await writeFile(linked, 'chrome-manual')
       console.log('Account linked.')
     } catch {
       console.error('Sign-in failed.')
