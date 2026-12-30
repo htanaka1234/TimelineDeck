@@ -1,0 +1,9 @@
+{
+  "ui/ui": "ui.mjs",
+  "guest": "guest.mjs",
+  "guest-light": "guest.mjs",
+  "lookup": "lookup.mjs",
+  "words": "words.mjs",
+  "extension-tab": "extension-tab.mjs",
+  "extension-page": "extension-page.mjs"
+}

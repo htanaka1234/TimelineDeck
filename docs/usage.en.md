@@ -10,7 +10,7 @@ To switch the interface to English, open **設定** (Settings) → **全般** (G
 
 1. On first launch, the X sign-in window opens automatically. You can close it to try **Demo** first (demo posts and reactions stay local and disappear when you quit).
 2. To sign in later, select **Sign in to X** at the top right (move to the top edge or press **F10** if the toolbar is hidden). If “Continue with Google” or “Continue with Apple” does not work, sign in with your X username or email address instead.
-3. Check the display name, fallback label and color, browser, snoozed topics, image settings, regions and languages. Choose what to do next.
+3. Check the display name, fallback icon text and background, external browser, snoozed topics, image settings, regions and languages. Choose what to do next.
 
    | Button | Result |
    | --- | --- |
@@ -39,14 +39,14 @@ Each entry shows the primary account’s picture and name and the tile count. Us
 | Switch decks in this window | Select the deck name. The window keeps its position and restores that deck’s size and maximized state. |
 | View two decks side by side | Use the separate-window button beside another deck’s name. |
 | Find an open deck | Select its name or bring it to the front. Each deck opens in only one window. |
-| Put away one deck | Press **−** in that window. The other decks stay open. |
-| Restore the last deck put away | Double-click the tray icon. The last deck you put away returns alongside the ones still open. |
-| Hide all decks | In the standard app, press **×** on any deck to hide all open decks together (Settings and drafts stay available). In Air, **×** hides only that deck; to hide all decks together, right-click the tray icon and choose **Hide all decks**. |
+| Minimize one deck to the system tray | Press **−** in that window. The other decks stay open. |
+| Restore the last deck you minimized | Double-click the tray icon. The deck reopens alongside the ones still visible. |
+| Hide all decks | In Electron, press **×** on any deck to hide all open decks in the system tray. Settings and drafts stay available. In Air, **×** hides only that deck. To hide all decks in Air, right-click the tray icon and choose **Hide all decks**. |
 | Restore the group | Double-click the icon in the notification area at the bottom right of the taskbar (near the clock or under **^**). Only the decks visible when you hid the group return. |
 | Open one deck or Settings | Right-click the tray icon and choose a deck name or **Settings**. |
 | Quit TimelineDeck | Use the power button at the bottom right of the sidebar, **Ctrl + Q**, or **Quit TimelineDeck** in the tray menu. Hover over the icon-only sidebar to reveal the power button. |
 
-For example, put away Hobbies with **−**, then press **×** in Work. If Work and Personal were open together, double-clicking the tray icon restores those two. If you put away the last remaining deck with **−**, only that deck returns.
+In Electron, minimize the Hobbies deck with **−**, then press **×** in the Work deck. If Work and Personal were open together, double-clicking the tray icon restores those two. If you minimize the last remaining deck with **−**, only that deck returns.
 
 Closing a deck with **−** or **×** stops automatic fetching. Pages kept in memory freeze after three seconds out of view. The countdown continues while the page is frozen. Tile settings stay saved.
 
@@ -87,7 +87,7 @@ TimelineDeck saves normal window bounds separately from the maximized state. Eve
 
 On Windows the maximized title bar is opaque, with the search box and buttons always visible. **Restore window** replaces **Maximize** and the pin is disabled. Restoring the window brings back the transparent background and previous pin setting.
 
-Select the deck name at the top of the sidebar and turn on **Always on top** to keep that deck above other apps. Settings, Compose and advanced search open in separate windows above timelines. Move them aside to keep reading and scrolling. Adding an account from Settings opens sign-in and account setup above Settings. You can close Settings and finish adding the account.
+Select the deck name at the top of the sidebar and turn on **Always on top** to keep that deck above other apps. Settings, Compose and Search open in separate windows above timelines. Move them aside to keep reading and scrolling. Adding an account from Settings opens sign-in and account setup above Settings. You can close Settings and finish adding the account.
 
 - **Toolbar.** Pin it to keep it visible at normal window size. Unpinned, it hides about three seconds after launch. Move to the top edge or press **F10** to reveal it immediately. It hides about 0.16 seconds after you leave, stays a little longer after typing and remains visible during input method composition. Drag the top edge to move the window even when controls are hidden. Tile positions and heights stay fixed.
 - **Context menu.** The toolbar also appears while a right-click menu is open. A left click outside the menu in TimelineDeck dismisses it. Click again to interact with the post or button underneath.
@@ -109,18 +109,18 @@ Use the double arrow at the top to switch between wide and icon-only modes. Widt
 Select the account name or picture at the bottom of the sidebar.
 
 - Select an account to make it the primary account for this deck. It applies to the next new post, title bar search and tile. Existing tiles and drafts keep their accounts.
-- Use the gear beside an account to edit its name, badge, color, browser, tile defaults, and saved searches without changing the primary account. You can also remove the account here. Changes apply wherever this account is used.
+- Use the gear beside an account to edit its display name, fallback icon text and background, external browser, tile defaults and saved searches without changing the primary account. You can also remove the account here. Changes apply wherever this account is used.
 - **Manage accounts** opens **Settings → Accounts**. Choose **Add X account** to register another one.
 
 **Default account** in **Settings → Accounts** applies to new decks. Existing decks keep their primary accounts. When importing older settings, each deck inherits the previous primary account.
 
 The editor has **Profile**, **Tile defaults** and **Saved searches** tabs. Changes save immediately. Press **Enter** or leave the field to save a name. The arrow at the top left returns to the list of accounts.
 
-With multiple accounts, a small account picture appears at the bottom right of each tile type icon in the sidebar and tile title bar. If X cannot supply a picture, you see the badge or display initial.
+With multiple accounts, a small account picture appears at the bottom right of each tile type icon in the sidebar and tile title bar. If X cannot supply a picture, the fallback icon shows the text you chose or the first character of the display name.
 
 ### Choose a browser per account
 
-Select **Settings → Links and downloads → External browser app** to choose a browser detected on Windows. If yours is missing, use **Browse…** and select its `.exe` file.
+Select **Settings → Links and downloads → External browser app** to choose a browser detected on Windows. If yours is missing, use **Browse…** and select its executable (`.exe`).
 
 To override the choice, open **Settings → Accounts → Edit** and select a browser under **External browser app**. You can also use **Browse…** here.
 
@@ -131,7 +131,7 @@ To override the choice, open **Settings → Accounts → Edit** and select a bro
 | Browser or file name | The browser selected from the list or with **Browse…** |
 | Edge · profile name | The specified Edge profile |
 
-Links, posts, images and web searches use the account for the tile or search results. Browser tiles share the source account’s sign-in session. Links leave other accounts’ tiles unchanged. Tiles added manually or created in earlier versions share a separate session. External browsers use their own sign-in sessions.
+Links, posts, images and web searches use the account for the tile or search results. Web tiles opened from a link share the source account’s sign-in session. Other accounts keep their own sessions. Web tiles without an account, including those added manually, share a separate session. External browsers use their own sign-in sessions.
 
 ### Manage saved searches
 
@@ -156,12 +156,12 @@ Each timeline occupies a tile. New tiles open in their own column on the right. 
 
 ### Adjust column widths and tile heights
 
-Tiles in a column share its width. In the sidebar, click **Equalize column widths** next to **Reload all tiles** to reset every tile in the current deck to automatic width.
+Tiles in a column share its width. In the sidebar, click **Set all column widths to auto (even)** next to **Reload all tiles** to divide the available width equally among the columns in this deck.
 
 Under **Tile settings**, the default **%** unit divides the space left after locked heights and adjusts to the window. You can also drag the divider between two tiles.
 
 - Double-click a divider to give the two adjoining unlocked tiles equal heights.
-- Click **Equalize unlocked tile heights** to the right of **Equalize column widths** to distribute space equally among unlocked tiles in each column.
+- Click **Equalize unlocked tile heights** to the right of the column width button to divide the remaining space equally among unlocked tiles in each column.
 - Choose **px** or click the pin in a tile’s title bar to lock its height. Only a direct divider drag or an explicit setting can change a locked height. Click the pin again to unlock it.
 - A single tile fills its column and hides the pin. Stacking tiles again restores the saved height setting.
 - Each tile needs at least 96 px. If a stack is taller than the window, use the scrollbar on its right edge or navigate by keyboard.
@@ -180,6 +180,7 @@ Under **Tile settings**, the default **%** unit divides the space left after loc
 | Search | Enter keywords or an X URL in the toolbar and select **Search** or press **Enter**. Results appear on the right. Another search replaces them. Close with **×** or **Esc**. |
 | Search window and saved searches | Use the sliders to the left of **Search** to switch accounts, choose an order or save queries. |
 | Close a tile | Click **×** at the right end of the tile’s title bar to remove the tile from the deck. Select **Undo** at the bottom of the window within about 8 seconds to put it back at the same position and height. On title bars that hide automatically, **×** stays dimmed and disabled for about half a second each time the bar appears. Wait for it to return to its normal color before clicking. |
+| Close several tiles | Expand the sidebar and select **Close tile mode**. Click **×** beside each tile you want to close, then select **Done**. |
 | Edit a tile | The sliders at the right of the tile title open settings for its name, account, base URL, column width, height, X sidebar, composer, page header, reposts, refresh interval, images, word rules, regions and languages. |
 | Resize | Drag just to the right of a boundary. The column on the left takes a fixed width of 300–1600 px. Release to save or press **Esc** to cancel. Other fixed widths stay unchanged. Automatic columns share the remaining space. To reset, choose **Tile settings → Column width (px) → Auto** and apply. |
 | Duplicate | **Duplicate tile** in tile settings creates a copy in a new column on the far right using the values in the editor. The two tiles can then be edited independently. |
@@ -190,13 +191,13 @@ Under **Tile settings**, the default **%** unit divides the space left after loc
 | Deck menu | Right-click a deck in the deck list to open it in a new window, keep it on top, rename it or manage decks. |
 | Use selected text | Select text and right-click it. **Copy**, **Search X**, **Search the web**, **Add search tile** and **Add to blocked words…** come first. **Search X** uses the tile account. **Search the web** opens Google results where your links open. |
 | Copy a post | Right-click a post and choose **Copy post link** or **Copy post text** for all visible body text. Links also offer **Copy link**. |
-| Copy or save an image | Right-click an image on X for **Copy image**, **Save image…** and **Copy image link**. Photos attached to posts are copied and saved at their original size. In browser tiles this also works for images on the current page. |
+| Copy or save an image | Right-click an image on X for **Copy image**, **Save image…** and **Copy image link**. Photos attached to posts are copied and saved at their original size. In Web tiles this also works for images on the current page. |
 | Look up the author | Right-click a post and choose **Search posts from @author** or **Open @author in a tile**. The tile opens to the right of the current one. |
 | Text field menu | Text fields in the app and on X offer **Cut**, **Copy**, **Paste** and **Select all**. |
 | Choose what to open | Right-click anywhere in a post and choose **Open post**. Links and images also offer **Open link** and **Open image**, respectively. Each opens right away in the place chosen under **Settings → Links and downloads → Open links in**. |
 | Open it somewhere else | Use **Open in**. If there are several things to open, choose **Post**, **Link**, **Image** or **Web search** first. The menu lists the choice you do not normally use first, then **New Web tile beside this**. **External browser** opens the page outside the app. **Web tile** looks only at tiles for the source account. It uses the green tile, then this deck’s blue tile if there is no green tile. If neither exists, it creates a tile. **New Web tile beside this** adds a tile to the right of the current one. To add a tile to another deck, choose its name below the separator. |
 | Web tile menu | Right-click an empty part of the page for **Back**, **Reload**, **Copy page link** and **Open in external browser**. The external browser can be [chosen per account](#choose-a-browser-per-account). |
-| Choose the Web tile for links | Click the dot in a Web tile’s title bar to cycle through three levels. An outlined dot turns link targeting off, blue opens this deck’s links, and green opens links from every deck. Each account can have one blue tile per deck and one green tile across all decks. The last tile you select keeps the colour. While a green tile exists, blue tiles for the same account stay inactive. A regular click follows **Open links in** (when External browser is preferred, link targets are used only when you choose **Web tile** from the menu). If you chose **Web tile in this app** and neither colour is available, a link opens a new blue tile. Shift-clicking or choosing a deck by name bypasses link targets. |
+| Choose the Web tile for links | Click the dot in a Web tile’s title bar to cycle through three levels. The choices are **Link target off** (outline), **Open links from this deck here** (blue) and **Open links from all decks here** (green). Each account can have one blue tile per deck and one green tile across all decks. The last tile you select keeps the colour. While a green tile exists, blue tiles for the same account stay inactive. A regular click follows **Open links in** (when External browser is preferred, link targets are used only when you choose **Web tile** from the menu). If you chose **Web tile in this app** and neither colour is available, a link opens a new blue tile. Shift-clicking or choosing a deck by name bypasses link targets. |
 
 Notifications and Mentions open at the first notification. TimelineDeck stops correcting the initial scroll position when you start scrolling, clicking or otherwise interacting with the tile.
 
@@ -206,21 +207,11 @@ Notifications and Mentions open at the first notification. TimelineDeck stops co
 - **Text size** sets tile titles and post text to 12–24 px. Page zoom also affects post text. Use **Reset** for the default.
 - **Font** changes the typeface on X pages in tiles and search results. Tile titles, the toolbar and settings keep their original font. Choose **Gothic**, **Mincho** or **Monospace**, then pick an installed font. TimelineDeck remembers your choice for each style. Choose **X default** to restore the site’s font.
 
-**Extend post text under avatars** is on by default. Post text, quotes, link cards, images, videos, action rows and notification text extend under the profile icon, and automatic columns can be narrower so more tiles fit side by side. Turning this off restores the original indent and minimum width. Fixed widths stay unchanged.
+**Extend post text under avatars** is on by default. Post text, quotes, link cards, images, videos, action rows and notification text extend under the profile icon. The minimum width of automatic columns decreases by 48 px. Turning this off restores the original indent and minimum width. Fixed widths stay unchanged.
 
 **Hide ads in timelines and replies** is off by default. When enabled, it hides posts identified by X’s ad labels. Some ads may remain depending on X’s layout and language.
 
 **Settings → Tile defaults → Display** sets the width, X sidebar, inline Home composer and page header. Only the width applies to Web tiles. **Inline home composer** appears only for Home. **X page header** is available except for URL and Scheduled tiles. Turning it off hides the Home tabs and X’s control for adding a timeline. TimelineDeck’s tile title bar is independent.
-
-### Try text-only timelines in Electron and Air
-
-Turn on **Settings → Refresh and network → Text-only timelines (experimental)**. The switch is off by default. Changes are saved and apply to open decks.
-
-Home, Search and Bookmarks tiles switch to a lightweight text-only list without images, videos or action buttons, saving memory and traffic. Within a deck, tiles with the same account, URL, Home tab and refresh interval share one background X page. Each tile keeps its own scroll position, language filters, word rules and repost settings. Tiles that filter or show regions keep the normal X view.
-
-The shared X page reloads once per refresh interval. Turn off auto refresh to stop automatic reloads. Automatic reloads pause when all matching tiles are hidden, when the computer is idle or when waiting for X’s loading quota. Text-only view does not switch Home tabs automatically. Select **Switch to normal X view** if posts from your selected tab do not appear.
-
-Select a post to open its full details in X with that tile’s account to view media, reply or quote. Select **Switch to normal X view** to browse older posts or check sign-in for one tile. Turn off the setting to restore normal X views for all tiles.
 
 ### Choose a Home tab and control reposts
 
@@ -239,7 +230,7 @@ Turn off **Show reposts** to hide ordinary reposts in that tile. Quote posts rem
 
 ### Find and change settings
 
-Type a word such as “font” or “download” in the search field at the top left of **Settings** to list matching items. Select one to jump to it.
+Type a term in the search field at the top left of **Settings**. For example, `regular expression`, `regex`, `RE2` and `正規表現` all find **Blocked words** and **Allowed words**. Select a result to go to that setting.
 
 - Changes save immediately. Numbers and names save when you press **Enter** or leave the field. A number outside the allowed range shows the reason and returns to the previous value.
 - Only **Tile settings** waits for **Apply**. Closing it with unsaved changes asks whether to discard them.
@@ -250,9 +241,9 @@ Type a word such as “font” or “download” in the search field at the top 
 
 Set global defaults in **Settings → Tile defaults**. New accounts inherit global defaults and new tiles inherit their account’s defaults. Changes reach all tiles that follow those defaults, including tiles in closed decks.
 
-When you change something in **Settings → Accounts → Edit → Tile defaults** or in **Tile settings**, only that section gets its own value. **Changed for this account** or **Changed for this tile** appears beside its heading. For example, after changing the width, **Auto refresh** still follows the inherited setting. Snoozes apply to the whole account. Account changes save immediately. Choose **Apply** to save tile changes.
+Changing a value in **Settings → Accounts → Edit → Tile defaults** or **Tile settings** overrides the whole section. You’ll see **Changed for this account** or **Changed for this tile** beside its heading. For example, changing the column width overrides all four settings in **Display** (column width, X sidebar, inline home composer and X page header). **Auto refresh** still follows the inherited setting. Snoozes apply to the whole account. Account changes save immediately. Choose **Apply** to save tile changes.
 
-In **Settings → Accounts → Edit → Tile defaults**, choose **Apply images and filters to all tiles for this account** to reset both sections in that account’s tiles across decks. Select **Undo** in the message that follows to take it back. Other accounts, word selections, widths and refresh intervals stay unchanged.
+In **Settings → Accounts → Edit → Tile defaults**, choose **Reset custom tile images and filters to these defaults** to restore the account defaults for both sections across decks. Select **Undo** in the message that follows to reverse the change. Other accounts, word selections, widths and refresh intervals stay unchanged.
 
 Select **Reset** to follow the inherited settings again. **Undo** brings back the previous value until you close the window. Sections you have not changed show **Using global defaults** or **Using account defaults**.
 
@@ -275,17 +266,17 @@ A match with any enabled word hides the entire post. You can also change the cho
 | Post text (default) | The text of the post and of quoted posts |
 | All text on the post | Also account names, @usernames, labels such as “reposted”, reply targets and link cards. Post times, action buttons and their counts, and image descriptions are excluded. |
 
-**Apply to all tiles** enables one rule in every tile, including closed decks and tiles you add later. Duplicates inherit the original selections. Words from earlier versions stay enabled only in the tiles you chose.
+**Apply to all tiles (including future)** enables one rule in every tile, including closed decks and tiles you add later. Duplicates inherit the original selections. Words from earlier versions stay enabled only in the tiles you chose.
 
 Editing a rule updates every tile using it. **Disable in all tiles** keeps the rule available. **Delete blocked word** removes the rule and its selections.
 
 #### Use regular expressions
 
-To cover several words or varying numbers with one rule, open **Advanced** and enable **Use a regular expression**. For example, `giveaway|first [0-9]+ people` matches both “giveaway” and “first 100 people”. Omit surrounding `/` characters.
+To match several words or varying numbers with one rule, edit a blocked or allowed word, open **Advanced** and turn on **Use a regular expression**. For example, `giveaway|first [0-9]+ people` matches both “giveaway” and “first 100 people”. Omit surrounding `/` characters.
 
-Words saved in earlier versions keep matching as before. Those that contain regular expression syntax are labeled **Regex** in the list.
+To match literal text such as `C++`, leave **Use a regular expression** off and type the text as is. Rules saved in earlier versions keep matching as before. The list marks rules that require regular expressions with **Regex**.
 
-Patterns use [RE2JS syntax](https://github.com/le0pard/re2js). Lookahead, lookbehind and backreferences are unsupported.
+Patterns use RE2 syntax through [RE2JS](https://github.com/le0pard/re2js). RE2 does not support lookahead, lookbehind or backreferences.
 
 ### Prioritize posts with allowed words
 
@@ -324,7 +315,7 @@ Ad and language filters run while the tile is visible. At startup, a tile with r
 
 Choose **Settings → Tile defaults → Default snoozed topics**. Changes immediately apply to accounts following the defaults. Initially no topics are selected.
 
-To choose topics for one account, change them in **Account setup** after sign-in or in **Settings → Accounts → Edit → Tile defaults**. Select **Reset** to follow the global selection.
+To choose topics for one account, edit **Snoozed topics** in **Account setup** after sign-in or in **Settings → Accounts → Edit → Tile defaults**. Select **Reset** to follow the global selection.
 
 Snoozes affect X’s **For you** feed and carry over to other devices using the account.
 
@@ -362,7 +353,7 @@ Buttons appear only in directions with a destination. Each jump is instant. Hist
 
 When the first notification becomes visible, TimelineDeck marks notifications as read on X. Hidden tiles and replacement pages still loading in the background skip this step.
 
-Other X tiles and web tiles refresh every 60 seconds by default.
+Other X tiles and Web tiles refresh every 60 seconds by default.
 
 - Set the interval in **Settings → Tile defaults → Auto refresh**. Web tiles reload the current page.
 - For an existing tile, choose 5–86400 seconds under **Tile settings**. Turn off **Refresh automatically** to stop it.
@@ -380,14 +371,14 @@ Minimizing or hiding a window, locking the screen, turning off the display, and 
 
 All windows share each account’s sign-in session. When adjusting intervals for a rate limit, TimelineDeck groups tiles sharing that limit across windows. Minimized decks leave the calculation.
 
-**Home** starts fetching from the initial position when the tile opens. If the X Home link is missing or selecting it fails to start a request, TimelineDeck tries a wheel gesture.
+**Incremental refresh** fetches new posts without reloading the whole page. It works on Home, individual lists and **Latest** search results. On Home, refresh starts from the position where the tile opened. If the X Home link is missing or selecting it fails to start a request, TimelineDeck tries a wheel gesture.
 
 At the top of Home, a list or a **Latest** search, new posts appear at the top of the tile. While following new posts, TimelineDeck hides the intermediate “Show posts” prompt and keeps the previous view on screen until the new posts and their positions settle.
 
 If a Latest search fails to start a request, the next scheduled refresh also tries selecting the Latest tab. For Latest searches and individual lists, two consecutive attempts without a request trigger a background page reload at the next interval. A successful request with zero new posts keeps incremental refresh active.
 
-- Hover over a tile to defer showing new posts. Move away to follow the top again. Highlighted text can stay selected. A context menu holds only that tile until dismissed. If you scroll down to read older posts, return to the top to resume following.
-- Typing in a tile or opening advanced search pauses automatic refresh in that deck. Tiles off screen or away from their original page also pause.
+- Hover over a tile to defer showing new posts. Move away to follow the top again. Highlighted text can stay selected. A context menu holds only that tile until dismissed. Scrolling down to read older posts pauses automatic refresh until you return to the top.
+- Typing in a tile or opening the search window pauses automatic refresh in that deck. Tiles off screen or away from their original page also pause.
 - Writing in a separate Compose window lets visible timelines keep updating.
 
 Other tiles use a full reload for automatic refresh. Double-click a tile title or press **F5** for a manual reload in any tile.
@@ -398,7 +389,7 @@ A 3 px bar at the top of each tile and an underline in the sidebar show time rem
 
 ### X rate limits and refresh intervals
 
-Look below the sidebar account to see the primary account’s remaining requests and time until reset.
+Look below the account in the sidebar to see the primary account’s remaining requests and time until the rate limit resets. If X rejects a request because the limit was reached (HTTP 429), wait for the reset before trying again.
 
 Read the wide bar from left to right, or the icon-only ring clockwise from the top. Gray marks the reserve for manual use. The pale band shows the range available to automatic refreshes. Compare the end of the fill with the two ticks for time left until reset.
 
@@ -448,7 +439,7 @@ The defaults are:
 | Home / End, F5, Backspace | Go to top / bottom, reload, go back |
 | F9, F10 | Toggle the sidebar, reveal the toolbar |
 | F11 | Toggle fullscreen |
-| Ctrl + K, F3 | Focus the top search box |
+| Ctrl + K, F3 | Focus the top search box, even while typing |
 | Ctrl + N | Open Compose |
 | Ctrl + P, Ctrl + Shift + P | Switch to the next or previous posting account in Compose |
 | Ctrl + Enter | Send a post |
@@ -456,7 +447,7 @@ The defaults are:
 | Ctrl + ↑ / ↓ | Select a post |
 | Ctrl + Shift + ↑ / ↓ | Jump to the next newer / older timeline start |
 | Ctrl + R, Ctrl + B, Ctrl + L | Repost, bookmark, like |
-| Ctrl + F | Focus the search box even when a post is selected |
+| Ctrl + F | Focus the search box when you are not typing |
 | ?, Esc | Open shortcut settings, close |
 
 These combinations are also assigned by default:
@@ -470,13 +461,13 @@ These combinations are also assigned by default:
 | Select the first / last tile | Ctrl + Shift + Home / End |
 | Go to top / bottom, reload, go back | Shift + Home / End, Shift + F5, Shift + Backspace |
 | Repost, bookmark, like | Ctrl + Shift + R, Ctrl + Shift + B, Ctrl + Shift + L |
-| Focus search box (alternate) | Ctrl + Shift + F |
+| Focus the search box when you are not typing | Ctrl + Shift + F |
 
 ### Posting, media and extensions
 
 In **Settings → General**, enable **Return to the deck’s primary account after posting** to open the next composer with that account, even if you switched accounts to post. With the option off, each deck remembers its last posting account.
 
-**General** also has **Preload composer**. **Appearance** controls media enlargement, save buttons in the viewer and the search button beside timestamps. Use the arrow beside a timestamp to find preceding posts. This search is saved only if you select **Save search**.
+**General** also has **Keep composer preloaded**. Under **Appearance**, you can enable media enlargement, save buttons in the viewer and **Show button to find earlier posts**. Click the search button beside a timestamp to see that author’s earlier posts and reposts. This search is saved only if you select **Save search**.
 
 Enable **Enlarge photos and videos** and select the expand button at the top right of an attachment. For multiple attachments, use the left and right controls or **← / →** to move through images and videos in order. Moving away from a video pauses it. Close with **×** or **Esc**.
 
@@ -488,25 +479,27 @@ Directly accessible images and MP4s can be saved as files. Where the browser sup
 
 **Extensions** let you add Chrome tools such as ad blockers or screenshot tools. Because extensions can read page content and sign-in state where enabled, install only extensions you trust.
 
-In both the standard app and Air, open **Settings → Extensions** to add extensions:
+In Electron and Air, open **Settings → Extensions**. Air supports Manifest V3 extensions only.
 
-- **Install from Chrome Web Store**: paste an extension page URL, or open the store in a Web tile and select **Add to TimelineDeck**.
-- **Install from GitHub**: paste a repository URL.
-- **From a folder**: select an unpacked extension folder containing `manifest.json` (in the standard app, place the folder inside the extensions folder and restart).
+- **Install from Chrome Web Store** accepts an extension page URL. You can also open the store in a Web tile and select **Add to TimelineDeck**.
+- **Install from GitHub Releases** accepts a repository URL (`https://github.com/owner/repo`). The latest release must include a ZIP or CRX file.
+- To install an unpacked extension, locate the folder containing `manifest.json`. In Air, select it with **Add from folder**. In Electron, click **Extensions folder**, place the unpacked folder directly inside it and restart the app.
 
-Newly added extensions start turned off. Enable them for the accounts or **Web tiles without an account** you want, then reload open pages. Automatic daily updates are on by default only for Chrome Web Store extensions in the standard app, and off by default otherwise.
+Check which accounts can use the extension. In Electron, unpacked extensions placed directly in the **Extensions folder** are enabled for all accounts by default. For other installation methods, enable the extension for the accounts you choose.
+
+**Web tiles without an account** share one setting across decks. Reload open pages after changing the settings. Daily updates are on by default only for extensions installed from the Chrome Web Store in Electron.
 
 - Extension buttons act on the tile where you click them. GoFullPage and Image Downloader saves follow your Downloads folder and confirmation settings.
 - Some Chrome features and cross-site images are not supported due to browser limits.
-- Turning on **Show block count on icon** for **Web tiles without an account** displays blocked counts on the toolbar button (in Air, this works when one blocker extension is enabled).
+- **Allow block counting** shows the count on the extension icon in Web tiles without an account. In Electron, this grants the extension permission to read the URLs of requests that matched its rules (`declarativeNetRequestFeedback`). Air shows counts only when exactly one blocker is enabled.
 
 ### Downloads from Web tiles and extensions
 
 Files downloaded from Web tiles and supported extensions (such as GoFullPage and Image Downloader) go to your computer’s Downloads folder by default (photos and videos saved from X posts prompt for a location each time). TimelineDeck adds a number to duplicate names, such as `image (1).png`.
 
-In **Settings → Links and downloads → Downloads**, select **Change location** or **Use system default**. Turn on **Ask where to save each file before downloading** to choose a location and filename each time. These preferences stay on this PC and are excluded from settings backups.
+In **Settings → Links and downloads → Downloads**, select **Change location** or **Use system default**. Turn on **Ask where to save each file before downloading** to choose a location and filename each time. TimelineDeck saves these preferences in the local profile and excludes them from the exported JSON file.
 
-File types other than common media, PDF and ZIP (such as executables), as well as downloads started automatically by a page, always confirm before saving even when asking is turned off.
+TimelineDeck always asks before saving executables (such as `.exe` files) and downloads started automatically by a page. It uses the file extension and other details to decide when to skip confirmation. Check the source and filename before saving.
 
 ### Turn hardware acceleration on or off
 

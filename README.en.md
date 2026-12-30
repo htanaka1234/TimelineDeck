@@ -16,7 +16,7 @@ powershell -c "irm https://raw.githubusercontent.com/htanaka1234/TimelineDeck/ma
 
 **You can explore the demo shown above without signing in to X.** Close the sign-in window that opens first.
 
-No administrator rights are needed. The [script](install.ps1) picks the right build for your PC (x64 or ARM64) and verifies that the download is intact. Because this is an unsigned early test build, Windows may show a warning screen if you run the installer manually. To upgrade from an alpha, quit the app completely with **Ctrl + Q** and run the command again. To uninstall, open **Installed apps** in Windows Settings.
+No administrator rights are needed. The [script](install.ps1) detects your CPU architecture (x64 or ARM64) and checks the installer’s SHA-256 hash against the published value. Windows may display a warning because this test build is unsigned. To upgrade from an alpha, quit the app with **Ctrl + Q** and run the command again. To uninstall, open **Installed apps** in Windows Settings.
 
 The app starts in Japanese. To switch, open **設定** (Settings) → **全般** (General) → **言語** (Language) and choose **English**. Press **F9** if the sidebar is hidden.
 
@@ -25,8 +25,8 @@ The app starts in Japanese. To switch, open **設定** (Settings) → **全般**
 - **Hide controls and fill the window with posts.** Unpin the sidebar and toolbar to hide them automatically, then move the pointer to the window edge to bring them back. Tile controls also appear only when needed. Turn off **X page header** in tile settings to match the end of the demo above.
 - **Arrange decks across windows.** Keep Home and Notifications on one monitor and work lists and searches on another.
 - **Mix accounts in one deck.** Choose a primary account for posting and searching in each deck. Pick a different account for any tile. Each account has its own saved searches and browser preference.
-- **Filter what you read.** Hide or keep posts using words, author regions and post languages in each tile (advanced pattern matching is also available). Set separate region and language rules for quotes and replies.
-- **Stay within X’s loading limits.** Check remaining loads and reset times in the sidebar, and reserve a share for manual browsing. When loads run low, TimelineDeck automatically slows auto refresh across matching tiles.
+- **Filter what you read.** Combine blocked and allowed words, author regions and post languages in each tile. Word filters also support [regular expressions](docs/usage.en.md#use-regular-expressions). Set separate region and language rules for quotes and replies.
+- **Manage X rate limits.** X limits the number of requests you can make in a given period. Check remaining requests and reset times in the sidebar. Reserve a share for manual browsing. TimelineDeck slows automatic refreshes across tiles that share a limit as requests run low.
 
 X Corp. does not provide or endorse this app.
 
@@ -34,7 +34,7 @@ X Corp. does not provide or endorse this app.
 
 The Personal window in the background shows Haru’s Home and Notifications. The Work window stacks Haru Studio’s bookmarks above Haru’s personal mentions on the left, with photo search results on the right. Hold **Ctrl** to see each tile’s number. The example uses fictional accounts and posts.
 
-**Want lower memory use on Windows?** Try **[TimelineDeck Air](apps/lite/README.md)**, a lighter edition that used about a quarter of the memory of the standard app in 24-column development tests (319 MiB vs 1,191 MiB). [Conditions and startup results](docs/releases/v1.0.0-alpha.9.md#english)
+On Windows x64, **[TimelineDeck Air](apps/lite/README.md)** offers a lower-memory alternative to the standard Electron edition. In a 24-column development test, median memory use (Private Bytes) was 319 MiB for Air and 1,191 MiB for Electron. [Test conditions and startup results](docs/releases/v1.0.0-alpha.9.md#english)
 
 ## Download the installer yourself
 
@@ -48,7 +48,7 @@ The Personal window in the background shows Haru’s Home and Notifications. The
 2. Sign in and review your account settings. Select **Finish and add a tile**.
 3. Choose **Home** or another timeline. Select **Add tile** in the sidebar to add notifications, lists or search results.
 
-**Closing the window with × does not quit the app.** Its icon stays in the notification area at the bottom right of the taskbar (near the clock or under **^**). Double-click it to bring your decks back. To quit completely, use the power button at the bottom right of the sidebar or press **Ctrl + Q**.
+**Closing the window with × does not quit the app.** Its icon stays in the system tray (the notification area near the clock). Double-click it to restore hidden decks. To quit, use the power button at the bottom right of the sidebar or press **Ctrl + Q**.
 
 ## Guides
 

@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { _electron } from 'playwright-core'
 import { initialState, register } from '@timelinedeck/core/model'
+import scripts from '../../apps/lite/scripts.json' with { type: 'json' }
 
 const exec = promisify(execFile)
 const run = randomUUID().replaceAll('-', '')
@@ -46,8 +47,8 @@ try {
       const product = JSON.parse(await readFile(join(original, 'air-product.json'), 'utf8'))
       assert.equal(product.feed, undefined)
       assert.equal(product.launcher, 'Air.exe')
-      for (const file of ['guest-light.js', 'words.js', 'guest.js', 'ui/ui.js'])
-        assert.ok((await readFile(join(original, 'dist', file))).length, file)
+      for (const name of Object.keys(scripts))
+        assert.ok((await readFile(join(original, 'dist', name + '.js'))).length, name)
     } else {
       await copyFile(file, join(folder, 'release.zip'))
       await copyFile(feed, join(folder, 'release.json'))

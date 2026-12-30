@@ -85,7 +85,7 @@ sealed partial class Program
 
     void WarmFirstColumn()
     {
-        if (startView == null || cleanup.Count > 0 || startup?["prefs"]?["sharedTimeline"]?.ToString() == "true" ||
+        if (startView == null || cleanup.Count > 0 ||
             startup?["decks"] is not JsonArray decks ||
             startup["profiles"] is not JsonArray profiles) return;
         var active = decks.OfType<JsonObject>().FirstOrDefault(d => d["id"]?.ToString() == startup["active"]?.ToString());

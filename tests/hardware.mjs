@@ -7,7 +7,7 @@ import { closePanel, paintHiddenWindow, panelWindow, steadySwitch } from './wind
 
 const dir = await mkdtemp(path.resolve('.test-hardware-'))
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
-const label = '画面の表示を高速化する（GPU使用）'
+const label = 'ハードウェアアクセラレーションを使用する'
 
 async function launch(expected, flags = [], change) {
   const app = await _electron.launch({

@@ -46,12 +46,9 @@ sealed partial class Program
         return new JsonObject { ["x"] = screen.X / Scale, ["y"] = screen.Y / Scale };
     }
 
-    Tile? FindTile(string key) => tiles.GetValueOrDefault(key) ??
-        tiles.Values.FirstOrDefault(t => t.Timeline?.Members.Contains(key) == true);
-
     void Drag(JsonObject? point)
     {
-        if (point != null && (parked || FindTile((string)point["tile"]!) == null)) point = null;
+        if (point != null && (parked || !tiles.ContainsKey((string)point["tile"]!))) point = null;
         var p = point == null ? default : ScreenPoint(point);
         var target = point == null ? null : Target(p);
         if (hover != target && hover != null && !hover.closed)
@@ -85,7 +82,7 @@ sealed partial class Program
         outline?.Hide();
         if (parked || (string?)request["deck"] != deck || request["point"] is not JsonObject point ||
             (string?)request["tile"] is not string key) return false;
-        var t = FindTile(key);
+        var t = tiles.GetValueOrDefault(key);
         if (t == null || !t.Ready || (string?)t.Config["mode"] is not ("column" or "web")) return false;
         var p = ScreenPoint(point);
         var target = Target(p);
@@ -101,13 +98,12 @@ sealed partial class Program
             $"moveLiteTile({state.ToJsonString()},{request["tile"]!.ToJsonString()},{destination.ToJsonString()})");
         if (stamp != revision || closed || JsonNode.Parse(json) is not JsonObject updated || parked || target?.parked == true ||
             tiles.GetValueOrDefault((string)t.Config["key"]!) != t || !t.Ready) return false;
-        if (target == null || t.Timeline != null)
+        if (target == null)
         {
             try { SaveAccounts(updated); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
             state = updated;
-            if (target == null) await OpenDeck(id, Detached(p), t.Timeline == null ? t : null);
-            else Publish();
+            await OpenDeck(id, Detached(p), t);
             return true;
         }
 

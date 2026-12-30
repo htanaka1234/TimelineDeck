@@ -23,6 +23,34 @@ export async function paintHiddenWindow(app, page, ready = '.app') {
   await page.waitForSelector(ready)
 }
 
+// A committed navigation can still show the previous frame. Only send the
+// native click once, after Chromium has painted and the target owns the point.
+export async function clickGuest(app, url, selector, { x, y, shift = false }) {
+  await until(
+    () =>
+      app.evaluate(
+        async ({ webContents }, { url, selector, x, y, shift }) => {
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          if (!wc || wc.isLoadingMainFrame()) return false
+          const hit = await wc.executeJavaScript(`new Promise(resolve => {
+            const timeout = setTimeout(() => resolve(false), 3000)
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              clearTimeout(timeout)
+              resolve(!!document.elementFromPoint(${x}, ${y})?.closest(${JSON.stringify(selector)}))
+            }))
+          })`)
+          if (!hit || wc.isDestroyed() || wc.getURL() !== url || wc.isLoadingMainFrame()) return false
+          wc.focus()
+          for (const type of ['mouseDown', 'mouseUp'])
+            wc.sendInputEvent({ type, button: 'left', x, y, clickCount: 1, modifiers: shift ? ['shift'] : [] })
+          return true
+        },
+        { url, selector, x: Math.round(x), y: Math.round(y), shift },
+      ),
+    `Expected ${selector} at (${x}, ${y}) in ${url}`,
+  )
+}
+
 // Measure elapsed time including IPC. Counting polls gives very different
 // deadlines on a busy Windows runner and on a local machine.
 export async function until(check, message, ms = 12000, interval = 80) {

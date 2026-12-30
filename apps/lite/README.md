@@ -1,6 +1,6 @@
 # TimelineDeck Air
 
-TimelineDeck Air は、Windows に最初から入っている Edge の画面表示機能（WebView2）を使う省メモリ版です。通常版よりパソコンのメモリ使用量を大きく抑えられます。Windows（64 ビット・x64）用のインストーラーと ZIP 版を配布しています。
+TimelineDeck Air は、Microsoft Edge WebView2 でページを表示する Windows x64 向けの省メモリ版です。インストーラーと ZIP 版があります。Electron 版との比較結果は次の表で確認できます。
 
 ## 開発中の性能比較
 
@@ -21,17 +21,17 @@ X の公式 Web クライアントを読み込んで比べる手順は[公式 SP
 
 ## Windows へのインストール / Install on Windows
 
-`TimelineDeck-Air-Setup-<バージョン>-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。動かすには Windows の追加部品（Windows App Runtime 1.8 と Microsoft Edge WebView2）が必要です。入っていない場合は起動時に案内が表示されます。削除は Windows の「インストールされているアプリ」から行います。
+`TimelineDeck-Air-Setup-<バージョン>-x64.exe` を実行すると、スタートメニューに TimelineDeck Air が追加されます。起動には Windows App Runtime 1.8（x64）と Microsoft Edge WebView2 Evergreen Runtime が必要です。どちらかが入っていない場合は起動時に案内が表示されます。削除は Windows の「インストールされているアプリ」から行います。
 
-Run `TimelineDeck-Air-Setup-<version>-x64.exe` to add TimelineDeck Air to your Start menu. Air requires two Windows components (Windows App Runtime 1.8 and Microsoft Edge WebView2); if either is missing, Windows will guide you at launch. To uninstall it, open Installed apps in Windows Settings.
+Run `TimelineDeck-Air-Setup-<version>-x64.exe` to add TimelineDeck Air to your Start menu. Air requires Windows App Runtime 1.8 (x64) and Microsoft Edge WebView2 Evergreen Runtime. If either is missing, Windows will guide you at launch. To uninstall Air, open Installed apps in Windows Settings.
 
 ## Windows ZIP 版 / Windows ZIP
 
-ZIP を書き込み可能な専用フォルダーにすべて展開し、`Air.exe` を実行します。起動しない場合は `Diagnose-Air.cmd` でエラーを確認できます。Windows App Runtime 1.8 と WebView2 Evergreen Runtime が必要です。通常は Electron 版と別の保存先を使います。「設定」→「データ管理」から設定フォルダーを開けます。「バージョン情報」で環境情報のコピー、ライセンスの表示ができます。環境情報に保存先やアカウントは含みません。
+ZIP を書き込み可能な専用フォルダーにすべて展開し、`Air.exe` を実行します。起動しない場合は `Diagnose-Air.cmd` でエラーを確認できます。Windows App Runtime 1.8（x64）と Microsoft Edge WebView2 Evergreen Runtime が必要です。通常は Electron 版と別の保存先を使います。「設定」→「データ管理」から設定フォルダーを開けます。「バージョン情報」で環境情報のコピー、ライセンスの表示ができます。環境情報に保存先やアカウントは含みません。
 
 通常のインストーラー版と ZIP 版は新版を自動で取得します。サイドバーの「アプリの更新」から「更新して再起動」を押します。[更新手順](../../docs/maintenance.md)を参照してください。ZIP 版を削除するときは Air を終了して展開したフォルダーだけを削除します。設定と閲覧データは残ります。Electron 版のフォルダーや共用ランタイムは削除しません。
 
-Extract the entire ZIP to its own writable folder and run `Air.exe`. If Air fails to start, run `Diagnose-Air.cmd` to see the error. Windows App Runtime 1.8 and WebView2 Evergreen Runtime are required. Open Settings → Data to locate Air settings. About lets you copy version and platform information or view licenses. The copied text excludes accounts and paths.
+Extract the entire ZIP to its own writable folder and run `Air.exe`. If Air fails to start, run `Diagnose-Air.cmd` to see the error. Windows App Runtime 1.8 (x64) and Microsoft Edge WebView2 Evergreen Runtime are required. Open Settings → Data to locate Air settings. About lets you copy version and platform information or view licenses. The copied text excludes accounts and paths.
 
 Standard installer and ZIP builds download updates automatically. Select **App update** in the sidebar, then **Update and restart**. See [Updates and restore](../../docs/maintenance.en.md). To uninstall a ZIP build, quit Air and remove only its extracted folders. This keeps settings and browsing data. Leave Electron and shared runtimes installed.
 
@@ -41,11 +41,11 @@ Standard installer and ZIP builds download updates automatically. Select **App u
 
 通常起動で Air の設定ファイルがない場合、`%APPDATA%\TimelineDeck\deck.json` からデッキ、タイル、アカウント設定、保存済み検索、表示設定をコピーします。`--data-dir=<絶対パス>` で起動した場合は自動で取り込みません。以後はそれぞれの設定を使います。ログイン情報、拡張機能、保存先は移りません。Air で各アカウントにログインしてください。
 
-すでに Air を使っている場合は「設定」→「データ管理」→「保存先と設定の復元」→「通常版から引き継ぐ」を選びます。別の場所にある設定は「バックアップファイルを選ぶ」で指定します。内容と保存先を確認し、「復元して再起動」を押すと、Air は現在の設定をバックアップしてから置き換えます。
+すでに Air を使っている場合は「設定」→「データ管理」→「保存先と設定の復元」→「Electron 版から引き継ぐ」を選びます。別の場所にある設定は「設定ファイル（JSON）を選択」で指定します。内容と保存先を確認し、「復元して再起動」を押すと、Air は現在の設定をバックアップしてから置き換えます。
 
 When Air has no settings file, it copies your decks, tiles, account settings, saved searches and preferences from `%APPDATA%\TimelineDeck\deck.json` once. Launching with `--data-dir=<absolute path>` skips this automatic import. Sign in again in Air. Extensions and storage paths stay separate.
 
-To replace existing Air settings, open **Settings → Data → Storage and restore → Import from standard version**. For a custom location, use **Choose backup file**. Review the preview and paths, then choose **Restore and restart**. Air backs up its previous settings before replacing them.
+To replace existing Air settings, open **Settings → Data → Storage and restore → Import from Electron**. For a custom location, use **Choose settings file (JSON)**. Review the preview and paths, then choose **Restore and restart**. Air backs up its previous settings before replacing them.
 
 ## タイルのクリックとスクロール / Tile clicks and scrolling
 
@@ -57,25 +57,25 @@ When the deck is inactive and other windows cover at least half of the target ti
 
 With **Select tile on scroll** enabled, scrolling vertically selects the tile and brings the deck forward under the same conditions. The page scrolls in either case.
 
-## Web タイル / Web tiles
+## Webタイル / Web tiles
 
-「設定」→「リンクとダウンロード」→「外部ブラウザの種類」の「参照…」で、一覧にないブラウザーの `.exe` を登録できます。アカウントごとに別のブラウザーも選べます。「ダウンロード」では Web タイルの保存先と、毎回保存場所を確認するかを指定します。直接保存するとき、同名ファイルには連番を付けます。操作を確認できないダウンロードや実行ファイルは、保存前に確認します。ブラウザーの登録先とダウンロード設定はこの端末に保存し、設定のエクスポートには含めません。
+「設定」→「リンクとダウンロード」→「外部ブラウザの種類」の「参照…」で、一覧にないブラウザーの実行ファイル（`.exe`） を登録できます。アカウントごとに別のブラウザーも選べます。「ダウンロード」では Webタイルの保存先と、毎回保存場所を確認するかを指定します。直接保存するとき、同名ファイルには連番を付けます。操作を確認できないダウンロードや実行ファイルは、保存前に確認します。ブラウザーの登録先とダウンロード設定はこの端末に保存し、エクスポートした JSON には含まれません。
 
-Under **Settings → Links and downloads → External browser app**, choose **Browse…** to register a browser executable. You can override the selection per account. Under **Downloads**, choose a folder or ask where to save each file. Direct downloads use numbered names to avoid overwriting files. Air asks before saving executables or downloads without a confirmed user action. Registered paths and download settings stay on this device.
+Under **Settings → Links and downloads → External browser app**, choose **Browse…** to register a browser executable. You can override the selection per account. Under **Downloads**, choose a folder or ask where to save each file. Direct downloads use numbered names to avoid overwriting files. Air asks before saving executables or downloads without a confirmed user action. Registered paths and download settings stay in this profile and are excluded from the exported JSON file.
 
 「設定」→「リンクとダウンロード」→「リンクを開く場所」で「アプリ内のWebタイル」を選ぶと、X から外部リンクを開くときに、同じアカウントの全デッキ用（緑）、このデッキ用（青）の順にタイルを探します。指定がなければこのデッキ用のタイルを作ります。Shift を押しながら開くと、隣に新しいタイルを作ります。
 
-ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果をすぐに開けます。ほかの開き先は「別の場所で開く」から選びます。リンク、本文、画像のコピー、画像の保存、投稿者のポストの検索、サイドバーのタイルとデッキのメニューも通常版と同じです。
+ポストを右クリックすると、ポスト、リンク、画像、Web 検索結果をすぐに開けます。ほかの開き先は「別の場所で開く」から選びます。リンク、本文、画像のコピー、画像の保存、投稿者のポストの検索、サイドバーのタイルとデッキのメニューもElectron 版と同じです。
 
-Choose **Web tile in this app** under **Open links in** to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to open it, a link, an image, or web search results, or use **Open in** to choose another place. Copying links, text and images, saving images, searching the author and the tile and deck menus work as in the standard version.
+Choose **Web tile in this app** under **Open links in** to open external links from X in the account’s global (green) or current deck (blue) tile. Air creates a deck tile if neither exists. Hold Shift to open a new tile next to the source. Right-click a post to open it, a link, an image, or web search results, or use **Open in** to choose another place. Copying links, text and images, saving images, searching the author and the tile and deck menus work as in Electron.
 
 「タイルを追加」から「Webタイル」を選び、アドレス欄に HTTP または HTTPS の URL を入力します。アカウントを指定しない Webタイルは専用の閲覧データを共有します。アカウントを指定するとそのアカウントのセッションを使います。どちらも X 用のスクリプトを注入しません。サイトからの権限要求は拒否します。
 
 Choose **Web tile** when adding a tile and enter an HTTP or HTTPS URL. Web tiles without an account share a dedicated browsing profile. Selecting an account uses its session. Neither mode injects the X scripts. Air denies site permission requests.
 
-「設定」→「拡張機能」で Chrome ウェブストア、配布ページ（GitHub）、フォルダーから拡張機能を追加できます。最初はオフになっています。アカウントと、アカウントなしの Webタイルごとにオン・オフを切り替えられます。すでに開いているページへ反映するには再読み込みが必要な場合があります。ポップアップのボタンは開いているそのタイルに対して動きます。
+「設定」→「拡張機能」で Chrome ウェブストア、GitHub Releases、フォルダーから Manifest V3 の拡張機能を追加できます。「GitHub Releases から追加」には、最新リリースに ZIP または CRX があるリポジトリの URL（`https://github.com/owner/repo`）を入力します。追加した拡張機能は最初はオフです。アカウントごとにオンにできます。「アカウントなしの Webタイル」の設定は対象の全タイルに反映されます。開いているページを再読み込みすると、変更が反映されます。ポップアップのボタンは押したタイルに対して動きます。
 
-Use **Settings → Extensions** to install extensions from the Chrome Web Store, public GitHub releases or unpacked folders. Enable them separately for each account and Web tiles without an account. Reload open pages to apply content scripts. Extension popups act on the tile where you clicked them; some Chrome features are not available in Air.
+Use **Settings → Extensions** to install Manifest V3 extensions from the Chrome Web Store, GitHub Releases or an unpacked folder. For **Install from GitHub Releases**, enter a repository URL (`https://github.com/owner/repo`) whose latest release includes a ZIP or CRX file. New extensions start turned off. Enable them per account or for all **Web tiles without an account** together. Reload open pages to apply the changes. Extension popups act on the tile where you clicked them. Some Chrome features are unavailable in Air.
 
 `node tests/lite/accounts.mjs $lite --addons` で追加、アカウント別の適用、再起動と削除を確認します。`node tests/lite/web.mjs $lite` でローカルの赤と青のページを開き、履歴、窓間移動と[拡張の互換性](../../docs/store-extensions.md#lite-の対応範囲)を検証します。計測方法は [L10 の記録](../../docs/lite-l10-performance.md)を参照してください。
 
@@ -91,15 +91,15 @@ Turn on **Enlarge photos and videos** and **Save buttons in the media viewer** i
 
 サイドバーや設定のデッキ一覧から「別ウィンドウで開く」を選びます。見出しを別の窓の挿入線までドラッグすると、タイルを移せます。窓の外で離すと、枠の位置に新しいデッキが開きます。Esc で取り消せます。
 
-タイトルバーの最小化ボタン、Windows の最小化ショートカット、閉じるボタンでそのデッキを隠します。画面右下のタスクバー（通知領域）のアイコンをダブルクリックすると、最後に隠したデッキが戻ります。右クリックすると、デッキ名を選んで個別に開いたり、設定を開いたりできます。「すべてのデッキを隠す」でまとめて隠した窓は、ダブルクリックでまとめて戻ります。
+タイトルバーの最小化ボタン、Windows の最小化ショートカット、閉じるボタンでそのデッキをタスクトレイ（通知領域）に隠します。トレイのアイコンをダブルクリックすると、最後に隠したデッキが戻ります。右クリックすると、デッキ名を選んで個別に開いたり、設定を開いたりできます。「すべてのデッキを隠す」でまとめて隠したデッキは、ダブルクリックでまとめて戻ります。
 
-しまった窓の下書きはアプリの終了まで残ります。Ctrl + Q または「TimelineDeck Air を終了」で終了すると、次回は前回のデッキの組み合わせで開きます。
+非表示にしたデッキの下書きはアプリの終了まで残ります。Ctrl + Q または「TimelineDeck Air を終了」で終了すると、次回は前回のデッキの組み合わせで開きます。
 
 複数のデッキから 1 つを閉じた場合、次の更新時刻より前に開き直すと、ページとスクロール位置を保って残り時間から再開します。更新時刻を過ぎた列、自動更新をオフにした列、通知列は開き直すと読み込みます。
 
 Choose **Open in a new window** from the deck list. Drag a tile header to the insertion line in another window or release it outside to create a deck at the preview outline. Press Esc to cancel.
 
-Minimize a deck with the title bar or a Windows shortcut to hide it in the tray. Closing the deck also hides it. Right-click the tray icon to open a specific deck, open Settings, or hide the group. Double-click the icon to restore the last deck or group you hid. Drafts in hidden windows last until you quit. Press Ctrl + Q or choose **Quit TimelineDeck Air** to exit. The next launch restores the group.
+Minimize a deck with the title bar or a Windows shortcut to hide it in the system tray. Closing the deck also hides it. Right-click the tray icon to open a specific deck, open Settings, or hide the group. Double-click the icon to restore the last deck or group you hid. Drafts in hidden windows last until you quit. Press Ctrl + Q or choose **Quit TimelineDeck Air** to exit. The next launch restores the group.
 
 When you close one of several decks and reopen it before the next refresh, each timed column keeps its page, scroll position and remaining time. Overdue columns, columns with automatic refresh off and notification columns reload when reopened.
 
@@ -107,11 +107,7 @@ When you close one of several decks and reopen it before the next refresh, each 
 
 ## 閲覧と投稿 / Reading and posting
 
-「設定」→「更新と通信」で[ホーム・検索・ブックマークを文字だけで表示（試験中）](../../docs/usage.md#タイムラインを文字だけで軽く表示する通常版air-版)をオンにすると、画像やボタンを省いた文字だけの一覧になり、同じ条件の列があれば X のページを共有します。列ごとに本文を絞り込めます。返信や画像の表示には「通常の X 画面に戻す」を使います。
-
-Enable **Settings → Refresh and network → Text-only timelines (experimental)** to display Home, Search and Bookmarks as lightweight text-only lists and share one X page across matching columns. Text filters remain independent. Switch back to normal X view to reply or view media.
-
-`node tests/lite/accounts.mjs $lite --shared` で、2 列の共有、列別の絞り込み、通信中の更新の抑止、通常表示への切り替えを検証します。
+`node tests/lite/accounts.mjs $lite --manual-retry` で、検索中にタイルの更新が失敗しても元の投稿を残し、再試行できることを検証します。
 
 「設定」→「全般」で「投稿画面を裏で開いておく」をオンにすると、開いているデッキごとに投稿画面を準備します。オフに戻しても入力中の画面は閉じません。「設定」→「全般」の言語と「表示」のテーマで「システム」を選ぶと、起動時の Windows 表示言語とアプリの配色を使います。表示言語が日本語以外の場合は英語になります。配色は起動後の変更にも追従します。
 
@@ -156,14 +152,14 @@ Air は既定で `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント I
 
 ## 設定を復元する
 
-1. バックアップから復元する場合は、移行元の設定を JSON にエクスポートする。
-2. Air で「設定」→「データ管理」→「保存先と設定の復元」→「JSON を選択」を開く。上限は 16 MiB。ファイル名とアカウント数、デッキ数を確認する。
+1. バックアップから復元する場合は、移行元で「設定」→「データ管理」→「設定をエクスポート（JSON）」を押す。
+2. Air で「設定」→「データ管理」→「保存先と設定の復元」→「設定ファイル（JSON）を選択」を押す。上限は 16 MiB。ファイル名とアカウント数、デッキ数を確認する。
 3. Air の保存先を確認して「復元して再起動」を押す。JSON 内の保存先は使わない。既存の `accounts.json` があれば、同じ場所に `accounts.json.<識別子>.bak` を残す。
 4. 起動後に列順と保存済み検索を確認する。復元したアカウントには新しいログイン領域を使う。必要に応じて各アカウントでログインする。
 
 画面とセッションの保存先をどちらも変えない場合は、再起動した Air がコントローラーを取得するまで終了する Air の画面用 WebView2 を最長 5 秒間保持し、同じブラウザープロセスを再利用する。旧タイルは再起動前に閉じる。保存先を変更した場合や手動で終了した場合は、この引き継ぎを行わない。
 
-「データ管理」の「エクスポート」はデッキやアカウント、検索、表示設定を出力する。Cookie、拡張機能本体、ホスト固有の保存先は含めない。設定本体の場所は固定。別の保存先を指定すると、その配下の `TimelineDeckLite.WebView2` に画面用またはセッション用のデータを保存する。既存データは移動しない。起動時に設定が壊れていた場合は元ファイルを別名で保管し、デモ画面にバックアップ名を表示する。
+「データ管理」の「設定をエクスポート（JSON）」はデッキやアカウント、検索、表示設定を出力する。Cookie、拡張機能本体、ホスト固有の保存先は含めない。設定本体の場所は固定。別の保存先を指定すると、その配下の `TimelineDeckLite.WebView2` に画面用またはセッション用のデータを保存する。既存データは移動しない。起動時に設定が壊れていた場合は元ファイルを別名で保管し、デモ画面にバックアップ名を表示する。
 
 [GPU 支援の比較結果](../../docs/lite-gpu.md)では無効のほうが描画の待ちとメモリの点で有利だったが、既定は有効で、「設定」→「全般」→「ハードウェアアクセラレーションを使用する」で切り替える。変更は次回の起動から反映する。`& $lite --software` と `& $lite --hardware` は、その起動に限り設定より優先する。計測で条件をそろえるときはどちらかを明示する。切り替える前に Air をすべて終了する。直前の Air のブラウザーが残っていれば、切り替え後の初回だけ終了を最長 10 秒待つ。OS の設定は変更しない。
 
@@ -171,7 +167,7 @@ Air は既定で `%LOCALAPPDATA%\TimelineDeckLite\WebView2` にアカウント I
 
 ## インストーラーの作成と検証
 
-リポジトリのルートで PowerShell 7.3 以降と Inno Setup 7.1.1 を使います。`ISCC.exe` は PATH に追加してください。標準版のビルドで取得済みなら `node_modules/.cache/inno-7.1.1/ISCC.exe` も使えます。テストは Air がインストールされていない環境で実行してください。
+リポジトリのルートで PowerShell 7.3 以降と Inno Setup 7.1.1 を使います。`ISCC.exe` は PATH に追加してください。Electron 版のビルドで取得済みなら `node_modules/.cache/inno-7.1.1/ISCC.exe` も使えます。テストは Air がインストールされていない環境で実行してください。
 
 ```powershell
 $version = (Get-Content -Raw package.json | ConvertFrom-Json).version

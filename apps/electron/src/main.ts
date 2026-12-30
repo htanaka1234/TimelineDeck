@@ -364,7 +364,7 @@ async function launch() {
   handle('pick-browser', async ({ win }) => {
     if (!isWindows || !desktop) return null
     const chosen = await dialog.showOpenDialog(win, {
-      title: english() ? 'Choose a browser app' : 'ブラウザのアプリを選択',
+      title: english() ? 'Choose a browser executable (.exe)' : 'ブラウザの実行ファイル（.exe）を選択',
       properties: ['openFile'],
       filters: [{ name: english() ? 'Browser' : 'ブラウザ', extensions: Browsers.extensions }],
     })

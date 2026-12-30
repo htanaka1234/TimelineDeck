@@ -113,13 +113,13 @@ function Downloads() {
       {settings && (
         <>
           <div className="row">
-            <strong>{settings.system ? t('パソコン標準', 'System default') : t('保存先', 'Location')}</strong>
+            <strong>{settings.system ? t('システム既定', 'System default') : t('保存先', 'Location')}</strong>
             <button className="secondary" disabled={busy} onClick={() => update('choose')}>
               {t('保存先を変更', 'Change location')}
             </button>
             {!settings.system && (
               <button className="secondary" disabled={busy} onClick={() => update('reset')}>
-                {t('パソコン標準に戻す', 'Use system default')}
+                {t('システム既定に戻す', 'Use system default')}
               </button>
             )}
           </div>
@@ -130,8 +130,8 @@ function Downloads() {
               'Ask where to save each file before downloading',
             )}
             detail={t(
-              'オフにしても、画像・PDF・ZIP などの安全な形式以外のファイルは毎回確認します。',
-              'Even when off, file types other than common media, PDF and ZIP still ask before saving.',
+              'オフでも、実行ファイル（.exe など）やページが自動でダウンロードするファイルは、保存前に確認します。',
+              'Even when off, the app prompts before saving executables or files a page downloads automatically.',
             )}
             disabled={busy}
             checked={settings.ask}
@@ -164,8 +164,8 @@ function Addons({
       <p className="hint">
         {air
           ? t(
-              '信頼できる拡張機能だけを追加し、使うアカウントや Webタイルを選んでください。拡張機能はオンにした画面の内容やログイン状態を読み取れます。一部の Chrome 向け機能は動きません。',
-              'Add only extensions you trust, then choose which accounts or Web tiles can use them. Extensions can read page content and sign-in state where enabled. Some Chrome features are not available in Air.',
+              'Air は Manifest V3 の拡張機能に対応しています。一部の Chrome 向け機能は使えません。拡張機能は有効にした画面の内容やログイン状態を読み取れるため、信頼できるものだけを追加してください。',
+              'Air supports Manifest V3 extensions. Some Chrome features are unavailable. Install only extensions you trust. They can read page content and sign-in state where enabled.',
             )
           : t(
               '信頼できる拡張機能だけを追加してください（オンにした画面の内容やログイン状態を読み取れます）。解凍した拡張機能のフォルダーをこの中に置いてアプリを開き直しても追加できます。',
@@ -216,9 +216,16 @@ function Addons({
             )}
       </p>
       <section>
-        <h3>{t('配布ページ（GitHub）から追加', 'Install from GitHub')}</h3>
+        <h3>{t('GitHub Releases から追加', 'Install from GitHub Releases')}</h3>
+        <p className="hint">
+          {t(
+            'リポジトリの URL を入力してください。最新リリースの ZIP または CRX ファイルから追加します。',
+            'Enter the repository URL to install a ZIP or CRX file from its latest release.',
+          )}
+        </p>
         <div className="row">
           <input
+            aria-label={t('GitHub リポジトリの URL', 'GitHub repository URL')}
             placeholder="https://github.com/owner/repo"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -529,7 +536,7 @@ function SavedSearches({ state, profile, change }: Pick<SettingsProps, 'state' |
       <h3>{t('保存済み検索', 'Saved searches')}</h3>
       <small>
         {t(
-          'このアプリ専用の検索メモです（X 本体の保存済み検索とは連動しません）。追加・変更・削除はその場で保存されます。',
+          '検索条件はこのアプリだけに保存され、X の保存済み検索とは同期しません。変更はすぐに保存されます。',
           'Stored only in this app (not synced with X). Changes save immediately.',
         )}
       </small>
@@ -639,12 +646,12 @@ function TileDefaults({
       <p className="hint">
         {profile
           ? t(
-              'ここで変えていない項目は、アプリ全体の標準設定が使われます。変更はすぐ保存されます。',
-              'Settings you have not changed follow the global defaults. Changes save immediately.',
+              '変更していないセクションには、アプリ全体の既定値が適用されます。変更はすぐに保存されます。',
+              'Unchanged sections follow the global defaults. Changes save immediately.',
             )
           : t(
-              'アカウントやタイルで個別に変えていない項目に、すぐ反映されます。',
-              'Changes apply immediately to accounts and tiles that still use global defaults.',
+              'アカウントやタイルで個別に変更していないセクションに、すぐに反映されます。',
+              'Changes apply immediately to sections that still use global defaults in each account and tile.',
             )}
       </p>
       <DisplayFields
@@ -665,7 +672,7 @@ function TileDefaults({
         <p className="hint">
           {tiles.length > 0
             ? t(
-                `${decks} 個のデッキで、個別設定している ${tiles.length} 枚のタイルの画像と絞り込みをこのアカウントの標準設定に戻します。`,
+                `${decks} 個のデッキで、個別設定している ${tiles.length} 枚のタイルの画像と絞り込みをこのアカウントの既定値に戻します。`,
                 `Reset custom images and filters to account defaults for ${tiles.length} ${tiles.length === 1 ? 'tile' : 'tiles'} in ${decks} ${decks === 1 ? 'deck' : 'decks'}.`,
               )
             : t(
@@ -699,7 +706,7 @@ function TileDefaults({
 const standard = initialPrefs
 const accountSections = [
   ['profile', 'プロフィール', 'Profile'],
-  ['tiles', 'タイルの標準設定', 'Tile defaults'],
+  ['tiles', 'タイルの既定値', 'Tile defaults'],
   ['searches', '保存済み検索', 'Saved searches'],
 ] as const
 type AccountSection = (typeof accountSections)[number][0]
@@ -751,7 +758,7 @@ export function Settings({
     [pages.refresh, RefreshCw, t('更新と通信', 'Refresh and network')],
     [pages.filters, Filter, t('フィルター', 'Filters')],
     [pages.links, Link2, t('リンクとダウンロード', 'Links and downloads')],
-    [pages.tiles, Columns2, t('タイルの標準設定', 'Tile defaults')],
+    [pages.tiles, Columns2, t('タイルの既定値', 'Tile defaults')],
     [pages.accounts, UserRound, t('アカウント', 'Accounts')],
     [pages.decks, Layers, t('デッキの管理', 'Manage decks')],
     [pages.shortcuts, Keyboard, t('ショートカットキー', 'Shortcuts')],
@@ -833,7 +840,7 @@ export function Settings({
   return (
     <Modal title={t('設定', 'Settings')} close={close} className="settings">
       <nav>
-        <SettingsSearch available={shown.map(([id]) => id)} titles={tabs} info={info} visit={visit} />
+        <SettingsSearch available={shown.map(([id]) => id)} titles={tabs} visit={visit} />
         {shown.map(([id, Icon, title]) => (
           <button key={id} className={page === id ? 'on' : ''} onClick={() => visit({ page: id })}>
             <Icon size={17} />
@@ -949,12 +956,12 @@ export function Settings({
               checked={p.reset}
               change={(reset) => pref({ reset })}
             />
-            <h3>{t('動作の安定性', 'Display stability')}</h3>
+            <h3>{t('描画', 'Rendering')}</h3>
             <Switch
-              label={t('画面の表示を高速化する（GPU使用）', 'Use hardware acceleration (GPU)')}
+              label={t('ハードウェアアクセラレーションを使用する', 'Use hardware acceleration (GPU)')}
               detail={t(
-                '画面が崩れたり動きが不安定なときはオフにしてください。設定を変えたあと、アプリを完全に終了してから開き直すと反映されます。',
-                'Turn this off if the display glitches or the app is unstable. Quit the app completely and reopen it to apply.',
+                'GPU で画面を描画します。表示が乱れたり動作が不安定になったりする場合はオフにしてください。変更はアプリの再起動後に反映されます。',
+                'Uses the GPU to render the screen. Turn this off if the display glitches or the app becomes unstable. Restart the app to apply the change.',
               )}
               checked={p.hardwareAcceleration ?? true}
               change={(hardwareAcceleration) => pref({ hardwareAcceleration })}
@@ -1077,8 +1084,8 @@ export function Settings({
             <Switch
               label={t('ポストの文章をアイコンの下まで広げる', 'Extend post text under avatars')}
               detail={t(
-                'アイコンの下の余白も使って文章や画像を広く表示します。タイルの自動幅も少し狭くして横に並べやすくします。',
-                'Uses the space under profile icons for text and media, and narrows automatic tile widths so more columns fit.',
+                'アイコンの下まで本文や画像を広げます。幅を自動調整する列の最小幅が 48 px 狭くなります。',
+                'Extends text and media under avatars and reduces the minimum width of automatic columns by 48 px.',
               )}
               checked={p.widePostText}
               change={(widePostText) => pref({ widePostText })}
@@ -1132,7 +1139,7 @@ export function Settings({
             </h3>
             <div className="line">
               <span>
-                {t('更新間隔の標準設定', 'Default refresh interval')}
+                {t('更新間隔の既定値', 'Default refresh interval')}
                 <small>
                   {p.defaults.refreshSeconds
                     ? p.defaults.refreshSeconds + t(' 秒', ' seconds')
@@ -1140,7 +1147,7 @@ export function Settings({
                 </small>
               </span>
               <button className="link" onClick={() => visit({ page: pages.tiles, find: interval })}>
-                {t('タイルの標準設定で変更', 'Change in tile defaults')}
+                {t('タイルの既定値で変更', 'Change in tile defaults')}
               </button>
             </div>
             <div className="line">
@@ -1151,8 +1158,8 @@ export function Settings({
                 )}
                 <small>
                   {t(
-                    '0 にすると一時停止しません。パソコンでマウスやキーボードを動かすと再開します。',
-                    'Set to 0 to never pause. Moving the mouse or pressing a key anywhere on this PC resumes refresh.',
+                    '0 にすると無操作による一時停止を無効にします。マウスを動かすかキーを押すと再開します。',
+                    'Set to 0 to disable this pause. Move the mouse or press a key anywhere on this computer to resume.',
                   )}
                 </small>
               </label>
@@ -1166,16 +1173,16 @@ export function Settings({
             </div>
             <div className="line">
               <label htmlFor="rate-reserve">
-                {t('X の読み込み上限のうち手動用に残す割合（%）', 'Reserve of X loading limit for manual use (%)')}
+                {t('X のレート制限のうち手動操作用に残す割合（%）', 'Rate limit reserve (%)')}
                 <small>
                   {info.rateMonitoring && info.rateMonitoring !== 'native'
                     ? t(
                         '残り回数を取得できないときは、設定した間隔で更新します。手動操作用の分は確保できません。',
-                        'When remaining loads are unknown, refresh uses your interval without reserving manual capacity.',
+                        'When X does not report the remaining requests, the app uses your refresh interval without reserving requests for manual use.',
                       )
                     : t(
-                        'X では短時間に読み込める回数に上限があります。自動更新で使い切らないよう、自分で操作する分をこの割合だけ残します。0% で全部を自動更新に使い、100% で自動更新をすべて止めます。',
-                        'X limits how many times you can load timelines in a short period. Keep this share for manual browsing: 0% reserves nothing, 100% stops all automatic refresh.',
+                        'X は一定時間に読み込める回数を制限しています。0% では手動操作用の枠を確保せず、100% では自動更新を停止します。',
+                        'Reserve this share of each X rate limit for manual browsing. At 0%, no requests are reserved. At 100%, automatic refresh stops.',
                       )}
                 </small>
               </label>
@@ -1188,19 +1195,7 @@ export function Settings({
                 initial={standard.rateReservePercent}
               />
             </div>
-            {(info.runtime.name === 'Electron' || info.runtime.name === 'WebView2') && (
-              <Switch
-                id="shared-timeline"
-                label={t('ホーム・検索・ブックマークを文字だけで表示（試験中）', 'Text-only timelines (experimental)')}
-                detail={t(
-                  '画像や操作ボタンを省いて文字だけの一覧にし、動作を軽くします。同じ条件のタイルがあれば通信もまとめます。国・地域の表示や絞り込みを使うタイルは通常の X 画面のままです。',
-                  'Shows Home, Search and Bookmarks as a lightweight text-only list without images or action buttons, and shares loads across matching tiles. Tiles using region display or region filters stay in normal X view.',
-                )}
-                checked={p.sharedTimeline === true}
-                change={(sharedTimeline) => pref({ sharedTimeline })}
-              />
-            )}
-            {resetButton(['idleMinutes', 'rateReservePercent', 'sharedTimeline'])}
+            {resetButton(['idleMinutes', 'rateReservePercent'])}
           </>
         )}
         {page === pages.filters && (
@@ -1333,7 +1328,7 @@ export function Settings({
           ) : accountGuide && state.profiles.length ? null : (
             <>
               <section>
-                <h3>{t('標準のアカウント', 'Default account')}</h3>
+                <h3>{t('既定のアカウント', 'Default account')}</h3>
                 <p className="hint">
                   {t(
                     '新しく作成するデッキのメインアカウントです。既存のデッキではサイドバーから変更できます。',
@@ -1346,7 +1341,7 @@ export function Settings({
                       profile={profile}
                       checked={state.primary === profile.id}
                       select={(id) => change({ type: 'default-profile', id })}
-                      defaultLabel={t('標準', 'Default')}
+                      defaultLabel={t('既定', 'Default')}
                     />
                     <IconButton
                       label={t('編集', 'Edit')}
@@ -1393,7 +1388,7 @@ export function Settings({
         )}
         {page === pages.data && window.deck.capabilities.storage && info.storage && (
           <section>
-            <h3>{t('設定ファイル', 'Settings')}</h3>
+            <h3>{t('設定ファイル', 'Settings file')}</h3>
             <p className="hint path">{info.settingsFile}</p>
             <div className="row">
               <button
@@ -1406,6 +1401,7 @@ export function Settings({
                 {t('フォルダーを開く', 'Open folder')}
               </button>
               <button
+                id="export-settings"
                 hidden={!window.deck.capabilities.desktop && !window.deck.capabilities.storage.exportSettings}
                 className="secondary"
                 onClick={async () => {
@@ -1418,9 +1414,9 @@ export function Settings({
                   }
                 }}
               >
-                {t('設定をバックアップ保存', 'Save settings backup')}
+                {t('設定をエクスポート（JSON）', 'Export settings (JSON)')}
               </button>
-              <button className="secondary" onClick={storage}>
+              <button id="open-storage" className="secondary" onClick={storage}>
                 {t('保存先と設定の復元', 'Storage and restore')}
               </button>
             </div>
@@ -1447,8 +1443,8 @@ export function Settings({
             </p>
             <p>
               {t(
-                '禁止・許可ワードと、投稿者の国・地域、ポストの言語を組み合わせて、タイルごとに表示を絞り込めます。X の読み込み回数上限に合わせて自動更新の間隔を調整し、手動操作用に残す割合も指定できます。',
-                'Filter each tile by author region, post language, and words that hide or allow posts. TimelineDeck slows auto refresh to stay within X’s loading limits while keeping room for manual browsing.',
+                '禁止・許可ワードと、投稿者の国・地域、ポストの言語を組み合わせて、タイルごとに表示を絞り込めます。X のレート制限に合わせて自動更新の間隔を調整し、手動操作用に残す割合も指定できます。',
+                'Filter each tile by author region, post language, and words that hide or allow posts. TimelineDeck adjusts refresh intervals to match X’s rate limits. You can reserve requests for manual browsing.',
               )}
             </p>
             <p className="hint">
@@ -1465,8 +1461,8 @@ export function Settings({
                     {format === 'zip' &&
                       (info.runtime.name === 'WebView2'
                         ? t(
-                            '新しい版は今のフォルダーの横に作られます。次からは新しいフォルダーの Air.exe を開いてください。',
-                            ' The new folder will be created beside the current one. Open Air.exe there next time.',
+                            '新しい版は現在のフォルダーと同じ階層に展開します。次からは新しいフォルダーの Air.exe を開いてください。',
+                            ' The new folder will share the same parent directory as the current one. Open Air.exe there next time.',
                           )
                         : t(
                             '新しい版はダウンロードフォルダーに作られます。次からは新しいフォルダーの TimelineDeck.exe を開いてください。',

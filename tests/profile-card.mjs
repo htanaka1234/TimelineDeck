@@ -7,6 +7,7 @@ import { until } from './windows.mjs'
 export async function testProfileCard(app, page) {
   const profile = { id: id(), handle: 'reader', name: 'Reader', badge: 'R', color: '#3388cc' }
   const state = register(initialState(), profile)
+  state.prefs.preferredBrowser = 'web'
   const column = makeColumn(profile, 'lists', { ...defaults, refreshSeconds: 0 }, 'https://x.com/i/lists/9988')
   state.decks[0].columns = [column]
   const original = await app.evaluate(({ session }, id) => {
@@ -160,6 +161,53 @@ export async function testProfileCard(app, page) {
       })()`),
       ['23 フォロー中 · 123 フォロワー', '700', '400'],
     )
+    if (process.platform === 'win32') {
+      const { default: koffi } = await import('koffi')
+      const post = koffi.load('user32.dll').func('bool PostMessageW(uint64_t, uint32_t, uint64_t, int64_t)')
+      const point = await guest(`(() => {
+        const handle = document.querySelector('.deck-profile a span')
+        const r = handle.getBoundingClientRect()
+        return { x: Math.round(r.left + 4), y: Math.round(r.top + r.height / 2) }
+      })()`)
+      await until(
+        () =>
+          guest(
+            `document.elementFromPoint(${point.x}, ${point.y})?.closest('.deck-profile a')?.textContent.includes('@Ao')`,
+          ),
+        'Profile link did not receive pointer input',
+      )
+      const hwnd = await app.evaluate(
+        ({ Menu, shell, webContents }, [url, point]) => {
+          const popup = Menu.prototype.popup
+          const open = shell.openExternal
+          shell.openExternal = async (url) => {
+            globalThis.profileUrl = url
+            shell.openExternal = open
+          }
+          Menu.prototype.popup = function (options) {
+            Menu.prototype.popup = popup
+            this.once('menu-will-show', () => {
+              globalThis.profileMenuShown = true
+            })
+            popup.call(this, { ...options, x: 110, y: 200 })
+          }
+          const wc = webContents.getAllWebContents().find((w) => w.getURL() === url)
+          for (const type of ['mouseMove', 'mouseDown', 'mouseUp'])
+            wc.sendInputEvent({ type, ...point, button: 'right', clickCount: 1 })
+          return String(globalThis.testDeck.getNativeWindowHandle().readBigUInt64LE())
+        },
+        [column.url, point],
+      )
+      await until(() => app.evaluate(() => globalThis.profileMenuShown), 'Missing profile menu')
+      // Only native selection asks Electron for the focused WebContents. Home, Down, Right, Home, Enter.
+      for (const key of [36, 40, 39, 36, 13]) {
+        assert.ok(post(BigInt(hwnd), 0x100, key, 1))
+        assert.ok(post(BigInt(hwnd), 0x101, key, 0xc0000001))
+      }
+      await until(() => app.evaluate(() => globalThis.profileUrl), 'Profile link did not open')
+      assert.equal(await app.evaluate(() => globalThis.profileUrl), 'https://x.com/Ao')
+      console.log('Native profile menu opened https://x.com/Ao')
+    }
     await leaveCard()
     await guest('true', [92, 80])
     await until(

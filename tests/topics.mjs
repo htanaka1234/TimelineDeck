@@ -45,6 +45,11 @@ try {
         const dialog=document.createElement('div')
         dialog.setAttribute('role','dialog')
         dialog.innerHTML='スヌーズするトピック<button aria-label="閉じる" onclick="this.parentElement.remove()"></button>'
+        document.body.append(dialog)
+        if (!localStorage.menuOpened) {
+          localStorage.menuOpened='yes'
+          return
+        }
         for(const name of ['ゲーム','AI','スポーツ']){
           const row=document.createElement('div')
           row.innerHTML=name+'<div><input type="checkbox" role="switch"></div>'
@@ -56,7 +61,6 @@ try {
             localStorage.history=(localStorage.history||'')+name
           }
         }
-        document.body.append(dialog)
       }
       </script>`
           : `
@@ -163,7 +167,7 @@ try {
   )
   await page.getByRole('button', { name: '設定', exact: true }).first().click()
   const settings = await panelWindow(app, 'settings')
-  await panelClick(app, 'タイルの標準設定', 'settings')
+  await panelClick(app, 'タイルの既定値', 'settings')
   // Accounts without their own selection follow the default as it changes.
   const selections = async () =>
     page.evaluate(async () => {
@@ -176,9 +180,9 @@ try {
   const inherit = async (index) => {
     await panelClick(app, 'アカウント', 'settings')
     await settings.getByRole('button', { name: '編集', exact: true }).nth(index).click()
-    await settings.getByRole('tab', { name: 'タイルの標準設定' }).click()
+    await settings.getByRole('tab', { name: 'タイルの既定値' }).click()
     await resetSection(settings, 'snoozedTopics')
-    await panelClick(app, 'タイルの標準設定', 'settings')
+    await panelClick(app, 'タイルの既定値', 'settings')
   }
   assert.equal(await settings.locator('.topics input').count(), 9)
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).check()
@@ -198,24 +202,30 @@ try {
     'Defaults did not replace all account selections',
   )
   const history = () => guest(home, 'localStorage.history||""')
-  await until(async () => (await history()) === 'AI', 'Only the expired selected switch should be enabled', 20000)
   const finished = () =>
     app.evaluate(
       ({ webContents }) =>
         webContents.getAllWebContents().filter((w) => w.getURL() === 'https://x.com/home').length === 1,
     )
-  await until(finished, 'Snooze view not released')
+  await until(() => guest(home, 'localStorage.menuOpened'), 'Snooze menu did not open')
+  await app.evaluate(() => globalThis.testDeck.emit('hide'))
+  await until(finished, 'Hidden snooze view not released')
+  assert.equal(await history(), '')
+  await app.evaluate(() => globalThis.testDeck.emit('show'))
+  await until(async () => (await history()) === 'AI', 'Only the expired selected switch should be enabled', 20000)
   assert.equal(await guest(home, '!!document.querySelector("[role=dialog]")'), false)
   await guest(home, 'localStorage.removeItem("AI")')
-  await app.evaluate(({ webContents, ipcMain }) => {
-    const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
+  await app.evaluate(({ ipcMain }) => {
+    const wc = globalThis.testDeck.contentView.children
+      .map((v) => v.children[0]?.webContents)
+      .find((w) => w?.getURL() === 'https://x.com/home')
     ipcMain.emit('guest', { sender: wc, senderFrame: wc.mainFrame }, 'snooze-change', '')
   })
   await until(async () => (await history()) === 'AIAI', 'Snooze was not renewed after expiry', 20000)
   await until(finished, 'Renewal view not released')
   await panelClick(app, 'アカウント', 'settings')
   await settings.getByRole('button', { name: '編集', exact: true }).first().click()
-  await settings.getByRole('tab', { name: 'タイルの標準設定' }).click()
+  await settings.getByRole('tab', { name: 'タイルの既定値' }).click()
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await until(() => changedHere(settings, 'snoozedTopics'), 'The account did not keep its own topics')
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()
@@ -224,7 +234,7 @@ try {
     [true, ''],
     [false, 'sports,ai'],
   ])
-  await panelClick(app, 'タイルの標準設定', 'settings')
+  await panelClick(app, 'タイルの既定値', 'settings')
   assert.equal(await settings.locator('.topics input:checked').count(), 2)
   await settings.getByRole('checkbox', { name: 'AI', exact: true }).uncheck()
   await settings.getByRole('checkbox', { name: 'スポーツ', exact: true }).uncheck()

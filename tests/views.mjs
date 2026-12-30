@@ -6,6 +6,7 @@ import { mkdtemp, writeFile, mkdir } from 'node:fs/promises'
 import { _electron } from 'playwright-core'
 import { capturePicker } from './auth-picker.mjs'
 import {
+  clickGuest,
   closePanel,
   paintHiddenWindow,
   panelClick,
@@ -356,10 +357,7 @@ try {
       return {x: Math.round(rect.left+5), y: Math.round(rect.top+5), top: post.getBoundingClientRect().top}
     })()`,
   )
-  await app.evaluate(({ webContents }, { x, y }) => {
-    const wc = webContents.getAllWebContents().find((w) => w.getURL() === 'https://x.com/home')
-    for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 })
-  }, more)
+  await clickGuest(app, 'https://x.com/home', '#long-post button', more)
   await until(
     () => guest('home', 'document.querySelector("#long-post").textContent.includes("続き")'),
     'Post did not expand',
@@ -739,7 +737,7 @@ try {
   assert.equal(await editTile.locator(':focus').innerText(), 'アカウントの管理')
   await editTile.keyboard.press('Enter')
   const management = await panelWindow(app, 'settings')
-  await management.getByRole('heading', { name: '標準のアカウント' }).waitFor()
+  await management.getByRole('heading', { name: '既定のアカウント' }).waitFor()
   await closePanel(app, '閉じる', 'settings')
   await (await field()).fill('8')
   await click('適用')
@@ -949,7 +947,7 @@ try {
   await click('表示')
   await toggle('画像と動画の拡大', true)
   await toggle('その人の直前の投稿を調べるボタンを表示', true)
-  await click('タイルの標準設定')
+  await click('タイルの既定値')
   await (await panelWindow(app, 'settings')).locator('#refresh-seconds').fill('73')
   await click('閉じる')
   await click('タイル設定')
@@ -1218,7 +1216,7 @@ try {
   await accountMenu.getByRole('menuitem', { name: '@demo_1 の設定' }).click()
   const editor = await panelWindow(app, 'settings')
   assert.equal(await editor.getByRole('textbox', { name: '表示名' }).inputValue(), '@demo_1')
-  await panelClick(app, 'タイルの標準設定', 'settings')
+  await panelClick(app, 'タイルの既定値', 'settings')
   await editor.getByRole('checkbox', { name: 'AI', exact: true }).check()
   await closePanel(app, '閉じる', 'settings')
   await until(() => editor.isClosed(), 'Editor still open')
@@ -1228,7 +1226,7 @@ try {
   await click('アカウント')
   await accountMenu.getByRole('menuitem', { name: 'アカウントの管理' }).click()
   const settings = await panelWindow(app, 'settings')
-  await settings.getByRole('heading', { name: '標準のアカウント' }).waitFor()
+  await settings.getByRole('heading', { name: '既定のアカウント' }).waitFor()
   assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2)
   await panelClick(app, 'X アカウントを追加', 'settings')
   const setup = await panelWindow(app, 'login')
@@ -1245,7 +1243,7 @@ try {
   assert.ok(await initialTopic.isChecked())
   await initialTopic.uncheck()
   // Neither completion action should overwrite a change in Settings.
-  await panelClick(app, 'タイルの標準設定', 'settings')
+  await panelClick(app, 'タイルの既定値', 'settings')
   await settings.locator('#refresh-seconds').fill('81')
   await closePanel(app, '閉じる', 'settings')
   await until(async () => (await owner()) === undefined, 'Setup did not survive closing settings')
@@ -1315,7 +1313,7 @@ try {
   await saved.getByRole('button', { name: '更新' }).click()
   await saved.getByText('東京タワー').waitFor()
   await secondEditor.getByRole('button', { name: 'アカウントの一覧に戻る' }).click()
-  await secondEditor.getByRole('heading', { name: '標準のアカウント' }).waitFor()
+  await secondEditor.getByRole('heading', { name: '既定のアカウント' }).waitFor()
   await closePanel(app, '閉じる', 'settings')
   await page.keyboard.press('Control+k')
   await page.locator('.searchbox input').fill('')
@@ -1677,7 +1675,7 @@ try {
   assert.equal(await manager.locator('.switch-deck .badge').getAttribute('title'), two.name)
   await accountButton(manager).click()
   await manager.getByRole('menuitem', { name: 'アカウントの管理' }).click()
-  await manager.getByRole('heading', { name: '標準のアカウント' }).waitFor()
+  await manager.getByRole('heading', { name: '既定のアカウント' }).waitFor()
   await panelClick(app, 'デッキの管理', 'settings')
   await manager.getByPlaceholder('デッキ名').fill('Work')
   await closePanel(app, '作成', 'settings')

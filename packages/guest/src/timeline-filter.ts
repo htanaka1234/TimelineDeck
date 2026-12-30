@@ -6,8 +6,7 @@ import {
   postRules,
   showsRegions,
 } from '@timelinedeck/core/filters'
-import { isHandle, postUrl, xUrl, type Display } from '@timelinedeck/core/model'
-import type { TimelinePost } from '@timelinedeck/core/shared-timeline'
+import { isHandle, xUrl, type Display } from '@timelinedeck/core/model'
 import type { WordJudge } from '@timelinedeck/core/words'
 
 const tweet = 'article[data-testid=tweet]'
@@ -172,39 +171,6 @@ function postRow(post: Element) {
 
 function languageOf(text?: Element) {
   return postLanguage(text?.getAttribute('lang') || text?.querySelector('[lang]')?.getAttribute('lang'))
-}
-
-export function timelinePosts(): TimelinePost[] {
-  const root = document.querySelector('[data-testid=primaryColumn]') ?? document.querySelector('main') ?? document
-  const posts: TimelinePost[] = []
-  const seen = new Set<string>()
-  for (const post of root.querySelectorAll(tweet)) {
-    if (post.parentElement?.closest(`${tweet}, [role=dialog], [data-testid=sidebarColumn]`)) continue
-    const time = own(post, 'a[href*="/status/"] time')
-    const url = postUrl(time?.closest('a')?.href ?? '')
-    if (!url || seen.has(url)) continue
-    seen.add(url)
-    const text = own(post, '[data-testid=tweetText]')
-    const quotedTexts = Array.from(post.querySelectorAll('[data-testid=tweetText]'))
-      .filter((body) => body !== text)
-      .map(tweetText)
-    const handle = author(post).handle
-    const row = postRow(post)
-    posts.push({
-      url,
-      author: handle ? '@' + handle : 'X',
-      time: time?.getAttribute('datetime') || time?.textContent?.trim() || '',
-      text: text ? tweetText(text) : '',
-      ...(quotedTexts.length ? { quotedTexts } : {}),
-      fullText: postText(row),
-      language: languageOf(text),
-      quote: isQuotePost(post),
-      reply: isReply(post),
-      repost: isRepost(post, row),
-      ad: isAd(post),
-    })
-  }
-  return posts
 }
 
 // X recycles rows and swaps the virtualized contents of existing cells.

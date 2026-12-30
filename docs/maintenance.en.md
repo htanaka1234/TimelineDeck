@@ -4,21 +4,21 @@
 
 ## Installer and portable ZIP
 
-On Windows, TimelineDeck and TimelineDeck Air check [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases) at startup and every six hours. When a new version is available, they download it in the background and verify that the file is intact. Beta versions update to newer betas and stable releases. Stable versions only update to stable releases.
+On Windows, TimelineDeck (Electron) and TimelineDeck Air check [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases) at startup and every six hours. They download new versions in the background and verify the file size and SHA-256 hash against the published values. Beta versions update to newer betas and stable releases. Stable versions only update to stable releases.
 
 1. When the notification appears, finish your work and select **App update** in the sidebar. You can also open **Settings → About** to check for updates or select **Retry** if a download failed.
 2. Select **Update and restart**. Your accounts, decks and settings carry over. Quitting normally does not install the update.
 
-The installer updates the existing installation. ZIP updates keep the old folder and create the new folder in Downloads for the standard version or beside the old folder for Air. Open the new executable next time.
+The installer updates the existing installation. ZIP updates keep the old folder. Electron extracts the new version to Downloads. Air extracts it to a new folder in the same parent directory as the current one. Open the new executable next time.
 
 ## Update manually
 
 If your version predates automatic updates, install a newer version manually once. Because test builds are unsigned, Windows may show a warning screen when you run the installer.
 
-1. Download the installer for the release you want: `-x64.exe` for most Windows PCs, or `-arm64.exe` for Arm PCs. Quit TimelineDeck completely with **Ctrl + Q** or **Quit TimelineDeck** in the tray menu, then run the installer.
+1. Download the installer for your CPU architecture. Choose `-x64.exe` for x64 PCs or `-arm64.exe` for Arm PCs. Quit TimelineDeck with **Ctrl + Q** or **Quit TimelineDeck** in the system tray menu, then run the installer.
 2. Check the destination. By default, the installer uses `%LOCALAPPDATA%\Programs\TimelineDeck` for the current Windows user and adds a Start menu entry. The desktop shortcut is optional.
-3. After the files are copied, **保存先と設定の復元** (Storage and restore) opens. Skip the backup step to keep your current settings, or select **バックアップファイルを選ぶ** (Choose backup file) to import a previous backup.
-4. Check both storage folders (first-time users can keep the defaults) and choose **Restore and finish** or **Save and finish**. If you choose **Set up later**, open **Settings → Data → Storage and restore** in the app later.
+3. After setup copies the files, **Storage and restore** opens. Skip file selection to keep your settings. To restore an export, select **Choose settings file (JSON)**.
+4. Check **Profile folder** and **Session folder**. Keep the defaults for a first installation. Choose **Restore and finish** or **Save and finish**. If you choose **Set up later**, open **Settings → Data → Storage and restore** in the app later.
 
 To update, install the new version in the same folder. To uninstall, go to **Windows Settings → Apps → Installed apps**. Uninstalling leaves your settings and sign-in data in place.
 
@@ -36,7 +36,7 @@ In α6, each existing column opens as one tile in its own column. Its order, wid
 
 ## Storage and restore
 
-First-time users can keep the default folders. To open the settings folder directly, use **Settings → Data → Open folder** (the file is fixed at `%APPDATA%\TimelineDeck\deck.json`). Select **Save settings backup** there to save a `.json` backup file.
+The Electron edition stores settings in `%APPDATA%\TimelineDeck\deck.json`. Select **Settings → Data → Open folder** to open the containing folder. Select **Export settings (JSON)** to save a `.json` backup. For Air, see [Import from Electron](../apps/lite/README.md#electron-版からの移行--import-from-electron).
 
 When upgrading from α3.1 or earlier, quit the old app and install the new one in the same location. If the new settings file is missing, the first launch imports `%APPDATA%\My TweetDeck\deck.json`. Keep the old folder because your data folders still point to it.
 
@@ -44,14 +44,14 @@ When upgrading from α3.1 or earlier, quit the old app and install the new one i
 | --- | --- |
 | Decks, tiles, account names and IDs, saved searches, appearance, snoozed topics and folder paths | `deck.json` |
 | Paths to external browsers selected with **Browse…** | `browsers.json` next to `deck.json` |
-| Open decks, window positions, sizes and maximized states | `window.json` in the app data folder |
-| App data (and extensions in the standard version) | **App data folder** |
-| Per-account X sign-in data and temporary files (and extensions in Air) | **Sign-in data folder** |
+| Open decks, window positions, sizes and maximized states | `window.json` in the profile folder |
+| Interface data, download settings and extensions | **Profile folder** |
+| Cookies, sign-in sessions and cached files for each account | **Session folder** |
 
-Both folders default to `%APPDATA%\TimelineDeck` in the standard app. Choose dedicated, writable folders outside the app folder and drive root (such as `C:\`).
+In Electron, both folders default to `%APPDATA%\TimelineDeck`. Choose dedicated, writable folders outside the app folder. Avoid drive roots such as `C:\`. Air stores extensions in the session folder.
 
-**Restoring a backup.** Review the backup file before applying it. If it contains folder paths from another PC, update them before saving. Older backups keep your current paths. Before replacing existing settings, TimelineDeck saves a copy as `deck.json.<timestamp>.bak`. Restoring from inside the app restarts it after saving.
+**Restoring a backup.** Review the selected JSON file before applying it. If it contains folder paths from another PC, update them before saving. Older backups keep your current paths. Before replacing existing settings, Electron saves a copy as `deck.json.<timestamp>.bak`. Restoring from inside the app restarts it after saving.
 
-The backup includes browser preferences but omits local app paths. If a browser is missing on another PC, links open in your system default browser. Use **Browse…** to pick the browser again.
+The export includes browser preferences but omits paths to browser executables. If a browser is missing on another PC, links open in your system default browser. Use **Browse…** to pick the browser again.
 
-**Backups do not include X sign-in sessions or installed extensions.** Changing a folder does not move existing files. On Windows and Linux, sign-in data is encrypted for your PC and user account and cannot be copied to another PC. With a new folder or another PC, sign in to X again. Removing an account clears only its local data in TimelineDeck and never deletes your X account.
+**Exported JSON files exclude cookies and installed extensions.** Changing a folder does not move existing files. With a new folder or another PC, sign in to X again. Removing an account clears its tiles, saved searches and sign-in data in TimelineDeck. Your X account stays active.

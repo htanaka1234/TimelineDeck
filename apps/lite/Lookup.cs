@@ -127,6 +127,8 @@ sealed partial class Program
             }
             catch (JsonException) { }
         }
+        if (type == "snooze-change" && Topics(t) is string topics)
+            renewals[t.Profile] = (topics, Environment.TickCount64 + 2500);
         if (!CanVisit(t)) return;
         if (type == "profile-preview" && HandleName(value))
         {
@@ -139,8 +141,6 @@ sealed partial class Program
             }
             else t.Notify("profile-preview", value);
         }
-        if (type == "snooze-change" && Topics(t) is string topics)
-            renewals[t.Profile] = (topics, Environment.TickCount64 + 2500);
     }
 
     void PollLookups()
@@ -165,7 +165,7 @@ sealed partial class Program
                 renewals[t.Profile] = (topics, now + 1000);
             else if (snooze == null && now >= plan.Due)
             {
-                renewals[t.Profile] = (topics, now + 300000);
+                renewals[t.Profile] = (topics, long.MaxValue);
                 _ = RenewTopics(snooze = new Visit(t, "home", topics));
             }
         }
@@ -175,8 +175,15 @@ sealed partial class Program
     {
         var result = await VisitPage(visit);
         snooze = null;
-        if ((result is "\"changed\"" or "\"already\"") && Topics(visit.Owner) == visit.Topics)
-            renewals[visit.Owner.Profile] = (visit.Topics!, Environment.TickCount64 + 900000);
+        var profile = visit.Owner.Profile;
+        if (!renewals.TryGetValue(profile, out var plan) || plan.Due != long.MaxValue || plan.Topics != visit.Topics) return;
+        var delay = result switch
+        {
+            "\"changed\"" or "\"already\"" => 900000,
+            null => 1000,
+            _ => 300000
+        };
+        renewals[profile] = (plan.Topics, Environment.TickCount64 + delay);
     }
 
     async Task ReadRegion(Visit visit, string handle)
@@ -236,19 +243,19 @@ sealed partial class Program
             browser.IsMuted = true;
             browser.NewWindowRequested += (_, e) => e.Handled = true;
             browser.NavigationStarting += (_, e) => e.Cancel = e.Uri != url || !CanVisit(t);
-            browser.WebResourceResponseReceived += (_, e) =>
+            await WatchNetwork(browser, data =>
             {
-                try
+                var response = data.GetProperty("response");
+                string? remaining = null, reset = null;
+                foreach (var header in response.GetProperty("headers").EnumerateObject())
                 {
-                    var headers = e.Response.Headers;
-                    if (e.Response.StatusCode != 429 && (!headers.Contains("x-rate-limit-remaining") ||
-                        headers.GetHeader("x-rate-limit-remaining") != "0")) return;
-                    var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                    lookupCooldown[t.Profile] = headers.Contains("x-rate-limit-reset") &&
-                        long.TryParse(headers.GetHeader("x-rate-limit-reset"), out var reset) && reset > now ? reset : now + 900;
+                    if (header.Name.Equals("x-rate-limit-remaining", StringComparison.OrdinalIgnoreCase)) remaining = header.Value.GetString();
+                    if (header.Name.Equals("x-rate-limit-reset", StringComparison.OrdinalIgnoreCase)) reset = header.Value.GetString();
                 }
-                catch (COMException) { }
-            };
+                if (response.GetProperty("status").GetInt32() != 429 && remaining != "0") return;
+                var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                lookupCooldown[t.Profile] = long.TryParse(reset, out var until) && until > now ? until : now + 900;
+            });
             browser.WebMessageReceived += (_, e) =>
             {
                 if (e.Source != url || browser.Source != url) return;

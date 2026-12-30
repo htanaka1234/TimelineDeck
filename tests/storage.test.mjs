@@ -12,6 +12,25 @@ import {
   readSettings,
   writeSettings,
 } from '@timelinedeck/platform/storage'
+import { parseSettings } from '@timelinedeck/core/settings'
+
+test('retiring lightweight timelines preserves the rest of the saved deck', () => {
+  const state = initialState()
+  const saved = { ...state, prefs: { ...state.prefs, sharedTimeline: true } }
+  assert.deepEqual(parseSettings(JSON.stringify(saved), {}).state, state)
+})
+
+test('hardware acceleration is on unless the settings turn it off', () => {
+  const state = initialState()
+  const read = () => parseSettings(JSON.stringify(state), {}).state.prefs.hardwareAcceleration
+  assert.notEqual(read(), false)
+  for (const enabled of [false, true]) {
+    state.prefs = { ...state.prefs, hardwareAcceleration: enabled }
+    assert.equal(read(), enabled)
+  }
+  state.prefs.hardwareAcceleration = 'false'
+  assert.throws(read)
+})
 
 test('renaming imports settings once, retaining both legacy and custom session paths', () => {
   for (const custom of [false, true]) {

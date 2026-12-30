@@ -4,6 +4,7 @@ import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { initialState, register, id } from '@timelinedeck/core/model'
 import { timeline, performanceColumns } from '../../tests/timeline-fixture.cjs'
 import { fileURLToPath } from 'node:url'
+import scripts from './scripts.json' with { type: 'json' }
 
 const dir = fileURLToPath(new URL('.', import.meta.url))
 process.chdir(dir)
@@ -16,25 +17,11 @@ const options = {
   target: 'chrome140',
   define: { 'process.env.NODE_ENV': '"production"' },
 }
+const { 'guest-light': light, ...entryPoints } = scripts
+await build({ ...options, entryPoints })
 await build({
   ...options,
-  entryPoints: {
-    'ui/ui': 'ui.mjs',
-    guest: 'guest.mjs',
-    lookup: 'lookup.mjs',
-    words: 'words.mjs',
-    'extension-tab': 'extension-tab.mjs',
-    'extension-page': 'extension-page.mjs',
-  },
-})
-await build({
-  ...options,
-  entryPoints: ['timeline.mjs'],
-  globalName: 'timelineReader',
-})
-await build({
-  ...options,
-  entryPoints: { 'guest-light': 'guest.mjs' },
+  entryPoints: { 'guest-light': light },
   alias: { re2js: './guest-words.mjs' },
 })
 const html = await readFile(new URL(import.meta.resolve('@timelinedeck/web/index.html')), 'utf8')

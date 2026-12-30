@@ -213,9 +213,9 @@ sealed partial class Program
                     await VerifyAddonSettings(Owner("alice"), Owner("bob"));
                     break;
                 }
-                if (args.Contains("--shared"))
+                if (args.Contains("--manual-retry"))
                 {
-                    await VerifySharedTimeline(Change, Check, Columns());
+                    await VerifyManualRetry(Check, Columns());
                     break;
                 }
                 if (args.Contains("--first-login")) await CheckAvatars();

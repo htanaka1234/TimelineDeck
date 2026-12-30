@@ -445,7 +445,6 @@ sealed partial class Program
         {
             tile.CancelMedia();
             tile.Network?.Stop();
-            tile.Timeline?.Monitor?.Stop();
             tile.Next?.View.Close();
             tile.View.Close();
         }
@@ -488,11 +487,7 @@ sealed partial class Program
                     (t.Exposed || key == "login"))
                 {
                     var action = command["action"]?.ToString();
-                    if (t.Timeline != null)
-                    {
-                        if (action == "reload") Tick(key, t, "manual");
-                    }
-                    else if (t.Web) WebCommand(t, action);
+                    if (t.Web) WebCommand(t, action);
                     else if (action == "reload" && t.Failed) t.Browser.Navigate(t.Url);
                     else if (action == "reload" && !fixtures)
                     {

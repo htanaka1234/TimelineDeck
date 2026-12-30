@@ -1219,8 +1219,8 @@ function checkRefresh(wheel: boolean, makeCover?: () => HTMLElement | undefined)
     localCovers.add(cover)
   }
   stopFollowing()
-  heads?.refresh()
   refreshOrigin = readingPosition()
+  heads?.refresh()
   const saved = refreshOrigin
   saved.known = new Set(postLinks().map((post) => post.link))
   // A timer tick can report its own status while the cover is being made.

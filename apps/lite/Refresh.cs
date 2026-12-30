@@ -83,7 +83,6 @@ sealed partial class Program
         input["sender"] = t.Sender;
         input["url"] = t.Url;
         input["profile"] = t.Profile;
-        if (t.Timeline != null) input["sharedTimeline"] = (string)t.Config["key"]!;
         input["now"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         // One account budget and one clock per sender, even after moving a tile.
         if (this != Root) input["remote"] = true;
@@ -114,24 +113,11 @@ sealed partial class Program
         catch (Exception ex) { if (!closed && !restarting) Fail(ex); }
     }
 
-    // WebResourceResponseReceived would make WebView2 keep the body of every response
-    // in the page's process, even with a handler that never reads it.
-    static async Task WatchResponses(Tile t, Func<bool> current)
+    void ObserveResponse(Tile t, JsonElement data)
     {
-        var received = t.Browser.GetDevToolsProtocolEventReceiver("Network.responseReceived");
-        received.DevToolsProtocolEventReceived += (_, e) =>
-        {
-            if (current()) t.Owner.ObserveResponse(t, e.ParameterObjectAsJson);
-        };
-        await t.Browser.CallDevToolsProtocolMethodAsync("Network.enable", WatchNetwork);
-    }
-
-    void ObserveResponse(Tile t, string parameters)
-    {
-        using var data = JsonDocument.Parse(parameters);
         // Timelines are read by scripts. This also leaves out CORS preflights.
-        if (!data.RootElement.TryGetProperty("type", out var type) || type.GetString() is not ("Fetch" or "XHR")) return;
-        var response = data.RootElement.GetProperty("response");
+        if (!data.TryGetProperty("type", out var type) || type.GetString() is not ("Fetch" or "XHR")) return;
+        var response = data.GetProperty("response");
         if (!Uri.TryCreate(response.GetProperty("url").GetString(), UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
             !uri.IsDefaultPort || !(uri.Host is "x.com" or "twitter.com" ||
             uri.Host.EndsWith(".x.com", StringComparison.Ordinal) || uri.Host.EndsWith(".twitter.com", StringComparison.Ordinal))) return;
@@ -152,14 +138,13 @@ sealed partial class Program
 
     async void Tick(string key, Tile t, string status)
     {
-        if (parked || t.Deciding || t.Refreshing || t.Network != null || status is not ("ready" or "notice" or "pending" or "paused" or "manual")) return;
-        if (t.Timeline != null && (!t.Ready || (!t.Rendered && status != "manual") || t.Timeline.Monitor?.Busy == true)) return;
+        if (parked || t.Deciding || t.Refreshing || t.Network != null || status is not ("ready" or "notice" or "pending" or "paused")) return;
         t.Deciding = true;
         var version = t.Version;
         try
         {
             var display = t.Config["display"]!;
-            var result = await Evaluate(t, status == "manual" ? "manual" : "tick", new JsonObject
+            var result = await Evaluate(t, "tick", new JsonObject
             {
                 ["key"] = key, ["state"] = status,
                 ["display"] = new JsonObject
@@ -173,8 +158,7 @@ sealed partial class Program
             });
             if (closed || restarting || tiles.GetValueOrDefault(key) != t || result == null) return;
             if (result is not JsonValue value) return;
-            if (version != t.Version || t.Timeline?.Monitor?.Busy == true ||
-                (status == "manual" ? !t.Exposed || hidden : !Available(t)))
+            if (version != t.Version || !Available(t))
             {
                 await Evaluate(t, "finish");
                 return;
@@ -184,12 +168,7 @@ sealed partial class Program
             {
                 t.Unread = 0;
                 t.Refreshing = true;
-                if (t.Timeline != null)
-                {
-                    if (t.Failed) t.Browser.Navigate(t.Url);
-                    else t.Browser.Reload();
-                }
-                else Replace(key, t);
+                Replace(key, t);
                 return;
             }
             t.Refreshing = true;
@@ -216,7 +195,7 @@ sealed partial class Program
         t.Deciding = false;
         t.Action = null;
         t.Version++;
-        if (t.Ready && t.Timeline == null) t.Notify("command", "refresh-uncover");
+        if (t.Ready) t.Notify("command", "refresh-uncover");
         // Return the page to the reader even if a connection stalls. Do not
         // issue another automatic request while the original is still open.
         if (t.Ready && t.Network is { } network && !network.Completion.IsCompleted)

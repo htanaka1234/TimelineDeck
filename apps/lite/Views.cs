@@ -25,7 +25,6 @@ sealed partial class Program
         public readonly string Profile = profile;
         public string Url = url;
         public bool Web { get; init; }
-        public SharedTimeline? Timeline { get; init; }
         public string? WebRequest;
         public long? DownloadInput;
         public string? Counter;
@@ -69,7 +68,6 @@ sealed partial class Program
         if (!tile.Web) _ = Evaluate(tile, "close");
         tile.Network?.Stop();
         if (extensionPopupTarget == tile) CloseExtensionPopup();
-        tile.Timeline?.Monitor?.Stop();
         tile.Next?.View.Close();
         tile.View.Close();
     }
@@ -78,9 +76,8 @@ sealed partial class Program
     readonly HashSet<string> unopened = [];
     bool openAll;
 
-    // A shared timeline feeds other tiles, so its page is always needed.
     bool NeverShown(JsonObject mount, JsonObject layout) => !openAll && (string?)mount["mode"] == "column" &&
-        mount["sharedTimeline"] == null && (mount["box"] is not JsonObject box || VisibleClip(box, layout) == null);
+        (mount["box"] is not JsonObject box || VisibleClip(box, layout) == null);
 
     Rect? VisibleClip(JsonObject box, JsonObject layout)
     {
@@ -104,7 +101,6 @@ sealed partial class Program
         var watched = columns.Values.Where(c => (string?)c!["kind"] == "notifications")
             .Select(c => (string?)c!["profile"]).ToHashSet();
         var active = new HashSet<string>();
-        var shared = new HashSet<string>();
         foreach (var mount in mounts.OfType<JsonObject>())
         {
             if ((string?)mount["key"] is not string key || (string?)mount["profile"] is not string profile ||
@@ -115,12 +111,6 @@ sealed partial class Program
             if (panel != null && !panels.Active) continue;
             if (!panels.Matches(mount, state) && (panel != null || !knownProfile ||
                 !columns.TryGetValue(key, out var col) || col == null || !Bridge.Matches(mount, col))) continue;
-            var source = (string?)mount["sharedTimeline"];
-            if (source != null)
-            {
-                if (panel != null || web || (bool?)state["prefs"]?["sharedTimeline"] != true) continue;
-                key = source;
-            }
             active.Add(key);
             if (tiles.TryGetValue(key, out var old) && (old.Profile != profile || old.Web != web || (!web && old.Url != url))) CloseTile(key);
             if (web && (url == "" || StorageTest || (AccountTest && !LocalWeb(url))))
@@ -141,20 +131,10 @@ sealed partial class Program
                 if (!web && firstColumn is { } first && first.Id == key && first.Tile.Url == url &&
                     first.Tile.Profile == profile && first.Validated.Task.IsCompletedSuccessfully)
                     tile = first.Tile;
-                else tile = new Tile(Handle, url, profile) { Web = web, Timeline = source == null ? null : new() };
+                else tile = new Tile(Handle, url, profile) { Web = web };
                 tiles.Add(key, tile);
             }
             tile.Config = mount.DeepClone().AsObject();
-            if (tile.Timeline is { } timeline)
-            {
-                tile.Config["key"] = key;
-                tile.Config["busy"] = searchOpen;
-                LayoutTimeline(tile, timeline, layout, mount);
-                shared.UnionWith(timeline.Members);
-                if (added) Attach(key, tile);
-                Configure(tile);
-                continue;
-            }
             if (web)
             {
                 tile.Config["blockNewWindows"] = columns[key]!["blockNewWindows"]?.DeepClone();
@@ -201,7 +181,7 @@ sealed partial class Program
         foreach (var (id, t) in tiles.ToArray())
         {
             if (active.Contains(id)) continue;
-            if (shared.Contains(id) || !columns.ContainsKey(id)) CloseTile(id);
+            if (!columns.ContainsKey(id)) CloseTile(id);
             else { t.Exposed = false; Configure(t); }
         }
     }
@@ -236,12 +216,6 @@ sealed partial class Program
         ConfigureLookups(t, show);
         t.Config["paused"] = !show;
         t.View.Show(show);
-        if (t.Timeline != null)
-        {
-            if (!show && t.Previous != "paused") _ = Evaluate(t, "pause");
-            t.Previous = show ? "active" : "paused";
-            return;
-        }
         if (t.Changing && !show) return;
         if (show && t.Suspended)
         {
@@ -407,7 +381,7 @@ sealed partial class Program
             var profile = t.Web && t.Profile == "" ? "web:" + scope : scope + t.Profile;
             // Read once while waiting for the first paint. A staged replacement
             // or an already-filtered column needs the complete guest immediately.
-            t.Light = !t.Web && t.Timeline == null && first == null && t.Original == null && (string?)t.Config["mode"] == "column" &&
+            t.Light = !t.Web && first == null && t.Original == null && (string?)t.Config["mode"] == "column" &&
                 !t.NeedsWords && !(StartTest && args.Contains("--full-guest"));
             if (t.Light)
             {
@@ -433,7 +407,7 @@ sealed partial class Program
             MarkTile(index, "Controller");
             if (!Current()) return;
             var browser = t.Browser = t.View.Controller!.CoreWebView2;
-            if (!fixtures && (t.Web || t.Timeline != null))
+            if (!fixtures && t.Web)
             {
                 await AttachAddons(t.Profile == "" ? Extensions.WebProfile : t.Profile, browser.Profile);
                 if (!Current()) return;
@@ -487,13 +461,8 @@ sealed partial class Program
             };
             // The first column starts before its settings arrive.
             var watching = first != null || (string?)t.Config["mode"] == "column"
-                ? WatchResponses(t, Current) : Task.CompletedTask;
-            if (t.Timeline != null)
-            {
-                await watching;
-                await AttachTimeline(id, t, Current);
-                return;
-            }
+                ? WatchNetwork(browser, data => { if (Current()) t.Owner.ObserveResponse(t, data); })
+                : Task.CompletedTask;
             var source = t.Light ? lightSource! : guestSource ??= File.ReadAllTextAsync(Path.Combine(Assets, "guest.js"));
             var installed = InstallGuest(browser, source);
             browser.NavigationStarting += (_, a) =>

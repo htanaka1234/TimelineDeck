@@ -82,7 +82,9 @@ export function timelineHeads(options: Options) {
   const max = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight)
   let enabled = false
   function display() {
-    const targets = enabled ? nearbyHeads(heads, scroller.scrollTop, max()) : { up: undefined, down: undefined }
+    const y = scroller.scrollTop
+    const targets = enabled ? nearbyHeads(heads, y, max()) : { up: undefined, down: undefined }
+    if (targets.up === 0 && y === options.anchoredTop?.() && heads[0]?.y >= y) targets.up = undefined
     for (const [el, at] of [
       [up, targets.up],
       [down, targets.down],

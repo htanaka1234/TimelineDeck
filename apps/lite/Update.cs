@@ -352,6 +352,14 @@ static class Update
         part.Any(c => c < ' ' || "\\:*\"?<>|".Contains(c)) ||
         Regex.IsMatch(part, @"^(CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]) *(\.|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // Use the installed app's build inputs, never a list supplied by the downloaded ZIP.
+    internal static IEnumerable<string> Scripts()
+    {
+        using var stream = typeof(Update).Assembly.GetManifestResourceStream("Air.Scripts")!;
+        using var scripts = JsonDocument.Parse(stream);
+        foreach (var script in scripts.RootElement.EnumerateObject()) yield return $"dist/{script.Name}.js";
+    }
+
     static void Validate(string stage, Candidate candidate)
     {
         var path = Path.Combine(stage, "air-product.json");
@@ -359,7 +367,7 @@ static class Update
         var data = Metadata(File.ReadAllText(path));
         if (Text(data, "version") != candidate.Version || Text(data, "arch") != candidate.Arch)
             throw new InvalidDataException("Wrong ZIP metadata");
-        foreach (var file in new[] { "dist/guest.js", "dist/guest-light.js", "dist/timeline.js", "dist/words.js", "dist/extension-tab.js", "dist/extension-page.js", "dist/ui/ui.js" })
+        foreach (var file in Scripts())
             if (!File.Exists(Path.Combine(stage, file)) || new FileInfo(Path.Combine(stage, file)).Length == 0)
                 throw new InvalidDataException("Missing Air script: " + file);
         using var exe = File.OpenRead(Path.Combine(stage, "Air.exe"));

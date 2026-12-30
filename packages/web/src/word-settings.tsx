@@ -134,7 +134,7 @@ export function WordSettings({
       <small>
         {allowed
           ? t(
-              '一致したポストを、広告・リポスト・国や言語の非表示設定にかかわらず表示します（標準では禁止ワードが優先されます）。',
+              '一致したポストを、広告・リポスト・国や言語の非表示設定にかかわらず表示します。既定では禁止ワードが優先されます。',
               'Matching posts bypass the ad, repost, region and language filters (blocked words still take priority by default).',
             )
           : t(
@@ -172,8 +172,8 @@ export function WordSettings({
           {compiled === null ? (
             <small role="alert" className="error">
               {t(
-                '書き方に誤りがあります。カッコや記号を確認してください（先読みなど一部の高度な記号は使えません）。',
-                'Invalid pattern. Check brackets and symbols (lookaheads and backreferences are not supported).',
+                '正規表現が無効です。括弧や記号を確認してください。RE2 では先読み・後読み・後方参照は使えません。',
+                'Invalid regular expression. Check the syntax. RE2 does not support lookahead, lookbehind or backreferences.',
               )}
             </small>
           ) : duplicate ? (
@@ -184,12 +184,12 @@ export function WordSettings({
             <small>
               {draft.regex
                 ? t(
-                    '記号を使った検索（RE2 形式）で入力します。前後の「/」は不要です。',
-                    'Use RE2 pattern syntax without surrounding slashes.',
+                    '正規表現は RE2 形式で入力します。前後の「/」は不要です。',
+                    'Use RE2 regular expression syntax without surrounding slashes.',
                   )
                 : t(
-                    '入力した文字列をそのまま含むポストに一致します。',
-                    'Matches posts that contain exactly this text.',
+                    '入力した文字列をそのまま検索します。正規表現を使うには「高度な設定」を開きます。',
+                    'Matches the text as entered. Open Advanced to use a regular expression.',
                   )}
             </small>
           )}

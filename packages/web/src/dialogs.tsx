@@ -108,7 +108,7 @@ export function AuthMethods({ methods, choose }: { methods: string[]; choose: (m
           )
         }
       >
-        {t('ログイン確認（2段階認証）のヘルプ', 'X two-factor authentication help')}
+        {t('X の2要素認証のヘルプ', 'X two-factor authentication help')}
       </button>
     </div>
   )
@@ -550,8 +550,8 @@ export function EditColumn({
           {t('タイルの高さ', 'Tile height')}
           <small>
             {size.unit === 'px'
-              ? t('高さをキープ', 'Fixed height')
-              : t('高さをキープしていない部分の割合', 'Share of flexible height')}
+              ? t('高さを固定', 'Fixed height')
+              : t('固定分を除いた高さの割合', 'Share of remaining height')}
           </small>
         </span>
         <div className="row">
