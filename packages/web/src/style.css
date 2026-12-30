@@ -1394,7 +1394,7 @@ kbd {
 .reload-progress::-webkit-progress-value {
   background: color-mix(in srgb, var(--accent) var(--fill), var(--panel));
 }
-/* Fetching and drawing new posts takes an unknown time: sweep a segment across. */
+/* Loading and drawing posts takes an unknown time: sweep a segment across. */
 .reload-progress:indeterminate {
   --fill: 52%;
   overflow: hidden;
@@ -1402,6 +1402,19 @@ kbd {
 .reload-progress:indeterminate::-webkit-progress-value {
   width: 35% !important;
   animation: reload-sweep 1.2s steps(36) infinite;
+}
+/* Nothing has arrived yet: the whole line slowly fades in and out. */
+.reload-progress[data-checking='true']:indeterminate {
+  --fill: 36%;
+}
+.reload-progress[data-checking='true']:indeterminate::-webkit-progress-value {
+  width: 100% !important;
+  animation: reload-check 0.9s steps(12) infinite alternate;
+}
+@keyframes reload-check {
+  from {
+    opacity: 0;
+  }
 }
 @keyframes reload-sweep {
   from {
@@ -1412,7 +1425,7 @@ kbd {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .reload-progress:indeterminate::-webkit-progress-value {
+  .reload-progress:is(:indeterminate, [data-checking='true']:indeterminate)::-webkit-progress-value {
     width: 100% !important;
     animation: none;
   }

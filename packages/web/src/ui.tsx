@@ -1944,7 +1944,7 @@ function App({ boot }: { boot: Boot }) {
     // A live guest may outlast a shell reload and not repeat its last status.
     const reported = timer?.refreshing
       ? 'running'
-      : p.auto && p.auto !== 'off'
+      : p.auto && p.auto !== 'off' && p.auto !== 'loading'
         ? p.auto
         : timer && !timer.paused
           ? 'running'
@@ -1968,6 +1968,9 @@ function App({ boot }: { boot: Boot }) {
     const timed = !web && !offline && !enlarged && interval > 0 && !p.error
     const paused = status !== 'running' || !!timer?.paused
     const updating = p.loading === '1' || !!timer?.refreshing
+    // An incremental refresh only asks for new posts until the guest finds some.
+    const incremental = incrementalTimeline(c.url)
+    const checking = incremental && p.loading !== '1' && !!timer?.refreshing && p.auto !== 'loading'
     const idleLabel = t(
       '無操作のため一時停止中。マウスやキーボードの操作で再開します。',
       'Paused due to inactivity. Move the mouse or press a key to resume.',
@@ -1977,7 +1980,9 @@ function App({ boot }: { boot: Boot }) {
       const seconds = live?.wait || remaining
       const time = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
       return updating
-        ? t('更新中', 'Refreshing')
+        ? checking
+          ? t('新着を確認中', 'Checking for new posts')
+          : t('読み込み中', 'Loading')
         : status === 'reserved'
           ? t(
               '自動更新を停止中（手動用に 100% 残す設定のため）',
@@ -1996,7 +2001,7 @@ function App({ boot }: { boot: Boot }) {
                           'レート制限に合わせて更新間隔を延長中・残り ',
                           'Refresh interval extended due to rate limits · remaining ',
                         )
-                      : incrementalTimeline(c.url)
+                      : incremental
                         ? t('差分更新まで残り ', 'Incremental refresh in ')
                         : t('ページの再読み込みまで残り ', 'Page reload in ')) + time
     }
@@ -2023,6 +2028,7 @@ function App({ boot }: { boot: Boot }) {
               aria-label={t('次の更新までの時間', 'Time to next refresh')}
               aria-valuetext={label}
               data-paused={!!paused}
+              data-checking={checking}
               title={label}
             />
           )
