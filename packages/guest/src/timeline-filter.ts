@@ -175,7 +175,13 @@ function languageOf(text?: Element) {
 
 // X recycles rows and swaps the virtualized contents of existing cells.
 // Clear only our own stale attributes, never remove any part of the X DOM.
-export function filterTimeline(display: Display | undefined, hideAds: boolean, en: boolean, judge?: WordJudge) {
+export function filterTimeline(
+  display: Display | undefined,
+  hideAds: boolean,
+  en: boolean,
+  judge?: WordJudge,
+  root: ParentNode = document,
+) {
   const filter = display?.filter
   const hideReposts = display?.showReposts === false
   const rows = new Map<Element, string>()
@@ -189,8 +195,8 @@ export function filterTimeline(display: Display | undefined, hideAds: boolean, e
     filtersBy(filter, 'languages') ||
     filtersBy(filter, 'regions')
   ) {
-    const replies = filter?.replies && threadReplies()
-    for (const post of document.querySelectorAll(tweet)) {
+    const replies = root === document && filter?.replies ? threadReplies() : undefined
+    for (const post of root.querySelectorAll(tweet)) {
       if (post.parentElement?.closest(tweet)) continue
       const row = postRow(post)
       // Match the post and its quote separately, before scheduling About lookups.
@@ -234,7 +240,7 @@ export function filterTimeline(display: Display | undefined, hideAds: boolean, e
     ['data-deck-filter', rows],
     ['data-deck-region', labels],
   ] as const) {
-    for (const el of document.querySelectorAll('[' + name + ']')) if (!values.has(el)) el.removeAttribute(name)
+    for (const el of root.querySelectorAll('[' + name + ']')) if (!values.has(el)) el.removeAttribute(name)
     for (const [el, value] of values) if (el.getAttribute(name) !== value) el.setAttribute(name, value)
   }
   // Prioritize the first unresolved authors, then retain known results for refresh.

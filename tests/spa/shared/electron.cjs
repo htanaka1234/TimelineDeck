@@ -6,7 +6,7 @@ app.disableHardwareAcceleration()
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const log = (k, ...v) => process.send([Date.now(), k, ...v])
 const native = mode === 'native'
-const source = (name) => fs.readFileSync(require('node:path').join(__dirname, name), 'utf8')
+const source = (name) => fs.readFileSync(require('node:path').join(__dirname, '../../../apps/electron/shared', name), 'utf8')
 const paths = [
   '/home',
   '/search?q=apple&src=typed_query&f=live',
@@ -206,18 +206,7 @@ async function main() {
       }
       ready = true
       if (fast) {
-        log(
-          'buffer',
-          await run(`(()=>{
-    const owner=chain().find(f=>f.memoizedProps?.list&&f.type?.defaultProps?.preferredOffscreenToViewportRatio>1&&f.stateNode?.render)
-    if(!owner||!Number.isFinite(owner.type.defaultProps.minimumOffscreenToViewportRatio))return null
-    const type=owner.type,defaults=type.defaultProps
-    type.defaultProps={...defaults,preferredOffscreenToViewportRatio:Math.max(.75,defaults.minimumOffscreenToViewportRatio)}
-    window.restoreBuffer=()=>{type.defaultProps=defaults;delete window.restoreBuffer}
-    return [defaults.preferredOffscreenToViewportRatio,type.defaultProps.preferredOffscreenToViewportRatio]
-   })()`),
-        )
-
+        log('buffer', await run('__mixed.reduceBuffer()'))
         await run('mount(true)')
         await until('window.currentRoute===location.pathname&&window.currentQuery===location.search')
         return

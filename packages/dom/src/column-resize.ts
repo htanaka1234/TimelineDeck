@@ -9,7 +9,9 @@ export function resizeFrom(event: PointerEvent, report: (value: string) => void,
   event.stopPropagation()
   const controller = new AbortController()
   const { signal } = controller
-  const delta = (e: PointerEvent) => Math.round(axis === 'y' ? e.screenY - event.screenY : e.screenX - screenX)
+  // Height grips belong to the stationary shell. Electron forwards pointer
+  // events from transparent gaps with client coordinates but no screenY.
+  const delta = (e: PointerEvent) => Math.round(axis === 'y' ? e.clientY - event.clientY : e.screenX - screenX)
   function finish(value: string) {
     controller.abort()
     if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId)

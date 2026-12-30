@@ -29,6 +29,7 @@ function scrollParent(row: HTMLElement | undefined) {
 
 type Options = {
   feed?: HTMLElement
+  officialFeed?: boolean
   enabled: () => boolean
   en: () => boolean
   shortcuts?: () => Shortcuts | undefined
@@ -188,7 +189,9 @@ export function timelineHeads(options: Options) {
       document.querySelector('main') ??
       document.body
     const elements = Array.from(
-      root.querySelectorAll<HTMLElement>(feed ? '[data-post]' : 'article, [data-testid=notification]'),
+      root.querySelectorAll<HTMLElement>(
+        feed && !options.officialFeed ? '[data-post]' : 'article, [data-testid=notification]',
+      ),
     )
     const rows: Head[] = []
     const first = elements[0]

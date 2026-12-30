@@ -40,11 +40,7 @@
             const obj = f.stateNode
             if (obj?.props?.updateLastRead)
               found.add(
-                JSON.stringify([
-                  type,
-                  obj.props.notificationsType,
-                  obj.props.notificationsModule?.timelineId,
-                ]),
+                JSON.stringify([type, obj.props.notificationsType, obj.props.notificationsModule?.timelineId]),
               )
             if (
               !obj?.props?.updateLastRead ||
@@ -84,6 +80,9 @@
       mixed.log = []
       const lastTop = [],
         updated = []
+      mixed.remapRefresh = (from) => {
+        for (const list of [lastTop, updated]) list.splice(0, list.length, ...from.map((i) => list[i]))
+      }
       mixed.resetRefresh = (i) => {
         lastTop[i] = undefined
         updated[i] = undefined
@@ -113,8 +112,13 @@
         clearInterval(timer)
         timer = null
       }
-      mixed.refresh = (i, auto = false, since = Date.now() - 15000) =>
-        enqueue(async () => {
+      const refreshing = new Map()
+      mixed.refresh = (i, auto = false, since = Date.now() - 15000) => {
+        const id = rows[i]?.id
+        if (!id) return Promise.resolve(false)
+        if (refreshing.has(id)) return refreshing.get(id)
+        const task = enqueue(async () => {
+          if (rows[i]?.id !== id) return false
           const c = cols()[i]
           if (!c || !c.getClientRects().length || (auto && c.scrollTop > 1)) return false
           const before = mixed.state()
@@ -122,25 +126,37 @@
           if (auto && lastTop[i] && lastTop[i] !== before[i].top && updated[i] >= since) {
             // The local notification count may be cleared by the timeline reducer
             // after the official badge response. Reconcile after applying the rows.
-            if (i >= 3 && paths[i].startsWith('/notifications')) await mixed.badges()
+            if (paths[i].startsWith('/notifications')) await mixed.badges()
             lastTop[i] = before[i].top
             mixed.log.push({ i, auto, before, after: before, polled: true })
             if (mixed.log.length > 40) mixed.log.shift()
             return true
           }
           await mixed.select(i)
-          const result = await requestUpdate(i)
-          await new Promise((r) => setTimeout(r, 1050))
-          if (c.scrollTop <= 1)
-            [...c.querySelectorAll('button')].find((b) => /件のポストを表示/.test(b.innerText))?.click()
-          if (i >= 3 && paths[i].startsWith('/notifications')) await mixed.badges()
-          await new Promise((r) => setTimeout(r, 250))
+          const siblings = rows.flatMap((row, j) =>
+            j !== i && row?.id === id && cols()[j]?.scrollTop > 1 ? [j] : [],
+          )
+          const restore = siblings.length && mixed.preserve?.(siblings, true)
+          let result
+          try {
+            result = await requestUpdate(i)
+            await new Promise((r) => setTimeout(r, 1050))
+            if (c.scrollTop <= 1)
+              [...c.querySelectorAll('button')].find((b) => /件のポストを表示/.test(b.innerText))?.click()
+            if (paths[i].startsWith('/notifications')) await mixed.badges()
+            await new Promise((r) => setTimeout(r, 250))
+          } finally {
+            if (restore) await restore()
+          }
           const after = mixed.state()
           lastTop[i] = after[i].top
           mixed.log.push({ i, auto, before, after })
           if (mixed.log.length > 40) mixed.log.shift()
           return result
-        })
+        }).finally(() => refreshing.delete(id))
+        refreshing.set(id, task)
+        return task
+      }
       mixed.state = () =>
         cols().map((c, i) => {
           const a = c.querySelector('article')

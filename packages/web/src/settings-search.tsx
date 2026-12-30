@@ -14,6 +14,12 @@ export const settingsIndex: Entry[] = [
   [pages.general, '言語', 'Language', '日本語 英語 english'],
   [
     pages.general,
+    'タイムラインの画面を共有する（試験機能）',
+    'Share timeline pages (experimental)',
+    '共有SPA タイル 表示',
+  ],
+  [
+    pages.general,
     'スクロールしたタイルを自動で選ぶ',
     'Select tile on scroll',
     'タイムライン アクティブ ホイール 選択 wheel activate',
@@ -202,6 +208,7 @@ export function SettingsSearch({
   const input = useRef<HTMLInputElement>(null)
   const words = normal(query).split(/\s+/).filter(Boolean)
   const missing = (label: string) =>
+    (label === 'タイムラインの画面を共有する（試験機能）' && !window.deck.capabilities.desktop) ||
     (label === 'ダウンロード' && !window.deck.capabilities.downloads) ||
     (label === '常に手前に表示' && !window.deck.capabilities.desktop && !window.deck.capabilities.openDeck)
   const exact = ([, ja, en]: Entry) => [ja, en].some((label) => normal(label) === words.join(' '))

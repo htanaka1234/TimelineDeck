@@ -40,6 +40,12 @@ try {
   }
   await button(page, '設定').first().click()
   const settings = await panelWindow(app, 'settings')
+  const shared = settings.getByRole('switch', { name: 'タイムラインの画面を共有する（試験機能）' })
+  assert.equal((await saved()).prefs.sharedSpa, false)
+  await shared.click()
+  await until(async () => (await saved()).prefs.sharedSpa, 'Shared SPA setting was not saved')
+  await shared.click()
+  await until(async () => !(await saved()).prefs.sharedSpa, 'Individual tile setting was not saved')
 
   // Every searchable setting leads to its own item.
   const source = await readFile('packages/web/src/settings-search.tsx', 'utf8')

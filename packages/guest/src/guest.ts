@@ -8,24 +8,19 @@ import {
   isHandle,
   kindOf,
   listId,
-  postUrl,
-  priorQuery,
-  queryUrl,
   reloadStatus,
   shortcut,
-  webUrl,
-  type PostMenuTarget,
 } from '@timelinedeck/core/model'
 import { browserCommand, keyAction } from '@timelinedeck/core/shortcuts'
 import { scanMedia, closeMedia, shrinkMedia, compactMedia, blurPhotos, enlargePhotos } from './media'
-import { createPriorIcon } from '@timelinedeck/dom/prior-icon'
+import { priorButtons, priorStyles } from './prior'
 import { overlayScrollbar } from '@timelinedeck/dom/scrollbar'
-import { selectedPostText } from '@timelinedeck/dom/selection'
-import { siteFontFamily } from '@timelinedeck/dom/site-font'
+import { menuTarget } from './menu-target'
+import { postStyles } from './post-styles'
 import { timelineHeads } from '@timelinedeck/dom/timeline-heads'
 import { decodeCover, releaseCoverStyles, timelineCover } from './timeline-cover'
 import { type Head } from '@timelinedeck/core/timeline-heads'
-import { filterTimeline, receiveRegions, tweetText } from './timeline-filter'
+import { filterTimeline, receiveRegions } from './timeline-filter'
 import { judgeWords, type WordJudge } from '@timelinedeck/core/words'
 import { homeTab } from './home-tabs'
 import { layoutPostText } from './post-layout'
@@ -521,27 +516,13 @@ function applyDisplay() {
   // Remove only our own hiding rules when a switch is on. X owns its responsive layout.
   const css = [
     column ? profileStyles : '',
-    `[data-deck-filter=hide]{display:none!important}
-    [data-deck-filter=pending]{overflow:hidden!important;height:36px!important;display:block!important;text-align:center}
-    [data-deck-filter=pending]>*{display:none!important}
-    [data-deck-filter=pending]::before{content:"${config.en ? 'Checking region…' : '国・地域を確認中…'}";font:13px/36px system-ui;opacity:.65}
-    [data-deck-region]::after{content:" · " attr(data-deck-region);font-size:.9em;opacity:.88}`,
-    '[data-deck-stem]{translate:var(--deck-stem-shift) 0!important}',
-    '[data-deck-wide]{margin-left:calc(-1 * var(--deck-indent))!important;width:calc(100% + var(--deck-indent))!important;max-width:calc(100% + var(--deck-indent))!important;padding-top:var(--deck-gap)!important}',
+    postStyles(config.en, column || mode === 'search' ? prefs : undefined),
     '[data-deck-notice]{clip-path:inset(100%)!important;pointer-events:none!important}[data-deck-notice=row]{position:absolute!important}',
     '[data-deck-active]{outline:2px solid #1d9bf0!important;outline-offset:-2px}',
     '.deck-resize-grip{position:fixed;inset:0 auto 0 0;width:6px;touch-action:none;cursor:col-resize;z-index:2147483646}.deck-resize-grip:hover,.deck-resize-grip:active{box-shadow:inset 2px 0 #1d9bf0aa}',
     column
       ? 'html{scrollbar-width:none!important;scrollbar-gutter:auto!important} [data-testid=primaryColumn]{border-inline-width:0!important}'
       : 'html{scrollbar-width:thin}',
-    prefs.siteFont && (column || mode === 'search')
-      ? `body :is(div, span, a, p, strong, b, small, time, label, button, input, textarea, select, h1, h2, h3):not([class^="deck-"], [class^="deck-"] *, #deck-media, #deck-media *) {font-family:${siteFontFamily(prefs)}!important}`
-      : '',
-    prefs.fontSize && (column || mode === 'search')
-      ? `[data-testid=tweetText], [data-testid=tweetText] :is(span, a) {
-          font-size:${prefs.fontSize}px!important; line-height:1.55!important
-        }`
-      : '',
     mode !== 'login' && !display.sidebar
       ? `header[role=banner], [data-testid=sidebarColumn], nav[data-testid=BottomBar] {
           display:none!important
@@ -565,9 +546,7 @@ function applyDisplay() {
           display:none!important
         }`
       : '',
-    '.deck-prior{margin-left:5px;padding:0 4px;border:none;cursor:pointer;color:inherit;background:transparent;font-size:15px;opacity:.6}.deck-prior:hover{color:#1d9bf0;opacity:1}',
-    '.deck-prior svg{width:15px;height:15px;vertical-align:middle;pointer-events:none}',
-    !prefs.prior ? '.deck-prior{display:none}' : '',
+    priorStyles(prefs.prior),
     prefs.mediaViewer ? enlargePhotos : '.deck-enlarge{display:none!important}',
     column && display.images?.blur ? blurPhotos : '',
     column && display.images?.shrink ? compactMedia : '',
@@ -726,25 +705,7 @@ function scan() {
     const name = listName()
     if (name) changed('listName', name)
   }
-  if (prefs.prior)
-    for (const stamp of document.querySelectorAll('article a[href*="/status/"] time')) {
-      const anchor = stamp.closest('a')!
-      if (anchor.nextElementSibling?.classList.contains('deck-prior')) continue
-      const name = anchor.pathname.split('/')[1]
-      const time = Math.floor(Date.parse(stamp.getAttribute('datetime') || '') / 1000)
-      if (!isHandle(name) || !time) continue
-      const button = document.createElement('button')
-      button.className = 'deck-prior'
-      button.title = en ? 'Find this author’s earlier posts and reposts' : 'この投稿者の直前のポスト・リポストを検索'
-      button.setAttribute('aria-label', button.title)
-      button.append(createPriorIcon())
-      button.onclick = (e) => {
-        e.stopPropagation()
-        e.preventDefault()
-        if (e.isTrusted) send('prior', queryUrl(priorQuery(name, time), true))
-      }
-      anchor.after(button)
-    }
+  if (prefs.prior) priorButtons(document, en, (url) => send('prior', url))
   if (prefs.mediaViewer) scanMedia(en, prefs.download, expandMedia, host)
 }
 function schedule() {
@@ -1137,46 +1098,6 @@ function navigate(step: number) {
   selected = target
   target.setAttribute('data-deck-active', '')
   target.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-}
-function postDetails(post: Element): PostMenuTarget {
-  // A quoted post can have its own timestamp and be the only text in the card.
-  const own = (el: Element) => el.closest('article, [data-testid=quoteTweet], div[role=link]') === post
-  const text = Array.from(post.querySelectorAll('[data-testid=tweetText]')).find(own)
-  const links = Array.from(post.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')).filter(
-    (a) => own(a) && !a.closest('[data-testid=tweetText]') && postUrl(a.href),
-  )
-  const permalink = links.find((a) => a.querySelector('time')) || links[0]
-  return { body: text && tweetText(text).trim(), post: permalink && postUrl(permalink.href) }
-}
-function menuTarget(target: Element): PostMenuTarget | undefined {
-  if (target.closest('input, textarea, [contenteditable=true], [role=textbox]')) return
-  const selector = 'article[data-testid=tweet]'
-  let post = target.closest(selector)
-  if (!post && target.closest('[data-testid=cellInnerDiv]')) {
-    const posts = target.querySelectorAll(selector)
-    if (posts.length === 1) post = posts[0]
-  }
-  const result: PostMenuTarget = post ? postDetails(post) : {}
-  const selected = window.getSelection()?.containsNode(target, true) ? selectedPostText(post ?? target) : ''
-  const anchor = target.closest<HTMLAnchorElement>('a[href]')
-  const photo = target.closest('[data-testid=tweetPhoto], [role=img]')
-  const image = target instanceof HTMLImageElement ? target : photo?.querySelector('img')
-  // X overlays the actual photo with a positioned element. Inline emoji are text.
-  const emoji =
-    image?.closest('[data-testid=tweetText]') && image.alt && !image.closest('[data-testid=tweetPhoto]')
-  if (selected) result.text = selected
-  else if (
-    target.closest('video, [data-testid=videoPlayer], [data-testid=videoComponent], .deck-enlarge, .deck-prior')
-  ) {
-    if (!post) return
-  } else if (anchor || (image && !emoji)) {
-    if (image && !emoji) result.image = webUrl(image.currentSrc || image.src)?.href
-    if (anchor && !(result.post && anchor.querySelector('time') && postUrl(anchor.href) === result.post))
-      result.link = webUrl(anchor.href)?.href
-  } else if (!target.closest('button,[role=button],[role=menuitem]')) {
-    result.text = result.body
-  }
-  if (result.text || result.body || result.post || result.link || result.image) return result
 }
 function postMenu(e: MouseEvent) {
   if (!e.isTrusted || !(e.target instanceof Element) || !config || !['column', 'search'].includes(config.mode))

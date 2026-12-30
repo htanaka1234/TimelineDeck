@@ -95,9 +95,7 @@ async function alignColumns(saved, before, reconcile) {
       for (const item of list.slice(0, i)) {
         const height =
           heights.get(item.id) ??
-          (typeof assumedItemHeight === 'function'
-            ? assumedItemHeight(item.data?.type ?? '')
-            : assumedItemHeight)
+          (typeof assumedItemHeight === 'function' ? assumedItemHeight(item.data?.type ?? '') : assumedItemHeight)
         if (!Number.isFinite(height) || height < 0) return
         total += height
       }
@@ -173,8 +171,7 @@ async function alignColumns(saved, before, reconcile) {
             if (y != null) changes.push([c, Math.min(max, y)])
             s.clipped = y > max
           }
-          if (initial && reconcile && performance.now() - s.projected > 700 && (s.steps || 0) < 1)
-            reconcile(c, s)
+          if (initial && reconcile && performance.now() - s.projected > 700 && (s.steps || 0) < 1) reconcile(c, s)
           continue
         }
         if (
@@ -204,7 +201,7 @@ async function alignColumns(saved, before, reconcile) {
       await delay(35)
     }
     if (!representatives()) throw Error('representative unavailable')
-    window.columnRecovery = states.map((s) => s.reason ?? (s.stop ? 'input' : 'restored'))
+    window.columnRecovery = states.map((s) => s.pos?.missing ?? s.reason ?? (s.stop ? 'input' : 'restored'))
     states.forEach(guard)
     window.confirmReadingPosition = () => adjust()
     const follow = setInterval(adjust, 80)

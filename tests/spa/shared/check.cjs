@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict')
-const position = require('./position.cjs')
+const position = require('../../../apps/electron/shared/position.cjs')
 module.exports = async (ctx) => {
   const { wc, run, wait, until, log, mode, idle } = ctx
   const recovered = require('./recovery.cjs')(ctx)

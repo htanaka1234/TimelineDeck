@@ -201,8 +201,8 @@ function slideControl(row: HTMLElement, back: boolean, en: boolean) {
   return button
 }
 
-export function shrinkMedia(enabled: boolean, en: boolean) {
-  const old = new Set(document.querySelectorAll('[data-deck-shrink]'))
+export function shrinkMedia(enabled: boolean, en: boolean, root: ParentNode = document) {
+  const old = new Set(root.querySelectorAll('[data-deck-shrink]'))
   function mark(el: HTMLElement, value: string) {
     if (el.dataset.deckShrink !== value) el.dataset.deckShrink = value
     old.delete(el)
@@ -210,7 +210,7 @@ export function shrinkMedia(enabled: boolean, en: boolean) {
   if (enabled) {
     const frames = new Map<HTMLElement, HTMLElement[]>()
     const media = [attachment, card, thumbnail].join(',')
-    for (const box of document.querySelectorAll<HTMLElement>(`article :is(${media})`)) {
+    for (const box of root.querySelectorAll<HTMLElement>(`article :is(${media})`)) {
       if (box.closest('[role=dialog]') || box.parentElement?.closest(media)) continue
       if (box.matches(card) && !box.querySelector(thumbnail + ',img, [role=img], ' + attachment)) continue
       // Fixed-width tiles can share a carousel. Stop only at a separate
@@ -495,24 +495,25 @@ function statusLink(scope: Element) {
 function statusId(url: string) {
   return postUrl(url).split('/').pop()
 }
-function articleFor(id: string | undefined) {
+function articleFor(id: string | undefined, root: ParentNode = document) {
   if (!id) return
-  return Array.from(document.querySelectorAll('article')).find((el) => statusId(statusLink(el)?.href ?? '') === id)
+  return Array.from(root.querySelectorAll('article')).find((el) => statusId(statusLink(el)?.href ?? '') === id)
 }
 // A quote may be a link with only a poster, not a nested player. Let X
 // handle its own link in the existing session, underneath the opaque gallery.
 // Do not follow arbitrary links in the text, navigate a second time or go
 // back if the user has since navigated away.
 function quoteSource(scope: Element, outer: Element) {
-  const origin = location.href
+  let origin = location.href
   const historyIndex = () => window.navigation?.currentEntry?.index ?? history.length
-  const initial = historyIndex()
+  let initial = historyIndex()
   const root = statusId(statusLink(outer)?.href ?? '')
   const quoted = statusId(statusLink(scope)?.href ?? '')
   const quotes = (article: Element) =>
     Array.from(article.querySelectorAll(postScope)).filter((el) => attachments(el).length)
   const index = quotes(outer).indexOf(scope)
-  const original = () => (outer.isConnected ? outer : articleFor(root))
+  const column = outer.closest('[data-shared-tile]') ?? document
+  const original = () => (outer.isConnected ? outer : articleFor(root, column))
   function live() {
     if (scope.isConnected) return scope
     const article = original()
@@ -528,11 +529,17 @@ function quoteSource(scope: Element, outer: Element) {
   }
   return {
     current() {
-      return location.href === origin ? live() : articleFor(detail())
+      if (!opened || location.href === origin) return live()
+      return articleFor(detail(), document.querySelector('[data-deck-detail]') ?? document)
     },
     open() {
       const quote = live()
-      if (opened || !quote || location.href !== origin) return
+      if (opened || !quote) return
+      if (column !== document) {
+        origin = location.href
+        initial = historyIndex()
+      }
+      if (location.href !== origin) return
       const target = quote.closest<HTMLElement>('div[role=link]') ?? statusLink(quote)
       if (!target || !target.closest('article')) return
       opened = true
@@ -544,7 +551,7 @@ function quoteSource(scope: Element, outer: Element) {
       window.removeEventListener('click', preventLoad)
     },
     async restore() {
-      if (!detail() || historyIndex() !== initial + 1) return
+      if (!opened || !detail() || historyIndex() !== initial + 1) return
       history.back()
       const until = performance.now() + 1800
       while ((location.href !== origin || !original()) && performance.now() < until)
@@ -553,10 +560,12 @@ function quoteSource(scope: Element, outer: Element) {
   }
 }
 
+export type GalleryHost = Pick<GuestHost, 'send' | 'saveMedia'> & { prepareQuote?: () => Promise<boolean> }
 type Expand = (open: boolean, post: HTMLElement) => void
-function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: Expand, host: GuestHost) {
+export function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: Expand, host: GalleryHost) {
   const scope = box.closest(postScope)
   if (!scope || dismiss) return
+  const column = box.closest('[data-shared-tile]') ?? document
   const items = attachments(scope)
   const permalink = statusId(statusLink(scope)?.href ?? '')
   const outer = scope.parentElement?.closest('article')
@@ -566,7 +575,7 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
     const original = items[at]
     if (!quote && original.isConnected) return original
     // Reflow on expansion can remount all the media or even the post.
-    const post = quote ? quote.current() : scope?.isConnected ? scope : articleFor(permalink)
+    const post = quote ? quote.current() : scope?.isConnected ? scope : articleFor(permalink, column)
     if (!post) return
     const live = attachments(post)
     if (live.length === items.length && isVideo(live[at]) === videos[at]) return live[at]
@@ -652,7 +661,13 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
       if (!video) {
         keepVisible()
         if (quote) host.send('quote-video', '1')
-        video = await startPlayer(() => findItem(at), signal, quote?.open)
+        const openQuote =
+          quote &&
+          (async () => {
+            if (host.prepareQuote && !(await host.prepareQuote())) return
+            if (!signal.aborted) quote.open()
+          })
+        video = await startPlayer(() => findItem(at), signal, openQuote)
         if (quote) host.send('quote-video', '0')
       }
       if (signal.aborted) return
@@ -732,9 +747,15 @@ function openGallery(box: HTMLElement, en: boolean, download: boolean, expand: E
   close.focus()
 }
 
-export function scanMedia(en: boolean, download: boolean, expand: Expand, host: GuestHost) {
+export function scanMedia(
+  en: boolean,
+  download: boolean,
+  expand: Expand,
+  host: GalleryHost,
+  root: ParentNode = document,
+) {
   if (dismiss) return
-  for (const box of document.querySelectorAll<HTMLElement>(`article :is(${attachment})`)) {
+  for (const box of root.querySelectorAll<HTMLElement>(`article :is(${attachment})`)) {
     const existing = box.querySelector<HTMLElement>(':scope > .deck-enlarge')
     if (!supported(box)) {
       existing?.remove()

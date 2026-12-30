@@ -72,6 +72,11 @@ import {
 } from '@timelinedeck/core/traffic'
 import { TileRefresh, type RefreshMethod, type TileQuirks, type TilePort } from '@timelinedeck/core/tile-refresh'
 
+import { SharedPage, groupId, sharedGroups, matchGroups, tileIdentity, type SharedTransfer } from './shared-page'
+import { SerialReads } from './shared-traffic'
+
+type MenuPane = { spec: Pick<Mount, 'key' | 'profile'>; view: WebContentsView }
+
 type Pane = Omit<RefreshTarget, 'missedUpdates'> & {
   shift: () => boolean
   owner?: Views
@@ -118,6 +123,7 @@ export class ViewSessions {
   readonly regions = new Regions()
   readonly previews = new ProfilePreviews()
   readonly snoozes = new Snoozes((profile) => this.sessionFor(profile))
+  readonly shared = new Map<number, SharedPage>()
   readonly owners = new Map<number, Pane>()
   private parked = new Map<
     string,
@@ -139,9 +145,23 @@ export class ViewSessions {
       for (const views of loadOrder()) yield* views.timelinePanes()
     })
     ipcMain.on('guest', (event, type, value) => this.owners.get(event.sender.id)?.owner?.guest(event, type, value))
+    ipcMain.on('shared-input', (event, index, type, value) => {
+      if (event.senderFrame === event.sender.mainFrame && isXPage(event.sender.getURL()))
+        this.shared.get(event.sender.id)?.input(index, type, value)
+    })
+    ipcMain.handle(
+      'shared-quote',
+      (event) =>
+        event.senderFrame === event.sender.mainFrame &&
+        isXPage(event.sender.getURL()) &&
+        this.shared.get(event.sender.id)?.prepareQuote(),
+    )
     ipcMain.handle(
       'save-media',
-      (event, format, data) => this.owners.get(event.sender.id)?.owner?.download(event, format, data) ?? 'error',
+      (event, format, data) =>
+        this.shared.get(event.sender.id)?.download(event, format, data) ??
+        this.owners.get(event.sender.id)?.owner?.download(event, format, data) ??
+        'error',
     )
   }
   // Keep only the native timeline and its clock. The shell can be destroyed
@@ -247,7 +267,10 @@ export class ViewSessions {
         if (operation) this.limits.end(profile + '/' + operation, details.id)
         return operation
       }
-      const completed = (details: { id: number; webContentsId?: number }) => {
+      const reads = new SerialReads()
+      const completed = (details: { id: number; webContentsId?: number; url: string; statusCode?: number }) => {
+        this.shared.get(details.webContentsId ?? -1)?.complete(details)
+        reads.finish(details.id)
         const pane = this.owners.get(details.webContentsId ?? -1)
         pane?.owner?.completed(pane, details.id)
       }
@@ -256,7 +279,10 @@ export class ViewSessions {
         finish(details)
         completed(details)
       })
-      ses.webRequest.onBeforeRedirect(filter, finish)
+      ses.webRequest.onBeforeRedirect(filter, (d) => {
+        finish(d)
+        completed(d)
+      })
       ses.webRequest.onResponseStarted(filter, (details) => {
         this.regions.response(details.webContentsId, details.statusCode, details.responseHeaders)
         this.previews.response(details)
@@ -282,9 +308,41 @@ export class ViewSessions {
       ses.webRequest.onBeforeRequest(filter, (request, respond) => {
         if (this.previews.limited(request)) return respond({ cancel: true })
         const pane = this.owners.get(request.webContentsId ?? -1)
+        const shared = this.shared.get(request.webContentsId ?? -1)
+        if (shared && request.url.endsWith('/last_seen_cursor.json')) {
+          void shared.read(request.url).then(
+            (ok) => respond({ cancel: !ok }),
+            () => respond({ cancel: true }),
+          )
+          return
+        }
+        if (shared && reads.follow(request, respond)) return
         const timeline = timelineRequest(request.url, request.method)
         if (!timeline) return respond({ cancel: false })
         const { operation } = timeline
+        if (shared || (!timeline.detail && pane?.owner?.serial())) {
+          shared?.begin(request.id)
+          reads.enqueue(
+            request,
+            async () => {
+              if (shared && !(await shared.prepare(request))) return false
+              if (
+                pane &&
+                (!pane.owner ||
+                  pane.view.webContents.isDestroyed() ||
+                  pane.owner.beforeRequest(pane, request.id, timeline))
+              )
+                return false
+              if (operation) this.limits.begin(profile + '/' + operation, request.id, request.webContentsId)
+              return true
+            },
+            (result) => {
+              if (result.cancel) shared?.complete(request)
+              respond(result)
+            },
+          )
+          return
+        }
         // Columns can share an account/session. Stop only the originating timeline.
         // A quoted preview can require X's post-detail player. Keep the
         // originating timeline paused even while X resolves that post.
@@ -325,6 +383,11 @@ export class ViewSessions {
 }
 export class Views {
   private web: WebTiles
+  private groups = new Map<string, SharedPage>()
+  private failedGroups = new Map<string, Map<string, string>>()
+  serial() {
+    return !!this.layout?.prefs.sharedSpa
+  }
   private panes = new Map<string, Pane>()
   private arriving = new Set<string>()
   // Tiles whose page waits for the tile to scroll into view.
@@ -729,7 +792,7 @@ export class Views {
   }
   showPostMenu(
     target: PostMenuTarget,
-    pane?: Pane,
+    pane?: MenuPane,
     source = pane?.spec.key,
     translation?: Translation,
     point?: Electron.Point,
@@ -762,7 +825,7 @@ export class Views {
     if (!items.length) return
     this.popup(Menu.buildFromTemplate(items), pane)
   }
-  private runMenu(action: MenuAction, wc?: WebContents, pane?: Pane, source = '', point?: Electron.Point) {
+  private runMenu(action: MenuAction, wc?: WebContents, pane?: MenuPane, source = '', point?: Electron.Point) {
     if (this.win.isDestroyed()) return
     const signal = (type: string, value: string) =>
       this.win.webContents.send('signal', {
@@ -818,7 +881,7 @@ export class Views {
       this.popup(menu)
     })
   }
-  private popup(menu: Menu, pane?: Pane) {
+  private popup(menu: Menu, pane?: MenuPane) {
     const owner = this.win
     menu.once('menu-will-show', () => this.guardMenuDismissal(menu, owner))
     // The native popup takes pointer events away from the title bar and the column.
@@ -1515,11 +1578,88 @@ export class Views {
     ])
     if (ticket !== this.sequence || this.win.isDestroyed()) return
     this.web.sync(data, this.arriving, webSessions)
+    if (!data.prefs.sharedSpa) this.failedGroups.clear()
+    const existing = new Set([...this.groups.values()].flatMap((page) => page.tiles.map((t) => t.key)))
+    const groups = new Map(sharedGroups(data, existing).map((row) => [groupId(row), row]))
+    const active = new Map([...groups].filter(([id]) => !this.failedGroups.has(id)))
+    const matched = matchGroups(active, this.groups)
+    const destination = new Map<string, string>()
+    for (const [id, row] of active) for (const tile of row) destination.set(tileIdentity(tile), id)
+    const transfers = new Map<string, SharedTransfer>()
+    const moves = [...this.groups.values()].filter((page) =>
+      page.tiles.some((tile) => {
+        const id = destination.get(tileIdentity(tile))
+        return id && matched.get(id) !== page
+      }),
+    )
+    if (moves.length) {
+      const snapshots = await Promise.all(moves.map((page) => page.handoff()))
+      if (ticket !== this.sequence || this.win.isDestroyed()) return
+      for (const records of snapshots) for (const [key, state] of records) transfers.set(key, state)
+    }
+    const retained = new Set(matched.values())
+    for (const page of this.groups.values()) if (!retained.has(page)) page.close()
+    this.groups = matched
+    const sharedKeys = new Set<string>()
+    const fallbackUrls = new Map<string, string>()
+    for (const [id, row] of groups) {
+      const failed = this.failedGroups.get(id)
+      if (failed) {
+        for (const [key, url] of failed) fallbackUrls.set(key, url)
+        continue
+      }
+      for (const tile of row) {
+        sharedKeys.add(tile.key)
+        if (this.panes.has(tile.key)) this.remove(tile.key)
+        this.deferred.delete(tile.key)
+      }
+      const group = this.groups.get(id)
+      if (group) {
+        group.update(row, data, transfers)
+        continue
+      }
+      const profile = row[0].profile
+      const page: SharedPage = new SharedPage(
+        this.win,
+        row,
+        data,
+        this.sessions.sessionFor(profile),
+        this.sessions.shared,
+        this.sessions.limits,
+        {
+          regions: this.sessions.regions,
+          previews: this.sessions.previews,
+          menu: (target, spec, view) => this.showPostMenu(target, { spec, view }),
+          save: this.saveMedia,
+        },
+        () => this.paused || this.idle,
+        (b) => this.exposed(b),
+        () => {
+          const current = [...this.groups].find(([, value]) => value === page)?.[0]
+          if (!current) return
+          this.failedGroups.set(current, page.searchUrls())
+          this.groups.delete(current)
+          page.close()
+          if (this.layout && !this.win.isDestroyed()) void this.sync(this.layout).catch(console.error)
+        },
+        (url) => {
+          if (webUrl(url)) void this.open(url, profile)
+        },
+        transfers,
+      )
+      this.groups.set(id, page)
+    }
+    // Retain temporary search edits only for the failed group, not in the user's saved deck.
+    for (const [i, m] of mounts.entries()) {
+      const url = fallbackUrls.get(m.key)
+      if (url) mounts[i] = { ...m, url }
+    }
     for (const [key, p] of this.panes) {
       if (!mounts.some((m) => key === m.key && p.spec.url === m.url && p.spec.profile === m.profile))
         this.remove(key)
     }
     for (const spec of mounts) {
+      if (sharedKeys.has(spec.key)) continue
       const existing = this.panes.get(spec.key)
       const known = existing ?? this.restore(data.deck, spec)
       if (!known && this.neverShown(spec)) {
@@ -1622,6 +1762,9 @@ export class Views {
     this.sessions.close(p)
   }
   clear(closingDeck?: string) {
+    for (const page of this.groups.values()) page.close()
+    this.groups.clear()
+    this.failedGroups.clear()
     this.clearMenuGuard?.()
     this.arriving.clear()
     this.web.clear()
@@ -1666,6 +1809,11 @@ export class Views {
   forget(id: string) {
     ++this.sequence
     this.web.forget(id)
+    for (const [key, page] of this.groups)
+      if (page.tiles[0].profile === id) {
+        page.close()
+        this.groups.delete(key)
+      }
     for (const [key, p] of this.panes) if (p.spec.profile === id) this.remove(key)
     this.configure()
   }
@@ -1679,6 +1827,7 @@ export class Views {
       return
     }
     if (this.web.command(key, action)) return
+    for (const page of this.groups.values()) if (page.command(key, action)) return
     const pane = this.panes.get(key)
     if (!pane) return
     const wc = pane.view.webContents

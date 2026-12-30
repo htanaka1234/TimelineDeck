@@ -7,6 +7,7 @@
   },
   "exports": {
     "./home-tabs": "./src/home-tabs.ts",
+    "./shared-posts": "./src/shared-posts.ts",
     "./guest": "./src/guest.ts",
     "./about": "./src/about.ts",
     "./snooze": "./src/snooze.ts",

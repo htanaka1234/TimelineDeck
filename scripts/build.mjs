@@ -24,6 +24,7 @@ await Promise.all([
       'apps/electron/src/popup-preload.ts',
       'apps/electron/src/capture-preload.ts',
       'apps/electron/src/guest.ts',
+      'apps/electron/src/shared-input.ts',
       'apps/electron/src/snooze.ts',
       'apps/electron/src/about.ts',
     ],
@@ -44,6 +45,7 @@ await Promise.all([
     define: { 'process.env.NODE_ENV': '"production"' },
   }),
   cp('assets', 'dist/assets', { recursive: true }),
+  cp('apps/electron/shared', 'dist/shared', { recursive: true }),
   cp(new URL(import.meta.resolve('@timelinedeck/web/index.html')), 'dist/index.html'),
   cp(new URL(import.meta.resolve('@timelinedeck/web/style.css')), 'dist/style.css'),
 ])

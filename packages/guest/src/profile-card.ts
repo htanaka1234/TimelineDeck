@@ -89,7 +89,7 @@ function profileAt(target: Element) {
 // the pointer has settled on an author or mention and X has had time to respond.
 export function profileCard(
   enabled: () => boolean,
-  lookup: (handle: string) => void,
+  lookup: (handle: string, link?: Element) => void,
   act: (handle: string, action: ProfileAction) => void,
   en: () => boolean,
 ) {
@@ -165,7 +165,8 @@ export function profileCard(
     }
   }
   function nativeCard() {
-    if (innerWidth > 360) return false
+    const column = anchor?.closest('[data-shared-tile]')
+    if (column || innerWidth > 360) return false
     const el = document.querySelector<HTMLElement>('[data-testid="HoverCard" i]')
     if (!el?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false
     const rect = el.getBoundingClientRect()
@@ -203,6 +204,11 @@ export function profileCard(
     const bio = document.createElement('div')
     bio.className = 'deck-bio'
     const rect = link.getBoundingClientRect()
+    const column = link.closest('[data-shared-tile]')?.getBoundingClientRect()
+    if (column) {
+      el.style.left = column.left + column.width / 2 + 'px'
+      el.style.maxWidth = Math.max(0, column.width - 12) + 'px'
+    }
     const below = rect.bottom <= innerHeight / 2
     const inset = Math.ceil(below ? rect.bottom : innerHeight - rect.top) + 4
     el.style[below ? 'top' : 'bottom'] = inset + 'px'
@@ -221,7 +227,7 @@ export function profileCard(
     el.append(actions, profile)
     document.body.append(el)
     card = { root: el, name, actions, bio, profile }
-    lookup(name)
+    lookup(name, link)
   }
   window.addEventListener(
     'pointerover',
@@ -233,7 +239,7 @@ export function profileCard(
       }
       if (card) leaveSoon()
       if (
-        innerWidth > 360 ||
+        (e.target.closest('[data-shared-tile]')?.clientWidth ?? innerWidth) > 360 ||
         !enabled() ||
         e.target.closest('time,button,[role=button],[data-testid="HoverCard" i]')
       )

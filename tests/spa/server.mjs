@@ -93,7 +93,7 @@ const probe = `<script>(function check() {
 
 export async function startServer(
   { shell, files, dir },
-  { delay = 0, log, backend = new Backend(), contract, handleRest } = {},
+  { delay = 0, log, backend = new Backend(), contract, handleRest, observeRequest } = {},
 ) {
   const { key, cert, spki } = selfSigned('TimelineDeck benchmark')
   let requests = []
@@ -117,6 +117,7 @@ export async function startServer(
   async function answer(request, response, url, body) {
     const now = Date.now()
     const { hostname, pathname } = url
+    if (hostname === 'video.twimg.com' && backend.clip && pathname === '/clip.mp4') return ['video/mp4', backend.clip]
     if (hostname === 'abs.twimg.com') {
       const file = files[url.origin + pathname]
       if (!file) return
@@ -174,6 +175,9 @@ export async function startServer(
     }
     if (request.method === 'GET' && request.headers.accept?.includes('text/html')) {
       requests.push({ type: 'document', at: now, url: url.href })
+      if (backend.about && pathname.endsWith('/about')) return ['text/html; charset=utf-8', backend.about]
+      const profile = backend.profilePage?.(pathname)
+      if (profile) return ['text/html; charset=utf-8', profile]
       return document(response)
     }
   }
@@ -200,6 +204,7 @@ export async function startServer(
         return response.end()
       }
       // The same artificial round trip for both apps. Zero leaves only local work.
+      observeRequest?.(url, response)
       if (delay) await wait(delay)
       const result = await answer(request, response, url, body)
       if (!result) {

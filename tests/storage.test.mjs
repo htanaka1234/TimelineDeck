@@ -17,7 +17,11 @@ import { parseSettings } from '@timelinedeck/core/settings'
 test('retiring lightweight timelines preserves the rest of the saved deck', () => {
   const state = initialState()
   const saved = { ...state, prefs: { ...state.prefs, sharedTimeline: true } }
+  delete saved.prefs.sharedSpa
   assert.deepEqual(parseSettings(JSON.stringify(saved), {}).state, state)
+  assert.equal(state.prefs.sharedSpa, false)
+  saved.prefs.sharedSpa = true
+  assert.equal(parseSettings(JSON.stringify(saved), {}).state.prefs.sharedSpa, true)
 })
 
 test('hardware acceleration is on unless the settings turn it off', () => {

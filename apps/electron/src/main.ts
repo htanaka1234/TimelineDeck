@@ -1,3 +1,4 @@
+import { sharedSettings } from './shared-settings'
 import { imageExtension, maxMediaBytes, mediaURL } from '@timelinedeck/core/media'
 import { app, BrowserWindow, Menu, ipcMain, nativeTheme, shell, dialog, autoUpdater, clipboard } from 'electron'
 import path from 'node:path'
@@ -404,6 +405,7 @@ async function launch() {
     () => state,
     (next) => {
       if (closing) throw Error('Closing')
+      next = sharedSettings(next, state)
       writeSettings(file, next, storage)
       hasStorage = true
       state = next
@@ -546,7 +548,7 @@ if (!app.requestSingleInstanceLock()) {
       )
     }
   }
-  state = readState()
+  state = sharedSettings(readState())
   // Electron accepts this only before it is ready.
   if (!useHardware()) app.disableHardwareAcceleration()
   if (!installer) {

@@ -23,13 +23,14 @@ function threadStems(post: Element, avatar: DOMRect) {
 // The first row (author and timestamp) stays beside the avatar. Move
 // complete sibling rows, including attachments and the action bar, so
 // quoted posts and media keep their internal layouts.
-export function layoutPostText(enabled: boolean) {
-  const old = new Set(document.querySelectorAll<HTMLElement>('[data-deck-wide]'))
-  const oldStems = new Set(document.querySelectorAll<HTMLElement>('[data-deck-stem]'))
+export function layoutPostText(enabled: boolean, root: ParentNode = document) {
+  const prefix = root === document ? 'main ' : ''
+  const old = new Set(root.querySelectorAll<HTMLElement>('[data-deck-wide]'))
+  const oldStems = new Set(root.querySelectorAll<HTMLElement>('[data-deck-stem]'))
   const shifts = new Map<HTMLElement, number>()
   const next = new Map<HTMLElement, { indent: number; gap: number }>()
   if (enabled) {
-    for (const post of document.querySelectorAll('main article[data-testid=tweet]')) {
+    for (const post of root.querySelectorAll(prefix + 'article[data-testid=tweet]')) {
       if (post.closest('[role=dialog],[data-testid=quoteTweet]')) continue
       const avatar = post.querySelector('[data-testid=Tweet-User-Avatar]')
       const rail = avatar?.parentElement
@@ -63,7 +64,7 @@ export function layoutPostText(enabled: boolean) {
     }
     // X renders likes, follows, etc. with the event icon on a separate
     // rail. Leave the row of profile pictures next to the event icon.
-    for (const entry of document.querySelectorAll('main [data-testid=notification]')) {
+    for (const entry of root.querySelectorAll(prefix + '[data-testid=notification]')) {
       if (entry.closest('[role=dialog],[data-testid=quoteTweet]')) continue
       const rail = entry.firstElementChild?.firstElementChild
       const icon = rail?.querySelector('svg')

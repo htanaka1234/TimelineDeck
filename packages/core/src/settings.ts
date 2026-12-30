@@ -51,6 +51,7 @@ export function parseSettings(text: string, fallback: StoragePaths) {
     }
     raw.prefs = {
       activateOnScroll: initialPrefs.activateOnScroll,
+      sharedSpa: initialPrefs.sharedSpa,
       widePostText: true,
       hideAds: false,
       idleMinutes: initialPrefs.idleMinutes,

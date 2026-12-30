@@ -120,6 +120,7 @@ export interface Preferences {
   pinToolbar?: boolean
   shortcuts?: Shortcuts
   activateOnScroll: boolean
+  sharedSpa: boolean
   widePostText: boolean
   hideAds: boolean
   blockedWords?: WordRule[]
@@ -157,6 +158,7 @@ export const initialDeckOptions = { pinSidebar: true } satisfies DeckOptions
 export const initialPrefs: Preferences = {
   theme: 'dark',
   activateOnScroll: true,
+  sharedSpa: false,
   widePostText: true,
   hideAds: false,
   language: 'ja',
