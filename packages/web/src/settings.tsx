@@ -960,8 +960,8 @@ export function Settings({
             <Switch
               label={t('タイムラインの画面を共有する（試験機能）', 'Share timeline pages (experimental)')}
               detail={t(
-                'デッキ内の対応タイルをアカウントごとにまとめます。縦積みや間にWebタイルがある配置でも共有できます。同じタイムラインは更新間隔とフィルターを共有します。設定が異なる場合は先頭のタイルに合わせます。切り替えると再読み込みします。',
-                'Supported tiles in a deck share a page per account, even when stacked or separated by web tiles. Tiles showing the same timeline share the first tile’s refresh interval and filters. Switching reloads timelines.',
+                'デッキ内の対応タイルをアカウントごとにまとめます。縦積みや間にWebタイルがある配置でも共有できます。同じタイムラインは更新間隔とフィルターを共有します。設定が異なる場合は先頭のタイルに合わせ、オフにすると各タイルの元の設定に戻します。切り替えると再読み込みします。',
+                'Supported tiles in a deck share a page per account, even when stacked or separated by web tiles. Tiles showing the same timeline share the first tile’s refresh interval and filters; turning this off restores each tile’s own settings. Switching reloads timelines.',
               )}
               checked={p.sharedSpa}
               change={(sharedSpa) => pref({ sharedSpa })}
