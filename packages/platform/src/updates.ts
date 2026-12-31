@@ -78,8 +78,18 @@ export async function verifyInstaller(file: string, digest: string) {
   if ('sha256:' + hash.digest('hex') !== digest) throw Error('Installer checksum mismatch')
 }
 
-export async function downloadUpdate(asset: Asset, file: string) {
-  const signal = AbortSignal.timeout(5 * 60_000)
+// Slow connections may take as long as they need. Give up only when no data arrives.
+export async function downloadUpdate(asset: Asset, file: string, stallLimit = 60_000) {
+  const controller = new AbortController()
+  const stall = setTimeout(() => controller.abort(Error('Update download stalled')), stallLimit)
+  try {
+    await receiveUpdate(asset, file, controller.signal, () => stall.refresh())
+  } finally {
+    clearTimeout(stall)
+  }
+}
+
+async function receiveUpdate(asset: Asset, file: string, signal: AbortSignal, received: () => void) {
   let response = await fetch(asset.url, { signal, redirect: 'manual' })
   if ([301, 302, 303, 307, 308].includes(response.status)) {
     await response.body?.cancel()
@@ -95,6 +105,7 @@ export async function downloadUpdate(asset: Asset, file: string) {
   await pipeline(
     async function* () {
       for await (const chunk of body) {
+        received()
         remaining -= chunk.length
         if (remaining < 0) throw Error('Update too large')
         hash.update(chunk)
