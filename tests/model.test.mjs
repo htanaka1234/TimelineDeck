@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -316,4 +317,35 @@ test('automatic app downloads reject unrelated redirects, excess bytes and corru
   await assert.rejects(downloadUpdate(asset, join(dir, 'redirect')), /redirect/)
   await assert.rejects(downloadUpdate(asset, join(dir, 'excess')), /too large/)
   await assert.rejects(downloadUpdate(asset, join(dir, 'corrupt')), /checksum mismatch/)
+})
+
+test('a slow update download continues while data arrives and stops when it stalls', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'deck-update-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const data = Buffer.from('slowly')
+  const asset = {
+    tag: 'v1.0.0',
+    url: 'https://github.com/a/b/releases/download/v1.0.0/file.zip',
+    digest: 'sha256:' + createHash('sha256').update(data).digest('hex'),
+    size: data.length,
+  }
+  // One byte every 100 ms takes longer in total than the 400 ms stall limit.
+  const reply = (count) => async (_, { signal }) =>
+    new Response(
+      new ReadableStream({
+        async start(stream) {
+          signal.addEventListener('abort', () => stream.error(signal.reason))
+          for (const byte of data.subarray(0, count)) {
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            stream.enqueue(Uint8Array.of(byte))
+          }
+          if (count === data.length) stream.close()
+        },
+      }),
+    )
+  const request = t.mock.method(globalThis, 'fetch', reply(data.length))
+  await downloadUpdate(asset, join(dir, 'slow'), 400)
+  assert.deepEqual(await readFile(join(dir, 'slow')), data)
+  request.mock.mockImplementation(reply(2))
+  await assert.rejects(downloadUpdate(asset, join(dir, 'stalled'), 400), /stalled/)
 })

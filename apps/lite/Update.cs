@@ -193,17 +193,24 @@ static class Update
 
     public static async Task<Prepared> Download(Candidate candidate, string parentFolder, CancellationToken token = default)
     {
+        // The limit covers the response headers. Copy watches the data that follows.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        timeout.CancelAfter(StallLimit);
         using var response = await Request(candidate.Url, candidate.Size, timeout.Token);
-        return await Prepare(candidate, await response.Content.ReadAsStreamAsync(timeout.Token), parentFolder, timeout.Token);
+        return await Prepare(candidate, await response.Content.ReadAsStreamAsync(token), parentFolder, token);
     }
 
-    internal static async Task Copy(Stream input, Stream output, long size, byte[] buffer, CancellationToken token)
+    // Slow connections may take as long as they need. Give up only when no data arrives.
+    static readonly TimeSpan StallLimit = TimeSpan.FromMinutes(1);
+
+    internal static async Task Copy(Stream input, Stream output, long size, byte[] buffer, CancellationToken token, TimeSpan? stallLimit = null)
     {
+        using var stall = CancellationTokenSource.CreateLinkedTokenSource(token);
         while (true)
         {
-            int n = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(size + 1, buffer.Length)), token);
+            stall.CancelAfter(stallLimit ?? StallLimit);
+            int n = await input.ReadAsync(buffer.AsMemory(0, (int)Math.Min(size + 1, buffer.Length)), stall.Token);
+            stall.CancelAfter(Timeout.InfiniteTimeSpan);
             if (n > size || n == 0 && size != 0) throw new InvalidDataException("Unexpected file length");
             if (n == 0) return;
             await output.WriteAsync(buffer.AsMemory(0, n), token);

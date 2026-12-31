@@ -321,4 +321,25 @@ public class UpdateTests : IDisposable
         Assert.Equal("existing", File.ReadAllText(path));
         Assert.Single(parent.GetFileSystemInfos());
     }
+
+    // Returns one byte at a time, then waits until the read is cancelled.
+    sealed class SlowStream(int count) : MemoryStream(new byte[count])
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            await Task.Delay(Position < Length ? 100 : Timeout.Infinite, token);
+            return await base.ReadAsync(buffer[..1], token);
+        }
+    }
+
+    [Fact]
+    public async Task SlowDownloadsContinueUntilNoDataArrives()
+    {
+        // Eight bytes take longer in total than the stall limit.
+        var limit = TimeSpan.FromMilliseconds(500);
+        using var output = new MemoryStream();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Update.Copy(new SlowStream(8), output, 9, new byte[16], CancellationToken.None, limit));
+        Assert.Equal(8, output.Length);
+    }
 }
