@@ -1,4 +1,11 @@
-import { validId, type Column, type Mount, type State } from '@timelinedeck/core/model'
+import {
+  tileDefaults,
+  validId,
+  type Column,
+  type Mount,
+  type State,
+  type Unshared,
+} from '@timelinedeck/core/model'
 import { overridesOf } from '@timelinedeck/core/inheritance'
 
 export function route(m: Pick<Mount, 'mode' | 'profile' | 'url'>) {
@@ -25,7 +32,7 @@ function key(c: Column) {
   const path = route({ mode: 'column', profile: c.profile, url: c.url })
   if (path) return JSON.stringify([c.profile, path, path === '/home' && c.homeTab === 'following'])
 }
-function settings(c: Column) {
+function settings(c: Column): Unshared {
   const { filter, refreshSeconds } = overridesOf(c).active
   return {
     refreshSeconds: c.refreshSeconds,
@@ -35,23 +42,77 @@ function settings(c: Column) {
     active: { filter, refreshSeconds },
   }
 }
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+// Saved settings omit undefined values. Name every field so that each one is replaced.
+function assign(c: Column, { active, refreshSeconds, filter, wordIds, showReposts }: Unshared): Column {
+  const local = overridesOf(c)
+  const next = { ...local.active, filter: active.filter, refreshSeconds: active.refreshSeconds }
+  return { ...c, refreshSeconds, filter, wordIds, showReposts, overrides: { ...local, active: next } }
+}
+// Carry an edit made while sharing over to the tile's own settings.
+function keepEdit(own: Unshared, was: Unshared, now: Unshared): Unshared {
+  const next = { ...own, active: { ...own.active } }
+  // An inherited interval can change without an edit to this tile.
+  if (was.active.refreshSeconds !== now.active.refreshSeconds) {
+    next.refreshSeconds = now.refreshSeconds
+    next.active.refreshSeconds = now.active.refreshSeconds
+  }
+  if (!same([was.filter, was.active.filter], [now.filter, now.active.filter])) {
+    next.filter = now.filter
+    next.active.filter = now.active.filter
+  }
+  if (was.showReposts !== now.showReposts) next.showReposts = now.showReposts
+  const before = was.wordIds ?? [],
+    after = now.wordIds ?? []
+  if (!same(before, after)) {
+    const kept = (own.wordIds ?? []).filter((id) => after.includes(id) || !before.includes(id))
+    next.wordIds = [...new Set([...kept, ...after.filter((id) => !before.includes(id))])]
+  }
+  return next
+}
+function restore(state: State, { unshared, ...c }: Column): Column {
+  if (!unshared) return c
+  const { blockedWords = [], allowedWords = [], defaults } = state.prefs
+  const words = new Set([...blockedWords, ...allowedWords].map((w) => w.id))
+  const account = state.profiles.find((p) => p.id === c.profile)
+  return assign(c, {
+    ...unshared,
+    refreshSeconds: unshared.active.refreshSeconds ?? tileDefaults(defaults, account).refreshSeconds,
+    // Removing a word only updates the settings in use.
+    wordIds: unshared.wordIds?.filter((id) => words.has(id)),
+  })
+}
+
+// Tiles with the same timeline use one tile's settings. Each remembers its own
+// in `unshared` until sharing is turned off or no such tile is left.
 export function sharedSettings(state: State, previous?: State): State {
-  if (!state.prefs.sharedSpa) return state
+  const sharing = state.prefs.sharedSpa
+  if (!sharing && !state.decks.some((d) => d.columns.some((c) => c.unshared))) return state
   const decks = state.decks.map((deck) => {
     const prior = previous?.prefs.sharedSpa ? previous.decks.find((d) => d.id === deck.id) : undefined
-    if (prior === deck) return deck
+    if (sharing && prior === deck) return deck
     const old = new Map(prior?.columns.map((c) => [c.id, c]))
-    const groups = new Map<string, Column[]>()
+    const updates = new Map<string, Column>()
     for (const c of deck.columns) {
-      const id = key(c)
+      const before = old.get(c.id)
+      if (!c.unshared || !before) continue
+      const unshared = keepEdit(c.unshared, settings(before), settings(c))
+      if (!same(unshared, c.unshared)) updates.set(c.id, { ...c, unshared })
+    }
+    const columns = deck.columns.map((c) => updates.get(c.id) ?? c)
+    const groups = new Map<string, Column[]>()
+    for (const c of columns) {
+      const id = sharing && key(c)
       if (!id) continue
       const group = groups.get(id)
       if (group) group.push(c)
       else groups.set(id, [c])
     }
-    const updates = new Map<string, Column>()
+    const grouped = new Set<Column>()
     for (const [id, group] of groups) {
       if (group.length < 2) continue
+      for (const c of group) grouped.add(c)
       // Prefer an edited member, then an existing member over a newly inserted tile.
       const existing = group.filter((c) => {
         const before = old.get(c.id)
@@ -61,18 +122,18 @@ export function sharedSettings(state: State, previous?: State): State {
         existing.find(
           (c) => overridesOf(c).active.refreshSeconds !== overridesOf(old.get(c.id)!).active.refreshSeconds,
         ) ??
-        existing.find((c) => JSON.stringify(settings(c)) !== JSON.stringify(settings(old.get(c.id)!))) ??
+        existing.find((c) => !same(settings(c), settings(old.get(c.id)!))) ??
         existing[0] ??
         group[0]
       const shared = settings(source)
       for (const c of group) {
-        if (c === source || JSON.stringify(shared) === JSON.stringify(settings(c))) continue
-        const { active, ...fields } = shared
-        const local = overridesOf(c)
-        updates.set(c.id, { ...c, ...fields, overrides: { ...local, active: { ...local.active, ...active } } })
+        const own = settings(c)
+        if (c === source || same(shared, own)) continue
+        updates.set(c.id, { ...assign(c, shared), unshared: c.unshared ?? own })
       }
     }
-    return updates.size ? { ...deck, columns: deck.columns.map((c) => updates.get(c.id) ?? c) } : deck
+    for (const c of columns) if (c.unshared && !grouped.has(c)) updates.set(c.id, restore(state, c))
+    return updates.size ? { ...deck, columns: columns.map((c) => updates.get(c.id) ?? c) } : deck
   })
   return { ...state, decks }
 }

@@ -91,8 +91,13 @@ export type Column = Tile
 // Which links a browsing tile takes when no other destination is chosen:
 // none (normal), those opened in its deck, or those opened in any deck.
 export type LinkPriority = 'normal' | 'deck' | 'all'
+// A tile's own choices while it shows those of another tile with the same timeline.
+export type Unshared = Pick<Display, 'refreshSeconds' | 'filter' | 'wordIds' | 'showReposts'> & {
+  active: Pick<Values, 'refreshSeconds' | 'filter'>
+}
 export interface Tile extends Display {
   overrides?: Overrides
+  unshared?: Unshared
   blockNewWindows?: boolean
   linkPriority?: Exclude<LinkPriority, 'normal'>
   stack?: string
@@ -435,6 +440,14 @@ function validOverrides(value?: Overrides) {
         value.resume.every((k) => typeof k === 'string' && Object.hasOwn(value.paused, k))))
   )
 }
+function validUnshared({ unshared, ...tile }: Tile) {
+  if (unshared === undefined) return true
+  const { active, refreshSeconds, filter, wordIds, showReposts } = unshared
+  return (
+    validOverrides({ active, paused: {} }) &&
+    validDisplay({ ...tile, refreshSeconds, filter, wordIds, showReposts })
+  )
+}
 export function validState(s: State) {
   try {
     const seen = new Set<string>()
@@ -480,6 +493,7 @@ export function validState(s: State) {
             (c) =>
               once(c.id) &&
               validOverrides(c.overrides) &&
+              validUnshared(c) &&
               validDisplay(c) &&
               (!c.wordIds || c.wordIds.every((key) => wordIds.has(key))) &&
               typeof c.title === 'string' &&
