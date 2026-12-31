@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -12,7 +12,9 @@ import { paintHiddenWindow } from '../windows.mjs'
 const lite = process.argv[2]
 assert.ok(lite, 'Expected Air.exe')
 const id = randomUUID()
-const dir = join(tmpdir(), 'TimelineDeck-Storage-' + id)
+// Windows runners can give Node an 8.3 alias while .NET expands the same path.
+const temp = await realpath(tmpdir())
+const dir = join(temp, 'TimelineDeck-Storage-' + id)
 const electron = join(dir, 'electron')
 const source = join(electron, 'deck.json')
 const config = join(dir, 'accounts.json')
@@ -20,7 +22,7 @@ const hash = async () => createHash('sha256').update(await readFile(source)).dig
 const { ELECTRON_RUN_AS_NODE: unused, ...env } = process.env
 async function run(phase, ...options) {
   const { stdout } = await promisify(execFile)(lite, ['--verify-storage', ...options], {
-    env: { ...env, LITE_STORAGE_RUN: id, LITE_STORAGE_PHASE: phase },
+    env: { ...env, TMP: temp, TEMP: temp, LITE_STORAGE_RUN: id, LITE_STORAGE_PHASE: phase },
     timeout: 60000,
   })
   process.stdout.write(stdout)
