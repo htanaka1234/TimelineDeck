@@ -51,7 +51,11 @@ export class SerialReads {
   }
 
   finish(id: number) {
-    if (this.active !== id) return
+    if (this.active !== id) {
+      // A page can abort a request before its turn. Nothing reports its end again.
+      this.waiting = this.waiting.filter((request) => request.id !== id)
+      return
+    }
     this.detach?.()
     this.detach = undefined
     this.active = undefined
