@@ -1,4 +1,4 @@
-import { sharedPosts } from '@timelinedeck/guest/shared-posts'
+import { sharedPosts, sharedCommand } from '@timelinedeck/guest/shared-posts'
 import { ipcRenderer } from 'electron'
 import { keyAction, browserCommand, type Shortcuts } from '@timelinedeck/core/shortcuts'
 
@@ -17,6 +17,31 @@ let shortcuts: Shortcuts | undefined
 let onScroll = true
 let current = 0
 const tiles = () => document.querySelectorAll<HTMLElement>('[data-shared-tile]')
+// Sample moving columns at the old 100 ms cadence without polling an idle deck.
+let pendingPosition: number | undefined
+function reportScroll() {
+  pendingPosition = undefined
+  ipcRenderer.send('shared-scroll')
+}
+window.addEventListener(
+  'scroll',
+  (event) => {
+    if (pendingPosition !== undefined || !event.isTrusted || !(event.target instanceof Element)) return
+    if (!event.target.matches('[data-shared-tile] > .col')) return
+    pendingPosition = window.setTimeout(reportScroll, 100)
+  },
+  true,
+)
+window.addEventListener(
+  'scrollend',
+  (event) => {
+    if (pendingPosition === undefined || !event.isTrusted) return
+    if (!(event.target instanceof Element) || !event.target.matches('[data-shared-tile] > .col')) return
+    clearTimeout(pendingPosition)
+    reportScroll()
+  },
+  true,
+)
 // The rectangular native surface can also cover a stack divider or the
 // address bar above a web guest. Forward only real input in those cutouts.
 let gapDrag = false
@@ -112,69 +137,7 @@ window.addEventListener(
   true,
 )
 
-const selected = new WeakMap<Element, HTMLElement>()
 ipcRenderer.on('shared-command', (_, i: number, action: string) => {
-  if (action === 'escape') return void guest.escape()
-  const tile = tiles()[i]
-  const c = tile?.querySelector<HTMLElement>('.col')
-  if (!c) return
-  if (action === 'focus') {
-    current = i
-    c.tabIndex = -1
-    c.focus({ preventScroll: true })
-    return
-  }
-  if (action === 'top' || action === 'newerHead' || action === 'olderHead') return guest.jump(i, action)
-  if (action === 'bottom') {
-    selected.get(c)?.style.removeProperty('outline')
-    selected.delete(c)
-    c.scrollTo({ top: c.scrollHeight, behavior: 'instant' })
-    return
-  }
-  const posts = [...c.querySelectorAll<HTMLElement>('article')].filter(
-    (post) => !post.closest('[data-deck-filter]'),
-  )
-  let old = selected.get(c)
-  const bounds = c.getBoundingClientRect()
-  const visible = (el: HTMLElement) => {
-    const box = el.getBoundingClientRect()
-    return box.bottom > bounds.top && box.top < bounds.bottom
-  }
-  if (action === 'previous' || action === 'next') {
-    const step = action === 'next' ? 1 : -1
-    const index = old && posts.includes(old) && visible(old) ? posts.indexOf(old) + step : posts.findIndex(visible)
-    const post = posts[Math.min(posts.length - 1, Math.max(0, index))]
-    if (!post) return
-    old?.style.removeProperty('outline')
-    selected.set(c, post)
-    post.style.outline = '2px solid #1d9bf0'
-    post.scrollIntoView({ block: 'nearest' })
-    return
-  }
-  const target =
-    action === 'like'
-      ? 'like unlike'
-      : action === 'repost'
-        ? 'retweet unretweet'
-        : action === 'bookmark'
-          ? 'bookmark removeBookmark'
-          : ''
-  if (target && (!old || !posts.includes(old) || !visible(old))) {
-    old?.style.removeProperty('outline')
-    old = posts.find(visible)
-    if (old) {
-      selected.set(c, old)
-      old.style.outline = '2px solid #1d9bf0'
-    }
-  }
-  if (target && old) {
-    old
-      .querySelector<HTMLElement>(
-        target
-          .split(' ')
-          .map((id) => '[data-testid="' + id + '"]')
-          .join(','),
-      )
-      ?.click()
-  }
+  if (action === 'focus') current = i
+  sharedCommand(guest, i, action)
 })

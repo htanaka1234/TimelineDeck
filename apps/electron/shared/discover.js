@@ -438,7 +438,8 @@
     }
     return true
   }
-  mixed.reduceBuffer = () => {
+  let fitBuffer
+  mixed.reduceBuffer = (ratio = 0.75, fitStacks = false) => {
     const owner = chain().find(
       (f) =>
         f.memoizedProps?.list &&
@@ -448,11 +449,42 @@
     if (!owner || !Number.isFinite(owner.type.defaultProps.minimumOffscreenToViewportRatio)) return null
     const type = owner.type,
       defaults = type.defaultProps
-    type.defaultProps = {
-      ...defaults,
-      preferredOffscreenToViewportRatio: Math.max(0.75, defaults.minimumOffscreenToViewportRatio),
+    const apply = (stacked, target = ratio) => {
+      // On short tiles, changing the render range again at scroll end
+      // remounts many of the same posts. Keep both ranges equal there.
+      const preferred = Math.min(
+        defaults.preferredOffscreenToViewportRatio,
+        Math.max(target, defaults.minimumOffscreenToViewportRatio),
+      )
+      const minimum = stacked ? preferred : defaults.minimumOffscreenToViewportRatio
+      if (
+        type.defaultProps.preferredOffscreenToViewportRatio === preferred &&
+        type.defaultProps.minimumOffscreenToViewportRatio === minimum
+      )
+        return
+      type.defaultProps = {
+        ...defaults,
+        minimumOffscreenToViewportRatio: minimum,
+        preferredOffscreenToViewportRatio: preferred,
+      }
     }
+    // Air only needs the minimum range while visiting temporary routes.
+    apply(false, fitStacks === 'compact' ? defaults.minimumOffscreenToViewportRatio : ratio)
+    if (fitStacks)
+      fitBuffer = (boxes) => {
+        // All tiles share the virtualizer defaults. Avoid enlarging the
+        // range on tall feeds in a mixed deck.
+        const height = Math.max(...boxes.map((box) => box[3]))
+        const bottom = Math.max(...boxes.map((box) => box[2] + box[3]))
+        const short = boxes.some((box) => box[3] > 0 && box[3] * 2.5 <= bottom)
+        const stacked = height > 0 && bottom >= 1.5 * height
+        // Half-height feeds remount fewer posts with Electron's wider range.
+        // Very short feeds can use one viewport on both platforms.
+        if (stacked && !short && fitStacks !== 'compact') apply(true, 1.5)
+        else apply(stacked && short)
+      }
     window.restoreBuffer = () => {
+      fitBuffer = undefined
       type.defaultProps = defaults
       delete window.restoreBuffer
     }
@@ -498,6 +530,7 @@
     document.head.append(sizing)
     let previous = []
     window.deckSize = (boxes, preserve = false) => {
+      fitBuffer?.(boxes)
       const changed = boxes.flatMap((box, i) =>
         previous[i] && box.slice(0, 4).some((v, k) => v !== previous[i][k]) ? [i] : [],
       )

@@ -1,6 +1,6 @@
-# Electronの共有SPAと復帰テスト
+# ElectronとAirの共有SPAと復帰テスト
 
-Electronの「設定」→「全般」→「タイムラインの画面を共有する（試験機能）」で有効にする。
+「設定」→「全般」→「タイムラインの画面を共有する（試験機能）」で有効にする。
 初期値はオフ。デッキ内の対応タイルをアカウント単位でまとめる。縦積み、高さの異なるタイル、途中にWebタイルなどがある配置にも対応する。
 ホーム、リスト、検索（話題・最新）、通知（すべて・＠ポスト）、ブックマークに対応する。
 共有画面が停止したら一度だけ再起動する。起動失敗時や再発時は個別表示で先頭から読み込む。
@@ -33,6 +33,20 @@ Electronの「設定」→「全般」→「タイムラインの画面を共有
 再起動時は、全列の描画を保留したまま公式ルーターを動かす。保存した投稿が見つからない列だけ
 追加ページを直列で取得し、全列をまとめて描画して投稿の位置を補正する。
 復元中は仮想スクロールの画面外描画範囲を縮め、位置合わせ後に元の設定に戻す。
+
+## Air版での実行方法
+
+保存済みの公式SPAと、[ビルドしたAir.exe](../../../apps/lite/README.md)を使う。リポジトリのルートから実行する。各試験は一時プロファイルとローカルサーバーを使用する。
+
+```powershell
+$air = "apps/lite/bin/Release/net10.0-windows10.0.19041.0/win-x64/publish/Air.exe"
+node tests/spa/shared/app.mjs --air=$air --mixed --stacked
+node tests/spa/shared/app.mjs --air=$air --duplicates --filters --deep
+node tests/spa/shared/app.mjs --air=$air --restore-home=deep
+node tests/spa/shared/app.mjs --air=$air --following
+node tests/spa/shared/app.mjs --air=$air --broken
+node tests/spa/shared/app.mjs --air=$air --individual-recovery
+```
 
 ## 実行方法
 

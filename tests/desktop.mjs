@@ -606,7 +606,7 @@ try {
       'Settings title bar was offscreen',
     )
   }
-  assert.equal(await general.getByText('試験機能').count(), 0)
+  assert.equal(await general.getByText('試験機能', { exact: true }).count(), 0)
   // This is the first change from a new settings window.
   await steadySwitch(general, 'スクロールしたタイルを自動で選ぶ', false)
   await page.keyboard.press('Control+n')

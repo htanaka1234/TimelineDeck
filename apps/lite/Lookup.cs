@@ -150,7 +150,7 @@ sealed partial class Program
         if (region != null && !CanVisit(region.Owner)) region.Cancel();
         if (snooze != null && !CanVisit(snooze.Owner)) snooze.Cancel();
         var now = Environment.TickCount64;
-        foreach (var t in tiles.Values)
+        foreach (var t in tiles.Values.Concat(sharedPages.Values.Select(p=>p.Host).OfType<Tile>()))
         {
             if (!authors.ContainsKey(t) && t.Config["snoozedTopics"] is not JsonArray { Count: > 0 }) continue;
             if (!CanVisit(t)) continue;

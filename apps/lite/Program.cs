@@ -438,6 +438,7 @@ sealed partial class Program
 
     void ClearTiles()
     {
+        ClearShared();
         CancelColumnExpiry();
         CloseExtensionPopup();
         foreach (var result in searches.Values.ToArray()) result.Destroy();
@@ -481,6 +482,8 @@ sealed partial class Program
                 if ((string?)m["name"] == "closePanel" && panel != null) Caption("close-window");
                 if ((string?)m["name"] == "painted") shellPainted?.Invoke();
                 if ((string?)m["name"] == "sync" && m["payload"]?["layout"] is JsonObject layout) ShellLayout(layout);
+                if ((string?)m["name"] == "command" && m["payload"] is JsonObject sharedCommand &&
+                    sharedPages.Values.Any(group => group.Command(sharedCommand))) return;
                 if ((string?)m["name"] == "command" && m["payload"] is JsonObject command &&
                     command["key"]?.ToString() is string key && tiles.TryGetValue(key, out var t) &&
                     (t.Ready || (t.Failed && command["action"]?.ToString() == "reload")) &&

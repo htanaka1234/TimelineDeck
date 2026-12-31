@@ -101,6 +101,24 @@ sealed class TileWindow
 
     public void Raise() => SetWindowPos(handle, 0, 0, 0, 0, 0, 0x0013);
 
+    // Leave other accounts, web tiles and the shell's resize handles uncovered.
+    public void ClipTo(Rect[] areas)
+    {
+        var region = CreateRectRgn(0, 0, 0, 0);
+        int Px(double n) => (int)Math.Round(n * scale);
+        foreach (var a in areas)
+        {
+            var rect = CreateRectRgn(Px(a.X)-left, Px(a.Y)-top, Px(a.Right)-left, Px(a.Bottom)-top);
+            CombineRgn(region, region, rect, 2); // RGN_OR
+            DeleteObject(rect);
+        }
+        if (SetWindowRgn(handle, region, true) == 0) DeleteObject(region);
+    }
+    [DllImport("gdi32.dll")] static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+    [DllImport("gdi32.dll")] static extern int CombineRgn(nint dest, nint a, nint b, int mode);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(nint obj);
+    [DllImport("user32.dll")] static extern int SetWindowRgn(nint hwnd, nint region, bool redraw);
+
     // Keep a real viewport for layout and animation frames without taking input.
     public void StageBehind(TileWindow front)
     {

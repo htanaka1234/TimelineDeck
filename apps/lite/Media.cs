@@ -21,7 +21,7 @@ sealed partial class Program
     // The preference shows the buttons on the page. The right-click menu is always available.
     bool CanSave(Tile t, bool menu = false) => !closed && !restarting && t.Owner == this && t.Ready &&
         t.Original == null && t.Exposed &&
-        (tiles.ContainsValue(t) || searches.ContainsKey(t)) && Registered(t.Profile) &&
+        (tiles.ContainsValue(t) || searches.ContainsKey(t) || SharedOwner(t)) && Registered(t.Profile) &&
         (string?)t.Config["mode"] is "column" or "search" &&
         (menu || (bool?)state["prefs"]?["download"] == true) && IsGuestUrl(t.Browser.Source);
 
@@ -55,7 +55,7 @@ sealed partial class Program
         var navigation = t.Navigation;
         var result = await transfer.Receive(method, p);
         if (t.Owner.closed || t.Navigation != navigation || !t.Ready ||
-            !(t.Owner.tiles.ContainsValue(t) || t.Owner.searches.ContainsKey(t))) return;
+            !(t.Owner.tiles.ContainsValue(t) || t.Owner.searches.ContainsKey(t) || t.Owner.SharedOwner(t))) return;
         t.Browser.PostWebMessageAsString(new JsonObject
         {
             ["v"] = 1, ["kind"] = "response", ["id"] = request, ["result"] = result

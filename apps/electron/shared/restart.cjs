@@ -220,3 +220,4 @@ module.exports = async (wc, run, saved) => {
   const fn = require('fs').readFileSync(__dirname + '/settle.js', 'utf8')
   return run(wc, '(' + alignColumns + ')(' + JSON.stringify(saved) + ',' + false + ',(' + fn + '))')
 }
+module.exports.alignColumns = alignColumns

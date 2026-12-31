@@ -9,6 +9,7 @@ import { readLiteSettings } from './settings.mjs'
 import { createRefresh } from './refresh.mjs'
 import { liteStart } from './start.mjs'
 import { postMenu } from './links.mjs'
+import { route, sharedSettings } from '../electron/src/shared-settings.ts'
 
 window.liteStart = liteStart
 window.litePostMenu = postMenu
@@ -56,7 +57,7 @@ window.liteWebAddress = (state, deck, { tile, url, shift }) => {
 
 window.reduceChange = (state, { deck, change, clear }) => {
   for (const k of clear) change.patch[k] = undefined
-  const updated = applyChange(state, deck, change)
+  const updated = sharedSettings(applyChange(state, deck, change), state)
   if (!validState(updated)) return null
   if (change.type === 'profile' && 'handle' in change.patch) {
     const owner = updated.profiles.find((p) => p.id === change.id)
@@ -76,7 +77,7 @@ window.moveLiteTile = (state, tile, destination) => {
     if (!window.liteInsertion) return null
     destination.drop = window.liteInsertion(destination.point, true) ?? undefined
   }
-  const updated = transferTile(state, state.active, tile, destination)
+  const updated = sharedSettings(transferTile(state, state.active, tile, destination), state)
   if (updated === state || !validState(updated)) return null
   if (destination.point) incomingTile = tile
   return updated
@@ -142,7 +143,7 @@ const connected = connectDeck(port).then(({ client, close, request, on }) => {
     const mounts = layout.mounts.map((mount) => {
       const filter = mount.display?.filter
       const lookupRegions = mount.mode === 'column' && (showsRegions(filter) || filtersBy(filter, 'regions'))
-      return { ...mount, lookupRegions }
+      return { ...mount, lookupRegions, sharedPath: route(mount) }
     })
     sync({ ...layout, mounts })
   }

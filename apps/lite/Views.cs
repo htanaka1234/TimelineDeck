@@ -16,6 +16,7 @@ sealed partial class Program
         public string? HeadButtons;
         public string? LastEdge;
         public long LastEdgeAt;
+        public long? LastRendererFailure;
 
         public void CancelMedia()
         {
@@ -101,16 +102,20 @@ sealed partial class Program
         var watched = columns.Values.Where(c => (string?)c!["kind"] == "notifications")
             .Select(c => (string?)c!["profile"]).ToHashSet();
         var active = new HashSet<string>();
+        var grouped = SyncShared(layout, mounts, columns, searchOpen);
+        active.UnionWith(grouped);
         foreach (var mount in mounts.OfType<JsonObject>())
         {
             if ((string?)mount["key"] is not string key || (string?)mount["profile"] is not string profile ||
                 (string?)mount["url"] is not string url) continue;
-            if (key == departing || (fixtures && !pages.ContainsKey(key))) continue;
+            if (grouped.Contains(key) || key == departing || (fixtures && !pages.ContainsKey(key))) continue;
             bool web = (string?)mount["mode"] == "web";
             bool knownProfile = (web && profile == "") || Registered(profile);
             if (panel != null && !panels.Active) continue;
             if (!panels.Matches(mount, state) && (panel != null || !knownProfile ||
                 !columns.TryGetValue(key, out var col) || col == null || !Bridge.Matches(mount, col))) continue;
+            if(!web && mount["sharedPath"]?.ToString() is string path &&
+                fallbackSearch.TryGetValue((profile,key,path),out var searchUrl)) url=searchUrl;
             active.Add(key);
             if (tiles.TryGetValue(key, out var old) && (old.Profile != profile || old.Web != web || (!web && old.Url != url))) CloseTile(key);
             if (web && (url == "" || StorageTest || (AccountTest && !LocalWeb(url))))
@@ -135,6 +140,7 @@ sealed partial class Program
                 tiles.Add(key, tile);
             }
             tile.Config = mount.DeepClone().AsObject();
+            tile.Config["url"] = url;
             if (web)
             {
                 tile.Config["blockNewWindows"] = columns[key]!["blockNewWindows"]?.DeepClone();
@@ -195,6 +201,7 @@ sealed partial class Program
         foreach (var result in searches.Keys) Configure(result);
         if (hidden == !visible) return;
         hidden = !visible;
+        foreach (var page in sharedPages.Values) page.Visibility();
         if (visible && !perf && !AccountTest && !StorageTest) ScanVisibility();
         foreach (var tile in tiles.Values)
             if (tile.Exposed) Configure(tile);
@@ -362,11 +369,45 @@ sealed partial class Program
         else t.Owner.Emit("signal", new Signal((string)t.Config["key"]!, "reloadFailed", "words", t.Profile));
     }
 
-    async Task InstallGuest(CoreWebView2 browser, Task<string> source)
+    static Task<string>? timelineGate;
+
+    async Task InstallGuest(CoreWebView2 browser, Task<string> source, bool column)
     {
+        var gate = column && !fixtures && !AccountTest && !StorageTest
+            ? await (timelineGate ??= File.ReadAllTextAsync(Path.Combine(Assets, "fallback.js"))) : "";
         var script = await source;
         var probe = AccountTest && (args.Contains("--media-perf") || args.Contains("--media")) ? "window.liteMediaProbe=true;" : "";
-        await browser.AddScriptToExecuteOnDocumentCreatedAsync(fixturePrelude + probe + script + (StartTest || earlyLayout != null ? FrameProbe : ""));
+        await browser.AddScriptToExecuteOnDocumentCreatedAsync(fixturePrelude + probe + gate + "\n;" + script + (StartTest || earlyLayout != null ? FrameProbe : ""));
+    }
+
+    // A renderer exit leaves the controller alive, but the guest can no longer
+    // acknowledge a refresh. Navigate from the host after the WebView callback.
+    void RecoverColumn(string id, Tile tile)
+    {
+        if (closed || restarting || tiles.GetValueOrDefault(id) != tile ||
+            tile.Config["mode"]?.ToString() != "column") return;
+        var now = Environment.TickCount64;
+        bool repeat = tile.LastRendererFailure is long last && now - last < 30000;
+        tile.LastRendererFailure = now;
+        tile.Ready = false;
+        tile.Failed = true;
+        tile.Version++;
+        var navigation = tile.Navigation;
+        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
+        {
+            if (closed || restarting || tiles.GetValueOrDefault(id) != tile ||
+                tile.Navigation != navigation || !tile.Failed || !Registered(tile.Profile)) return;
+            FinishRefresh(tile);
+            StopLookups(tile);
+            tile.CancelMedia();
+            if (!repeat)
+            {
+                try { tile.Browser.Navigate(tile.Url); return; }
+                catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+            }
+            tile.View.Show(false);
+            Emit("signal", new Signal(id, "error", "RenderProcessExited", tile.Profile));
+        });
     }
 
     async void Attach(string id, Tile t, FirstColumn? first = null, bool prioritizeFour = false)
@@ -443,7 +484,12 @@ sealed partial class Program
             browser.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
             MarkTile(index, "Install");
             if (t.Original != null) t.View.StageBehind(t.Original.View);
-            browser.ProcessFailed += (_, _) => { if (t.Original != null) t.Failed = true; };
+            browser.ProcessFailed += (_, e) =>
+            {
+                if (t.Original != null) t.Failed = true;
+                else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+                    t.Owner.RecoverColumn(id, t);
+            };
             if (!fixtures) browser.AddWebResourceRequestedFilter("https://*/graphql/*", CoreWebView2WebResourceContext.All);
             browser.WebResourceRequested += (sender, e) =>
             {
@@ -464,7 +510,7 @@ sealed partial class Program
                 ? WatchNetwork(browser, data => { if (Current()) t.Owner.ObserveResponse(t, data); })
                 : Task.CompletedTask;
             var source = t.Light ? lightSource! : guestSource ??= File.ReadAllTextAsync(Path.Combine(Assets, "guest.js"));
-            var installed = InstallGuest(browser, source);
+            var installed = InstallGuest(browser, source, first != null || t.Config["mode"]?.ToString() == "column");
             browser.NavigationStarting += (_, a) =>
             {
                 if (!Current() || !IsGuestUrl(a.Uri)) return;

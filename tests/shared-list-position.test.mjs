@@ -1,6 +1,37 @@
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import test from 'node:test'
-import { closedGap, passedListPost } from '../apps/electron/shared/position.cjs'
+import { closedGap, passedListPost, track } from '../apps/electron/shared/position.cjs'
+
+test('idle feeds skip IPC but a scroll during a pending capture still updates the anchor', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const ipc = new EventEmitter()
+  const reads = []
+  const stop = await track(
+    { ipc, isDestroyed: () => false },
+    () => new Promise((resolve) => reads.push(resolve)),
+    2,
+    true,
+  )
+  reads[0]([0, 0])
+  await Promise.resolve()
+  t.mock.timers.tick(3000)
+  assert.equal(reads.length, 1)
+  ipc.emit('shared-scroll')
+  ipc.emit('shared-scroll')
+  reads[1]([0, 0])
+  await Promise.resolve()
+  reads[2]([{ scroll: 900 }, { scroll: 730 }])
+  await Promise.resolve()
+  t.mock.timers.tick(1000)
+  reads[3]([0, { scroll: 735 }])
+  await Promise.resolve()
+  ipc.emit('shared-scroll')
+  reads[4]([0, null])
+  await Promise.resolve()
+  assert.deepEqual(stop(), [{ scroll: 0 }, { scroll: 735 }])
+  assert.equal(ipc.listenerCount('shared-scroll'), 0)
+})
 
 const tweet = (ms, sequence = 0) => 'tweet-' + (((500000000000n + BigInt(ms)) << 22n) | BigInt(sequence))
 const path = '/i/lists/1000'

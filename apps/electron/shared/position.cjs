@@ -59,31 +59,65 @@ function snapshot(root, measure, index) {
   }
   return { scroll, items }
 }
-exports.track = async (wc, run, count) => {
+exports.track = async (wc, run, count, listen = false) => {
   const saved = Array(count).fill(null)
+  const read =
+    '((list)=>list.length===' +
+    count +
+    '&&list.map((c,i)=>c.scrollTop===0?0:(' +
+    snapshot +
+    ')(c,' +
+    measure +
+    ',i)))(cols())'
   let busy = false,
-    active = true
-  const timer = setInterval(async () => {
-    if (busy) return
+    active = true,
+    pending = false,
+    atTop = false
+  const capture = async () => {
+    if (!active) return
+    if (busy) {
+      pending = true
+      return
+    }
     busy = true
+    atTop = false
     try {
-      const data = await run(
-        wc,
-        'cols().length===' + count + '&&cols().map((c,i)=>(' + snapshot + ')(c,' + measure + ',i))',
-      )
-      if (active && data)
+      const data = await run(wc, read)
+      if (active && data) {
+        atTop = data.every((s) => s === 0 || (s && s.scroll < 2))
         data.forEach((s, i) => {
-          if (s) saved[i] = s
+          // Zero clears a previous anchor. A missing measurement keeps it.
+          if (s === 0) saved[i] = { scroll: 0 }
+          else if (s) saved[i] = s
         })
+      }
     } catch {
     } finally {
       busy = false
+      if (pending) {
+        pending = false
+        void capture()
+      }
     }
-  }, 100)
+  }
+  // Only scrolled feeds need anchor updates after silent layout shifts.
+  // Standalone probes have no preload to signal the next scroll.
+  const timer = setInterval(
+    () => {
+      if (!busy && (!listen || !atTop)) void capture()
+    },
+    listen ? 1000 : 100,
+  )
+  if (listen) {
+    wc.ipc.on('shared-scroll', capture)
+    void capture()
+  }
   return () => {
     active = false
     clearInterval(timer)
+    if (listen && !wc.isDestroyed()) wc.ipc.off('shared-scroll', capture)
     return saved
   }
 }
 exports.single = '(' + snapshot + ')(document.scrollingElement,' + measure + ')'
+exports.capture = (root, index) => snapshot(root, measure, index)

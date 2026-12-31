@@ -30,7 +30,7 @@ type Run = (wc: Electron.WebContents, code: string) => Promise<any>
 const positions: {
   closedGap: (pos: Anchor, ids: string[]) => boolean
   passedListPost: (path: string, key: string, ids: string[]) => boolean
-  track: (wc: Electron.WebContents, run: Run, count: number) => Promise<() => Anchor[]>
+  track: (wc: Electron.WebContents, run: Run, count: number, listen: boolean) => Promise<() => Anchor[]>
 } = require(join(__dirname, 'shared', 'position.cjs'))
 const align: (wc: Electron.WebContents, run: Run, saved: Anchor[]) => Promise<void> = require(
   join(__dirname, 'shared', 'restart.cjs'),
@@ -365,7 +365,7 @@ export class SharedPage {
         'chromeReady() && cols().length===paths.length && cols().every(c=>c.querySelector("article"))',
       )
       if (this.closed || !this.ready) return
-      this.stop = await positions.track(this.view.webContents, this.run, tiles.length)
+      this.stop = await positions.track(this.view.webContents, this.run, tiles.length, true)
       this.signal('loading', '0')
     } catch (e) {
       if (!this.closed) {
@@ -444,7 +444,7 @@ export class SharedPage {
       this.signal('error', '')
       this.signal('loading', '0')
       this.due = this.tiles.map((m) => Date.now() + m.display.refreshSeconds * 1000)
-      this.stop = await positions.track(this.view.webContents, this.run, this.tiles.length)
+      this.stop = await positions.track(this.view.webContents, this.run, this.tiles.length, true)
       this.watch = setInterval(() => void this.tick(), 1000)
       this.recovering = false
       void this.reconcile()
@@ -568,6 +568,23 @@ export class SharedPage {
     const wc = this.view.webContents
     const order = this.paths.map((_, i) => i).sort((a, b) => routeRank(this.paths[a]) - routeRank(this.paths[b]))
     await wc.loadURL('https://x.com' + this.paths[order[0]])
+    // Let the router measure each temporary feed without painting it over the deck.
+    const curtain = await wc.insertCSS('html body:has(main article) { visibility: hidden !important }')
+    try {
+      await this.mountFeeds(order, saved)
+    } finally {
+      if (!wc.isDestroyed()) await wc.removeInsertedCSS(curtain)
+    }
+    await this.until('cols().length===paths.length&&cols().every(c=>c.querySelector("article"))')
+    if (saved) {
+      await this.js('(' + source('recovery-frame.js') + ')()')
+      await align(wc, this.run, saved)
+      await this.js('window.finishRecoveryFrames?.();window.confirmReadingPosition?.()')
+    }
+    await this.until('chromeReady()')
+    if (!(await this.js('representatives()'))) throw Error('Missing shared timelines')
+  }
+  private async mountFeeds(order: number[], saved?: Anchor[]) {
     await this.until("!!document.querySelector('article time')")
     this.chrome = JSON.stringify(this.tiles.map(chromeFor))
     await this.js(
@@ -592,6 +609,8 @@ export class SharedPage {
       await this.idle()
     }
     await this.until('captureChrome()')
+    // Keep temporary routes small until deckSize knows the tile heights.
+    const reduced = await this.js('__mixed.reduceBuffer(1,true)')
     if (this.paths.some((p) => p.startsWith('/notifications'))) await this.js('__mixed.badges()')
     for (const i of order) {
       await this.idle()
@@ -610,8 +629,11 @@ export class SharedPage {
     if (!this.recipe) this.recipe = await this.js('__mixed.recipe()')
     this.configurePosts()
     this.mounted = true
-    if (saved) {
-      await this.js('__mixed.reduceBuffer();mount(true)')
+    if (!reduced) await this.js('__mixed.reduceBuffer(1,true)')
+    const staged = saved?.some((pos) => pos?.items?.length) ?? false
+    await this.view.webContents.insertCSS('[data-shared-tile] > .col { will-change: transform }')
+    await this.js('mount(' + staged + ');window.deckSize(' + this.geometry + ')')
+    if (saved && staged) {
       await this.until('currentRoute===location.pathname&&currentQuery===location.search')
       const gaps: number[] = []
       for (const [i, pos] of saved.entries()) {
@@ -644,16 +666,7 @@ export class SharedPage {
           saved[i] = { scroll: 0, missing: 'neighbors' }
       }
       await this.js('showRestoredRows()')
-    } else await this.js('mount()')
-    await this.until('cols().length===paths.length&&cols().every(c=>c.querySelector("article"))')
-    await this.js('window.deckSize(' + this.geometry + ')')
-    if (saved) {
-      await this.js('(' + source('recovery-frame.js') + ')()')
-      await align(wc, this.run, saved)
-      await this.js('window.finishRecoveryFrames?.();window.restoreBuffer?.();window.confirmReadingPosition?.()')
     }
-    await this.until('chromeReady()')
-    if (!(await this.js('representatives()'))) throw Error('Missing shared timelines')
   }
   private async tick() {
     if (this.changing) return
@@ -669,7 +682,7 @@ export class SharedPage {
     try {
       const live = await timeout(
         this.js(
-          'cols().length===paths.length&&cols().every(c=>c.isConnected)&&!__mixed.error&&rows.every(r=>typeof r.mod.selectEntries==="function")&&paths.slice()',
+          '((columns)=>columns.length===paths.length&&columns.every(c=>c.isConnected)&&!__mixed.error&&rows.every(r=>typeof r.mod.selectEntries==="function")&&paths.slice())(cols())',
         ),
         5000,
       )

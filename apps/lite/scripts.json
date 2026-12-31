@@ -1,6 +1,8 @@
 {
   "ui/ui": "ui.mjs",
   "guest": "guest.mjs",
+  "shared": "shared.mjs",
+  "fallback": "fallback.mjs",
   "guest-light": "guest.mjs",
   "lookup": "lookup.mjs",
   "words": "words.mjs",

@@ -1,3 +1,4 @@
+import restart from '../electron/shared/restart.cjs'
 import { build } from 'esbuild'
 import { buildIcons } from '../../scripts/icons.mjs'
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -18,7 +19,36 @@ const options = {
   define: { 'process.env.NODE_ENV': '"production"' },
 }
 const { 'guest-light': light, ...entryPoints } = scripts
-await build({ ...options, entryPoints })
+const sharedSource = (name) => readFile('../electron/shared/' + name, 'utf8')
+// Bundle the common SPA adapter with Air. No dynamic evaluation in the WebView.
+await build({
+  ...options,
+  entryPoints,
+  plugins: [
+    {
+      name: 'shared-timelines',
+      setup(builder) {
+        builder.onResolve({ filter: /^shared-timelines$/ }, () => ({ path: 'adapter', namespace: 'shared' }))
+        builder.onLoad({ filter: /.*/, namespace: 'shared' }, async () => ({
+          contents: `
+        export function discover(){
+          ${await sharedSource('mixed-ui.js')}
+          ${await sharedSource('multi-ui.js')}
+          ${await sharedSource('discover.js')}
+        }
+        ${await sharedSource('settle.js')}
+        ${await sharedSource('recovery-frame.js')}
+        ${restart.alignColumns}
+        export async function align(saved){
+          recoveryFrames()
+          try {await alignColumns(saved,false,reconcile)} finally {window.finishRecoveryFrames?.()}
+        }
+      `,
+        }))
+      },
+    },
+  ],
+})
 await build({
   ...options,
   entryPoints: { 'guest-light': light },

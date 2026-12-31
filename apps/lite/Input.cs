@@ -83,7 +83,7 @@ sealed partial class Program
         var profile = tile is { Web: false } ? tile.Profile : null;
         bool Current() => !closed && !restarting && deck == source && Shell?.Source == Home &&
             (!parked || tile != null && searches.ContainsKey(tile)) &&
-            (tile == null || (tile.Navigation == navigation && (tiles.GetValueOrDefault(key) == tile || searches.ContainsKey(tile)) &&
+            (tile == null || (tile.Navigation == navigation && (tiles.GetValueOrDefault(key) == tile || searches.ContainsKey(tile) || SharedOwner(tile)) &&
                 tile.Exposed && tile.View.Controller!.IsVisible && !tile.Covered));
         if (!Current() || !GetCursorPos(out var point)) return;
         menuOpen = true;

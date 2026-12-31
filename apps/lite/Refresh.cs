@@ -36,7 +36,7 @@ sealed partial class Program
 
     bool Active(Tile t, bool manual = false) => !closed && !restarting && !hidden && t.Ready && t.Exposed && !t.Covered &&
         !t.Viewer && !t.Editing && !Idle() && (bool?)t.Config["expanded"] != true &&
-        (manual || (bool?)t.Config["busy"] != true) && tiles.ContainsValue(t);
+        (manual || (bool?)t.Config["busy"] != true) && (tiles.ContainsValue(t) || SharedOwner(t));
 
     // The shared guest renderer sends its one-second ticks together. Keep their
     // order in the root shell, including when a pause or response arrives next.

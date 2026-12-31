@@ -83,7 +83,9 @@ sealed partial class Program
         if (parked || (string?)request["deck"] != deck || request["point"] is not JsonObject point ||
             (string?)request["tile"] is not string key) return false;
         var t = tiles.GetValueOrDefault(key);
-        if (t == null || !t.Ready || (string?)t.Config["mode"] is not ("column" or "web")) return false;
+        bool Current() => t == null ? sharedPages.Values.Any(page => page.Contains(key)) :
+            tiles.GetValueOrDefault(key) == t && t.Ready && (string?)t.Config["mode"] is "column" or "web";
+        if (!Current()) return false;
         var p = ScreenPoint(point);
         var target = Target(p);
         if (target != hover) Drag(null);
@@ -97,13 +99,15 @@ sealed partial class Program
         var json = await (target ?? this).Shell.ExecuteScriptAsync(
             $"moveLiteTile({state.ToJsonString()},{request["tile"]!.ToJsonString()},{destination.ToJsonString()})");
         if (stamp != revision || closed || JsonNode.Parse(json) is not JsonObject updated || parked || target?.parked == true ||
-            tiles.GetValueOrDefault((string)t.Config["key"]!) != t || !t.Ready) return false;
-        if (target == null)
+            !Current()) return false;
+        // A shared WebView stays with its deck. The destination mounts only the moved column.
+        if (target == null || t == null || target.sharedPages.ContainsKey(t.Profile))
         {
             try { SaveAccounts(updated); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
             state = updated;
-            await OpenDeck(id, Detached(p), t);
+            if (target == null) await OpenDeck(id, Detached(p), t);
+            else Publish();
             return true;
         }
 

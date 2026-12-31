@@ -85,6 +85,7 @@ sealed partial class Program
 
     void WarmFirstColumn()
     {
+        if ((bool?)startup?["prefs"]?["sharedSpa"] == true) return;
         if (startView == null || cleanup.Count > 0 ||
             startup?["decks"] is not JsonArray decks ||
             startup["profiles"] is not JsonArray profiles) return;

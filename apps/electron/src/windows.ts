@@ -386,6 +386,17 @@ export function watchCaption(
 ) {
   if (!isWindows) return
   const input = captionInput(win.getNativeWindowHandle().readBigUInt64LE(), nativeResources)
+  // Cache only the pixel-to-DIP conversion. The deck or a covering window
+  // can move under a stationary pointer between two polls.
+  let lastPixel: Electron.Point | undefined
+  let lastDip: Electron.Point | undefined
+  const invalidate = () => {
+    lastPixel = undefined
+  }
+  screen
+    .on('display-added', invalidate)
+    .on('display-removed', invalidate)
+    .on('display-metrics-changed', invalidate)
   let previous = 'leave'
   let overEdge = false
   let overSidebar: boolean | undefined
@@ -413,20 +424,32 @@ export function watchCaption(
     }
     // A guest can lose the key-up event while parked or replaced during refresh.
     if (showingNumbers() && !input.controlDown()) clearNumbers()
-    const cursor = screen.getCursorScreenPoint()
+    const pixel = input.cursor()
+    if (!pixel || !lastDip || pixel.x !== lastPixel?.x || pixel.y !== lastPixel.y) {
+      lastPixel = pixel
+      lastDip = pixel ? screen.screenToDipPoint(pixel) : screen.getCursorScreenPoint()
+    }
+    const cursor = lastDip
     const bounds = win.getContentBounds()
     const x = cursor.x - bounds.x,
       y = cursor.y - bounds.y
     const resizeBand = 7
     const inSidebar = x >= 0 && x < sidebarRight() && y >= bar && y < bounds.height - resizeBand
     // Another window can cover the sidebar. That only matters when the pointer arrives.
-    trackSidebar(inSidebar && (overSidebar || !!input.contains(screen.dipToScreenPoint(cursor))))
+    const physical = () => pixel ?? screen.dipToScreenPoint(cursor)
+    trackSidebar(inSidebar && (overSidebar || !!input.contains(physical())))
     if (x < 0 || x >= bounds.width || y < 0) return send('leave')
     if (y >= bar) {
       const atLeft = x < resizeBand && y < bounds.height - resizeBand
-      return send('leave', atLeft && !!input.contains(screen.dipToScreenPoint(cursor)))
+      return send('leave', atLeft && !!input.contains(physical()))
     }
-    send(input.contains(screen.dipToScreenPoint(cursor)) ? String(x) : 'leave')
+    send(input.contains(physical()) ? String(x) : 'leave')
   }, 50)
-  win.once('closed', () => clearInterval(timer))
+  win.once('closed', () => {
+    clearInterval(timer)
+    screen
+      .off('display-added', invalidate)
+      .off('display-removed', invalidate)
+      .off('display-metrics-changed', invalidate)
+  })
 }

@@ -19,6 +19,13 @@ export function createRefresh() {
       target.inFlight = undefined
     }
     if (type === 'close') return tiles.delete(sender)
+    if (type === 'shared-refresh') {
+      limits.setReservePercent(input.reserve)
+      const operation =
+        defaultOperation(input.timeline, input.homeTab) ??
+        (input.timeline.includes('/notifications') ? 'NotificationsTimeline' : 'Bookmarks')
+      return limits.take(profile + '/' + operation, sender, now)
+    }
     tiles.set(sender, target)
     if (type === 'started' || type === 'matches') {
       const operation = timelineRequest(input.path, input.method)?.operation

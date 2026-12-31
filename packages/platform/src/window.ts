@@ -59,9 +59,14 @@ export function captionInput(hwnd: bigint, resources: NativeLibraries) {
   const point = koffi.struct({ x: 'int32_t', y: 'int32_t' })
   const keyState = user.func('int16_t GetAsyncKeyState(int key)')
   const windowAt = user.func('WindowFromPoint', 'void *', [point])
+  const getCursor = user.func('int GetCursorPos(_Out_ int32_t *point)')
+  const cursor = Buffer.alloc(8)
   const ancestor = user.func('void *GetAncestor(void *hwnd, uint32_t flags)')
   return {
     controlDown: () => !!(keyState(0x11) & 0x8000),
+    cursor() {
+      if (getCursor(cursor)) return { x: cursor.readInt32LE(0), y: cursor.readInt32LE(4) }
+    },
     contains(point: { x: number; y: number }) {
       const target = windowAt(point)
       return target && ancestor(target, 2) === hwnd

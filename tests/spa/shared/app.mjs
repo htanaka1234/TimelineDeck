@@ -14,6 +14,7 @@ const filters = process.argv.includes('--filters')
 const following = process.argv.includes('--following')
 const mixed = process.argv.includes('--mixed')
 const broken = process.argv.includes('--broken')
+const individualRecovery = process.argv.includes('--individual-recovery')
 const state = buildState(
   mixed ? { ...presets.light, lists: 1, searches: 2, bookmarks: 1 } : { ...presets.light, notifications: 0 },
   0,
@@ -39,7 +40,7 @@ if (stacked) {
     Object.assign(t, { stack: columns[1].id, width: columns[1].width, height: { unit: '%', value: i ? 60 : 40 } })
 }
 const count = columns.length
-if (!mixed) columns[1].refreshSeconds = duplicates ? 8 : 5
+if (!mixed && !individualRecovery) columns[1].refreshSeconds = duplicates ? 8 : 5
 if (duplicates)
   for (const c of columns.slice(1, 3)) c.overrides = { active: { refreshSeconds: c.refreshSeconds }, paused: {} }
 if (restoreMode) for (const c of columns.slice(1, 3)) c.refreshSeconds = c.overrides.active.refreshSeconds = 0
@@ -47,7 +48,7 @@ if (restoreHome) {
   const [home, list, otherList, otherHome] = columns
   columns.splice(0, 4, list, home, otherHome, otherList)
 }
-state.prefs.sharedSpa = true
+state.prefs.sharedSpa = !individualRecovery
 const block = { id: crypto.randomUUID(), pattern: 'DeckBlocked', ignoreCase: false }
 const allow = { id: crypto.randomUUID(), pattern: 'DeckAllowed', ignoreCase: false, priority: true }
 const custom = { images: { blur: true, shrink: true }, wordIds: [block.id, allow.id], showReposts: false }
@@ -170,6 +171,39 @@ class RecoveryTimeline extends Backend {
   }
 }
 const recoveryTimeline = restoreMode ? new RecoveryTimeline() : undefined
+
+// A jump to the estimated bottom can take several layout passes before the
+// virtualizer requests a page. Scroll once and wait for that page to render.
+async function scrollOnePage(op) {
+  const start = network.length
+  const before = await page.evaluate(`(() => {
+    const c = cols()[1]
+    const count = __mixed.ids(1).length
+    c.dispatchEvent(new WheelEvent("wheel"))
+    c.scrollTop = c.scrollHeight
+    return count
+  })()`)
+  let height
+  await until(
+    async () => {
+      if (network.length === start) return false
+      assert.deepEqual(network.slice(start), [op])
+      if (live.size) return false
+      const [count, next, selected] = await page.evaluate(
+        '[__mixed.ids(1).length,cols()[1].scrollHeight,location.pathname===paths[1]]',
+      )
+      if (count <= before || !selected) return false
+      const stable = next === height
+      height = next
+      return stable
+    },
+    'one completed ' + op + ' page and stable scroll height',
+    8000,
+    100,
+  )
+  assert.deepEqual(network.slice(start), [op])
+}
+
 async function testTimelineRecovery() {
   const gone = ['shallow', 'deep'].indexOf(restoreMode)
   assert(gone >= 0 || restoreMode === 'keep')
@@ -180,14 +214,7 @@ async function testTimelineRecovery() {
       ),
     )
   const op = restoreHome ? 'HomeTimeline' : 'ListLatestTweetsTimeline'
-  const firstRead = network.length
-  for (let i = 0; i < 5; i++) {
-    await page.evaluate(
-      '(()=>{const c=cols()[1];c.dispatchEvent(new WheelEvent("wheel"));c.scrollTop=c.scrollHeight})()',
-    )
-    await wait(1550)
-    assert.equal(network.length - firstRead, i + 1)
-  }
+  for (let i = 0; i < 5; i++) await scrollOnePage(op)
   const netBefore = network.length
   await page.evaluate('cols()[2].scrollTop=24900;cols()[1].scrollTop=7100')
   await wait(1900)
@@ -262,9 +289,12 @@ async function testTimelineRecovery() {
   )
 }
 const dir = await mkdtemp(process.cwd() + '/.test-spa/desktop-')
-await writeProfile('electron', dir, state, [{ x: 0, y: 0, width: 1280, height: 840 }])
+const air = process.argv.find((a) => a.startsWith('--air='))?.slice(6)
+const app = air ? 'air' : 'electron'
+await writeProfile(app, dir, state, [{ x: 0, y: 0, width: 1280, height: 840 }])
 const network = [],
   live = new Set()
+const sources = []
 let peak = 0
 const snapshot = await readSnapshot()
 // An ambiguous chunk registry must leave the official app usable.
@@ -291,14 +321,18 @@ const server = await startServer(snapshot, {
     )
       return
     network.push(op)
+    if (individualRecovery && op !== 'ListByRestId') {
+      const id = JSON.parse(url.searchParams.get('variables') ?? '{}').listId
+      sources.push([id ? 'https://x.com/i/lists/' + id : 'https://x.com/home', response.req.headers.referer])
+    }
     if (op === 'ListByRestId') return
     live.add(response)
     peak = Math.max(peak, live.size)
     response.once('close', () => live.delete(response))
   },
 })
-const { electron } = await executables({ electron: '.' })
-const { process: child, debugPort: port } = await startApp('electron', electron, dir, server)
+const executable = (await executables(air ? { air } : { electron: '.' }))[app]
+const { process: child, debugPort: port } = await startApp(app, executable, dir, server)
 const pages = () => tiles(port)
 let page, shell
 const shared = async () => {
@@ -328,7 +362,28 @@ async function individual() {
 }
 try {
   await wait(1800)
-  if (restoreMode) {
+  if (individualRecovery) {
+    assert(air, 'Individual renderer recovery requires --air')
+    await until(individual, 'individual columns')
+    const initial = sources.length
+    const clients = await Promise.all((await pages()).map((t) => connect(t.webSocketDebuggerUrl)))
+    try {
+      for (const client of clients) void client.send('Page.crash').catch(() => {})
+      await until(() => sources.length >= initial + count && individual(), 'automatic individual recovery')
+    } finally {
+      for (const client of clients) client.close()
+    }
+    assert.equal(peak, 1)
+    assert.deepEqual(
+      sources
+        .slice(initial)
+        .map(([url]) => url)
+        .sort(),
+      columns.map((c) => c.url).sort(),
+    )
+    assert(sources.every(([url, ref]) => url === ref))
+    console.log('individual renderer recovery OK')
+  } else if (restoreMode) {
     page = await until(shared, 'shared tiles', 38000, 300)
     await testTimelineRecovery()
   } else if (broken) {
@@ -512,11 +567,7 @@ try {
         const start = server.requests().length
         const offset = network.length
         for (let step = 0; step < 5; step++) {
-          await page.evaluate(
-            '(()=>{const c=cols()[1];c.dispatchEvent(new WheelEvent("wheel"));c.scrollTop=c.scrollHeight})()',
-          )
-          await wait(1550)
-          assert.equal(network.length - offset, step + 1)
+          await scrollOnePage('ListLatestTweetsTimeline')
           assert.equal(await page.evaluate('cols()[2].scrollTop'), 0)
         }
         await page.evaluate('cols()[1].scrollTop-=600')
@@ -540,6 +591,12 @@ try {
           cursors.map(() => 'ListLatestTweetsTimeline'),
         )
         const mark = await page.evaluate('__mixed.snapshot()[1].items[0]')
+        // The sibling at the top is the only one eligible for automatic
+        // refresh. Hovering over it intentionally suspends that refresh.
+        if (await page.evaluate('cols()[2].matches(":hover")')) {
+          await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 })
+          await until(() => page.evaluate('!cols()[2].matches(":hover")'), 'pointer outside sibling')
+        }
         const auto = network.length
         await setIntervalForList(2, 5)
         await until(() => network.length > auto, 'deep auto refresh', 12000)

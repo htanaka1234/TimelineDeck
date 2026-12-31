@@ -158,7 +158,22 @@ export function timelineHeads(options: Options) {
       scroll(pending.y)
     }
   }
+  // The shared feed can replace several rows and fire scrollend in one
+  // frame. Measure their final layout once. Jumps still read synchronously.
+  let frame: number | undefined
+  function schedule() {
+    if (!options.officialFeed || landing || document.hidden) return refresh()
+    if (frame === undefined)
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        refresh()
+      })
+  }
   function refresh() {
+    if (frame !== undefined) {
+      cancelAnimationFrame(frame)
+      frame = undefined
+    }
     enabled = options.enabled()
     if (!enabled) {
       cancel()
@@ -254,10 +269,10 @@ export function timelineHeads(options: Options) {
   // on content changes, after scrolling, and immediately before a jump.
   const source = feed ?? document
   source.addEventListener('scroll', display, true)
-  source.addEventListener('scrollend', refresh, true)
-  window.addEventListener('resize', refresh)
+  source.addEventListener('scrollend', schedule, true)
+  window.addEventListener('resize', schedule)
   return {
-    refresh,
+    refresh: schedule,
     jump,
     cancel,
     restore(saved: Head[]) {
@@ -269,9 +284,10 @@ export function timelineHeads(options: Options) {
     },
     dispose() {
       cancel()
+      if (frame !== undefined) cancelAnimationFrame(frame)
       source.removeEventListener('scroll', display, true)
-      source.removeEventListener('scrollend', refresh, true)
-      window.removeEventListener('resize', refresh)
+      source.removeEventListener('scrollend', schedule, true)
+      window.removeEventListener('resize', schedule)
       up.remove()
       down.remove()
     },

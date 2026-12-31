@@ -61,7 +61,7 @@ sealed partial class Program
 
     void ScanVisibility()
     {
-        if (closed || hidden || restarting || !tiles.Values.Any(t => t.Exposed)) return;
+        if (closed || hidden || restarting || (sharedPages.Count == 0 && !tiles.Values.Any(t => t.Exposed))) return;
         var hwnd = Handle;
         bool cloaked = Cloaked(hwnd);
         var covers = CoversAbove(hwnd);
@@ -74,6 +74,7 @@ sealed partial class Program
             t.Covered = covered;
             Configure(t);
         }
+        foreach (var page in sharedPages.Values) page.Scan(r => !cloaked && Visible(r));
     }
 
     void WatchVisibility()

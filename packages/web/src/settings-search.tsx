@@ -208,7 +208,6 @@ export function SettingsSearch({
   const input = useRef<HTMLInputElement>(null)
   const words = normal(query).split(/\s+/).filter(Boolean)
   const missing = (label: string) =>
-    (label === 'タイムラインの画面を共有する（試験機能）' && !window.deck.capabilities.desktop) ||
     (label === 'ダウンロード' && !window.deck.capabilities.downloads) ||
     (label === '常に手前に表示' && !window.deck.capabilities.desktop && !window.deck.capabilities.openDeck)
   const exact = ([, ja, en]: Entry) => [ja, en].some((label) => normal(label) === words.join(' '))
