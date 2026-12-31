@@ -11,8 +11,11 @@ sealed partial class Program
     // A WebView belongs to one deck window and one WebView2 profile.
     readonly Dictionary<string, SharedPage> sharedPages = [];
     readonly HashSet<string> sharedFailures = [];
+    // Tiles X showed as empty have nothing to attach to, so they stay out of the shared pages.
+    readonly HashSet<(string Profile, string Key, string Path)> sharedEmpty = [];
     readonly Dictionary<(string Profile, string Key, string Path), string> fallbackSearch = [];
     JsonObject? sharedLayout;
+    (string Profile, JsonNode? Saved)? sharedRestore;
     static Task<string>? sharedSource;
 
     bool SharedOwner(Tile t) => sharedPages.GetValueOrDefault(t.Profile)?.Host == t;
@@ -21,6 +24,7 @@ sealed partial class Program
         foreach (var group in sharedPages.Values) group.Close();
         sharedPages.Clear();
         sharedFailures.Clear();
+        sharedEmpty.Clear();
         fallbackSearch.Clear();
         sharedLayout = null;
     }
@@ -30,7 +34,7 @@ sealed partial class Program
         HashSet<string> keys = [];
         if (panel != null || fixtures || StorageTest || AccountTest || (bool?)state["prefs"]?["sharedSpa"] != true)
         {
-            if (sharedPages.Count > 0 || sharedFailures.Count > 0) ClearShared();
+            if (sharedPages.Count > 0 || sharedFailures.Count > 0 || sharedEmpty.Count > 0) ClearShared();
             return keys;
         }
         sharedLayout = layout;
@@ -39,10 +43,13 @@ sealed partial class Program
             m["profile"]?.ToString() is string profile && Registered(profile) && !sharedFailures.Contains(profile) &&
             columns.TryGetValue(key, out var c) && c != null && Bridge.Matches(m, c) &&
             m["box"] is JsonObject && m["sharedPath"]?.ToString() is string path &&
+            !sharedEmpty.Contains((profile, key, path)) &&
             path.StartsWith('/') && !path.StartsWith("//") && IsGuestUrl("https://x.com" + path) &&
             (bool?)m["expanded"] != true && m["snoozedTopics"] is not JsonArray { Count: > 0 })
             .GroupBy(m => m["profile"]!.ToString());
         HashSet<string> used = [];
+        var restore = sharedRestore;
+        sharedRestore = null;
         foreach (var set in candidates)
         {
             var members = set.ToArray();
@@ -50,7 +57,7 @@ sealed partial class Program
             if (!sharedPages.TryGetValue(profile, out var page))
             {
                 if (members.Length < 2 || !members.Any(m => VisibleClip(m["box"]!.AsObject(), layout) != null)) continue;
-                sharedPages[profile] = page = new SharedPage(this, profile);
+                sharedPages[profile] = page = new SharedPage(this, profile, restore?.Profile == profile ? restore.Value.Saved : null);
             }
             used.Add(profile);
             foreach (var m in members)
@@ -70,13 +77,13 @@ sealed partial class Program
         return keys;
     }
 
-    sealed class SharedPage(Program owner, string profile)
+    sealed class SharedPage(Program owner, string profile, JsonNode? restored)
     {
         public Tile? Host;
         string[] keys = [];
         string? last;
         JsonObject config = new();
-        JsonNode? saved, recipe;
+        JsonNode? saved = restored, recipe;
         bool restarted, ready, initialized, failing, exposed;
         long version;
         string start = "";
@@ -195,7 +202,7 @@ sealed partial class Program
             if (last == json) return;
             last = json;
             var message = config.DeepClone().AsObject();
-            if (!ready && restarted)
+            if (!ready && (restarted || saved != null))
             {
                 message["saved"] = saved?.DeepClone() ?? new JsonObject();
                 message["recipe"] = recipe?.DeepClone();
@@ -270,9 +277,33 @@ sealed partial class Program
             });
         }
 
+        void Vacate(Tile t, JsonArray empty)
+        {
+            if (!Current(t) || failing) return;
+            var tiles = config["tiles"]!.AsArray().OfType<JsonObject>().Where(tile => empty.OfType<JsonObject>().Any(e =>
+                e["key"]?.ToString() == tile["key"]!.ToString() && e["path"]?.ToString() == tile["path"]!.ToString())).ToArray();
+            // The layout changed while the page was reporting. Start over with the current tiles.
+            if (tiles.Length == 0) { Fail(t); return; }
+            failing = true;
+            DispatcherQueue.GetForCurrentThread().TryEnqueue(() =>
+            {
+                if (!Current(t)) return;
+                foreach (var tile in tiles)
+                {
+                    string key = tile["key"]!.ToString(), path = tile["path"]!.ToString();
+                    owner.sharedEmpty.Add((profile, key, path));
+                    if (path.StartsWith("/search?")) owner.fallbackSearch[(profile, key, path)] = SearchUrl(tile);
+                }
+                Close();
+                owner.sharedPages.Remove(profile);
+                owner.sharedRestore = (profile, saved?.DeepClone());
+                if (owner.sharedLayout is { } layout) owner.Sync(layout);
+            });
+        }
+
         async void Launch()
         {
-            if (restarted) start = SearchUrl(config["tiles"]![(int)config["primary"]!]!);
+            if (restarted || saved != null) start = SearchUrl(config["tiles"]![(int)config["primary"]!]!);
             var t = Host = new Tile(owner.Handle, start, profile) { Owner = owner, Exposed = exposed };
             t.Config = new JsonObject { ["mode"] = "column", ["key"] = keys[0], ["en"] = config["en"]?.DeepClone(), ["lookupRegions"] = lookupRegions, ["display"] = new JsonObject() };
             ready = initialized = failing = false;
@@ -364,6 +395,7 @@ sealed partial class Program
                 case "init" when !initialized:
                     initialized = true; Publish(t); Visibility(); break;
                 case "failed": Fail(t); break;
+                case "empty" when data is JsonArray empty: Vacate(t, empty); break;
                 case "ready":
                     if (!restarted && data is JsonObject hints) recipe = hints.DeepClone();
                     ready = t.Ready = true;

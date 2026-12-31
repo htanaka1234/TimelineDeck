@@ -17,6 +17,8 @@ async function until(test) {
 
 function start() {
   let config,
+    updating,
+    lost = 0,
     ready = false,
     visible = true,
     saved = {},
@@ -51,6 +53,16 @@ function start() {
   }
   const fail = (e) => {
     ready = false
+    const empty = window.__mixed?.empty
+    if (empty) {
+      // Only these tiles leave the shared page. The host reopens the others.
+      const { tiles } = updating ?? config
+      report(
+        'empty',
+        empty.map((i) => ({ key: tiles[i].key, path: tiles[i].path })),
+      )
+      return
+    }
     console.error('Shared page failed', e)
     report('failed', String(e))
   }
@@ -148,8 +160,14 @@ function start() {
           : t.path,
       ),
     })
-    await until(() => document.querySelector('article time'))
+    const empty = '[data-testid=emptyState],[data-testid=empty_state_header_text]'
+    await until(() => document.querySelector('article time') || document.querySelector(empty))
+    if (!document.querySelector('article time')) {
+      window.__mixed = { empty: [primary] }
+      throw Error('Empty timeline')
+    }
     discover()
+    const blanks = []
     const order = tiles.map((_, i) => i).sort((a, b) => tiles[a].rank - tiles[b].rank)
     if (paths.includes('/home')) {
       await wire.idle()
@@ -166,8 +184,13 @@ function start() {
         hist.push(paths[i])
         if (paths[i] === '/home') await until(() => selectHome(i))
       } else if (!__mixed.matches(i, location)) hist.push(paths[i])
-      await until(() => (data.recipe && i !== primary && __mixed.rebind(i)) || capture(i))
+      await until(() => (data.recipe && i !== primary && __mixed.rebind(i)) || capture(i) || vacant(i))
+      if (!rows[i]) blanks.push(i)
       await wire.idle()
+    }
+    if (blanks.length) {
+      __mixed.empty = blanks
+      throw Error('Empty timeline')
     }
     const { host } = await connectGuest(port, { url: location.href, mainFrame: true })
     host.on('author-regions', (results) => posts?.regions(results))
@@ -226,6 +249,7 @@ function start() {
     setInterval(tick, 1000)
   }
   async function update(next) {
+    updating = next
     const old = config.tiles,
       tiles = next.tiles
     const from = tiles.map((t) => old.findIndex((o) => o.key === t.key && o.path === t.path))
@@ -245,6 +269,7 @@ function start() {
       })
     } else await deckSize(geometry, true)
     config = next
+    updating = undefined
     await __mixed.configure(chrome)
     styles()
     report('ready')
@@ -252,7 +277,11 @@ function start() {
   async function tick() {
     if (!ready || running || !visible || config.busy || document.hidden || viewer !== undefined) return
     try {
-      if (__mixed.error || !healthy()) throw Error(__mixed.error || 'Lost timeline')
+      if (__mixed.error) throw Error(__mixed.error)
+      // Changing the search replaces a column over several frames.
+      lost = healthy() ? 0 : lost + 1
+      if (lost >= 5) throw Error('Lost timeline')
+      if (lost) return
       if (document.querySelector('[role=dialog],.deck-compose:focus-within,#deck-media')) return
       const now = Date.now()
       const columns = cols()
