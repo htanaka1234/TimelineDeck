@@ -27,10 +27,18 @@ function toggle(topic: Topic) {
     return names.some((label) => norm(label) === norm(name))
   })
 }
+function snoozeButton() {
+  const buttons = topicsDialog()?.querySelectorAll<HTMLButtonElement>('button:enabled:not([aria-disabled=true])')
+  return [...(buttons ?? [])].find((button) =>
+    /^(スヌーズ\s*[1-9]\d*\s*トピック|snooze\s+[1-9]\d*\s+topics?)$/i.test(button.textContent.trim()),
+  )
+}
 export async function renew(topics: Topic[]) {
   const tab = await waitFor(forYou)
   if (!tab || document.querySelector('[role=dialog]')) return false
-  const previous = homeTabs().find((el) => el.getAttribute('aria-selected') === 'true')?.textContent
+  const previous = homeTabs()
+    .find((el) => el.getAttribute('aria-selected') === 'true')
+    ?.textContent.trim()
   if (tab.getAttribute('aria-selected') !== 'true') tab.click()
   try {
     const selected = await waitFor(() => {
@@ -50,14 +58,17 @@ export async function renew(topics: Topic[]) {
         await delay(450)
       }
     }
-    if (changed) await delay(1500)
+    const save = changed && (await waitFor(snoozeButton))
     if (!topics.every((id) => toggle(id)?.checked)) return false
-    return changed ? 'changed' : 'already'
+    if (!changed) return 'already'
+    if (!save) return false
+    save.click()
+    return (await waitFor(() => !document.querySelector('[role=dialog]'))) ? 'changed' : false
   } finally {
     topicsDialog()?.querySelector<HTMLElement>('[aria-label=閉じる],[aria-label=Close]')?.click()
-    if (previous && previous !== forYou()?.textContent)
+    if (previous && previous !== forYou()?.textContent.trim())
       homeTabs()
-        .find((el) => el.textContent === previous)
+        .find((el) => el.textContent.trim() === previous)
         ?.click()
     await delay(500)
   }

@@ -9,6 +9,9 @@
       const dialog = document.createElement('div')
       dialog.role = 'dialog'
       dialog.textContent = 'Snooze topics'
+      const save = document.createElement('button')
+      save.textContent = 'Reset'
+      const pending = new Map()
       for (const label of ['Sports', 'AI', 'Politics']) {
         const input = document.createElement('input')
         input.type = 'checkbox'
@@ -16,11 +19,20 @@
         input.ariaLabel = label
         input.checked = label === 'AI' || store[label] === 'true'
         input.onclick = () => {
-          store[label] = input.checked
-          store.changes = (store.changes || '') + account + '/' + label + ' '
+          pending.set(label, input.checked)
+          save.textContent = pending.size === 1 ? 'Snooze 1 topic' : 'Snooze ' + pending.size + ' topics'
         }
         dialog.append(input)
       }
+      save.onclick = () => {
+        if (!pending.size) store.changes = 'reset'
+        for (const [label, checked] of pending) {
+          store[label] = checked
+          store.changes = (store.changes || '') + account + '/' + label + ' '
+        }
+        dialog.remove()
+      }
+      dialog.append(save)
       main.append(dialog)
     }
   } else if (location.pathname === '/fixture/about') {

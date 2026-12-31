@@ -37,9 +37,9 @@ try {
       const html =
         url.pathname === '/home'
           ? `
-      <main><nav><div role="tablist">
+      <div data-testid="TopNavBar"><nav><div role="tablist">
       <div role="tab" aria-selected="true" onclick="openMenu()">おすすめ<svg></svg></div>
-      </div></nav><article>Home</article></main>
+      </div></nav></div><main><article>Home</article></main>
       <script>
       function openMenu(){
         const dialog=document.createElement('div')
@@ -50,17 +50,29 @@ try {
           localStorage.menuOpened='yes'
           return
         }
+        const save=document.createElement('button')
+        save.textContent='リセット'
+        const pending=new Map()
         for(const name of ['ゲーム','AI','スポーツ']){
           const row=document.createElement('div')
           row.innerHTML=name+'<div><input type="checkbox" role="switch"></div>'
           dialog.append(row)
           const toggle=row.querySelector('input')
-          toggle.checked=name==='スポーツ'||localStorage.getItem(name)==='yes'
+          toggle.checked=localStorage.getItem(name)==='yes'
           toggle.onchange=()=>{
-            localStorage.setItem(name,toggle.checked?'yes':'no')
-            localStorage.history=(localStorage.history||'')+name
+            pending.set(name,toggle.checked)
+            save.textContent='スヌーズ '+pending.size+' トピック'
           }
         }
+        save.onclick=()=>{
+          if(!pending.size) localStorage.history='reset'
+          for(const [name,checked] of pending){
+            localStorage.setItem(name,checked?'yes':'no')
+            localStorage.history=(localStorage.history||'')+name
+          }
+          dialog.remove()
+        }
+        dialog.append(save)
       }
       </script>`
           : `
@@ -211,17 +223,18 @@ try {
   await app.evaluate(() => globalThis.testDeck.emit('hide'))
   await until(finished, 'Hidden snooze view not released')
   assert.equal(await history(), '')
+  await guest(home, 'localStorage.setItem("スポーツ","yes")')
   await app.evaluate(() => globalThis.testDeck.emit('show'))
   await until(async () => (await history()) === 'AI', 'Only the expired selected switch should be enabled', 20000)
   assert.equal(await guest(home, '!!document.querySelector("[role=dialog]")'), false)
-  await guest(home, 'localStorage.removeItem("AI")')
+  await guest(home, 'localStorage.removeItem("AI"); localStorage.setItem("スポーツ","no")')
   await app.evaluate(({ ipcMain }) => {
     const wc = globalThis.testDeck.contentView.children
       .map((v) => v.children[0]?.webContents)
       .find((w) => w?.getURL() === 'https://x.com/home')
     ipcMain.emit('guest', { sender: wc, senderFrame: wc.mainFrame }, 'snooze-change', '')
   })
-  await until(async () => (await history()) === 'AIAI', 'Snooze was not renewed after expiry', 20000)
+  await until(async () => (await history()) === 'AIスポーツAI', 'Snoozes were not renewed after expiry', 20000)
   await until(finished, 'Renewal view not released')
   await panelClick(app, 'アカウント', 'settings')
   await settings.getByRole('button', { name: '編集', exact: true }).first().click()
@@ -245,7 +258,7 @@ try {
   )
   await closePanel(app, '閉じる', 'settings')
   assert.equal(await guest(notices, 'scrollY'), 250, 'A settings change restarted the initial scroll correction')
-  assert.equal(await history(), 'AIAI')
+  assert.equal(await history(), 'AIスポーツAI')
   assert.equal(await guest(notices, 'read'), 1)
   console.log(
     'Snoozes renew only selected, expired topics. Visible notifications were widened and acknowledged once.',
