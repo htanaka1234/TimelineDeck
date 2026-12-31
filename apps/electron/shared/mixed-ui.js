@@ -1,5 +1,13 @@
 ;(() => {
   let store, badge, selector
+  // Keep in step with noticeText in packages/guest/src/guest.ts.
+  const noticeText =
+    /^(?:(?:[\d,]+\+?件の(?:新しい|新着)?|新しい|新着)ポストを表示(?:する)?|[\d,]+件のポスト|Show(?:[\d,]+\+?)?(?:new)?posts?)$/i
+  const isNotice = (button) =>
+    !button.closest('article,[role=dialog]') &&
+    [button.textContent, button.getAttribute('aria-label')].some(
+      (text) => text && noticeText.test(text.normalize('NFKC').replace(/[\s\u200e\u200f]/g, '')),
+    )
   const mixed = (window.__mixed = {
     setup({ webpack, tree, react, rows, cols, hist, action, chain }) {
       store = tree.find((f) => f.memoizedProps?.store?.dispatch).memoizedProps.store
@@ -77,6 +85,7 @@
         return task
       }
       mixed.enqueue = enqueue
+      mixed.reload = (i) => store.dispatch(rows[i].mod.fetchInitial())
       mixed.log = []
       const lastTop = [],
         updated = []
@@ -141,8 +150,7 @@
           try {
             result = await requestUpdate(i)
             await new Promise((r) => setTimeout(r, 1050))
-            if (c.scrollTop <= 1)
-              [...c.querySelectorAll('button')].find((b) => /件のポストを表示/.test(b.innerText))?.click()
+            if (c.scrollTop <= 1) [...c.querySelectorAll('[role=button],button')].find(isNotice)?.click()
             if (paths[i].startsWith('/notifications')) await mixed.badges()
             await new Promise((r) => setTimeout(r, 250))
           } finally {

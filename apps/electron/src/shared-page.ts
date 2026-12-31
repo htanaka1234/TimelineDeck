@@ -22,6 +22,7 @@ import type { ViewLayout } from '@timelinedeck/core/layout'
 import { defaultOperation, type RateLimits } from '@timelinedeck/core/refresh'
 import { clipView } from './view-bounds'
 
+const emptyState = '[data-testid=emptyState],[data-testid=empty_state_header_text]'
 const source = (name: string) => readFileSync(join(__dirname, 'shared', name), 'utf8')
 type Anchor = { scroll: number; items?: { key: string }[]; around?: string[]; missing?: 'time' | 'neighbors' }
 export type SharedTransfer = { path: string; position?: Anchor; heads: Head[] }
@@ -39,13 +40,18 @@ const align: (wc: Electron.WebContents, run: Run, saved: Anchor[]) => Promise<vo
 export type SharedTile = Mount & { box: NonNullable<Mount['box']> }
 
 // Each tile has its own viewport, including tiles sharing an official timeline.
-export function sharedGroups(data: ViewLayout, existing = new Set<string>()) {
+export function sharedGroups(
+  data: ViewLayout,
+  existing = new Set<string>(),
+  empty?: ReadonlyMap<string, unknown>,
+) {
   if (!data.prefs.sharedSpa) return []
   const groups: SharedTile[][] = []
   const accounts = new Map<string, SharedTile[]>()
   for (const m of data.mounts) {
     const path = route(m)
     if (!m.box || !path || m.expanded || m.snoozedTopics?.length) continue
+    if (empty?.has(tileIdentity(m as SharedTile))) continue
     let row = accounts.get(m.profile)
     if (!row) {
       row = []
@@ -210,6 +216,8 @@ export class SharedPage {
     private paused: () => boolean,
     private exposed: (b: Box) => boolean,
     private fallback: () => void,
+    // These tiles have no posts to attach to. The others start again without them.
+    private vacate: (empty: number[], records: [string, SharedTransfer][]) => void,
     private open: (url: string) => void,
     transfers: Map<string, SharedTransfer>,
   ) {
@@ -281,6 +289,18 @@ export class SharedPage {
   }
   private queued?: { tiles: SharedTile[]; data: ViewLayout }
   private changing = false
+  private async leaveEmpty(saved?: Anchor[]) {
+    const empty: unknown = await this.js('window.__mixed?.empty').catch(() => undefined)
+    if (this.closed || !Array.isArray(empty) || !empty.length) return false
+    this.vacate(
+      empty,
+      this.tiles.map((tile, i) => [
+        tileIdentity(tile),
+        { position: saved?.[i], path: this.paths[i], heads: this.heads[i] ?? [] },
+      ]),
+    )
+    return true
+  }
   overlap(next: SharedTile[]) {
     const current = this.queued?.tiles ?? this.tiles
     if (next[0].profile !== current[0].profile) return 0
@@ -312,6 +332,7 @@ export class SharedPage {
     )
       return
     this.changing = true
+    let reading: Anchor[] | undefined
     try {
       await this.js('__mixed.enqueue(()=>true)')
       await this.idle()
@@ -326,6 +347,9 @@ export class SharedPage {
       }
       this.cancelPreview()
       const from = tiles.map((t) => this.tiles.findIndex((m) => m.key === t.key && m.url === t.url))
+      const current: Anchor[] = await timeout(this.js('__mixed.snapshot()'), 1500).catch(() => [])
+      if (this.closed || !this.ready) return
+      reading = from.map((j, i) => current[j] ?? incoming[i]?.position ?? { scroll: 0 })
       const paths = tiles.map((t, i) => this.paths[from[i]] ?? incoming[i]?.path ?? route(t)!)
       this.stop?.()
       this.stop = undefined
@@ -361,14 +385,12 @@ export class SharedPage {
       this.chrome = JSON.stringify(options)
       this.geometry = JSON.stringify(geometry)
       this.layoutTiles(tiles, data)
-      await this.until(
-        'chromeReady() && cols().length===paths.length && cols().every(c=>c.querySelector("article"))',
-      )
+      await this.until('chromeReady() && settled()')
       if (this.closed || !this.ready) return
       this.stop = await positions.track(this.view.webContents, this.run, tiles.length, true)
       this.signal('loading', '0')
     } catch (e) {
-      if (!this.closed) {
+      if (!this.closed && !(await this.leaveEmpty(reading)) && !this.closed) {
         console.warn('Shared tile update failed', e)
         this.failure()
       }
@@ -449,7 +471,7 @@ export class SharedPage {
       this.recovering = false
       void this.reconcile()
     } catch (error) {
-      if (!this.closed) {
+      if (!this.closed && !(await this.leaveEmpty(saved)) && !this.closed) {
         console.warn('Shared SPA unavailable', error)
         this.fallback()
       }
@@ -585,7 +607,11 @@ export class SharedPage {
     if (!(await this.js('representatives()'))) throw Error('Missing shared timelines')
   }
   private async mountFeeds(order: number[], saved?: Anchor[]) {
-    await this.until("!!document.querySelector('article time')")
+    await this.until('!!document.querySelector(' + JSON.stringify('article time,' + emptyState) + ')')
+    if (!(await this.js("!!document.querySelector('article time')"))) {
+      await this.js('window.__mixed={empty:[' + order[0] + ']};void 0')
+      throw Error('Empty timeline')
+    }
     this.chrome = JSON.stringify(this.tiles.map(chromeFor))
     await this.js(
       'window.__deckEnglish=' +
@@ -612,6 +638,7 @@ export class SharedPage {
     // Keep temporary routes small until deckSize knows the tile heights.
     const reduced = await this.js('__mixed.reduceBuffer(1,true)')
     if (this.paths.some((p) => p.startsWith('/notifications'))) await this.js('__mixed.badges()')
+    const empty: number[] = []
     for (const i of order) {
       await this.idle()
       if (i !== order[0]) {
@@ -622,9 +649,20 @@ export class SharedPage {
         } else await this.js('hist.push(paths[' + i + '])')
       }
       await this.until(
-        '!!(' + (saved && i !== order[0] ? '__mixed.rebind(' + i + ')||' : '') + 'capture(' + i + '))',
+        '!!(' +
+          (saved && i !== order[0] ? '__mixed.rebind(' + i + ')||' : '') +
+          'capture(' +
+          i +
+          ')||vacant(' +
+          i +
+          '))',
       )
+      if (!(await this.js('!!rows[' + i + ']'))) empty.push(i)
       await this.idle()
+    }
+    if (empty.length) {
+      await this.js('__mixed.empty=' + JSON.stringify(empty) + ';void 0')
+      throw Error('Empty timeline')
     }
     if (!this.recipe) this.recipe = await this.js('__mixed.recipe()')
     this.configurePosts()

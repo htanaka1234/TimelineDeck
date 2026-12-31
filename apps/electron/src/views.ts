@@ -385,6 +385,9 @@ export class Views {
   private web: WebTiles
   private groups = new Map<string, SharedPage>()
   private failedGroups = new Map<string, Map<string, string>>()
+  // Tiles X showed as empty stay out of the shared pages, with any search edited in the header.
+  private emptyTiles = new Map<string, { key: string; url?: string }>()
+  private released = new Map<string, SharedTransfer>()
   serial() {
     return !!this.layout?.prefs.sharedSpa
   }
@@ -1578,9 +1581,12 @@ export class Views {
     ])
     if (ticket !== this.sequence || this.win.isDestroyed()) return
     this.web.sync(data, this.arriving, webSessions)
-    if (!data.prefs.sharedSpa) this.failedGroups.clear()
+    if (!data.prefs.sharedSpa) {
+      this.failedGroups.clear()
+      this.emptyTiles.clear()
+    }
     const existing = new Set([...this.groups.values()].flatMap((page) => page.tiles.map((t) => t.key)))
-    const groups = new Map(sharedGroups(data, existing).map((row) => [groupId(row), row]))
+    const groups = new Map(sharedGroups(data, existing, this.emptyTiles).map((row) => [groupId(row), row]))
     const active = new Map([...groups].filter(([id]) => !this.failedGroups.has(id)))
     const matched = matchGroups(active, this.groups)
     const destination = new Map<string, string>()
@@ -1597,11 +1603,14 @@ export class Views {
       if (ticket !== this.sequence || this.win.isDestroyed()) return
       for (const records of snapshots) for (const [key, state] of records) transfers.set(key, state)
     }
+    for (const [key, state] of this.released) transfers.set(key, state)
+    this.released.clear()
     const retained = new Set(matched.values())
     for (const page of this.groups.values()) if (!retained.has(page)) page.close()
     this.groups = matched
     const sharedKeys = new Set<string>()
     const fallbackUrls = new Map<string, string>()
+    for (const { key, url } of this.emptyTiles.values()) if (url) fallbackUrls.set(key, url)
     for (const [id, row] of groups) {
       const failed = this.failedGroups.get(id)
       if (failed) {
@@ -1638,6 +1647,19 @@ export class Views {
           const current = [...this.groups].find(([, value]) => value === page)?.[0]
           if (!current) return
           this.failedGroups.set(current, page.searchUrls())
+          this.groups.delete(current)
+          page.close()
+          if (this.layout && !this.win.isDestroyed()) void this.sync(this.layout).catch(console.error)
+        },
+        (empty, records) => {
+          const current = [...this.groups].find(([, value]) => value === page)?.[0]
+          if (!current) return
+          const edits = page.searchUrls()
+          for (const [i, [identity, state]] of records.entries()) {
+            const { key } = page.tiles[i]
+            if (empty.includes(i)) this.emptyTiles.set(identity, { key, url: edits.get(key) })
+            else this.released.set(identity, state)
+          }
           this.groups.delete(current)
           page.close()
           if (this.layout && !this.win.isDestroyed()) void this.sync(this.layout).catch(console.error)
@@ -1765,6 +1787,8 @@ export class Views {
     for (const page of this.groups.values()) page.close()
     this.groups.clear()
     this.failedGroups.clear()
+    this.emptyTiles.clear()
+    this.released.clear()
     this.clearMenuGuard?.()
     this.arriving.clear()
     this.web.clear()

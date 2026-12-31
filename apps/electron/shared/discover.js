@@ -270,6 +270,25 @@
       Array.from(found.values()),
     )
   }
+  // X shows this only after a timeline has loaded without any posts.
+  const blank = (scope = document) =>
+    !scope.querySelector('article') &&
+    !!scope.querySelector('[data-testid=emptyState],[data-testid=empty_state_header_text]')
+  // While the router changes screens, the previous timeline's message can still be on the page.
+  let blankAt
+  const vacant = (i, scope = document) => {
+    if (!matches(i, location) || !blank(scope)) {
+      blankAt = undefined
+      return false
+    }
+    if (blankAt?.i !== i) blankAt = { i, time: performance.now() }
+    return performance.now() - blankAt.time >= 1500
+  }
+  // Every tile either shows posts or has settled on X's empty message.
+  const settled = () => {
+    const list = cols()
+    return list.length === paths.length && list.every((c) => c.querySelector('article') || blank(c))
+  }
   let nextCheck = 0
   function usable(c, i) {
     if (!c?.isConnected || !c.querySelector('article')) return false
@@ -292,12 +311,16 @@
     if (
       rows.length !== paths.length ||
       list.length !== rows.length ||
-      list.some((c) => !c.isConnected || !c.querySelector('article'))
+      list.some((c) => !c.isConnected) ||
+      rows.some((row) => typeof row?.mod?.selectEntries !== 'function')
     )
       return false
-    // React can replace a column after its search query changes.
-    const i = nextCheck++ % rows.length
-    return usable(list[i], i)
+    const i = nextCheck % rows.length
+    // A search from the header has no posts while loading, or when nothing matches.
+    // React can also replace a column then, so stay on it until it is usable.
+    if (list[i].querySelector('article') && !usable(list[i], i)) return false
+    nextCheck++
+    return true
   }
   const delay = (ms) => new Promise((r) => setTimeout(r, ms))
   const requestUpdate = async (i) => {
@@ -308,7 +331,13 @@
       if (t === 99) throw Error('route unavailable')
       await delay(50)
     }
-    const a = chain(cols()[i])
+    const c = cols()[i]
+    if (c && !c.querySelector('article')) {
+      // There is no post to find X's own refresh action from.
+      if (blank(c)) await mixed.reload(i)
+      return [Date.now(), location.pathname]
+    }
+    const a = chain(c)
     if (
       !a.some(
         (f) => f.type === row.T && Object.values(f.memoizedProps).includes(renderedModules.get(row) ?? row.mod),
@@ -776,6 +805,10 @@
                 if (!scope) continue
                 if (paths[i] === '/home' && (!selectHome(i) || !captureChrome(scope))) continue
                 if (capture(i, scope)) break
+                if (vacant(i, scope)) {
+                  mixed.empty = [i]
+                  throw Error('Empty timeline')
+                }
               }
               if (!rows[i]) throw Error('Missing added timeline ' + i)
             } finally {
@@ -830,6 +863,8 @@
     chromeReady,
     cols,
     healthy,
+    vacant,
+    settled,
     representatives,
     requestUpdate,
     mount,
