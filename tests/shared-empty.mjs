@@ -83,7 +83,12 @@ try {
   assert.equal(await run('stats.pills'), 1, 'An English notice should be opened')
 
   // X waits for its root element every frame, without end if the shared page does not supply one.
-  // The app leaves a post's address at once, so open and close the post within one script.
+  // The app hands a post's address to the browser at once, so open and close the post within one script.
+  // A real browser would keep the app's output open and stop the test from ending.
+  await app.evaluate(({ shell }) => {
+    globalThis.external = []
+    shell.openExternal = async (url) => void globalThis.external.push(url)
+  })
   const answered = await run(`(async () => {
     const check = () => {
       const { frames, layers } = stats
@@ -107,6 +112,8 @@ try {
     return { start, open, closed }
   })()`)
   assert.deepEqual(answered, { start: true, open: true, closed: true }, 'X keeps requesting frames')
+  await until(() => app.evaluate(() => globalThis.external.length), 'The post did not go to the browser')
+  assert.deepEqual(await app.evaluate(() => globalThis.external), ['https://x.com/u/status/1'])
 
   // A header search without results is a normal state, including when it refreshes.
   const empty = 'gql-search-empty2-live'

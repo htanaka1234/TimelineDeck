@@ -242,7 +242,9 @@ try {
 
   // A completed text selection must not block the next real one-minute refresh.
   const beforeRefresh = await Promise.all([list, live].map((col) => native(col)))
-  const originalText = await textPixels(live)
+  // The window can still hold the frame from before the jump, without the text.
+  let originalText
+  await until(async () => (originalText = await textPixels(live).catch(() => '')), 'The text did not paint')
   assert.equal(
     await guest(
       list,
