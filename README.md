@@ -32,7 +32,7 @@ powershell -c "irm https://raw.githubusercontent.com/htanaka1234/TimelineDeck/ma
 
 奥の「日常」では個人アカウントのホームと通知を確認。手前の「仕事」では、左に仕事用のブックマークと個人用のメンションを縦に並べ、右に写真の検索結果を表示しています。**Ctrl** を押すと、各タイルの右上に番号が出ます。画像は架空のアカウントと投稿を使ったデモです。
 
-Windows x64 では、Windows の WebView2 ランタイム を使う **[TimelineDeck Air](apps/lite/README.md)** も選べます。β2.0.1 のインストーラーは約 8 MB で、通常版（Electron 版）の約 145 MB より小さくなっています。同じ表示モードなら、メモリ使用量は両版でほぼ同じです。
+Windows x64 では、Windows の WebView2 ランタイムを使う **[TimelineDeck Air](apps/lite/README.md)** も選べます。β2.0.1 のインストーラーは約 8 MB で、通常版（Electron 版）の約 145 MB より小さくなっています。同じ表示モードなら、メモリ使用量は両版でほぼ同じです。
 
 次の表は、X の公式 Web クライアントを使い、14 タイルを並べた待機中のメモリ使用量です。共有SPA は、同じアカウントのタイルを 1 つのページにまとめる試験機能（初期値はオフ）です。
 
