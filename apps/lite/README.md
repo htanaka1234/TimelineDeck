@@ -1,6 +1,8 @@
 # TimelineDeck Air
 
-TimelineDeck Air は、Microsoft Edge WebView2 でページを表示する Windows x64 向けの省メモリ版です。インストーラーと ZIP 版があります。Electron 版との比較結果は次の表で確認できます。
+TimelineDeck Air は、Microsoft Edge WebView2 でページを表示する Windows x64 向けの版です。β2.0.1 のインストーラーは約 8 MB で、Electron 版（約 145 MB）より小さくなっています。インストーラーと ZIP 版があります。
+
+X の公式 Web クライアントを使った測定では、同じ表示モードのメモリ使用量は Electron 版とほぼ同じでした。タイムラインの画面を共有すると、両版とも通常の約半分になりました。[CPU とメモリの比較表](../../docs/performance.md)
 
 ## タイムラインの画面共有
 
@@ -17,6 +19,8 @@ TimelineDeck Air は、Microsoft Edge WebView2 でページを表示する Windo
 [保存した公式SPAでの動作確認](../../tests/spa/shared/README.md#air版での実行方法)
 
 ## 開発中の性能比較
+
+次の表は、X ではなく小さな試験ページを使った開発中の測定です。X を表示したときの差は[公式 Web クライアントでの比較表](../../docs/performance.md)を参照してください。
 
 Windows x64 でローカルの試験ページを表示し、表示列ごとに毎分12回取得した定常区間を比べました。各60秒、5回の中央値です。CPU 時間は全プロセスの合計、メモリは各区間終了時の合計です。
 

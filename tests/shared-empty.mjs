@@ -82,6 +82,39 @@ try {
   await run('__mixed.refresh(0)')
   assert.equal(await run('stats.pills'), 1, 'An English notice should be opened')
 
+  // X waits for its root element every frame, without end if the shared page does not supply one.
+  // The app hands a post's address to the browser at once, so open and close the post within one script.
+  // A real browser would keep the app's output open and stop the test from ending.
+  await app.evaluate(({ shell }) => {
+    globalThis.external = []
+    shell.openExternal = async (url) => void globalThis.external.push(url)
+  })
+  const answered = await run(`(async () => {
+    const check = () => {
+      const { frames, layers } = stats
+      layersChanged()
+      return stats.frames === frames && stats.layers === layers + 1
+    }
+    const go = async (path, shown) => {
+      __history.replace(path)
+      for (let i = 0; i < 100 && !!document.querySelector('[data-deck-detail]') !== shown; i++)
+        await new Promise((resolve) => setTimeout(resolve))
+      if (!!document.querySelector('[data-deck-detail]') !== shown) throw Error('The detail route did not change')
+      return check()
+    }
+    const route = location.pathname + location.search
+    const media = Object.assign(document.createElement('div'), { id: 'deck-media' })
+    const start = check()
+    document.body.append(media)
+    const open = await go('/u/status/1', true)
+    const closed = await go(route, false)
+    media.remove()
+    return { start, open, closed }
+  })()`)
+  assert.deepEqual(answered, { start: true, open: true, closed: true }, 'X keeps requesting frames')
+  await until(() => app.evaluate(() => globalThis.external.length), 'The post did not go to the browser')
+  assert.deepEqual(await app.evaluate(() => globalThis.external), ['https://x.com/u/status/1'])
+
   // A header search without results is a normal state, including when it refreshes.
   const empty = 'gql-search-empty2-live'
   assert.equal(await run('__mixed.change(2,"empty2","live")'), empty)

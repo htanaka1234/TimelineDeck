@@ -34,7 +34,16 @@ X Corp. does not provide or endorse this app.
 
 The Personal window in the background shows Haru’s Home and Notifications. The Work window stacks Haru Studio’s bookmarks above Haru’s personal mentions on the left, with photo search results on the right. Hold **Ctrl** to see each tile’s number. The example uses fictional accounts and posts.
 
-On Windows x64, **[TimelineDeck Air](apps/lite/README.md)** offers a lower-memory alternative to the standard Electron edition. In a 24-column development test, median memory use (Private Bytes) was 319 MiB for Air and 1,191 MiB for Electron. [Test conditions and startup results](docs/releases/v1.0.0-alpha.9.md#english)
+On Windows x64, you can also choose **[TimelineDeck Air](apps/lite/README.md)**, which uses the Microsoft Edge WebView2 runtime. Its beta 2.0.1 installer is about 8 MB, compared with about 145 MB for the standard Electron edition. In the same display mode, both editions use about the same amount of memory.
+
+Idle memory use with 14 tiles and X's official web client. Shared mode puts an account's tiles in one page; it is experimental and off by default.
+
+| | Standard | Shared |
+| --- | ---: | ---: |
+| Electron | 1,154 MiB | 657 MiB |
+| Air | 1,196 MiB | 617 MiB |
+
+**[CPU and memory comparison with test conditions](docs/performance.md#english)**
 
 ## Download the installer yourself
 
@@ -54,6 +63,7 @@ On Windows x64, **[TimelineDeck Air](apps/lite/README.md)** offers a lower-memor
 
 - [Sign-in, decks, accounts, tiles and search](docs/usage.en.md)
 - [Updates, ZIP builds and restoring settings](docs/maintenance.en.md)
+- [CPU and memory: Electron and Air](docs/performance.md#english)
 
 ## For developers
 
