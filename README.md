@@ -34,6 +34,15 @@ powershell -c "irm https://raw.githubusercontent.com/htanaka1234/TimelineDeck/ma
 
 Windows x64 では、省メモリ版の **[TimelineDeck Air](apps/lite/README.md)** も使えます。24 列を表示した開発時のテストでは、メモリ使用量（Private Bytes の中央値）は通常版（Electron 版）が 1,191 MiB、Air 版が 319 MiB でした。[測定条件と起動時間の比較](docs/releases/v1.0.0-alpha.9.md)
 
+X の公式 Web クライアントを使い、14 タイルを並べた待機中のメモリ使用量です。共有SPA は、同じアカウントのタイルを 1 つのページにまとめる試験機能（初期値はオフ）です。
+
+| | 通常 | 共有SPA |
+| --- | ---: | ---: |
+| Electron 版 | 1,154 MiB | 657 MiB |
+| Air 版 | 1,196 MiB | 617 MiB |
+
+**[CPU とメモリの比較表と測定条件](docs/performance.md)**
+
 ## インストーラーを自分でダウンロードする
 
 1. [配布ページ](https://github.com/htanaka1234/TimelineDeck/releases)からインストーラーをダウンロードします。Intel・AMD の x64 PC では末尾が `-x64.exe`、Snapdragon などの Arm 搭載 PC では `-arm64.exe` を選びます。開発中のテスト版（未署名）のため、起動時に Windows の警告画面が出ることがあります。
@@ -52,6 +61,7 @@ Windows x64 では、省メモリ版の **[TimelineDeck Air](apps/lite/README.md
 
 - [ログイン、デッキ、アカウント、検索、タイルの使い方](docs/usage.md)
 - [アプリの更新、ZIP 版、保存先と設定の復元](docs/maintenance.md)
+- [Electron 版と Air 版の CPU・メモリ比較](docs/performance.md)
 
 ## 開発者向け情報
 

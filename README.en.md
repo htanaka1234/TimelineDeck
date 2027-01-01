@@ -36,6 +36,15 @@ The Personal window in the background shows Haru’s Home and Notifications. The
 
 On Windows x64, **[TimelineDeck Air](apps/lite/README.md)** offers a lower-memory alternative to the standard Electron edition. In a 24-column development test, median memory use (Private Bytes) was 319 MiB for Air and 1,191 MiB for Electron. [Test conditions and startup results](docs/releases/v1.0.0-alpha.9.md#english)
 
+Idle memory use with 14 tiles and X's official web client. Shared mode puts an account's tiles in one page; it is experimental and off by default.
+
+| | Standard | Shared |
+| --- | ---: | ---: |
+| Electron | 1,154 MiB | 657 MiB |
+| Air | 1,196 MiB | 617 MiB |
+
+**[CPU and memory comparison with test conditions](docs/performance.md#english)**
+
 ## Download the installer yourself
 
 1. Download the installer from [GitHub Releases](https://github.com/htanaka1234/TimelineDeck/releases). Pick `-x64.exe` for most Windows PCs, or `-arm64.exe` for Arm-based PCs such as Snapdragon. Because this is an unsigned early test build, Windows may show a warning screen when you run it.
@@ -54,6 +63,7 @@ On Windows x64, **[TimelineDeck Air](apps/lite/README.md)** offers a lower-memor
 
 - [Sign-in, decks, accounts, tiles and search](docs/usage.en.md)
 - [Updates, ZIP builds and restoring settings](docs/maintenance.en.md)
+- [CPU and memory: Electron and Air](docs/performance.md#english)
 
 ## For developers
 
