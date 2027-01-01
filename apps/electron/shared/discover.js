@@ -672,6 +672,14 @@
       )
     })
     const official = root.render.bind(root)
+    // X requests frames without end while it has no root element. Give it ours in place of the official layout's.
+    const setAppRoot = tree.find((f) => typeof f.memoizedProps?.onAppRootRef === 'function')?.memoizedProps
+      .onAppRootRef
+    let appRoot
+    const appRootRef = (el) => {
+      appRoot = el
+      setAppRoot?.(el)
+    }
     const RouterContext = rows[primary].RC
     // Supply the tile's width to the official route so it does not mount
     // a second column of recommendations for the full deck width.
@@ -699,6 +707,10 @@
         window.currentRoute = path
         window.currentQuery = search
       }, [path, search])
+      // The official detail route takes the root element over, and clears it when it closes.
+      react.useLayoutEffect(() => {
+        if (appRoot) setAppRoot?.(appRoot)
+      })
       if (acquiring >= 0 && path + search === paths[acquiring])
         return h(
           'div',
@@ -740,6 +752,7 @@
       h(
         'div',
         {
+          ref: appRootRef,
           style: {
             display: 'flex',
             width: '100vw',

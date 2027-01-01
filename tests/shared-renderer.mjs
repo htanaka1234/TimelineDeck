@@ -25,7 +25,7 @@ try {
   }))
   const state = profiles.reduce(register, initialState())
   const column = (profile, term) =>
-    makeColumn(profile, 'url', { ...defaults, refreshSeconds: 0 }, queryUrl(term, true))
+    makeColumn(profile, 'url', { ...defaults, refreshSeconds: 60 }, queryUrl(term, true))
   const [alice, bob] = profiles
   state.decks[0].columns = [column(alice, 'a1'), column(alice, 'a2'), column(bob, 'b1')]
   await app.evaluate(
@@ -61,6 +61,25 @@ try {
   assert.equal(before.a1, before.a2, 'Tiles of one account should share a renderer')
   assert.notEqual(before.a1, before.b1, 'Accounts must not share a renderer')
   assert.ok(![before.a1, before.b1].includes(before.shell), 'X must not share the app renderer')
+
+  // The tiles loaded at different times, yet their countdowns move together.
+  const offsets = await app.evaluate(async ({ webContents }) => {
+    const ticks = {}
+    for (const wc of webContents.getAllWebContents()) {
+      const term = URL.parse(wc.getURL())?.searchParams.get('q')
+      if (term)
+        wc.on('ipc-message', (_, channel, type) => {
+          if (channel === 'guest' && type === 'refresh-tick') (ticks[term] ??= []).push(Date.now() % 1000)
+        })
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5500))
+    return ticks
+  })
+  for (const term of ['a1', 'a2', 'b1']) {
+    const late = offsets[term]?.sort((a, b) => a - b)
+    assert.ok(late?.length >= 4 && late.length <= 7, term + ' should tick once a second: ' + late)
+    assert.ok(late[late.length >> 1] < 300, term + ' should tick on whole seconds: ' + late)
+  }
 
   // Losing the shared renderer stops every tile in it, and each one can be reloaded.
   const [a1, a2, b1] = state.decks[0].columns.map((col) =>

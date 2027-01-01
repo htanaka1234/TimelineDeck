@@ -16,6 +16,6 @@ if (window === top && ['https://x.com', 'https://twitter.com'].includes(location
     })
     window.addEventListener('blur', () => numbers(false))
     window.addEventListener('pagehide', close)
-    startGuest(host, { sharedRenderer: true })
+    startGuest(host)
   })
 }

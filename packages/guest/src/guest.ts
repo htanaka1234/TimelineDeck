@@ -29,7 +29,6 @@ import { showResizeGrip } from '@timelinedeck/dom/column-resize'
 import { acknowledgeNotifications, firstNotification, notificationBadge } from './notifications'
 
 let host: GuestHost
-let sharedRenderer = false
 let config: Config | undefined
 const send = (type: GuestSignalType, value = '') => host.send(type, value)
 const last = new Map<string, string>()
@@ -1308,17 +1307,19 @@ function start() {
   document.addEventListener('focusin', () => {
     if (config?.mode === 'column' && !config.staging && editing()) changed('editing', 'draft')
   })
-  if (sharedRenderer) {
-    // Lite tiles share a renderer. Start their one-second checks together
-    // so simultaneous notices can use the same frame and timer wakeups.
-    window.setTimeout(
+  // Tick on the clock's whole seconds, so that the deck draws the countdowns of all its tiles in one frame.
+  // A timer that runs slightly early waits for the next second instead of ticking twice.
+  const nextTick = () => {
+    const rest = 1000 - (Date.now() % 1000)
+    setTimeout(
       () => {
-        setInterval(tick, 1000)
+        nextTick()
         tick()
       },
-      1000 - (Date.now() % 1000),
+      rest < 50 ? rest + 1000 : rest,
     )
-  } else setInterval(tick, 1000)
+  }
+  nextTick()
   window.addEventListener(
     'scroll',
     () => {
@@ -1368,9 +1369,8 @@ function start() {
     pointerChanged()
   })
 }
-export function startGuest(bridge: GuestHost, options?: { sharedRenderer?: boolean }) {
+export function startGuest(bridge: GuestHost) {
   host = bridge
-  sharedRenderer = options?.sharedRenderer ?? false
   let numberBadge: HTMLSpanElement | undefined
   host.on('tile-number', (number?: number) => {
     numberBadge?.remove()

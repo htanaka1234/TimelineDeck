@@ -15,7 +15,7 @@ class Box {
   addScrollListener() {}
 }
 
-const stats = (window.stats = { loads: {}, pills: 0 })
+const stats = (window.stats = { loads: {}, pills: 0, layers: 0, frames: 0 })
 const timelines = {}
 const listeners = new Set()
 const state = { session: { user_id: '1' }, badgeCount: {} }
@@ -59,6 +59,8 @@ const history = {
   },
 }
 
+window.__history = history
+
 const Entry = ({ entry }) =>
   h(
     'article',
@@ -88,6 +90,9 @@ Timeline.toString = () => 'function Timeline({ module }) { return { history: mod
 
 function Screen() {
   const { location } = React.useContext(Router)
+  return location.pathname.includes('/status/') ? h('main', null, 'Post') : h(TimelineScreen, { location })
+}
+function TimelineScreen({ location }) {
   const params = new URLSearchParams(location.search)
   const module = location.pathname.startsWith('/i/lists/')
     ? timeline('listTweets-GraphQL-' + location.pathname.split('/').pop() + '-x')
@@ -98,14 +103,22 @@ function Screen() {
 class Layout extends React.Component {
   render() {
     const sideNavSupport = this.props.children
-    return sideNavSupport
+    return h('div', { ref: this.props.onAppRootRef }, sideNavSupport)
   }
 }
+// The official client waits frame by frame for its root element whenever a layer changes.
+let appRoot
+const setAppRoot = (el) => (appRoot = el)
+const layersChanged = (window.layersChanged = () => {
+  if (appRoot) return stats.layers++
+  stats.frames++
+  requestAnimationFrame(layersChanged)
+})
 function App() {
   const [, update] = React.useState(0)
   React.useEffect(() => history.listen(() => update((n) => n + 1)), [])
   const value = React.useMemo(() => ({ history, location: history.location }), [history.location])
-  return h(Router, { value }, h(Layout, { history }, h(Screen)))
+  return h(Router, { value }, h(Layout, { history, onAppRootRef: setAppRoot }, h(Screen)))
 }
 const Provider = ({ children }) => children
 
